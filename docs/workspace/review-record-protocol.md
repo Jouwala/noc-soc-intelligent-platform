@@ -218,6 +218,14 @@ dispatch。先算出结论再发检查；自己发的检查与自己作业的检
 success 检查会与发布的检查同名、盖掉发布的 failure 结论——2026-11-27
 PR #324 实测）。
 
+双通道上报（2026-11-29 修复）：判定结论同时发两份——head SHA 上的
+check run `review-gate` 与 context 为 `review-gate` 的 commit status
+（旧式 status）。分支保护的 review-gate 条目等的是 contexts 里的旧
+式 status，check run 与它同名但不在同一命名空间：#331 三次 405 实
+测，head 上 check run 已 success，合入端点仍报 "Required status
+check review-gate is expected"。只发 check run 满足不了这条必填检
+查；status 的 state 与 verdict 同步（success / failure）。
+
 分支保护设置（main）：必填检查 `review-gate`，`enforce_admins=true`
 （所有者手动合入同样被拦），`strict=false`（不要求分支最新）。
 紧急通道：所有者在 Settings → Branches 里临时关闭保护，用完即恢复；

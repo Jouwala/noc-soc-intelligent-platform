@@ -1,10 +1,20 @@
 # 分支保护必填检查：把与 auto-merge 完全相同的合并门禁写成 head SHA 上
-# 的 check run `review-gate`，结论即判定（success = 可合入，failure = 阻断）。
+# 的 check run `review-gate`，结论即判定（success = 可合入，failure = 阻断），
+# 同时发一份 context 为 `review-gate` 的 commit status（见下“双通道上报”）。
 #
 # 为什么需要独立 workflow：auto-merge 自身的检查结论恒为 success（只表示
 # “评估跑过”），在 #317 的 head 上也是绿的——它拦不住手动合入。分支保护
 # 要求一个结论即判定的检查，auto-merge 给不了，只能另起一个 workflow
 # 在同一 head 上发一个名叫 review-gate 的检查。
+#
+# 双通道上报（2026-11-29 修复）：判定结论同时发两份——check run
+# `review-gate` 与 context 为 `review-gate` 的 commit status（旧式
+# status）。分支保护的 review-gate 条目等的是 contexts 里的旧式
+# status，check run 与它同名但不在同一命名空间：#331 三次 405 实测，
+# head 上 review-gate check run 已 success，合入端点仍报
+# "Required status check review-gate is expected"。只发 check run
+# 永远满足不了这条必填检查。status 的 state 与 verdict 同步
+# （success / failure）；发 status 不触发本 workflow，不会自循环。
 #
 # 判定（与 auto-merge.yml 逐项一致，任一失败即 failure）：
 #   - PR open、非草稿、base 为 main；
@@ -56,6 +66,7 @@ on:
 permissions:
   contents: read
   checks: write
+  statuses: write
   pull-requests: read
   issues: read
 
@@ -88,6 +99,7 @@ jobs:
           INPUT_PR: ${{ inputs.pr_number }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           CHECK_HEAD_SHA: ${{ github.event.check_run.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/$REPO"
@@ -109,6 +121,31 @@ jobs:
             case "$http_code" in
               201) echo "review-gate 检查已发布（$verdict，head $sha）" ;;
               *) echo "发布检查未成功（HTTP $http_code）："; cat /tmp/check.json; echo ;;
+            esac
+          }
+
+          # 同名 commit status（旧式 status）：与 post_check 发同一结论。
+          # 分支保护的 review-gate 条目等的是 contexts 里的旧式 status，
+          # 不是 check run——只发 check run 满足不了它（2026-11-29 #331
+          # 三次 405 实测）。status 的 state 与 verdict 同步；description
+          # 取判定标题（短文本，status 描述上限 140 字符）。发 status
+          # 不触发本 workflow（不监听 status 事件），不会自循环。
+          post_status() {
+            local sha="$1" verdict="$2" title state http_code
+            if [ "$verdict" = "success" ]; then
+              title="可合入：CI、冒烟、审核三门禁均已通过"
+              state="success"
+            else
+              title="阻断合入：有门禁未通过"
+              state="failure"
+            fi
+            http_code="$(curl -sS -o /tmp/status.json -w '%{http_code}' -X POST "${AUTH[@]}" "$API/statuses/$sha" \
+              -H 'Content-Type: application/json' \
+              --data-binary "$(jq -n --arg state "$state" --arg title "$title" --arg url "$RUN_URL" \
+                '{state:$state, context:"review-gate", description:$title, target_url:$url}')")"
+            case "$http_code" in
+              201) echo "review-gate 状态已发布（$state，head $sha）" ;;
+              *) echo "发布状态未成功（HTTP $http_code）："; cat /tmp/status.json; echo ;;
             esac
           }
 
@@ -205,9 +242,11 @@ jobs:
             if [ -z "$FAILS" ]; then
               SUMMARY="三门禁均已通过（head $HEAD_SHA）：CI 全绿、smoke-passed 已绑定当前 head、审核通过（${TIER:-REVIEW_TIER=reviewed}）。"
               post_check "$HEAD_SHA" "success" "$SUMMARY"
+              post_status "$HEAD_SHA" "success"
             else
               SUMMARY="以下门禁未通过（head $HEAD_SHA），阻断合入："$'\n'"$FAILS"
               post_check "$HEAD_SHA" "failure" "$SUMMARY"
+              post_status "$HEAD_SHA" "failure"
             fi
           done
           echo "评估完成。"
