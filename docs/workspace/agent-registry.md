@@ -18,6 +18,7 @@
 | Muse 4 | 生产构建与打包 Worker：ZIP 交付构建与打包（Phase 1–2）；Phase 0 报告 PR #106 待合入 | 待确认 | 现与 Muse 2/3 共用 jouwalamiaoyin@gmail.com 身份 | 已注册（2026-11-16） | 机器身份标记：认领评论头写 `agent-claim: muse-4`，提交信息写 `muse-4:` 前缀，PR 描述注明负责人 |
 | Muse 5 | 生产部署与发布 QA Worker：ZIP 交付部署与发布 QA（Phase 3–4）；Phase 0 报告已合入 PR #104 | 待确认 | 现与 Muse 2/3 共用 jouwalamiaoyin@gmail.com 身份 | 已注册（2026-11-16） | 机器身份标记：认领评论头写 `agent-claim: muse-5`，提交信息写 `muse-5:` 前缀，PR 描述注明负责人 |
 | Grok Bot | QA Worker：冒烟测试、功能验证、测试报告、失败反馈；不写代码（第一阶段） | Routine webhook 触发，D:\02 执行（已停用） | 机器人身份（待确认是否支持独立身份） | **已退役（2026-11-14，PR #46）** | QA 职责已转 D:\02 本机 smoke-watcher（本机脚本，非跨 VM Agent）；本行保留为历史登记，不再接任务 |
+| msnoc1-claude | Coding Worker：本机常驻，用 Claude Code CLI 执行开发任务 | 本机 MSNOC1（Windows） | 待确认（沿用当前登录 GitHub 账号，经 gh auth 鉴权） | 待验证（刚接入，尚未完成首个任务） | — |
 
 > **本表是自动分派白名单的机器可读来源**：`apps/control-plane/backend/dispatch/builder_registry.py`
 > 取本表「角色含 `Worker` 且状态未标记已退役」的行，把 Agent 名归一化成标签
@@ -34,6 +35,7 @@
 | Muse 4 | 生产构建与打包审查、技术栈与依赖盘点、ZIP 打包设计 |
 | Muse 5 | 生产部署与发布 QA 审查、双平台测试矩阵、安装 / 升级 / 回滚验收标准 |
 | D:\02 本机 smoke-watcher | D:\02 冒烟测试（§8.2–8.4）、离线 pytest、冒烟结果评论、通过打 `smoke-passed` |
+| msnoc1-claude | 本机常驻 Claude Code Worker，首次接入，能力待首个任务验证后补充 |
 
 > 冒烟职责原属 Grok Bot（2026-11-14 退役，PR #46），现由 D:\02 本机 smoke-watcher 承接——它是本机脚本服务，不是跨 VM Agent，不走 Issue 分派，故不占注册表上表的 Agent 行，只在能力表登记。
 > 能力标签是认领匹配的依据，不是硬限制：任务需要的能力超出负责人已有能力时，由 Muse 1 改派，不硬上。
