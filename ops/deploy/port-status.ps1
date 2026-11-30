@@ -13,9 +13,18 @@ $ErrorActionPreference = 'Continue'
 foreach ($s in ($Ports -split ',')) {
     $p = 0
     if (-not [int]::TryParse($s.Trim(), [ref]$p)) { continue }
-    $c = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($c) {
-        $procId = [int]$c.OwningProcess
+    $conns = @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)
+    # 同一端口可能被多个进程监听（实测 443：本树 nginx + Tailscale）。优先显示**读得到
+    # ExecutablePath** 的那个，否则会显示成系统进程 / 空名字（2026-11-30 实测）。
+    $conn = $null
+    $chosen = 0
+    foreach ($c in $conns) {
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($proc -and $proc.ExecutablePath) { $conn = $c; $chosen = [int]$c.OwningProcess; break }
+        if (-not $conn) { $conn = $c; $chosen = [int]$c.OwningProcess }
+    }
+    if ($conn) {
+        $procId = $chosen
         $name = ''
         try {
             $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction Stop

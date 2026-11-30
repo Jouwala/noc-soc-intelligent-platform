@@ -273,18 +273,56 @@ def check_myapp_config(src_my: str, dst_my: str) -> None:
     else:
         ok("看板目录条目数：源 %d / 目标 %d" % (len(ia), len(ib)))
 
-    def group_counts(items: list[dict]) -> dict[str, int]:
-        out: dict[str, int] = {}
+    def item_key(it: dict):
+        """条目标识：优先编号（目录条目的稳定主键），没有编号时退回 url / 标题。"""
+        no = it.get("no")
+        if no is not None:
+            return ("no", str(no))
+        url = (it.get("url") or "").strip()
+        if url:
+            return ("url", url)
+        return ("title", ((it.get("titleZh") or it.get("titleEn") or "")).strip())
+
+    def group_keys(items: list[dict]) -> dict[str, set]:
+        out: dict[str, set] = {}
         for it in items:
+            k = item_key(it)
             for g in it.get("groups") or []:
-                out[g] = out.get(g, 0) + 1
+                out.setdefault(g, set()).add(k)
         return out
 
-    ga, gb = group_counts(ia), group_counts(ib)
-    lost = {k: (v, gb.get(k, 0)) for k, v in ga.items() if gb.get(k, 0) < v}
-    if lost:
-        detail = ", ".join("%s %d→%d" % (k, v[0], v[1]) for k, v in sorted(lost.items()))
-        fail("分组条目缩水：%s" % detail)
+    ga, gb = group_keys(ia), group_keys(ib)
+    all_b = {item_key(it) for it in ib}
+    # 分组条目「少了」有两种完全不同的原因，必须分开判：
+    #   1. 条目**真的丢了**（目标里哪里都找不到）→ 数据丢失，FAIL；
+    #   2. 条目**只是换了分组**（目标里还在、只是不在这个组）→ 用户的合法整理，
+    #      PASS 并在明细里写清楚，否则每天都报一条假失败。
+    # 2026-11-30 实测：FO View 5→4 是 #85「Blank Point Report」被移进 Archived，
+    # 条目仍在，检查却一直判 FAIL。
+    truly_lost: dict[str, set] = {}
+    regrouped: dict[str, set] = {}
+    for g, keys in ga.items():
+        missing = keys - gb.get(g, set())
+        if not missing:
+            continue
+        gone = {k for k in missing if k not in all_b}
+        moved = missing - gone
+        if gone:
+            truly_lost[g] = gone
+        if moved:
+            regrouped[g] = moved
+
+    if truly_lost:
+        detail = ", ".join(
+            "%s 缺 %s" % (g, ", ".join(sorted(str(k[1]) for k in ks))) for g, ks in sorted(truly_lost.items())
+        )
+        fail("分组条目丢失（目标树里找不到）：%s" % detail)
+    elif regrouped:
+        detail = ", ".join(
+            "%s 少 %s（仍在目标的其他分组）" % (g, ", ".join(sorted(str(k[1]) for k in ks)))
+            for g, ks in sorted(regrouped.items())
+        )
+        ok("分组有条目调整但未丢失：%s" % detail)
     else:
         ok("各分组条目数不低于源树")
 
