@@ -202,7 +202,7 @@ jobs:
           tar -xf "${FILE}" --no-same-owner -C nginx-build --strip-components=1
           PREFIX="${PWD}/runtime-staging/${DIR}"
           cd nginx-build
-          ./configure --prefix="${PREFIX}" --with-http_ssl_module
+          ./configure --prefix="${PREFIX}" --with-http_ssl_module --with-http_auth_request_module --with-http_sub_module
           make -j2
           make install
           [ -x "${PREFIX}/sbin/nginx" ] || { echo "错误：nginx 编译后缺 sbin/nginx"; exit 1; }
