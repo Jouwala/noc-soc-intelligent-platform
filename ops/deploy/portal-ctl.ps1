@@ -46,9 +46,19 @@ $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.e
 
 function Get-PortPid {
     param([int]$Port)
-    $c = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($c) { return [int]$c.OwningProcess }
-    return 0
+    $conns = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    if ($conns.Count -eq 0) { return 0 }
+    # 同一端口可能被多个进程同时监听（实测 443：nginx 在 0.0.0.0/[::]，
+    # Tailscale 在 100.x 上）。系统进程（如 tailscaled）的 ExecutablePath 读不到，
+    # 取到它只会得到空路径，状态行随后在 Split-Path 上抛
+    # "Cannot bind argument to parameter 'Path' because it is an empty string."
+    # 所以优先挑**能读到 ExecutablePath** 的那个；都读不到再退回第一个，
+    # 并在 Show-Status 里用进程名兜底显示。
+    foreach ($c in $conns) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($p -and $p.ExecutablePath) { return [int]$c.OwningProcess }
+    }
+    return [int]$conns[0].OwningProcess
 }
 function Get-PortOwner {
     param([int]$Port)
@@ -82,7 +92,9 @@ function Show-Status {
             $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue
             $exe = if ($proc) { [string]$proc.ExecutablePath } else { '' }
             $cmd = if ($proc -and $proc.CommandLine) { [string]$proc.CommandLine } else { '' }
-            $leaf = Split-Path $exe -Leaf
+            # 读不到 ExecutablePath 时（系统进程 / 权限）退回进程名，绝不让 Split-Path 拿到空串：
+            # 2026-11-30 实测 443 被 tailscaled 占用时状态打印直接抛异常、后面所有端口都没输出。
+            $leaf = if ($exe) { Split-Path $exe -Leaf } elseif ($proc) { [string]$proc.Name } else { '?' }
             # node/python 的 exe 路径不含项目名，归属要看命令行（-m uvicorn / tsx server / 02 路径）
             $tag = '?'
             if (($exe + ' ' + $cmd) -like '*02_olbr_portal*') { $tag = '02' }

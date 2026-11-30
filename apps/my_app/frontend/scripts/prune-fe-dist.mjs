@@ -14,7 +14,7 @@
  *
  * 为什么是「可达性」而不是「按时间戳」：
  *   hash 文件名是内容寻址的，构建产物之间靠 import 互相引用。
- *   从 index.html 的入口 chunk 出发做**传递闭包**，就能精确算出本次构建真正需要哪些文件；
+ *   从各 .html 的入口 chunk 出发做**传递闭包**，就能精确算出本次构建真正需要哪些文件；
  *   其余一律是历史残留。这比「删 N 天前的」安全得多 —— 不会误删仍被引用的老 chunk
  *   （例如内容未变、hash 未变、因此日期很旧的那个分包）。
  *
@@ -30,6 +30,13 @@
  *   node scripts/prune-fe-dist.mjs              # 干跑，看会删什么
  *   node scripts/prune-fe-dist.mjs --apply      # 真正删除
  *   FE_DIST_OUT=... node scripts/prune-fe-dist.mjs   # 与 vite.config.ts 同一环境变量口径
+ *
+ * ⚠️ 2026-11-30 部署排障时修两处：
+ *   1. 默认目录原先写死 `D:/01_RPA/Task/_fe_dist`（旧线），在本仓执行会去清**另一棵树**
+ *      （实测会列出 8868 个文件 / 310MB）。改为按本脚本位置推导，与 vite.config.ts 的
+ *      `outDir` 同一个落点（`apps/_fe_dist`），仍然允许 FE_DIST_OUT 覆盖。
+ *   2. 入口原先只认 `index.html`，但产物目录里还有 `manual.html` 等页面同样引用 assets。
+ *      改为扫描 outDir 下**所有** .html 的入口引用，再一起做可达性闭包。
  */
 
 import fs from 'node:fs'
@@ -37,7 +44,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const OUT_DIR = process.env.FE_DIST_OUT || 'D:/01_RPA/Task/_fe_dist'
+/* 与 vite.config.ts 的 outDir 默认值同源：apps/my_app/frontend → apps/_fe_dist */
+const OUT_DIR = process.env.FE_DIST_OUT || path.resolve(__dirname, '../../../_fe_dist')
 const APPLY = process.argv.includes('--apply')
 
 const INDEX = path.join(OUT_DIR, 'index.html')
@@ -54,12 +62,24 @@ function die(msg) {
 if (!fs.existsSync(INDEX)) die(`找不到入口 ${INDEX}（先构建一次）`)
 if (!fs.existsSync(ASSETS)) die(`找不到 ${ASSETS}`)
 
-const html = fs.readFileSync(INDEX, 'utf8')
+/* 从**所有** .html 取出 assets 引用（<script src> 与 <link href>）。
+   为什么不是只认 index.html：产物目录里还有 manual.html 等独立页面，它们同样
+   引用 assets/ 下的 chunk；只按 index.html 算可达集会把它们的依赖当成「陈旧」删掉
+   （2026-11-30 实测本仓 manual.html 还引用了 4 个 assets/*.js）。 */
+const htmlFiles = fs.readdirSync(OUT_DIR)
+  .filter((f) => f.toLowerCase().endsWith('.html'))
+  .sort()
+if (!htmlFiles.length) die(`${OUT_DIR} 下没有任何 .html，拒绝清理`)
 
-/* 从 index.html 取出所有 /myapp/assets/xxx 形式（<script src> 与 <link href>） */
 const entries = new Set()
-for (const m of html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+)"/g)) entries.add(m[1])
-if (!entries.size) die('index.html 里没解析出任何 assets 引用 —— 拒绝清理')
+const htmlWithRefs = []
+for (const name of htmlFiles) {
+  const html = fs.readFileSync(path.join(OUT_DIR, name), 'utf8')
+  const before = entries.size
+  for (const m of html.matchAll(/(?:src|href)="[^"]*\/assets\/([^"/]+)"/g)) entries.add(m[1])
+  if (entries.size > before) htmlWithRefs.push(name)
+}
+if (!entries.size) die(`${htmlFiles.join(', ')} 里没解析出任何 assets 引用 —— 拒绝清理`)
 
 /* 传递闭包：chunk 之间以相对路径互相 import（如 "./Foo-abc12345.js"）。
    用「文件名」而非完整路径建索引 —— 同一 assets 目录下文件名唯一。 */
@@ -93,6 +113,7 @@ const mb = (bytes / 1024 / 1024).toFixed(1)
 
 console.log('─'.repeat(60))
 console.log(`  产物目录     : ${OUT_DIR}`)
+console.log(`  入口页面     : ${htmlWithRefs.join(', ') || '(none)'}`)
 console.log(`  入口 chunk   : ${[...entries].filter((e) => e.startsWith('index-')).join(', ') || [...entries][0]}`)
 console.log(`  可达文件     : ${reachable.size}`)
 console.log(`  目录内文件   : ${all.length}`)

@@ -31,9 +31,16 @@
 # 仍然启停成功，只有夹带的 "xxx is not recognized as an internal or external
 # command" 暴露它；一旦某行恰好是控制语句（goto/if/set），行为就会真的跑偏。
 #
-# -text 关闭任何行尾转换，eol=crlf 保证检出形态，不再依赖机器级设置。
-*.bat   -text eol=crlf
-*.cmd   -text eol=crlf
+# ⚠️ 2026-11-30 修正：这里原先写的是 `-text eol=crlf`，**两者相互抵消** ——
+#   `-text` 把文件标成 binary，git 因此不做任何行尾转换，`eol=crlf` 随之失效；
+#   入库时是 LF 的文件检出后仍然是 LF。实测 `apps/my_app/stop.bat` 一直是 LF，
+#   `git ls-files --eol` 显示 `i/lf w/lf attr/-text`，直接跑就报
+#   "'also' is not recognized as an internal or external command" 之类，
+#   **生产上 stop 实际什么也没停**（2026-11-30 部署时才发现）。
+#   正确写法是 `text eol=crlf`：入库统一成 LF、检出固定为 CRLF，不再依赖机器级
+#   core.autocrlf（本机是 false）。
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
 
 # PowerShell 脚本同样固定为 CRLF（与主仓库一致，便于两侧 diff）。
 # 注意：rotate_nginx_logs.ps1 在主仓库是 **LF**，但那是主仓库的既有状态；
