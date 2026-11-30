@@ -133,6 +133,13 @@ class Executor:
             timeout=120,
         )
 
+    def head_sha(self, worktree: Path) -> Optional[str]:
+        """当前 HEAD 的提交 SHA；仓库为空或取不到时返回 None（#333 交付校验用）。"""
+        head = self._git(worktree, "rev-parse", "HEAD")
+        if head.returncode != 0:
+            return None
+        return head.stdout.strip() or None
+
     def changed_files(self, worktree: Path) -> list[str]:
         proc = self._git(worktree, "status", "--porcelain")
         files: list[str] = []

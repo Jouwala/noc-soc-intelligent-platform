@@ -9,6 +9,8 @@
 → 一任务一 Worktree（钩子校验，POSIX 可执行位）
 → 文件范围锁（`scheduler.acquire_scope`）
 → 执行（executor：独立进程组，超时/取消杀整棵树；独立取消轮询线程）
+→ 交付校验（#333：退出码 0 不够，须确认分支上真有新提交，且任务要求开 PR 时
+  GitHub 上真有对应的 open/merged PR，否则阻塞不完成）
 → 结果回传（`scheduler.complete` 幂等键 attempt_id；完成评论/标签由 ref 权威层直接写 GitHub）
 → 统一清理（try/finally：范围锁、租约、_active、worktree、子进程确认退出）。
 
@@ -423,11 +425,14 @@ class AgentWorker:
             # 4) 执行命令（结构化 JSON argv 优先，平台感知 shlex 兜底）；
             #    Issue 没写「执行命令」时，若配置了 agent 模板（常驻 Worker），
             #    自动生成任务书并交给 coding agent 执行（2026-11-24）。
-            command = (
-                self.runner
-                or self._command_from_issue(issue.body)
-                or self._auto_agent_command(active, issue)
-            )
+            #    requires_pr 只在走 agent 模板时为真：任务书要求 Agent 完成后
+            #    推送并开 PR，#333 的交付校验只对这类任务查 PR；显式执行命令
+            #    的任务按命令自身的约定，不强求 PR。
+            command = self.runner or self._command_from_issue(issue.body) or None
+            requires_pr = False
+            if not command:
+                command = self._auto_agent_command(active, issue)
+                requires_pr = bool(command)
             if command is None:
                 self.lifecycle.mark_blocked(
                     active,
@@ -454,7 +459,10 @@ class AgentWorker:
                     outcome = "aborted-reassigned" if active.aborted else "error"
                 return outcome
 
-            # 6) 执行（取消轮询线程 + 执行期续租；杀进程组的细节在 executor）
+            # 6) 执行（取消轮询线程 + 执行期续租；杀进程组的细节在 executor）。
+            #    执行前记下 HEAD：#333 交付校验要拿它和执行后 HEAD 对比，
+            #    确认分支上真有新提交（只看退出码会漏掉「静默没提交」的完成）。
+            active.base_commit_sha = self.executor.head_sha(active.worktree)
             result = self._execute(active, command, S)
             active.result_summary = result.summary
             self._persist_result(active, result)
@@ -473,16 +481,35 @@ class AgentWorker:
                 outcome = "failed" if ok else "aborted-reassigned"
                 return outcome
 
-            # 8) 提交（只提交范围内文件）+ 幂等完成 + 镜像回写
+            # 8) 提交（只提交范围内文件）+ 交付校验（#333）+ 幂等完成 + 镜像回写。
+            #    校验顺序：先本地 git（无新提交直接阻塞，不发网络请求），
+            #    再查 GitHub PR。PR 查询抛 TransportError 时走外层内部异常
+            #    路径（mark_retryable）：查不到≠没有，不能拿网络失败当「无 PR」
+            #    放行完成，也不能把它当成阻塞写死。
             if active.scope:
                 active.commit_sha = self.executor.commit_in_scope(
                     active.worktree,
                     active.scope,
                     f"{cfg.agent_id}: task-{issue.number} 执行结果（attempt {active.attempt_id}）",
                 )
+            head_after = self.executor.head_sha(active.worktree)
+            pr = None
+            if requires_pr:
+                pr = self.adapter.find_open_or_merged_pr(
+                    self.allocator.branch_for(active.slug)
+                )
+            verdict = self.lifecycle.verify_delivery(
+                active, head_after=head_after, pr=pr, requires_pr=requires_pr
+            )
+            if not verdict.passed:
+                ok = self.lifecycle.mark_blocked(active, verdict.code, verdict.message, S)
+                outcome = f"blocked-{verdict.code}" if ok else "aborted-reassigned"
+                return outcome
             summary = result.summary
             if active.commit_sha:
                 summary += f"；提交 {active.commit_sha[:12]}"
+            if pr is not None:
+                summary += f"；PR #{pr.get('number')}"
             ok = self.lifecycle.complete(active, summary, S)
             outcome = "completed" if ok else "aborted-reassigned"
             return outcome

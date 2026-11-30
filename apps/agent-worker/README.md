@@ -13,8 +13,8 @@ Worker 不再自己发 `TASK_COMPLETED`（避免双写与重复评论）。
 
 | 文件 | 职责 |
 | --- | --- |
-| `worker.py` | 主循环编排：注册 → 心跳 → 只读发现 → 调度器认领 → 范围锁 → 执行 → 幂等完成；try/finally 覆盖全部退出路径 |
-| `task_lifecycle.py` | 任务生命周期写操作：调度器状态迁移（running/blocked/retryable/终态）、执行期续租、取消确认、`GitHubMirror.drain` 与统一清理 |
+| `worker.py` | 主循环编排：注册 → 心跳 → 只读发现 → 调度器认领 → 范围锁 → 执行 → 交付校验（#333：退出码 0 还要确认分支有新提交，要求开 PR 时有对应 open/merged PR，否则阻塞不完成）→ 幂等完成；try/finally 覆盖全部退出路径 |
+| `task_lifecycle.py` | 任务生命周期写操作：调度器状态迁移（running/blocked/retryable/终态）、执行期续租、取消确认、`GitHubMirror.drain` 与统一清理；`verify_delivery`（#333）是完成前的交付校验纯判定 |
 | `executor.py` | 在 Worktree 内执行 argv/callable；独立进程组/Session，超时/取消时 SIGTERM→宽限→SIGKILL 整棵进程树（Windows `taskkill /T`）、`wait()` 回收并确认树退出；范围守卫与只提交范围内文件 |
 | `watchdog.py` | 看门狗：拉起 Worker、读心跳文件；卡死/退出即重启（有上限）；重启前确认旧实例退出，处理 SIGTERM/SIGINT，容忍心跳解析失败与上一次运行残留的旧心跳 |
 | `heartbeat.py` | Worker 存活心跳：临时文件 + `flush/fsync` + `os.replace` 原子写（含 Windows 并发读重试），后台线程默认 30s 刷新，内容含 agent/instance/pid/at/task/state |
