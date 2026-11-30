@@ -243,3 +243,25 @@ jobs:
         run: node --test ops/deploy/lib/zip-package.test.mjs ops/deploy/lib/zip-dir.test.mjs
       - name: build-zip 干跑（加载 build-zip + 全模块）
         run: node ops/deploy/build-zip.mjs --mode source --platform win-x64 --dry-run
+
+  # Issue #329（2026-11-30），不改既有作业。
+  # 目的：worktree 本地 post-checkout 钩子会把 nginx_monitor.ps1 的端口按
+  # 本机 .env 改写（生产树 80，worktree/便携副本 8080）；Agent 一句
+  # git add . 就会把 8080 带进 PR，合入后 nginx 看门狗探测端口不符，
+  # 5 分钟两轮失败即触发 nginx 重启。本作业只读拦截，不改文件。
+  # 按仓库守卫约定：取不到 NginxPort 声明时显式失败，不静默跳过。
+  no-local-port-drift:
+    name: 拦截本机端口改写误入 PR
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: 检查 nginx_monitor.ps1 的端口未被改成非 80
+        run: |
+          $content = Get-Content apps/my_app/monitor_fixes/nginx_monitor.ps1 -Raw
+          if ($content -notmatch '\[int\]\$NginxPort\s*=\s*(\d+)') { throw "在 nginx_monitor.ps1 里没找到 NginxPort 声明，检查本身已失效，先修检查" }
+          if ($Matches[1] -ne '80') { throw "nginx_monitor.ps1 的 NginxPort 是 $($Matches[1])，应为 80（本机 post-checkout 钩子噪音误入 PR，见 #329）" }
