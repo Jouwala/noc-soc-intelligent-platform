@@ -38,6 +38,10 @@ import { MapOverlayToggle } from './gismap/MapOverlayToggle'
 import { PersonnelLayer } from './gismap/PersonnelLayer'
 /* 2026-11-30：?page=gis 的「站点类别」放回地图右侧（整块复用 ?page=person 那张面板） */
 import { SiteClassLegendPanel } from './gismap/SiteClassLegendPanel'
+/* 2026-11-30（PR #338 合入后 rebase 补回）：按实测画布高度自适应的档位档案。
+   本 PR 的 GISMap 版本基于 #336 之后的代码，须与 main 上的 #338 取一份，
+   否则「1080p 图例遮挡」的修复会被这次合并悄悄回退。 */
+import { GIS_ADAPTIVE_ENABLED, useGISAdaptiveLayout } from './gismap/useGISAdaptiveLayout'
 import { SiteClassSitesLayer } from './gismap/SiteClassSitesLayer'
 import { useSiteClasses } from './personmap/useSiteClasses'
 import { exportAoaReport } from '../utils/excelReport'
@@ -412,6 +416,23 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
       prev && prev.width === m.width && prev.height === m.height && prev.zoom === m.zoom ? prev : m
     ))
   }, [])
+  /* 按实测画布高度自适应的档位档案（2026-11-30，见 gismap/useGISAdaptiveLayout.ts）。
+     唯一真相源是 mapMetrics 的实测 clientHeight：门户内嵌与直开同一分辨率下
+     画布高度不同，档位必须跟实测值走。未测到时回 A 档（= 改动前行为）。
+     ⚠️ 只在 ?page=gis 生效（mode === 'all'，PR #338 审核第 5 条）：实时页没有
+     取景档位控件，自动降 zoom / 折叠图例后用户无处恢复，故整套自适应（含图例
+     高度跟踪）都不启用，行为保持改动前。 */
+  const adaptiveOn = GIS_ADAPTIVE_ENABLED && mode === 'all'
+  const layout = useGISAdaptiveLayout(mapMetrics?.height ?? null, adaptiveOn)
+  /* 手动 zoom 优先：用户点过取景档位下拉后，自动 zoom 不再改写他的选择
+     （档位档案的 rankRows / 图例折叠仍跟档位走，那两样与取景意图不冲突）。
+     滚轮缩放不算「手动选档」—— 它只改地图真实 zoom，不动 zoomLevel 这个档位值，
+     故这里只在下拉 onChange 里置位。 */
+  const zoomTouchedRef = useRef(false)
+  useEffect(() => {
+    if (!adaptiveOn) return
+    if (!zoomTouchedRef.current) setZoomLevel(layout.zoom)
+  }, [layout.zoom, adaptiveOn])
   const [counties, setCounties] = useState<CountyBoundary[]>([])
   /* 站点等级（ERA / COOL / NORMAL）统计：随 /gis/sites 一起下发，不额外发请求。
      口径 = **全量站点表**（827），刻意与旁边的「站点总数」对齐，而不是跟随地图上的
@@ -2243,7 +2264,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
               <Segmented
                 className="wh-seg"
                 value={zoomLevel}
-                onChange={(v) => setZoomLevel(v as number)}
+                onChange={(v) => { zoomTouchedRef.current = true; setZoomLevel(v as number) }}
                 options={ZOOM_LEVELS.map(z => ({
                   label: `${z}${t('gis.zoomLevelSuffix')}`,
                   value: z,
@@ -3069,6 +3090,11 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
           <MapLegendOverlay
             title={t('gis.legendTitle')}
             groups={legendGroups}
+            collapsed={layout.legendCollapsed}
+            compact={layout.legendCompact}
+            panelWidthPx={layout.legendWidthPx}
+            tier={layout.tier}
+            adaptiveEnabled={adaptiveOn}
             utilTitle={showUtilLegend ? t('gis.utilLegendTitle') : undefined}
             utilRows={showUtilLegend ? utilLegendRows : undefined}
             utilNote={showUtilLegend && showTopology && showUtil && utilMeta
@@ -3089,7 +3115,8 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
             rows={regionRanking}
             hint={stripBold(t('gis.rankHint'))}
             emptyText={t('gis.rankEmpty')}
-            maxRows={8}
+            maxRows={layout.rankRows}
+            panelWidthPx={layout.rankWidthPx}
             footnote={t('gis.rankFootnote', {
               n: regionRanking.filter(r => r.count > 0).length,
               total: regionRanking.length,
