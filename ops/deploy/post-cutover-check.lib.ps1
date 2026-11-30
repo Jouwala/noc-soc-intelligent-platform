@@ -44,11 +44,30 @@ function Test-Tcp([string]$HostName, [int]$Port, [int]$TimeoutMs = 5000) {
 }
 
 function Get-Listeners([int[]]$Ports) {
+    # 端口 → 持有者 pid。**同一端口可能有多个监听者**（实测 443：本树 nginx 在
+    # 0.0.0.0/[::]，Tailscale 在 100.x 上），取"第一个"会随机撞上系统进程；
+    # 而系统进程的 ExecutablePath 读不到，调用方拿它去判「是不是本树 nginx」就会
+    # 得到 `实际 ?` 的**假 FAIL**（2026-11-30 实测，检查点因此每天报一条失败）。
+    # 所以每个端口都优先选**读得到 ExecutablePath** 的那个；都读不到才退回第一个。
     $map = @{}
     try {
-        Get-NetTCPConnection -State Listen -ErrorAction Stop |
-            Where-Object { $Ports -contains $_.LocalPort } |
-            ForEach-Object { if (-not $map.ContainsKey([int]$_.LocalPort)) { $map[[int]$_.LocalPort] = [int]$_.OwningProcess } }
+        $conns = @(Get-NetTCPConnection -State Listen -ErrorAction Stop |
+            Where-Object { $Ports -contains $_.LocalPort })
+        $candidates = @{}
+        foreach ($c in $conns) {
+            $p = [int]$c.LocalPort
+            if (-not $candidates.ContainsKey($p)) { $candidates[$p] = New-Object System.Collections.ArrayList }
+            [void]$candidates[$p].Add([int]$c.OwningProcess)
+        }
+        foreach ($p in @($candidates.Keys)) {
+            $chosen = 0
+            foreach ($procId in $candidates[$p]) {
+                $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue
+                if ($proc -and $proc.ExecutablePath) { $chosen = $procId; break }
+                if ($chosen -eq 0) { $chosen = $procId }
+            }
+            $map[[int]$p] = [int]$chosen
+        }
     } catch {
         netstat -ano | Select-String 'LISTENING' | ForEach-Object {
             if ($_.Line -match ':(\d+)\s+\S+\s+LISTENING\s+(\d+)') {
