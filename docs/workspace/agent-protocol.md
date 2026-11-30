@@ -129,11 +129,11 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
   update-branch」的做法会让每个在途 PR 换 head，CI、冒烟、审核记录全部
   作废重跑（实测 PR #242 三小时重跑三遍），已停用。
 
-## 六之二、作者身份（2026-11-30，#336 / #340 教训）
+### 作者身份（第六节补充，2026-11-30，#336 / #340 教训）
 
 > 背景：2026-11-30 晚，PR #336 与 #340 同时开着待 rebase，但从仓库里查不出是谁做的——两支分支名都是 `agent/muse-*`、提交作者都是仓库所有者账号、#340 的 PR 正文只写「执行者标识：Muse」（通用名）、#336 连标识都没有。多个 Muse 实例共用同一个名字与 slug 时，事后无法归属，rebase 与丢弃的决定就找不到责任人。身份独立化（V6，用户 2026-11-13 决定）的方向见 `agent-registry.md`；本节是它在分支、提交、PR 三处的落地写法。
 
-1. **分支名带各 Agent 自己的 slug，不共用。** 格式 `agent/<agent-slug>-<task-slug>`（AGENTS.md 第五节 1a）。Muse 1 用 `muse-1`，MSNOC1 本机 Claude 用 `msnoc1-claude`，其余实例用注册表里的 slug（`muse-2` / `muse-3` / `muse-4` / `muse-5` / `msnoc1`）；**`muse` 不再作为任何实例的 slug**——它是产品名，不是身份。
+1. **分支名带各 Agent 自己的 slug，不共用。** 格式 `agent/<agent-slug>-<task-slug>`（AGENTS.md 第五节 1a）。Muse 1 用 `muse-1`，MSNOC1 本机 Claude 用 `msnoc1-claude`，其余实例用注册表里的 slug（`muse-2` / `muse-3` / `muse-4` / `muse-5`）；**`muse` 不再作为任何实例的 slug**——它是产品名，不是身份。
 2. **各 Agent 在自己工作区设不同的 git 用户名。** 提交作者（`git config user.name`）写自己的 Agent 名（如 `Muse 1`、`msnoc1-claude`），邮箱可仍用本机配置；同一 GitHub 账号下推分支时，`git log` 仍能按作者名区分是谁的提交。
 3. **PR 正文「执行者标识」与提交 trailer 写具体 Agent 名，不写笼统的 `Muse`。** 如「执行者标识：Muse 1」「执行者标识：msnoc1-claude」、提交末尾 `Agent: Muse 1`；Issue 认领时挂对应的 `agent:` 标签（如 `agent:msnoc1-claude`）。没带具体标识的工作不要算到任何 Agent 头上（AGENTS.md 第五节 6 同款口径）。
 
