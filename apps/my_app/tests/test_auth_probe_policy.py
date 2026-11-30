@@ -253,6 +253,33 @@ def test_eflow_now_registered_with_measured_endpoint():
     assert p._portal_probe(p.PORTALS["eflow"]) is not None
 
 
+def test_ngi_portal_registered_with_get_probe():
+    """NGI 规划平台（2026-11-30 接入「门户一键登录」）必须登记探活，且用 GET。
+
+    实测（2026-11-30）：
+      · 活会话 GET gettasklogbytaskid -> 200；垃圾 / 无 cookie -> 401；
+      · 同一 URL 发 POST（`_probe_json_endpoint` 的历史默认）即使会话有效也回
+        `403 {"message":"没有配置URL对应的操作码","code":3329003}` —— 会被判成
+        死会话，每次一键登录都白重登一次。所以「路径 + 方法」一起钉住。
+
+    门户首页 `/uportal/framework/default.html` 对未登录也返回 200，不能当探针。
+    """
+    from backend.services.portal import portal_login_service as p
+
+    spec = p.PORTALS["ngi"]
+    assert spec["cred_key"] == "ngi", "NGI 与 ngi_param_coverage_sync 共用凭据组"
+    path = p.PORTAL_PROBE_PATHS.get("ngi")
+    assert path == "/api/ngi-common-service-ms/v1/taskmanager/gettasklogbytaskid"
+    assert "uportal" not in path, "不得用门户首页当探针（对未登录也返回 200）"
+    assert p.PORTAL_PROBE_METHODS.get("ngi") == "GET"
+    assert p._portal_probe(spec) is not None
+
+    row = next(x for x in p.list_portals() if x["key"] == "ngi")
+    # 8081-8088 已分配完、VPN 只放行这一段 → 客户端模式直连上游，没有反代前缀
+    assert row["direct"] is True
+    assert row["proxy_prefix"] is None
+
+
 def test_non_getauth_portals_still_return_no_probe():
     """**不走 auth_manager.get_auth 的门户**必须保持不探活。
 

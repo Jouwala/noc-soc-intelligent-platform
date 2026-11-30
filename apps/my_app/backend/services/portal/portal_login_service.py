@@ -206,6 +206,31 @@ PORTALS = {
         # 前端把根地址/接口写死为 https://10.121.8.2/ → 客户端模式直连上游
         "direct": True,
     },
+    # NGI 规划平台（10.100.29.17:28001）——「NGI 工参与覆盖数据同步」任务
+    # （ngi_param_coverage_sync，每周日 02:00）用的同一套账号（credential_store key=ngi），
+    # 不新增凭据组、不写第二份口令。
+    # 登录页与 zte_ume 同属 ZTE uportal（/api/oauth2/v1/authorize → 登录表单点提交），
+    # 实测有 #inputUserName / #inputCiphercode，**无图形验证码**，可全自动填表。
+    #
+    # 为什么 direct=True 而不像其他 UME 那样给一个 808x 反代端口：
+    #   · nginx 的 8081-8086 / 8088 已全部分配（8087 被 ShadowBot 占用），
+    #     VPN/防火墙也只放行这一段；再开 8089 远程访问者根本连不上，配了等于没配。
+    #   · 故客户端模式走「直连上游」：装了受管扩展时由 /api/portals/client-login
+    #     把服务端拿到的会话 Cookie 种进访问者本机 Chrome（build_client_login_plan
+    #     的通用 OAuth2 分支）；未装扩展时只打开登录页交人工输入，卡片明确标
+    #     「已打开页面，请手动登录」。
+    "ngi": {
+        "name": "NGI 规划平台 (10.100.29.17:28001)",
+        "name_en": "NGI Planning Platform (10.100.29.17:28001)",
+        "cred_key": "ngi",
+        "kind": "oauth2",
+        "host_env": "NGI_HOST", "port_env": "NGI_PORT",
+        "default_host": "10.100.29.17", "default_port": 28001,
+        "redirect": "/uportal/framework/default.html",
+        "success_regex": r"https://[^/]+/uportal/framework/default\.html",
+        # 上游登录页没有反代端口可用（见上），客户端模式直连上游。
+        "direct": True,
+    },
 }
 
 
@@ -1077,11 +1102,15 @@ _oauth2_direct_auth = _eflow_direct_auth
 
 
 def _probe_json_endpoint(base: str, path: str, cookie: str,
-                         forgery_token: str, timeout: int = 10) -> bool:
-    """通用探活：向业务端点发一发空 body 的 POST，401/403 判死。
+                         forgery_token: str, timeout: int = 10,
+                         method: str = "POST") -> bool:
+    """通用探活：向业务端点发一发空 body 的 POST（或 GET），401/403 判死。
 
     上游先校验会话再解析参数，所以空 body 会得到 400/500 之类的参数错误
     —— 那恰恰证明会话是活的。只有 401/403 才说明会话不可用。
+
+    `method` 默认 POST（既有门户都是 POST 业务接口）；NGI 的探针是 GET，
+    详见 `PORTAL_PROBE_METHODS` 的实测说明。
     """
     import requests
     try:
@@ -1102,8 +1131,15 @@ def _probe_json_endpoint(base: str, path: str, cookie: str,
         # 裸 forgerydefense（不带端口后缀）—— 带后缀同样 403
         headers["forgerydefense"] = forgery_token
     try:
-        r = requests.post(f"{base}{path}", headers=headers, json={},
-                          verify=verify, timeout=timeout)
+        if method.upper() == "GET":
+            # GET 探针只看状态行，不把业务响应体读下来（NGI 的 gettasklogbytaskid
+            # 会返回整份任务日志 JSON）。
+            r = requests.get(f"{base}{path}", headers=headers,
+                             verify=verify, timeout=timeout, stream=True)
+            r.close()
+        else:
+            r = requests.post(f"{base}{path}", headers=headers, json={},
+                              verify=verify, timeout=timeout)
         alive = r.status_code not in (401, 403)
         if not alive:
             logger.info("[PORTAL] 会话已失效（探测 %s -> %s）", path, r.status_code)
@@ -1165,7 +1201,17 @@ PORTAL_PROBE_PATHS: dict[str, str] = {
     #      因为漏了生产头的 `forgerydefense`。**探针必须复用生产请求路径**，
     #      否则会把真实会话误判成死的。这一点与 battery_ume 的探针同理。
     "eflow": "/api/fm-active/v1/activealarms/table",
+    # NGI 规划平台（10.100.29.17:28001）：与 `ngi_data/ngi_client.py` 的 `_probe`
+    # 同一个业务端点（gettasklogbytaskid），但**必须用 GET**：
+    # 实测 2026-11-30 —— 活会话 GET → 200、垃圾/无 cookie GET → 401；
+    # 同一 URL 发 POST（本函数历史默认）即使会话有效也回
+    # `403 {"message":"没有配置URL对应的操作码","code":3329003}`，
+    # 会被当成死会话、每次一键登录都白重登一次。方法登记见 PORTAL_PROBE_METHODS。
+    "ngi": "/api/ngi-common-service-ms/v1/taskmanager/gettasklogbytaskid",
 }
+
+# 门户 key → 探活 HTTP 方法（缺省 POST）。目前只有 NGI 需要 GET，原因见上表注释。
+PORTAL_PROBE_METHODS: dict[str, str] = {"ngi": "GET"}
 
 
 def _portal_key(spec: dict) -> str:
@@ -1197,9 +1243,10 @@ def _portal_probe(spec: dict):
         return None
     host, port = resolve_endpoint(spec)
     base = f"https://{host}:{port}"
+    method = PORTAL_PROBE_METHODS.get(_portal_key(spec), "POST")
 
     def _probe(cookie, forgery_token):
-        return _probe_json_endpoint(base, path, cookie, forgery_token)
+        return _probe_json_endpoint(base, path, cookie, forgery_token, method=method)
 
     return _probe
 
