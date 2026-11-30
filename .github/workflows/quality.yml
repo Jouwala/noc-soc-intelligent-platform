@@ -265,3 +265,27 @@ jobs:
           $content = Get-Content apps/my_app/monitor_fixes/nginx_monitor.ps1 -Raw
           if ($content -notmatch '\[int\]\$NginxPort\s*=\s*(\d+)') { throw "在 nginx_monitor.ps1 里没找到 NginxPort 声明，检查本身已失效，先修检查" }
           if ($Matches[1] -ne '80') { throw "nginx_monitor.ps1 的 NginxPort 是 $($Matches[1])，应为 80（本机 post-checkout 钩子噪音误入 PR，见 #329）" }
+
+  # PR #338 审核建议 14（2026-11-30），不改既有作业。
+  # 目的：my_app 前端 vitest（23 个文件、224 个用例）此前完全没进 CI，
+  # 坏掉也没人拦——#338 第一版档位阈值写错时单测已存在，却没有任何门禁跑它。
+  # 本作业照抄 portal 作业的写法（windows-latest + node 24 + npm ci）。
+  my-app-frontend-test:
+    name: my_app 前端测试（npm test）
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/my_app/frontend
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/my_app/frontend/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: test（vitest run）
+        run: npm test
