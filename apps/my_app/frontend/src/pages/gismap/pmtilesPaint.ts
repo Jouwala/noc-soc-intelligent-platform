@@ -75,20 +75,23 @@ const isBigPlace = (_z: number, f: unknown) => BIG_PLACES.includes(readProp(f, '
  *   关闭时**整段交通规则不生成** —— 与 showLabels 的「传空数组」同理但更直接：
  *   规则压根不构造，protomaps 便不会为该图层分配绘制资源。
  *   （2026-10-03 用户要求「隐藏底图路线」做成开关。）
+ * @param showPlaces 是否绘制 z0~z7 的城市点（place 图层的圆形符号）。
+ *   默认 true（GIS 等页需要它撑住低缩放画面）。位置页传 false：那里的
+ *   「站点」本身就是圆点，底图再撒一层灰点会被读成「这里有站点」。
  */
-export function buildPaintRules(t: BasemapTheme, showRoads = true): PaintRule[] {
+export function buildPaintRules(t: BasemapTheme, showRoads = true, showPlaces = true): PaintRule[] {
   return [
     /* ---- 低缩放的城市点：z0~z7 ----
      * 这段区间 transportation 还不存在（minzoom=4）或很稀疏，画面主要靠城市点撑着。
      * z8 起交给标注文字（buildLabelRules），故这里 maxzoom=7 收住，避免和大字重叠。 */
-    {
+    ...(showPlaces ? [{
       dataLayer: 'place',
       symbolizer: new CircleSymbolizer({
         radius: 3.5, fill: t.poi, stroke: t.textHalo, width: 1,
       }),
       maxzoom: 7,
       filter: isBigPlace,
-    },
+    }] : []),
 
     /* ---- 水体面：z6 起（config-basic.json 的 water 层 minzoom=6）----
      * 底色（海陆未覆盖处）由 leafletLayer 的 backgroundColor 铺，见 PmtilesLayer.tsx。 */

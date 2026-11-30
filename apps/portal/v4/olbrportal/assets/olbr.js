@@ -2595,7 +2595,7 @@
      关键业务行（#keybiz，2026-11-23 加）
      ----------------------------------------------------------------------------
      用户要求：在 Network Status 之上新增一行「关键业务」，六张卡：
-       ① VIP 站点的告警（点卡进 GIS 地图）
+       ① VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis，只显示 VIP 站点）
        ② VIP 链路的容量利用率（占位）
        ③ VIP FTTH 的状态（占位）
        ④ VLR Subscribers（CS CN KPI 15 分钟看板）
@@ -2825,8 +2825,9 @@
         : kbChip(t('keybiz.vipClear'), 'is-ok'),
       foot: kbFootCell(t('keybiz.vipSiteFoot'), kbNumText(v.sites, 0), t('keybiz.siteUnit'), 'kb-sites') +
             kbFootCell(t('keybiz.vipScope'), t('keybiz.vipScopeVal'), t('keybiz.vipScopeNote'), 'kb-scope') +
-            kbFootCell(t('keybiz.drill'), 'GIS', t('keybiz.map'), 'kb-drill'),
-      tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.drillGis') })
+            /* 2026-11-30：VIP 卡的下钻目标改成 VIP 专页，页脚文案跟着写清是 VIP 地图 */
+            kbFootCell(t('keybiz.drill'), 'VIP', t('keybiz.map'), 'kb-drill'),
+      tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.vipMap') })
     });
   }
   function kbPlaceholderCard(spec) {

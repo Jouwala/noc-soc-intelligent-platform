@@ -359,8 +359,9 @@ window.OLBR_DATA = (function () {
       'keybiz.vipScopeNote': '快照',
       'keybiz.drill': '下钻',
       'keybiz.drillGis': 'GIS 地图',
+      'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
-      'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 GIS 地图。',
+      'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
       'keybiz.cnTip': '来源：{b} 最新点（{t}）；波动 = 今日最新值 vs 昨日同一时刻，|波动| 超过 {s}% 标红。',
       'keybiz.boardCs': 'CS CN KPI 15 分钟看板',
       'keybiz.boardPs': 'PS CN KPI 15 分钟看板',
@@ -1162,8 +1163,9 @@ window.OLBR_DATA = (function () {
       'keybiz.vipScopeNote': 'snapshot',
       'keybiz.drill': 'Drilldown',
       'keybiz.drillGis': 'GIS map',
+      'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
-      'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the GIS map.',
+      'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the VIP site map (VIP sites only).',
       'keybiz.cnTip': 'Source: {b}, latest point ({t}); change = today\'s latest vs the same time yesterday, |change| above {s}% is shown in red.',
       'keybiz.boardCs': 'CS CN KPI 15-minute board',
       'keybiz.boardPs': 'PS CN KPI 15-minute board',
@@ -2203,7 +2205,9 @@ window.OLBR_DATA = (function () {
      ⚠️ 15 分钟数据的刷新节奏见 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET：它是
        15 分钟桶，按 5 分钟去拉只会拿到同一批数、白给上游加压。 */
   var KEYBIZ = [
-    { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'gis' },
+    /* 2026-11-30 用户要求：VIP 告警卡不再进 ?page=gis（全网地图），
+       改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。 */
+    { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'vip_gis' },
     { id: 'vipLink', kind: 'placeholder', name: 'keybiz.vipLink', unit: 'keybiz.unitPct',   page: '' },
     { id: 'vipFtth', kind: 'placeholder', name: 'keybiz.vipFtth', unit: '',                 page: '' },
     { id: 'vlr',    kind: 'cn', name: 'keybiz.vlr',   unit: 'keybiz.unitSubs', page: 'cs_cn_kpi_15mins',

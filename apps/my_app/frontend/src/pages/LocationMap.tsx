@@ -7,7 +7,8 @@
  * 口径与交互细节见 docs/manual/11-feature-guide.md 的 11b 节。
  *
  * 门户 GIS Map 的 Location 页签用 `?maponly=1`：只渲染地图画布（100vh），
- * 不渲染列表/控制条/轨迹表/标题卡；见下方 mapOnly 分支。
+ * 不渲染列表/控制条/轨迹表/标题卡，也不渲染地图上的「查询订阅者」搜索窗与图例
+ * （后者 2026-11-30 用户要求）；见下方 mapOnly 分支。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Col, Row } from 'antd'
@@ -31,24 +32,19 @@ import MwLinkDrawer from './location/MwLinkDrawer'
 import FiberLinkDrawer from './location/FiberLinkDrawer'
 import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
+import { useNearestAround } from './location/useNearestAround'
 import { siteFromAnswer } from './location/answerSite'
 import {
-  distanceToSegmentKm, fmtKm, fmtLatLon, haversineKm, parseLatLon, ringOf, type LatLon,
+  fmtKm, fmtLatLon, isValidLatLon, parseLatLon, type LatLon,
 } from './location/geo'
 
-/** 默认位置：蒙罗维亚市区。没有 URL 参数时给一个「一打开就有一圈站点」的起点。 */
-const DEFAULT_LOCATION: LatLon = { lat: 6.3, lon: -10.795 }
-
-/** 各类链路的候选条数（地图上画几条；最近的那条恒在第一位） */
-const LINK_DRAW_COUNT = 6
+/* 2026-11-30：打开页面**默认不选任何位置**（用户要求，此前默认 6.300000,
+   -10.795000）。没有 URL 参数时 `location` 为 null —— 地图取景全国、只画县界，
+   不画位置点 / 半径圈 / 最近一圈；用户通过 URL、手输、浏览器定位或问答助手
+   给出坐标后才进入原来的「以点为中心」视图。 */
 
 const cellKeyOf = (c: { cell?: unknown; cellkey?: unknown; cellname?: unknown }, i: number): string =>
   String(c.cell ?? c.cellkey ?? c.cellname ?? i)
-
-const isValidLatLon = (lat: number, lon: number): boolean =>
-  Number.isFinite(lat) && Number.isFinite(lon)
-  && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
-  && !(lat === 0 && lon === 0)
 
 export default function LocationMap() {
   const { t, locale } = useI18n()
@@ -61,14 +57,14 @@ export default function LocationMap() {
   })
 
   /* ---------------- 位置与半径 ---------------- */
-  const initial = useMemo<LatLon>(() => {
+  const initial = useMemo<LatLon | null>(() => {
     const lat = Number(readParam('lat'))
     const lon = Number(readParam('lon'))
-    return isValidLatLon(lat, lon) ? { lat, lon } : DEFAULT_LOCATION
+    return isValidLatLon(lat, lon) ? { lat, lon } : null
   }, [])
-  const [location, setLocation] = useState<LatLon>(initial)
-  const [latText, setLatText] = useState(initial.lat.toFixed(6))
-  const [lonText, setLonText] = useState(initial.lon.toFixed(6))
+  const [location, setLocation] = useState<LatLon | null>(initial)
+  const [latText, setLatText] = useState(initial ? initial.lat.toFixed(6) : '')
+  const [lonText, setLonText] = useState(initial ? initial.lon.toFixed(6) : '')
   const [locError, setLocError] = useState('')
   const [geoBusy, setGeoBusy] = useState(false)
   const [radiusKm, setRadiusKm] = useState(15)
@@ -99,42 +95,6 @@ export default function LocationMap() {
   const [subOpen, setSubOpen] = useState(false)
 
   /* ---------------- 计算：最近一圈 / 最近链路 / 轨迹小区 ---------------- */
-  /* ringOf 需要 { lat, lon }；站点对象用的是 lng，这里显式转换一次，
-     避免把「经度叫 lng 还是 lon」的差异扩散到 geo.ts 的通用算法里。 */
-  const sitePoints = useMemo(
-    () => data.sites
-      .filter((s) => isValidLatLon(Number(s.lat), Number(s.lng)))
-      .map((s) => ({ site: s, lat: Number(s.lat), lon: Number(s.lng) })),
-    [data.sites],
-  )
-  const ringRaw = useMemo(
-    () => ringOf(sitePoints, location, { radiusKm, limit: siteLimit }),
-    [sitePoints, location, radiusKm, siteLimit],
-  )
-  const ring = useMemo(
-    () => ({ ...ringRaw, items: ringRaw.items.map((x) => ({ site: x.item.site, km: x.km })) }),
-    [ringRaw],
-  )
-
-  const mwNear = useMemo(() => data.mwLinks
-    .map((l) => ({
-      link: l,
-      km: distanceToSegmentKm(location, { lat: l.lat_a, lon: l.lng_a }, { lat: l.lat_b, lon: l.lng_b }),
-    }))
-    .sort((a, b) => a.km - b.km)
-    .slice(0, LINK_DRAW_COUNT), [data.mwLinks, location])
-
-  const fiberNear = useMemo(() => data.fiberLinks
-    .map((f) => ({
-      link: f,
-      km: distanceToSegmentKm(location, { lat: f.aLat, lon: f.aLon }, { lat: f.bLat, lon: f.bLon }),
-    }))
-    .sort((a, b) => a.km - b.km)
-    .slice(0, LINK_DRAW_COUNT), [data.fiberLinks, location])
-
-  const nearestMw = mwNear[0]?.link ?? null
-  const nearestFiber = fiberNear[0]?.link ?? null
-
   /* 诊断源（1100/1300/1301）里的 start_time → 小区最后出现时间。
      CCA 的 usertrack 本身没有时间戳，这一层只作补充，匹配不到就是空。 */
   const trackTimes = useMemo(() => buildTrackTimes(sub.sources), [sub.sources])
@@ -171,10 +131,17 @@ export default function LocationMap() {
     return ''
   }, [sub.diag, sub.result])
 
-  const trackWithKm = useMemo(
-    () => track.cells.map((c) => ({ cell: c, km: haversineKm(location, { lat: c.lat, lon: c.lon }) })),
-    [track.cells, location],
-  )
+  /* 最近一圈 / 最近链路 / 轨迹距离：全在 useNearestAround 里，location 为 null
+     时统一给空结果（理由见该文件头）。 */
+  const { ring, mwNear, fiberNear, nearestMw, nearestFiber, trackWithKm } = useNearestAround({
+    location,
+    sites: data.sites,
+    mwLinks: data.mwLinks,
+    fiberLinks: data.fiberLinks,
+    trackCells: track.cells,
+    radiusKm,
+    siteLimit,
+  })
 
   /* ---------------- 动作 ---------------- */
   const applyLocation = useCallback((p: LatLon) => {
@@ -328,7 +295,8 @@ export default function LocationMap() {
   const layerErrors = [data.sitesError, data.mwError, data.fiberError].filter(Boolean)
 
   /* 门户 GIS Map 的 Location 页签（?maponly=1）：只渲染地图卡，不渲染
-     站点/链路列表、控制条、轨迹表、标题卡；地图卡内部会切成无卡片壳的 100vh 画布。 */
+     站点/链路列表、控制条、轨迹表、标题卡；地图卡内部会切成无卡片壳的 100vh 画布，
+     并隐去「查询订阅者」搜索窗与图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。 */
   const renderMapCard = (bare: boolean) => (
     <LocationMapCard
       bare={bare}
@@ -388,7 +356,7 @@ export default function LocationMap() {
         </Col>
 
         <Col xs={24} xl={9}>
-          <SitePanel items={ring.items} radiusKm={ring.radiusKm} onOpen={(s) => void openSite(s)} />
+          <SitePanel items={ring.items} radiusKm={ring.radiusKm} onOpen={(s) => void openSite(s)} noLocation={!location} />
           <div style={{ height: 12 }} />
           <LinksPanel
             mw={mwNear}
@@ -397,6 +365,7 @@ export default function LocationMap() {
             loadingFiber={data.loadingFiber}
             onOpenMw={setMwLink}
             onOpenFiber={setFiberLink}
+            noLocation={!location}
           />
         </Col>
       </Row>

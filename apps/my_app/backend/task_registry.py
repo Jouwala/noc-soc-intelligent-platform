@@ -288,6 +288,17 @@ TASK_SPECS = [
          description_en="Every minute, connect to the ZTE UME NMS at 10.121.8.2 and pull current alarms; push to the target group only when the exact code:level pair matches the whitelist (default 89029:major,89006:major); re-notify uncleared alarms on the configured interval (with a REMINDER banner) and, for an alarm that was actually pushed, send a recovery notice once it disappears upstream; register-only on the first run (avoid flooding the group with backlog); state recorded in ume_alarm_whatsapp_log and send_status set to Y only on Baileys push confirmation. Alarm pairs/groups/resend interval are maintained on the Task Config page",
          default_cron="* * * * *", category="whatsapp"),
 
+    # 5e2. FMM 站点监控（每小时，2026-11-30）。直连 10.100.27.88 的当前告警与
+    #      15 分钟 CSFB 指标，按小区名末位数字分扇区出图，发到 WhatsApp 群
+    #      FMM Site Monitor。与 5e 不是同一台网管、也不共用凭据（分组 fmm_ume）。
+    #      cron 放在每小时第 17 分，避开整点拥挤和 m 组里 */5 的告警任务。
+    dict(task_id="fmm_site_monitor", name="FMM 站点监控 WhatsApp",
+         name_en="FMM Site Monitor WhatsApp",
+         loader=("backend.services.fmm_site_monitor", "run_fmm_site_monitor"),
+         description="每小时直连 FMM UME 拉当前告警（为空则明确写没有告警）和该网元最近 24 小时的 15 分钟 CSFB 指标，按 E-UTRAN FDD Cell Name 末尾的扇区号（连续数字，S10 与 S0 分开）分扇区出图，发到 WhatsApp 群 FMM Site Monitor。凭据在分组 fmm_ume",
+         description_en="Hourly: pull current alarms from the FMM UME (an empty list is reported as no alarms) and the last 24 hours of 15-minute CSFB counters for the configured NE, chart cells of each sector together (sector id is the trailing number of the E-UTRAN FDD cell name, so S10 stays apart from S0), and send the images to the WhatsApp group FMM Site Monitor. Credentials live in group fmm_ume",
+         default_cron="17 * * * *", category="whatsapp"),
+
     # 5f. Fiber Break 告警自动派单 + WhatsApp 通报（每 5 分钟，2026-10-26 立项）。
     #     触发：直接查 eFlow 实时告警（不读本地镜像），命中告警码白名单（默认 4758
     #     Fiber Break，页面可配）、存续时长落在 [最小存续时长(默认 15 分钟), 触发窗口

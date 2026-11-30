@@ -37,6 +37,7 @@ export function PmtilesLayer({
   maxZoom = BASEMAP_MAX_ZOOM,
   showLabels = false,
   showRoads = false,
+  showPlaces = true,
 }: {
   url: string
   isDark?: boolean
@@ -50,6 +51,10 @@ export function PmtilesLayer({
    *  PacketLossDashboard 仍默认开（用户 2026-10-22 那次要求只提了 Alarm 页）。
    *  两页都显式传参，所以这个形参默认值只是兜底；不要为了"一致"去改它。 */
   showRoads?: boolean
+  /** 是否绘制 z0~z7 的城市点（place 图层）。默认 true。
+   *  位置页传 false：该页的「站点」就是圆点，底图再撒一层灰点会被误读成站点
+   *  （2026-11-30）。与 showRoads 同一机制，需进依赖数组靠重建生效。 */
+  showPlaces?: boolean
 }) {
   const map = useMap()
 
@@ -60,7 +65,7 @@ export function PmtilesLayer({
     const theme = basemapTheme(isDark)
     const layer = leafletLayer({
       url,
-      paintRules: buildPaintRules(theme, showRoads),
+      paintRules: buildPaintRules(theme, showRoads, showPlaces),
       // 关闭时传空数组（不是删规则）：protomaps 无开关参数，空数组 = 不标任何文字
       labelRules: showLabels ? buildLabelRules(theme, showRoads) : [],
       // 海陆未覆盖处的底色。**不可省**，理由见文件头。
@@ -74,8 +79,8 @@ export function PmtilesLayer({
     return () => {
       layer.remove()
     }
-    // isDark / showLabels / showRoads 都必须进依赖：都在构造时固化，需重建图层才生效
-  }, [map, url, isDark, maxZoom, showLabels, showRoads])
+    // isDark / showLabels / showRoads / showPlaces 都必须进依赖：都在构造时固化，需重建图层才生效
+  }, [map, url, isDark, maxZoom, showLabels, showRoads, showPlaces])
 
   return null
 }

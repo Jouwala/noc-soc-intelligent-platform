@@ -15,7 +15,9 @@
  * 业务状态；「全览」由页面把 fitToken 加一触发。
  * ========================================================================== */
 import { useEffect, useRef, useState } from 'react'
-import { CircleMarker, MapContainer, Marker, Polygon, Polyline, Tooltip, useMap } from '../../components/LeafletMap'
+import {
+  CircleMarker, MapContainer, Marker, Polygon, Polyline, Tooltip, isMapAlive, useMap,
+} from '../../components/LeafletMap'
 import { useI18n } from '../../i18n'
 import { useIsMobile, useTheme } from '../../theme'
 import { PmtilesLayer } from '../gismap/PmtilesLayer'
@@ -23,14 +25,18 @@ import { LayerToggleControl } from '../gismap/LayerToggleControl'
 import { BASEMAP_MAX_ZOOM, BASEMAP_PMTILES_URL } from '../gismap/basemap'
 import type { Site, TopologyLink } from '../gismap/types'
 import { UTIL_LEVEL_COLORS, colorFor, utilLevelOf } from '../gismap/types'
-import { circlePolygon, fmtKm, type LatLon } from './geo'
+import { LIBERIA_BOUNDS, LIBERIA_CENTER, circlePolygon, fmtKm, type LatLon } from './geo'
 import { fmtSeen } from './trackTime'
 import type { FiberLink } from './useLocationData'
 import { siteColor } from './siteColors'
 import { CoverageGridLayer } from './CoverageGridLayer'
 import { useCoverageGrid } from './useCoverageGrid'
+import { DensityGridLayer } from './DensityGridLayer'
+import { useDensityGrid } from './useDensityGrid'
 import { LteCellLayer } from './LteCellLayer'
 import { useLteCells, useNrCells } from './useLteCells'
+import { CountyBoundaryLayer } from './CountyBoundaryLayer'
+import { MapCanvasBackground } from './MapCanvasBackground'
 
 export type RingSite = { site: Site; km: number }
 export type TrackCell = {
@@ -51,21 +57,41 @@ const FIBER_COLOR = '#b197fc'
 function CenterController({
   center, fitToken, bounds, trackCells,
 }: {
-  center: LatLon
+  /** null = 还没有位置点（默认 / 清空后）：只做全国取景，不画半径圈与位置点 */
+  center: LatLon | null
   fitToken: number
   bounds: [number, number][]
   trackCells: TrackCell[]
 }) {
   const map = useMap()
+  const lat = center?.lat ?? null
+  const lon = center?.lon ?? null
   useEffect(() => {
-    map.setView([center.lat, center.lon], Math.max(9, Math.min(14, map.getZoom())), { animate: false })
+    if (lat == null || lon == null) return
+    map.setView([lat, lon], Math.max(9, Math.min(14, map.getZoom())), { animate: false })
     // 只在位置点变化时重置视野；zoom 变化交给用户
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center.lat, center.lon, map])
+  }, [lat, lon, map])
+
+  /* 没有位置点时把视野放到全国（打开页面默认就是这种状态，见 pages/LocationMap.tsx
+     的 DEFAULT 注释）。等一拍再 fit：MapContainer 的容器尺寸在 flex 布局里可能还没定，
+     此时 fitBounds 会按 0 宽高算出一个错误缩放（与下面 invalidateSize 同一原因）。 */
+  useEffect(() => {
+    if (center) return
+    const t = window.setTimeout(() => {
+      if (!isMapAlive(map)) return
+      map.fitBounds(LIBERIA_BOUNDS as any, { padding: [20, 20] })
+    }, 120)
+    return () => window.clearTimeout(t)
+  }, [center, map])
 
   useEffect(() => {
-    if (fitToken <= 0 || !bounds.length) return
-    map.fitBounds(bounds as any, { padding: [36, 36], maxZoom: 13 })
+    if (fitToken <= 0) return
+    if (center && bounds.length) {
+      map.fitBounds(bounds as any, { padding: [36, 36], maxZoom: 13 })
+    } else if (!center) {
+      map.fitBounds(LIBERIA_BOUNDS as any, { padding: [20, 20] })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitToken, map])
 
@@ -111,9 +137,10 @@ function personIconHtml(isDark: boolean): string {
 
 export function LocationMapView({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
-  trackCells, fitToken, onSite, onMw, onFiber, onTrack,
+  trackCells, fitToken, onSite, onMw, onFiber, onTrack, bare = false,
 }: {
-  center: LatLon
+  /** null = 还没有位置点：地图只取景全国，不画半径圈 / 位置点 / 最近一圈强调 */
+  center: LatLon | null
   radiusKm: number
   ringSites: RingSite[]
   mwLinks: TopologyLink[]
@@ -126,6 +153,8 @@ export function LocationMapView({
   onMw: (link: TopologyLink) => void
   onFiber: (link: FiberLink) => void
   onTrack: (cell: TrackCell) => void
+  /** 门户页签（`?maponly=1`）：只留画布 —— 不画图例（2026-11-30 用户要求） */
+  bare?: boolean
 }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -141,6 +170,11 @@ export function LocationMapView({
      评估与方案见 location/coverageGrid.ts 文件头。 */
   const [showCoverage, setShowCoverage] = useState(false)
   const coverage = useCoverageGrid(showCoverage)
+  /* 用户分布热力云图（2026-11-30）：把同一张表里的 total_sample_points 按 200 m 见方
+     聚合（源格点是 50 m → 4×4 合并），画成没有格点边框的云。与覆盖 RSRP 一样
+     默认关闭、打开才取数；画法与配色见 location/densityGrid.ts 文件头。 */
+  const [showDensity, setShowDensity] = useState(false)
+  const density = useDensityGrid(showDensity)
   /* LTE 小区扇区（NGI 工参 app.ngi_lte_cell_param，2026-11-25）：默认关闭、打开才取数；
      65° 扇面，频点决定颜色与半径，画法见 location/lteCells.ts 文件头。 */
   const [showCells, setShowCells] = useState(false)
@@ -151,7 +185,7 @@ export function LocationMapView({
   const nrCells = useNrCells(showNr)
 
   const bounds: [number, number][] = [
-    [center.lat, center.lon],
+    ...(center ? [[center.lat, center.lon] as [number, number]] : []),
     ...ringSites.map((r) => [r.site.lat, r.site.lng] as [number, number]),
     ...fiberLinks.flatMap((f) => [
       [f.aLat, f.aLon] as [number, number],
@@ -163,17 +197,24 @@ export function LocationMapView({
   return (
     <div style={{ position: 'relative', height: '100%', minHeight: 420 }}>
       <MapContainer
-        center={[center.lat, center.lon]}
-        zoom={11}
+        center={center ? [center.lat, center.lon] : [LIBERIA_CENTER.lat, LIBERIA_CENTER.lon]}
+        zoom={center ? 11 : 7}
         style={{ position: 'absolute', inset: 0, width: 'auto', height: 'auto' }}
       >
+        <MapCanvasBackground isDark={isDark} />
         <PmtilesLayer
           url={BASEMAP_PMTILES_URL}
           isDark={isDark}
           maxZoom={BASEMAP_MAX_ZOOM}
           showLabels={showLabels}
           showRoads={showRoads}
+          /* 本页的站点本身就是圆点；底图 z0~z7 的城市点默认不画，否则全国视图里
+             那几十个灰点会被读成「这里有站点」，而列表其实还是 0 个（2026-11-30）。 */
+          showPlaces={false}
         />
+        {/* 县（州）界底衬：2026-11-30 用户要求显示州边界；同时给没有 earth
+            图层的底图托出国土轮廓（深色主题下尤其必要，见组件文件头）。 */}
+        <CountyBoundaryLayer isDark={isDark} />
         {/* 底图注记 / 道路开关：复用 GIS 页同一个 LAYERS 浮层，文案也复用 gis.layer* 键。
             必须放在 <MapContainer> 内（组件内部 useMap() 取容器做 portal 挂载点）。 */}
         <LayerToggleControl
@@ -201,6 +242,13 @@ export function LocationMapView({
               onChange: setShowCoverage,
             },
             {
+              key: 'density',
+              label: t('loc.den.layer'),
+              hint: t('loc.den.layerHint'),
+              checked: showDensity,
+              onChange: setShowDensity,
+            },
+            {
               key: 'lteCells',
               label: t('loc.cell.layer'),
               hint: t('loc.cell.layerHint'),
@@ -217,21 +265,25 @@ export function LocationMapView({
           ]}
         />
         <CenterController center={center} fitToken={fitToken} bounds={bounds} trackCells={trackCells} />
+        {showDensity && <DensityGridLayer state={density} />}
         {showCoverage && <CoverageGridLayer state={coverage} />}
         {showCells && <LteCellLayer state={lteCells} />}
         {showNr && <LteCellLayer kind="nr" state={nrCells} />}
 
-        {/* 搜索半径 */}
-        <Polygon
-          positions={circlePolygon(center, radiusKm)}
-          pathOptions={{
-            color: isDark ? '#00d9ff' : '#0e7490',
-            weight: 1.4,
-            opacity: 0.85,
-            fill: false,
-            dashArray: '6 6',
-          }}
-        />
+        {/* 搜索半径：没有位置点时不画（默认全国视图下画一个以备用点为中心的圈
+            等于又在地图上「显示」了一个位置，正是 2026-11-30 用户要求去掉的） */}
+        {center && (
+          <Polygon
+            positions={circlePolygon(center, radiusKm)}
+            pathOptions={{
+              color: isDark ? '#00d9ff' : '#0e7490',
+              weight: 1.4,
+              opacity: 0.85,
+              fill: false,
+              dashArray: '6 6',
+            }}
+          />
+        )}
 
         {/* 光纤链路（OLIB 站点对，示意图） */}
         {fiberLinks.map((f) => {
@@ -361,25 +413,30 @@ export function LocationMapView({
           )
         })}
 
-        {/* 位置点 */}
-        <CircleMarker
-          center={[center.lat, center.lon]}
-          radius={9}
-          fillColor="#ff3b30"
-          color="#ffffff"
-          weight={2.4}
-          opacity={1}
-          fillOpacity={1}
-        >
-          <Tooltip permanent direction="top">
-            <span style={{ fontSize: 12 }}>{t('loc.map.here')}</span>
-          </Tooltip>
-        </CircleMarker>
+        {/* 位置点：默认不显示（2026-11-30 用户要求） */}
+        {center && (
+          <CircleMarker
+            center={[center.lat, center.lon]}
+            radius={9}
+            fillColor="#ff3b30"
+            color="#ffffff"
+            weight={2.4}
+            opacity={1}
+            fillOpacity={1}
+          >
+            <Tooltip permanent direction="top">
+              <span style={{ fontSize: 12 }}>{t('loc.map.here')}</span>
+            </Tooltip>
+          </CircleMarker>
+        )}
       </MapContainer>
 
       {/* 图例：窄屏隐藏 —— 390px 下它会与「按经纬度定位」搜索窗互相遮挡，
-          且地图本身只剩很窄一条；图例信息在桌面端保留。 */}
-      {!isMobile && (
+          且地图本身只剩很窄一条；图例信息在桌面端保留。
+          ⚠️ 2026-11-30（用户要求「location 页签不要显示 legend」）：门户页签
+          （bare，即 `?maponly=1`）里也不画 —— 那是一个嵌在门户右栏/地图栏里的
+          小画布，图例占掉左下角后地图更窄；完整页 /myapp/?page=location 照常显示。 */}
+      {!isMobile && !bare && (
         <div
           style={{
             position: 'absolute', left: 10, bottom: 10, zIndex: 500,

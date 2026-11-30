@@ -28,11 +28,13 @@ const { Text } = Typography
 /* ------------------------------ 最近一圈站点 ------------------------------ */
 
 export function SitePanel({
-  items, radiusKm, onOpen,
+  items, radiusKm, onOpen, noLocation = false,
 }: {
   items: RingSite[]
   radiusKm: number
   onOpen: (site: Site) => void
+  /** 默认不选位置（2026-11-30）：空态换文案，且不再显示「圈半径」 */
+  noLocation?: boolean
 }) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
@@ -78,7 +80,9 @@ export function SitePanel({
   return (
     <CardBase
       title={<span>{t('loc.list.sitesTitle', { n: items.length })}</span>}
-      extra={<Text type="secondary" style={{ fontSize: 11 }}>{t('loc.list.ringRadius', { r: fmtKm(radiusKm) })}</Text>}
+      extra={noLocation ? undefined : (
+        <Text type="secondary" style={{ fontSize: 11 }}>{t('loc.list.ringRadius', { r: fmtKm(radiusKm) })}</Text>
+      )}
       bodyStyle={{ padding: 0 }}
     >
       {items.length ? (
@@ -91,7 +95,10 @@ export function SitePanel({
           onRow={(row) => ({ onClick: () => onOpen(row.site), style: { cursor: 'pointer' } })}
         />
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<Text type="secondary">{t('loc.list.noSites')}</Text>} />
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={<Text type="secondary">{noLocation ? t('loc.list.noLocation') : t('loc.list.noSites')}</Text>}
+        />
       )}
     </CardBase>
   )
@@ -100,7 +107,7 @@ export function SitePanel({
 /* ------------------------------ 最近的链路 ------------------------------ */
 
 export function LinksPanel({
-  mw, fiber, loadingMw, loadingFiber, onOpenMw, onOpenFiber,
+  mw, fiber, loadingMw, loadingFiber, onOpenMw, onOpenFiber, noLocation = false,
 }: {
   mw: { link: TopologyLink; km: number }[]
   fiber: { link: FiberLink; km: number }[]
@@ -108,9 +115,24 @@ export function LinksPanel({
   loadingFiber: boolean
   onOpenMw: (link: TopologyLink) => void
   onOpenFiber: (link: FiberLink) => void
+  /** 默认不选位置（2026-11-30）：空态换成「先选位置」，不再显示「没有链路数据」 */
+  noLocation?: boolean
 }) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
+
+  /* 没有位置点时整张卡只留一行提示：三张表各自的空态都写一遍「先选位置」
+     会把右栏刷成三份重复文案（2026-11-30 截图自检）。 */
+  if (noLocation) {
+    return (
+      <CardBase
+        title={<span>{t('loc.list.mwTitle')}<ExplainIcon text={t('loc.explain.mw')} size="0.75rem" /></span>}
+        bodyStyle={{ padding: 12 }}
+      >
+        <Text type="secondary" style={{ fontSize: 12 }}>{t('loc.list.noLocationShort')}</Text>
+      </CardBase>
+    )
+  }
 
   const mwColumns = [
     {

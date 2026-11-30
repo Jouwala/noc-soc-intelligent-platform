@@ -2313,6 +2313,19 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    内部 .oss-grid 用 flex:1 吃掉标题栏之外剩下的高度（见下），行数不够时滚动。 */
 .qarow-col > .cch-slot { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* ↑ CCH 是内嵌 iframe，容器走纵向 flex 让 .canvas 吃掉标题栏之外的全部高度。 */
+/* CCH 面板的两个页签（2026-11-30 加：CDR DeepDive / User Location）。
+   标题条沿用地图栏 / QA 栏的三段式（.p-hd 标题 / .map-tabs 页签 / .map-tools 按钮），
+   但本栏只有两个页签，单行 nowrap 足够，不需要 QA 栏那种两行排法。
+   ⚠️ 只点名 #cchSlot：全局 .p-hd 仍是 flex:1 1 auto，其它面板靠它把页签留在中间；
+      把本栏改成 flex:0 1 auto 后页签紧跟标题靠左，与 GIS Map / Knowledge Q&A 一致。 */
+#cchSlot .p-head { flex-wrap: nowrap; }
+#cchSlot .p-head > .p-hd { flex: 0 1 auto; }
+/* 两个页签各占一个 .cch-pane，切换只切 hidden、不换 src（保留各自现场）。
+   .canvas 是 position:relative，帧仍是绝对定位铺满 —— 参照物从 .canvas 换成
+   .cch-pane，所以 pane 自己必须先 absolute inset:0，否则两道 absolute 会叠在
+   同一个参照物上（当前页签没毛病，隐藏态一旦漏掉 display:none 就会露馅）。 */
+.cch-canvas > .cch-pane { position: absolute; inset: 0; }
+.cch-canvas > .cch-pane[hidden] { display: none; }
 /* OSS 槽位：不是内嵌 iframe，而是一列展开的链接。
    让它也走纵向 flex，内容从顶部排；.canvas 之外的单列清单直接撑满。 */
 .oss-slot { display: flex; flex-direction: column; min-width: 0; }

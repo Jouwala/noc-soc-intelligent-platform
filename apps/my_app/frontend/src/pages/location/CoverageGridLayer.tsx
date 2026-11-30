@@ -103,7 +103,7 @@ export function CoverageGridLayer({ state, opacity = 0.62 }: { state: CoverageSt
       // 「LTE 小区」图层在 preclick 里已命中扇面时让路（见 LteCellLayer 文件头第 2 点）
       if ((e.originalEvent as (MouseEvent & Record<string, unknown>) | undefined)?.[CELL_HIT_KEY] != null) return
       const target = e.originalEvent?.target as Element | null
-      if (target?.closest?.('.leaflet-interactive, .loc-cov-legend, .leaflet-popup, .loc-right-dock, #gis-layers-panel')) return
+      if (target?.closest?.('.leaflet-interactive, .loc-cov-legend, .loc-den-legend, .leaflet-popup, .loc-right-dock, #gis-layers-panel')) return
       const i = nearestCell(index, e.latlng.lat, e.latlng.lng, cellM)
       if (i < 0) return
       const lat = index.grid.lat[i]

@@ -32,8 +32,11 @@ export type CoverageGrid = {
   bin: Uint8Array
 }
 
-export type GridIndex = {
-  grid: CoverageGrid
+/** 只要「中心点」的格点集合：覆盖网格（带 bin）与用户分布云图（带 weight）共用索引 */
+export type GeoPoints = { count: number; lon: Float32Array; lat: Float32Array }
+
+export type GridIndex<G extends GeoPoints = CoverageGrid> = {
+  grid: G
   /** 归一化 Web Mercator 坐标（0~1）。用 Float64：z18 时世界宽 6700 万 px，float32 不够 */
   mx: Float64Array
   my: Float64Array
@@ -92,7 +95,7 @@ export function metersPerPixel(lat: number, z: number, tileSize = 256): number {
 
 const clampIdx = (v: number) => (v < 0 ? 0 : v >= INDEX_N ? INDEX_N - 1 : v)
 
-export function buildIndex(grid: CoverageGrid): GridIndex {
+export function buildIndex<G extends GeoPoints>(grid: G): GridIndex<G> {
   const n = grid.count
   const mx = new Float64Array(n)
   const my = new Float64Array(n)
@@ -125,7 +128,7 @@ export function buildIndex(grid: CoverageGrid): GridIndex {
 
 /** 中心点落在「瓦片 (z,tx,ty) 外扩 padPx」范围内的格点下标 */
 export function collectTile(
-  index: GridIndex, z: number, tx: number, ty: number, tileSize: number, padPx: number,
+  index: GridIndex<GeoPoints>, z: number, tx: number, ty: number, tileSize: number, padPx: number,
 ): number[] {
   const scale = tileSize * 2 ** z
   const x0 = (tx * tileSize - padPx) / scale
@@ -154,7 +157,7 @@ export function collectTile(
 }
 
 /** 点击位置所在的格点（中心距离不超过半格 × 1.2）；没有返回 -1 */
-export function nearestCell(index: GridIndex, lat: number, lon: number, cellM: number): number {
+export function nearestCell(index: GridIndex<GeoPoints>, lat: number, lon: number, cellM: number): number {
   const bx = clampIdx(Math.floor(mercX(lon) * INDEX_N))
   const by = clampIdx(Math.floor(mercY(lat) * INDEX_N))
   const kx = 111320 * Math.cos((lat * Math.PI) / 180)
@@ -215,7 +218,7 @@ export type FillCtx = {
  * 小于 1 px 的格点按 1 px 画（否则低层级下整片覆盖区会「消失」）。
  */
 export function drawTile(
-  ctx: FillCtx, index: GridIndex, colors: Record<number, string>,
+  ctx: FillCtx, index: GridIndex<CoverageGrid>, colors: Record<number, string>,
   z: number, tx: number, ty: number, tileSize: number, cellM: number,
 ): number {
   const scale = tileSize * 2 ** z

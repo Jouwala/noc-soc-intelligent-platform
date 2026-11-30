@@ -53,6 +53,12 @@ MAGIC = b"NGC1"
 HEADER = struct.Struct("<4sI")
 DEFAULT_GRID_M = 50
 META_TTL_S = 60.0
+# 「用户分布」热力云图：把 50 m 格点的 total_sample_points 按 N×N 个格聚合。
+# 默认 200 m（= 4×4 个 50 m 格），与位置页「覆盖 RSRP」共用同一张表、同一轮同步。
+DENSITY_MAGIC = b"NGD1"
+DENSITY_HEADER = struct.Struct("<4sI")
+DENSITY_GRID_M = 200
+DENSITY_MAX_M = 2000
 # 单点查询：一次最多回查多少个覆盖小区的名字（格点里的 cell_keys 偶尔很长）
 MAX_CELL_LOOKUP = 12
 
@@ -60,6 +66,8 @@ _lock = threading.Lock()
 _meta_cache: dict = {"at": 0.0, "value": None}
 # kpi -> {"run_id", "count", "raw", "gz", "etag"}
 _blob_cache: dict[str, dict] = {}
+# (kpi, cell_m) -> {"run_id", "count", "cells", "raw", "gz", "etag"}
+_density_cache: dict[tuple[str, int], dict] = {}
 
 
 # ---------------------------------------------------------------- 纯函数（可单测）
@@ -108,10 +116,77 @@ def unpack_grid(blob: bytes) -> tuple[list[float], list[float], list[int]]:
     return list(lon), list(lat), bins
 
 
-def make_etag(kpi: str, run_id, count) -> str:
+# ---------------------------------------------------------------- 用户分布（200 m）
+def snap_cell_m(cell_m) -> int:
+    """把请求的网格米数吸附到 50 m 的整数倍（源格点就是 50 m，吸不住就会错位）。"""
+    try:
+        v = float(cell_m)
+    except (TypeError, ValueError):
+        v = DENSITY_GRID_M
+    if not math.isfinite(v) or v <= 0:
+        v = DENSITY_GRID_M
+    steps = max(1, round(v / DEFAULT_GRID_M))
+    return min(int(steps * DEFAULT_GRID_M), DENSITY_MAX_M)
+
+
+def pack_density(rows) -> bytes:
+    """`[(lon, lat, weight), ...]` → `NGD1` 二进制（中心点 + 采样点总数）。
+
+    布局：`"NGD1"` | uint32 n | float32[n] lon | float32[n] lat | float32[n] weight。
+    与 `NGC1` 一样固定小端、三段的起点都 4 字节对齐（前端直接开 Float32Array 视图）。
+    经纬度缺失的行丢弃；weight 为空按 0、负数按 0（采样点不可能是负的）。
+    """
+    lon = array("f")
+    lat = array("f")
+    weight = array("f")
+    for r in rows:
+        x, y, w = r[0], r[1], r[2]
+        if x is None or y is None:
+            continue
+        x = float(x)
+        y = float(y)
+        try:
+            v = float(w) if w is not None else 0.0
+        except (TypeError, ValueError):
+            v = 0.0
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(v)):
+            continue
+        lon.append(x)
+        lat.append(y)
+        weight.append(v if v > 0 else 0.0)
+    if sys.byteorder != "little":
+        lon.byteswap()
+        lat.byteswap()
+        weight.byteswap()
+    return (DENSITY_HEADER.pack(DENSITY_MAGIC, len(lon))
+            + lon.tobytes() + lat.tobytes() + weight.tobytes())
+
+
+def unpack_density(blob: bytes) -> tuple[list[float], list[float], list[float]]:
+    """`pack_density` 的逆过程（仅供单测/排障；线上解包在前端 densityGrid.ts）。"""
+    magic, n = DENSITY_HEADER.unpack_from(blob, 0)
+    if magic != DENSITY_MAGIC:
+        raise ValueError(f"魔数不对：{magic!r}")
+    need = DENSITY_HEADER.size + 12 * n
+    if len(blob) < need:
+        raise ValueError(f"长度不足：{len(blob)} < {need}")
+    lon = array("f")
+    lat = array("f")
+    weight = array("f")
+    lon.frombytes(blob[8:8 + 4 * n])
+    lat.frombytes(blob[8 + 4 * n:8 + 8 * n])
+    weight.frombytes(blob[8 + 8 * n:8 + 12 * n])
+    if sys.byteorder != "little":
+        lon.byteswap()
+        lat.byteswap()
+        weight.byteswap()
+    return list(lon), list(lat), list(weight)
+
+
+def make_etag(kpi: str, run_id, count, prefix: str = "ngc") -> str:
     # 弱 ETag：gzip 与未压缩两种表示共用同一个标签（内容语义相同）
     safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in str(kpi))
-    return f'W/"ngc-{safe}-{run_id}-{count}"'
+    return f'W/"{prefix}-{safe}-{run_id}-{count}"'
 
 
 def etag_matches(if_none_match: str | None, etag: str) -> bool:
@@ -277,6 +352,54 @@ def grid_blob(kpi: str) -> dict:
     return entry
 
 
+def density_blob(kpi: str, cell_m: int = DENSITY_GRID_M) -> dict:
+    """「用户分布」热力云图：`total_sample_points` 按 `cell_m` 米见方聚合后的 `NGD1`。
+
+    为什么在 SQL 里 GROUP BY 而不是把 17.8 万行全给前端：
+      · 200 m 聚合后只剩约 2.9 万个格（-84%）；前端只画「云」不需要 50 m 明细。
+      · 聚合必须按 `(earthid, floor(offsetx/f), floor(offsety/f))` 分组 ——
+        earthid 是不同的分块原点，跨块合并会把相隔几百公里的格点算成一格。
+      · `floor()` 不能省：PG 的整数除法对负数向 0 截断（-1/4 = 0），
+        会让原点西侧/南侧的四列（行）全部错位挤进同一条，图上看是「边缘拉丝」。
+    """
+    m = meta()
+    item = next((k for k in (m.get("kpis") or []) if k["kpi"] == kpi), None)
+    if item is None:
+        raise KeyError(kpi)
+    gm = snap_cell_m(cell_m)
+    run_id, count = item["run_id"], item["rows"]
+    with _lock:
+        hit = _density_cache.get((kpi, gm))
+        if hit and hit["run_id"] == run_id and hit["count"] == count:
+            return hit
+
+    started = time.monotonic()
+    factor = gm / DEFAULT_GRID_M  # 50 m 格点 → gm 格的分组尺度
+    with _connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            f"SELECT avg(center_lon) AS lon, avg(center_lat) AS lat,"
+            f" sum(coalesce(total_sample_points, 0)) AS w"
+            f" FROM {GRID_TABLE}"
+            f" WHERE kpi = ? AND center_lon IS NOT NULL AND center_lat IS NOT NULL"
+            f" GROUP BY earthid, floor(offsetx / ?)::bigint, floor(offsety / ?)::bigint",
+            (kpi, factor, factor),
+        )
+        rows = cur.fetchall()
+    raw = pack_density(rows)
+    gz = gzip.compress(raw, compresslevel=6)
+    n = DENSITY_HEADER.unpack_from(raw, 0)[1]
+    entry = {"run_id": run_id, "count": count, "cell_m": gm, "cells": n,
+             "raw": raw, "gz": gz,
+             "etag": make_etag(kpi, run_id, count, prefix=f"ngd{gm}")}
+    with _lock:
+        _density_cache[(kpi, gm)] = entry
+    logger.info("[NGI] 用户分布打包 kpi=%s cell=%dm cells=%d raw=%.1fKB gz=%.1fKB（%.0f ms）",
+                kpi, gm, n, len(raw) / 1024, len(gz) / 1024,
+                (time.monotonic() - started) * 1000)
+    return entry
+
+
 def _cell_names(cur, keys: list[str]) -> dict[str, str]:
     """`eNodeBID_CellID` → 小区名（查 LTE 工参；查不到就不给，不影响主结果）。"""
     pairs = []
@@ -347,7 +470,10 @@ def clear_cache() -> None:
         _meta_cache["value"] = None
         _meta_cache["at"] = 0.0
         _blob_cache.clear()
+        _density_cache.clear()
 
 
-__all__ = ["MAGIC", "pack_grid", "unpack_grid", "make_etag", "etag_matches",
-           "meta", "grid_blob", "point", "clear_cache", "NotPgError"]
+__all__ = ["MAGIC", "DENSITY_MAGIC", "DENSITY_GRID_M", "snap_cell_m",
+           "pack_grid", "unpack_grid", "pack_density", "unpack_density",
+           "make_etag", "etag_matches",
+           "meta", "grid_blob", "density_blob", "point", "clear_cache", "NotPgError"]

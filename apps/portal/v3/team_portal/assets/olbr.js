@@ -238,6 +238,14 @@
        与 mapTab 同一口径：持久化到 localStorage，跨会话记住上次看的那一个。
        默认 'eflow' 与 qaItems() 返回的第一项（eFlow，2026-10-12 起排在前面）一致。 */
     qaTab: ls('olbr.qatab', 'eflow'),
+    /* CCH 面板当前页签（'cdr' / 'location'，2026-11-30 加）。
+       与 mapTab / qaTab 同一口径持久化，跨会话记住上次看的那一个；
+       默认 'cdr' = 原来的 VMAX 诊断内容（升级后看到的还是原来那一页）。
+       ⚠️ 认不出的旧值一律回落 'cdr'：将来页签增删时不能让面板停在空白页。 */
+    cchTab: (function () {
+      var v = ls('olbr.cchtab', 'cdr');
+      return v === 'location' ? 'location' : 'cdr';
+    })(),
     /* 地图滚轮缩放锁（2026-10-22 加）：true = 锁定，鼠标在地图上滚动**滚页面**，
        滚轮不会缩放地图；false = 解锁，滚轮直接缩放地图。
        ⚠️ 默认 true 是这次改动的**全部意义**所在 —— 见 applyMapWheelLock 上方那段
@@ -2674,7 +2682,7 @@
      关键业务行（#keybiz，2026-11-23 加）
      ----------------------------------------------------------------------------
      用户要求：在 Network Status 之上新增一行「关键业务」，六张卡：
-       ① VIP 站点的告警（点卡进 GIS 地图）
+       ① VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis，只显示 VIP 站点）
        ② VIP 链路的容量利用率（占位）
        ③ VIP FTTH 的状态（占位）
        ④ VLR Subscribers（CS CN KPI 15 分钟看板）
@@ -2904,8 +2912,9 @@
         : kbChip(t('keybiz.vipClear'), 'is-ok'),
       foot: kbFootCell(t('keybiz.vipSiteFoot'), kbNumText(v.sites, 0), t('keybiz.siteUnit'), 'kb-sites') +
             kbFootCell(t('keybiz.vipScope'), t('keybiz.vipScopeVal'), t('keybiz.vipScopeNote'), 'kb-scope') +
-            kbFootCell(t('keybiz.drill'), 'GIS', t('keybiz.map'), 'kb-drill'),
-      tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.drillGis') })
+            /* 2026-11-30：VIP 卡的下钻目标改成 VIP 专页，页脚文案跟着写清是 VIP 地图 */
+            kbFootCell(t('keybiz.drill'), 'VIP', t('keybiz.map'), 'kb-drill'),
+      tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.vipMap') })
     });
   }
   function kbPlaceholderCard(spec) {
@@ -5139,21 +5148,96 @@
     };
   }
   function cchSrc() { return qaSrc({ key: 'vmax', item: cchItem() }); }
-  /* 「打开」按钮给完整页（不带 embed=1）。与 QA 页签的 qaOpen 口径略不同：
-     那里直接给目录 url，这里统一走同源相对路径，换机房 / 换域名不用跟着改。 */
-  function cchOpenHref() { return '/myapp/?page=vmax_user_query' + langQs(); }
+  /* 位置页（2026-11-30 加）：本面板第二页签「User Location」的内容。
+     取 my_app 的 /myapp/?page=location&maponly=1 —— 与地图栏 Location 页签
+     同一约定（LocationMap.tsx 的 mapOnly 分支只留铺满的 Leaflet 画布），
+     完整页的列表 / 控制条 / 轨迹表都剥掉，嵌进本面板的 .canvas 里正好。
+     ⚠️ embed=1 必须带：my_app 自 2026-10-18 起只看它隐藏 Header 与侧栏，
+        否则地图上下会多出 my_app 自己的外壳（与 qaSrc / mapItems 同一口径）。 */
+  function cchLocSrc() {
+    return '/myapp/?page=location&maponly=1&embed=1' +
+      (state.theme === 'dark' ? '&theme=dark' : '') + langQs();
+  }
+  /* 页签清单。显示名是用户点名的英文写法（'CDR DeepDive' / 'User Location'），
+     中文界面也保持英文 —— 与地图栏的 Alarm / Location / Person 同一处理，
+     两本字典同值（见 olbr-data.js 的 cch.tabCdr / cch.tabLocation 注释）。
+     数组顺序即页签条顺序，第一项也是默认项（state.cchTab 的默认值与之对应）。 */
+  var CCH_TAB_CDR = 'cdr';
+  var CCH_TAB_LOCATION = 'location';
+  function cchTabKeys() { return [CCH_TAB_CDR, CCH_TAB_LOCATION]; }
+  function cchTabLabel(k) { return t(k === CCH_TAB_LOCATION ? 'cch.tabLocation' : 'cch.tabCdr'); }
+  function cchTabsHtml() {
+    return '<div class="tabs" role="tablist" aria-label="' + esc(t('cch.title')) + '">' +
+      cchTabKeys().map(function (k) {
+        return '<button type="button" class="tab" role="tab" id="cchTab-' + k + '"' +
+          ' data-cch="' + k + '" aria-controls="cchPane-' + k + '"' +
+          ' aria-selected="' + (k === state.cchTab ? 'true' : 'false') + '"' +
+          ' title="' + esc(cchTabLabel(k)) + '">' + esc(cchTabLabel(k)) + '</button>';
+      }).join('') + '</div>';
+  }
+  /* 每个页签一个独立 iframe，切换只切 hidden、不换 src。
+     为什么不照地图栏那样「一个 iframe 换 src」：
+       · CDR 帧里是用户查出来的号码与诊断结论，换个页签就重载 = 把工作现场清空；
+       · 位置帧是重资源（一张 Leaflet 地图 + 站点/链路请求），不该在门户首屏
+         就跟 VMAX 一起加载 —— 门户同屏已经有多路 my_app iframe。
+     所以：CDR 帧首屏就建；位置帧只带 data-src，**第一次点开该页签才赋 src**。 */
+  function cchPaneHtml(k) {
+    var active = state.cchTab === k;
+    var src = k === CCH_TAB_LOCATION ? cchLocSrc() : cchSrc();
+    var id = k === CCH_TAB_LOCATION ? 'cchLocFrame' : 'cchFrame';
+    return '<div class="cch-pane" id="cchPane-' + k + '" role="tabpanel" aria-labelledby="cchTab-' + k + '"' +
+      (active ? '' : ' hidden') + '>' +
+      '<iframe id="' + id + '" title="' + esc(cchTabLabel(k)) + '"' +
+      (active ? ' src="' + esc(src) + '"' : ' data-src="' + esc(src) + '"') + '></iframe></div>';
+  }
+  /* 「打开」按钮给该页签对应的**完整页**（不带 embed=1 / maponly=1）。
+     与 QA 页签的 qaOpen 口径略不同：那里直接给目录 url，这里统一走同源相对路径，
+     换机房 / 换域名不用跟着改；与地图栏 mapOpenSrc「Open Link = 直开该页」一致。 */
+  function cchOpenHref() {
+    if (state.cchTab === CCH_TAB_LOCATION) return '/myapp/?page=location' + langQs();
+    return '/myapp/?page=vmax_user_query' + langQs();
+  }
+  /* 当前页签的 iframe（刷新按钮用） */
+  function cchActiveFrame() {
+    return document.getElementById(state.cchTab === CCH_TAB_LOCATION ? 'cchLocFrame' : 'cchFrame');
+  }
+  /* 只切 DOM，不重建面板：两个 iframe 都留着，切回来还是原现场。
+     位置帧首次激活时把 data-src 落到 src（懒加载）；「打开」链接跟着页签走。
+     ⚠️ hidden / aria-selected 一律以 state.cchTab 为准（而不是取反），
+        重复调用是幂等的，切主题时顺手校正也不会把状态翻错。 */
+  function syncCchTabDom() {
+    var el = $('#cchSlot'); if (!el) return;
+    cchTabKeys().forEach(function (k) {
+      var btn = el.querySelector('[data-cch="' + k + '"]');
+      if (btn) btn.setAttribute('aria-selected', k === state.cchTab ? 'true' : 'false');
+      var pane = el.querySelector('#cchPane-' + k);
+      if (!pane) return;
+      if (k === state.cchTab) pane.removeAttribute('hidden');
+      else pane.setAttribute('hidden', '');
+    });
+    /* 懒加载：**哪个页签被激活就装哪个**——不写死位置帧。
+       原因：切语言会整块重建（页签名随语言变），重建时非活动页签只带
+       data-src；若这里只补位置帧，切回 CDR 就会得到一个没有 src 的空白 iframe。
+       两个页签走同一条规则，增删页签时也不用再改这里。 */
+    var activeEl = el.querySelector('#cchPane-' + state.cchTab + ' iframe');
+    if (activeEl && !activeEl.getAttribute('src')) {
+      activeEl.setAttribute('src', activeEl.getAttribute('data-src') ||
+        (state.cchTab === CCH_TAB_LOCATION ? cchLocSrc() : cchSrc()));
+    }
+    var open = el.querySelector('#cchOpen');
+    if (open) open.href = cchOpenHref();
+  }
   function cchSectionHtml() {
     return '<div class="p-head"><span class="p-hd"><span class="p-t t-orange">' +
         esc(t('cch.title')) + '</span></span>' +
+      '<div class="map-tabs">' + cchTabsHtml() + '</div>' +
       '<div class="map-tools">' +
         '<button type="button" class="gb gb--t" data-act="cch-reload" title="' + esc(t('map.reload')) + '">' +
         '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' + esc(t('map.reload')) + '</span></button>' +
         '<a class="gb gb--t" id="cchOpen" href="' + esc(cchOpenHref()) + '" target="_blank" rel="noopener noreferrer"' +
         ' title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' +
         esc(t('map.open')) + '</span></a></div></div>' +
-      '<div class="canvas">' +
-        '<iframe id="cchFrame" title="' + esc(t('cch.title')) + '" src="' + esc(cchSrc()) + '"></iframe>' +
-      '</div>';
+      '<div class="canvas cch-canvas">' + cchPaneHtml(CCH_TAB_CDR) + cchPaneHtml(CCH_TAB_LOCATION) + '</div>';
   }
   function renderCchSection() {
     var el = $('#cchSlot'); if (!el) return;
@@ -5176,7 +5260,10 @@
     }
     /* 只在「首次 / 切语言 / 骨架被清空」时重建 —— 重建 iframe 等于重下整页。
        其余情况（尤其切主题）只把 iframe 的 src 与「打开」链接就地校正，
-       因为 qaSrc() 的 my_app 分支在 dark 时会多带一个 &theme=dark。 */
+       因为 qaSrc() 的 my_app 分支在 dark 时会多带一个 &theme=dark。
+       ⚠️ 2026-11-30：CCH 变成「CDR DeepDive / User Location」两个页签后，
+       重建判据里的 #cchFrame 只是**第一页**的帧；两帧都由 cchSectionHtml()
+       生成，所以骨架缺失时重建后的活动页签仍由 state.cchTab 决定，不丢选择。 */
     if (cchLang !== state.lang || !el.querySelector('#cchFrame')) {
       el.innerHTML = cchSectionHtml();
       cchLang = state.lang;
@@ -5184,7 +5271,18 @@
     }
     var f = $('#cchFrame');
     if (f && f.getAttribute('src') !== cchSrc()) f.setAttribute('src', cchSrc());
-    var open = $('#cchOpen'); if (open) open.href = cchOpenHref();
+    /* 位置帧同理跟着主题走；还没加载过（无 src）时只更新 data-src，
+       等用户第一次点开该页签再真正加载。 */
+    var lf = $('#cchLocFrame');
+    if (lf) {
+      var locSrc = cchLocSrc();
+      if (lf.getAttribute('src')) {
+        if (lf.getAttribute('src') !== locSrc) lf.setAttribute('src', locSrc);
+      } else {
+        lf.setAttribute('data-src', locSrc);
+      }
+    }
+    syncCchTabDom();
   }
 
   /* 这条看板在**服务端全局目录里没有**（实测：服务端 49 条、内置 51 条，缺的 17 条里
@@ -9275,13 +9373,32 @@
         else renderEmailSection();
       }
     });
-    /* CCH 独立面板的「刷新」（2026-11-04 加）：与 qa-reload 同一套做法 ——
-       先清 src 再赋同值，避免浏览器对「src 未变」的赋值不做重载。 */
+    /* CCH 独立面板：页签切换（2026-11-30 加）+ 刷新（2026-11-04 加）。
+       页签切 hidden / 懒加载 / 校正 Open 链接都在 syncCchTabDom() 里，
+       这里只负责改 state 与持久化 —— 与地图 / QA 页签同一套写法。
+       刷新沿用旧做法：先清 src 再赋原值，避免浏览器对「src 未变」的赋值不做重载；
+       要沿用当前页签那一帧的地址（位置帧还没加载过时取 data-src）。
+       ⚠️ 刷新按钮没有 data-cch，两个判据互斥，顺序无依赖。 */
     $('#cchSlot').addEventListener('click', function (e) {
+      var tb = e.target.closest('[data-cch]');
+      if (tb) {
+        e.preventDefault();
+        var k = tb.getAttribute('data-cch');
+        if (k !== CCH_TAB_CDR && k !== CCH_TAB_LOCATION) return;
+        if (k === state.cchTab) return;          /* 点当前页签：什么都不做 */
+        state.cchTab = k;
+        ss('olbr.cchtab', state.cchTab);
+        syncCchTabDom();
+        return;
+      }
       if (e.target.closest('[data-act="cch-reload"]')) {
-        var cf = $('#cchFrame');
-        if (cf) { cf.setAttribute('src', 'about:blank'); cf.setAttribute('src', cchSrc()); }
-        else renderCchSection();
+        var cf = cchActiveFrame();
+        if (cf) {
+          var src = cf.getAttribute('src') || cf.getAttribute('data-src') || '';
+          if (!src) { renderCchSection(); return; }
+          cf.setAttribute('src', 'about:blank');
+          cf.setAttribute('src', src);
+        } else renderCchSection();
       }
     });
     /* v3（2026-11-08）：知识问答栏的页签切换（eFlow / RAG / Master Site）。

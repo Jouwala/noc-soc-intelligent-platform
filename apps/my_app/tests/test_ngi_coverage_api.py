@@ -76,6 +76,55 @@ def test_etag_sanitizes_kpi():
     assert '"' not in api.make_etag('a"b', 1, 1)[3:-1]
 
 
+# ---------------------------------------------------------------- 用户分布 NGD1
+def test_pack_density_layout_matches_frontend_offsets():
+    rows = [(-10.8012, 6.3000, 120), (-10.7994, 6.3002, 7), (-10.5, 6.1, None)]
+    blob = api.pack_density(rows)
+    n = 3
+    assert blob[:4] == b"NGD1"
+    assert struct.unpack_from("<I", blob, 4)[0] == n
+    assert len(blob) == 8 + 12 * n
+    # 三段 float32 的起点都 4 字节对齐，densityGrid.ts 才能直接开视图
+    assert all(off % 4 == 0 for off in (8, 8 + 4 * n, 8 + 8 * n))
+    lon = struct.unpack_from(f"<{n}f", blob, 8)
+    lat = struct.unpack_from(f"<{n}f", blob, 8 + 4 * n)
+    weight = struct.unpack_from(f"<{n}f", blob, 8 + 8 * n)
+    assert abs(lon[0] - -10.8012) < 1e-5 and abs(lat[1] - 6.3002) < 1e-5
+    assert weight == (120.0, 7.0, 0.0)  # 空采样点 → 0，不是丢弃
+
+
+def test_density_drops_bad_coordinates_and_clamps_negative_weight():
+    blob = api.pack_density([
+        (None, 6.3, 5), (-10.8, None, 5), (float("nan"), 6.3, 5), (-10.8, 6.3, -9),
+        (-10.8, 6.3, float("inf")),
+    ])
+    lon, lat, weight = api.unpack_density(blob)
+    assert len(lon) == 1 and weight == [0.0]
+
+
+def test_density_empty_is_valid():
+    blob = api.pack_density([])
+    assert blob == b"NGD1" + b"\x00\x00\x00\x00"
+    assert api.unpack_density(blob) == ([], [], [])
+
+
+def test_snap_cell_m_lands_on_source_grid():
+    assert api.snap_cell_m(200) == 200
+    assert api.snap_cell_m(199) == 200
+    assert api.snap_cell_m(50) == 50
+    assert api.snap_cell_m(30) == 50        # 比源格点还细没有意义，抬到 50
+    assert api.snap_cell_m(9000) == 2000    # 上限，防止一次聚合把全国糊成一格
+    assert api.snap_cell_m(None) == api.DENSITY_GRID_M
+    assert api.snap_cell_m("x") == api.DENSITY_GRID_M
+
+
+def test_density_etag_differs_from_coverage_etag():
+    cov = api.make_etag("LTE_RSRP", 13, 178370)
+    den = api.make_etag("LTE_RSRP", 13, 178370, prefix="ngd200")
+    assert cov != den and den.startswith('W/"ngd200-LTE_RSRP-13-178370"')
+    assert api.etag_matches(f'W/"x", {den}', den)
+
+
 if __name__ == "__main__":
     import pytest
 

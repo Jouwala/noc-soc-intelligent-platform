@@ -48,14 +48,15 @@ const META_TTL_MS = 10 * 60 * 1000
 let metaCache: { at: number; p: Promise<CoverageMeta> } | null = null
 const gridCache = new Map<string, Promise<GridIndex>>()
 
-function errText(err: unknown): string {
+export function errText(err: unknown): string {
   const anyErr = err as { response?: { status?: number; data?: unknown }; message?: string }
   const status = anyErr?.response?.status
   if (status) return `HTTP ${status}`
   return err instanceof Error ? err.message : String(err)
 }
 
-function loadMeta(): Promise<CoverageMeta> {
+/** 「覆盖 RSRP」与「用户分布」两个图层共用同一份 meta 与 10 分钟缓存 */
+export function loadCoverageMeta(): Promise<CoverageMeta> {
   const now = Date.now()
   if (metaCache && now - metaCache.at < META_TTL_MS) return metaCache.p
   const p = api.get<CoverageMeta>('/ngi-coverage/meta').then(({ data }) => data)
@@ -97,7 +98,7 @@ export function useCoverageGrid(enabled: boolean): CoverageState {
     let alive = true
     setLoading(true)
     setError('')
-    loadMeta()
+    loadCoverageMeta()
       .then((m) => { if (alive) setMeta(m) })
       .catch((e: unknown) => { if (alive) setError(errText(e)) })
       .finally(() => { if (alive) setLoading(false) })

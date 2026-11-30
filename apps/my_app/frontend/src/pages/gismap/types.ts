@@ -438,6 +438,20 @@ export const LEGEND_COLORS: Record<string, string> = {
 export const colorFor = (key: string): string => LEGEND_COLORS[key] || SITE_COLORS.normal
 
 /**
+ * VIP 站点判定的**唯一真相源**（2026-11-30 新增）。
+ *
+ * `master_site_db.vip_site` 的历史值域是 Y/N，CMDB 同步来的下游 Excel 写作 Yes/No，
+ * 门户「关键业务」的 VIP 告警卡（olbr.js 的 `kbIsVip`）还兜 1/TRUE ——
+ * 三处判定必须同一口径，否则同一批站点会在门户卡片上被算进告警、在 VIP 专页里
+ * 却整批不出现（VIP 专页 `?page=vip_gis` 的取数入口就是本函数）。
+ *
+ * 归一化：去首尾空白 → 转大写 → 落在 Y / YES / 1 / TRUE 四值之一。
+ */
+export function isVipSite(v: unknown): boolean {
+  return ['Y', 'YES', '1', 'TRUE'].includes(String(v == null ? '' : v).trim().toUpperCase())
+}
+
+/**
  * 站点 → 图例分档（**站点颜色规则的唯一真相源**）。
  *
  * 2026-11-23 从 GISMap.tsx 的内联 `getSiteCategory` 原样抽出：位置页
@@ -461,7 +475,7 @@ export function siteLegendKey(
 ): LegendKey {
   const hisAnyHit = (s: Site): boolean =>
     (s.his_alarm_count || 0) > 0 || (s.open_tt || 0) > 0 || (s.wo_count || 0) > 0
-  const isVip = site.vip_site === 'Y' || site.vip_site === 'Yes'
+  const isVip = isVipSite(site.vip_site)
 
   if (mode === 'realtime') {
     if (layers.has('rt_alarm') && (site.rt_alarm_overdue || 0) > 0) return 'rt_alarm_overdue'

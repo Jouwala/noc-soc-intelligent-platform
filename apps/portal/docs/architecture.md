@@ -2683,7 +2683,7 @@ backbone 这个页签」（my_app 侧，见 `apps/my_app/docs/manual/11-feature-
 ## 九之二十四、2026-11-23 `/v3/olbrportal/` 新增「关键业务」行（#keybiz）
 
 **需求原话。**「V3 门户新建一行，位置在 Network Status 的上面，标题是『关键业务』」，
-六项：VIP 站点的告警（点击进 `?page=gis`）/ VIP 链路的容量利用率（占位）/
+六项：VIP 站点的告警（点击进 `?page=gis`，2026-11-30 起改为 `?page=vip_gis`）/ VIP 链路的容量利用率（占位）/
 VIP FTTH 的状态（占位）/ VLR Subscribers / Voice Traffic(Erl) /
 Data Subscribers · 4G —— 后三项要求显示波动百分比、超过 5% 标红。
 
@@ -2755,6 +2755,49 @@ Data Subscribers · 4G —— 后三项要求显示波动百分比、超过 5% �
 `v3/team_portal/{index.html,assets/olbr.js,assets/olbr-data.js,assets/olbr.css,assets/team-layout.js,block-manifest.json}`；
 `scripts/patch_team_portal.py`（钩子同步）。占位两卡的后续数据源接入时，只改
 `KEYBIZ` 的 kind 与取数函数即可，卡片外壳与布局无需改动。
+
+## 九之二十五、2026-11-30 「关键业务」VIP 告警卡改为下钻进 VIP 站点地图（`?page=vip_gis`）
+
+**需求原话。**「/v3/olbrportal/ 页面的 Key Business 里面的 VIP site alarm 点击后跳转到
+`/myapp/?page=gis&lang=en`，能不能新建一个页面 `/myapp/?page=vip_gis`，里面全部是 VIP 站点
+过滤后的结果。」
+
+**门户侧改了什么（三处副本一起改，`check:team-scope` 会比对）。**
+
+| 文件 | 改动 |
+| --- | --- |
+| `v3/olbrportal/assets/olbr-data.js`、`v4/olbrportal/assets/olbr-data.js` | `KEYBIZ` 里 `{id:'vip'}` 的 `page` 由 `'gis'` 改为 `'vip_gis'`；新增 `keybiz.vipMap`（中「VIP 站点地图」/ 英「VIP site map」）；`keybiz.vipTip` 的中英文案改为「点击打开 VIP 站点地图（只显示 VIP 站点）」 |
+| `v3/olbrportal/assets/olbr.js`、`v4/olbrportal/assets/olbr.js` | `kbVipCard()` 的 tooltip 用 `keybiz.vipMap` 代替 `keybiz.drillGis`；页脚「下钻」格由 `GIS` 改为 `VIP`（卡片上的字与真实落点不能再对不上） |
+| `v3/team_portal/assets/*` | 由 `scripts/sync_team_assets.py` + `scripts/patch_team_portal.py` 从 v3 重新生成，不手改 |
+
+**my_app 侧。** 新增页面键 `vip_gis`（`App.tsx` 的 `PageKey` / `VALID_PAGES` / `PAGE_META` /
+`DEFAULT_GROUPS` 的 `grp_network`（排在 `gis` 之后）/ `AR_PAGE_DEFAULTS`（300s）/ 路由
+`<GISMap vipOnly />`），复用 GIS 地图组件。**过滤发生在取数入口**（`loadSites` 的 `setSites`
+之前）：`/api/gis/sites` 的全量响应按 `pages/gismap/types.ts::isVipSite()` 收窄到
+`vip_site` 归一化为真（`Y` / `YES` / `1` / `TRUE`）的站点 —— 与门户 `kbIsVip` 同口径，
+因为下游所有派生量（统计卡、图例、县块、排名、抽屉、导出）都从 `sites` 派生，收窄一次即全页一致。
+没有给后端加 `vip_only` 参数：站点表本来就要全量取回算 TT/WO/历史告警，加参数省不下带宽，
+却要重启生产后端（7038 常驻进程）。
+
+**页面上的标识。** 工具栏「站点总数」旁一枚紫色「仅 VIP 站点」Tag（状态常驻）；顶部一条默认收起的
+「VIP 站点口径说明」（`CalcChainNote`，属「怎么算的」→ 收起）；高级筛选里去掉「VIP 站点」这一档
+（范围已固定，留着只会让人选 `N` 得到空地图）；一条 VIP 站都取不到时顶部常驻黄色提示
+（`vip_site` 列缺失 / 取值域变化，属「算不全」→ 常驻）。
+
+**顺带修的口径分叉。** `siteLegendKey()` 原来把 VIP 判定写成 `vip_site === 'Y' || 'Yes'`，
+与门户 `kbIsVip`（还认 `1` / `TRUE`）不一致；现统一走 `isVipSite()`，图例紫色分档与专页取数
+不会各判一套。
+
+**验证。** `cd apps/my_app && python tests/test_doc_consistency.py`（18 用例全过，页面数 99 /
+页面指南 82）；`cd apps/my_app/frontend && npm run check:i18n`、`npx tsc --noEmit`、`npm run docs`、
+`npm run build`；`cd apps/portal && node scripts/check-team-scope.mjs`（4 项）、
+`node scripts/check-v3-team-i18n.mjs`、`node scripts/check-doc-consistency.mjs`。
+
+**改动文件。** `v3/olbrportal/{index.html,assets/olbr.js,assets/olbr-data.js}`、
+`v4/olbrportal/{index.html,assets/olbr.js,assets/olbr-data.js}`、`v3/team_portal/assets/*`（生成物）；
+my_app：`frontend/src/{App.tsx,i18n.tsx}`、`frontend/src/pages/{GISMap.tsx,pages/gismap/types.ts}`、
+`frontend/src/pages/helpContent.ts`、`docs/manual/{01-overview,11-feature-guide,README,15-user-help*}.md`、
+`frontend/public/manual.html`（生成物）。
 
 ## 十、相关文档
 

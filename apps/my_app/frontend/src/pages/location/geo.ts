@@ -21,6 +21,34 @@
 
 export type LatLon = { lat: number; lon: number }
 
+/**
+ * 利比里亚全境包围盒（[[南, 西], [北, 东]]）。
+ *
+ * 2026-11-30 起位置页**默认不选任何位置点**（用户要求：不要再默认显示
+ * 6.300000, -10.795000），打开时先把地图取景到全国，等用户通过 URL /
+ * 手输 / 浏览器定位 / 问答助手显式给出坐标后才画位置点、半径圈与最近一圈。
+ * 数值取自本机 PMTiles 覆盖的国境范围（15 个县多边形并集的外接矩形，
+ * 约 lat 4.35~8.55、lon -11.55~-7.35）。
+ */
+export const LIBERIA_BOUNDS: [[number, number], [number, number]] = [
+  [4.35, -11.55],
+  [8.55, -7.35],
+]
+
+/** 全国取景时的地图中心（LIBERIA_BOUNDS 的中点）。 */
+export const LIBERIA_CENTER: LatLon = { lat: 6.45, lon: -9.45 }
+
+/**
+ * 经纬度合法性：有限、在范围内，且**不接受 (0, 0)**。
+ * (0,0) 在业务数据里常被当作「没有坐标」的哨兵（几内亚湾），放进来会让
+ * 「最近一圈」莫名其妙地跑到赤道上。
+ */
+export function isValidLatLon(lat: number, lon: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lon)
+    && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
+    && !(lat === 0 && lon === 0)
+}
+
 /** IUGG 平均地球半径（km）。与常见 haversine 实现同源，便于与外部工具对拍。 */
 const EARTH_R_KM = 6371.0088
 
