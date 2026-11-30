@@ -14,6 +14,7 @@ import dayjs, { Dayjs } from 'dayjs'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { ExplainIcon } from '../components/MetricExplain'
+import CalcChainNote from '../components/CalcChainNote'
 import { WH, cardStyle, controlCardStyle, pageWrap, useTheme } from '../theme'
 import { MapController } from './gismap/MapController'
 import { MapMetrics } from './gismap/MapMetrics'
@@ -26,7 +27,7 @@ import type { Site, DrilldownData, DrilldownAnalytics, TopologyLink, LegendKey, 
 // KML_LINK_COLORS 已不在本模块使用：利用率叠加恒开（showUtil 恒真），
 // 于是「按 kml_mw_links 原色分组」的那份图例成了不可达分支，2026-09-28 随图例迁移一并删除。
 // 该常量仍留在 gismap/types.ts（链路数据自带 color，那里的注释是它的说明处）。
-import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
+import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
 import { BASEMAP_PMTILES_URL, BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM } from './gismap/basemap'
 import { PmtilesLayer } from './gismap/PmtilesLayer'
 // MW 链路批量图层（2026-10-19）：844 条线改用 Leaflet 原生批量建层，
@@ -35,8 +36,11 @@ import { TopologyLayer } from './gismap/TopologyLayer'
 import { LayerToggleControl } from './gismap/LayerToggleControl'
 import { MapOverlayToggle } from './gismap/MapOverlayToggle'
 import { PersonnelLayer } from './gismap/PersonnelLayer'
-/* 2026-11-23：?page=gis 的图例新增「站点类别」（整块复用 ?page=person 那张面板） */
-import { SiteClassLegendSection } from './gismap/SiteClassLegendSection'
+/* 2026-11-30：?page=gis 的「站点类别」放回地图右侧（整块复用 ?page=person 那张面板） */
+import { SiteClassLegendPanel } from './gismap/SiteClassLegendPanel'
+/* 2026-11-30（PR #338 合入后 rebase 补回）：按实测画布高度自适应的档位档案。
+   本 PR 的 GISMap 版本基于 #336 之后的代码，须与 main 上的 #338 取一份，
+   否则「1080p 图例遮挡」的修复会被这次合并悄悄回退。 */
 import { GIS_ADAPTIVE_ENABLED, useGISAdaptiveLayout } from './gismap/useGISAdaptiveLayout'
 import { SiteClassSitesLayer } from './gismap/SiteClassSitesLayer'
 import { useSiteClasses } from './personmap/useSiteClasses'
@@ -310,7 +314,26 @@ const FILL_OPACITY = { dark: 0.13, light: 0.09 } as const
    详见 types.ts 内的撞色说明。 */
 
 
-export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) {
+export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all' | 'realtime'; vipOnly?: boolean }) {
+  /* ===== VIP 专页（?page=vip_gis，2026-11-30 新增）=====
+
+     用户要求：门户「关键业务」的 VIP 告警卡原先点进 `?page=gis`（全网地图），
+     改为进一个**只显示 VIP 站点**的页面。实现方式是复用本组件的全量模式，
+     在**取数入口**把站点集合收窄到 `master_site_db.vip_site` 为真的那批
+     （判定见 gismap/types.ts 的 `isVipSite`，与门户 VIP 卡的 `kbIsVip` 同口径）。
+
+     ⚠️ 为什么在前端收窄、而不是给 `/api/gis/sites` 加 `vip_only` 参数：
+       ① 站点表(827 行)本来就要全量取回来算 TT/WO/历史告警，服务端再过滤一次
+          省不下多少带宽，却要让后端跟着改、跟着重启（生产 7038 是常驻进程，
+          重启会打断正在看数据的人）；
+       ② 收窄发生在 `setSites` 之前，下游所有派生量（统计卡、图例计数、县块
+          颜色、区域排名、导出、抽屉）**天然**只看到 VIP 站点，不存在
+          「卡片是 VIP 口径、地图还是全量」这种半截筛选。
+       代价：全量响应仍会取回，属于可接受的一次性开销（该请求本就有 300s 缓存）。
+
+     ⚠️ `vip_site` 列缺失时这里会得到空集合 —— 页面上会常驻一条 warn 提示
+        （见下方 vipOnly 的空态提示），不会静默伪装成「VIP 站一个都没有」。 */
+  const isVipScoped = vipOnly && mode === 'all'
   /* 是否施加「避让 v2 门户左侧面板」的平移。一次性求值（URL 不变），
      非 v2 内嵌时两个位移量都是 0，地图保持内层页自己的居中取景。 */
   const [shiftEnabled] = useState(isPortalGisShift)
@@ -594,8 +617,9 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
   const { t, locale } = useI18n()
   const { isDark } = useTheme()
   /* 站点类别（2026-11-23 用户要求：把 ?page=person 的「站点类别」内容加进
-     ?page=gis 的图例；2026-11-24 按用户澄清**嵌进图例的 Site Class 组内**）。
-     数据、面板、配色都复用人员页的实现，见 gismap/SiteClassLegendSection.tsx 头注释。
+     ?page=gis；2026-11-24 曾按用户澄清嵌进图例的 Site Class 组内；
+     2026-11-30 用户要求**放到地图右边、参照人员页的位置** → 恢复独立浮层）。
+     数据、面板、配色都复用人员页的实现，见 gismap/SiteClassLegendPanel.tsx 头注释。
      `enabled` 只在 ?page=gis（mode='all'）为 true：实时告警页
      （?page=realtime_alarm）用的是同一个 GISMap 组件，那里不显示这块内容，
      没必要多拉一份约 100KB 的站点类别数据。 */
@@ -630,11 +654,17 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
       params.time_start = timeRange.start
       params.time_end = timeRange.end
     }
-    const cacheKey = `gis:${mode}:sites:${selectedRegion || ''}:${timeRange?.start || ''}:${timeRange?.end || ''}`
+    /* ⚠️ 缓存键必须带上 VIP 作用域：`?page=gis` 与 `?page=vip_gis` 是两个 URL，
+       但会落到同一个 cacheKey 上，不区分的话后打开的那页会直接吃到另一页的
+       缓存响应 —— 表现为「VIP 页显示了全网站点」或反之（本页有 cachedGet）。 */
+    const cacheKey = `gis:${mode}:sites:${vipOnly ? 'vip' : 'all'}:${selectedRegion || ''}:${timeRange?.start || ''}:${timeRange?.end || ''}`
 
     cachedGet(cacheKey, () => api.get(mode === 'realtime' ? '/gis/realtime/sites' : '/gis/sites', { params }))
       .then(res => {
-        setSites(res.data.sites || [])
+        /* VIP 专页在**入口处**收窄（见组件头注释）：后端响应里 vip_site 列
+           缺失时会全被过滤成空集合，此时页面会常驻提示，不伪装成「没有 VIP 站」。 */
+        const list: Site[] = res.data.sites || []
+        setSites(isVipScoped ? list.filter(s => isVipSite(s.vip_site)) : list)
         if (mode === 'realtime' && res.data.realtime_alarm_summary) {
           const sum = res.data.realtime_alarm_summary
           setOssStats(sum.oss_problem_stats || [])
@@ -1488,7 +1518,13 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
     { key: 'province_county', label: t('gis.filter.province') },
     { key: 'network_type', label: t('gis.filter.networkType') },
     { key: 'power_sources', label: t('gis.filter.powerSources') },
-  ]
+  ].filter(f => {
+    /* VIP 专页（?page=vip_gis）把 vip_site 这一档**从下拉里摘掉**：
+       站点集合已经被固定在 VIP 上（见组件头的 isVipScoped），再留一个
+       「VIP 站点：N」的下拉只会诱导用户去选 N，得到一张空地图，然后
+       报告「筛选坏了」。其余九个筛选项照常可用（站名 / 区域 / 等级…）。 */
+    return !(isVipScoped && f.key === 'vip_site')
+  })
 
   /* 站点等级分档：随筛选重算（2026-10-21 用户选择「跟随筛选范围重算」）。
 
@@ -1791,19 +1827,15 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
       },
       {
         title: t('gis.legendGroup.site'),
-        /* VIP / 正常 两行是**圆点颜色**图例（点它隐藏该类站点），与下面那块
+        /* VIP / 正常 两行是**圆点颜色**图例（点它隐藏该类站点），与地图右侧
            「站点类别」选择器语义不同，刻意并列保留 —— 去掉的话地图上的紫色
-           （VIP）与灰色（正常）圆点就没有解释了。 */
+           （VIP）与灰色（正常）圆点就没有解释了。
+           ⚠️ 2026-11-30 起「站点类别」不再嵌在本组内，改回地图右上角的独立
+           浮层（`SiteClassLegendPanel`，与人员页同一位置/同一张卡）。 */
         rows: pick(['vip', 'normal']),
-        /* 2026-11-24 用户要求：「把 Site Classes 放到 Legend 里面的 Site class 里面」。
-           即人员页那张「站点类别」的全部内容（维护分类 / VIP / HUB / 传输类型，
-           取值与计数来自数据库）嵌在**本组内部**，默认一项不选；选中后地图上
-           叠加该类站点的外圈（见 SiteClassSitesLayer）。实现仍复用人员页那份
-           面板（`bare` 模式，不重复一套）。只在 ?page=gis（mode='all'）出现。 */
-        node: mode === 'all' ? <SiteClassLegendSection state={siteClasses} /> : undefined,
       },
     ]
-  }, [siteLegendRows, mode, t, siteClasses])
+  }, [siteLegendRows, mode, t])
 
   /* MW 链路利用率图例：只列**实际出现**的分级（计数 0 的不占位）。
      ⚠️ 这一组的**显示与否**归工具栏的 showUtilLegend 管（默认不显示，2026-10-26），
@@ -2104,6 +2136,31 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
 
   return (
     <div style={rootStyle}>
+      {/* VIP 专页（?page=vip_gis）的口径说明：默认收起，点标题展开（AGENTS 三.3b）。
+          「本页为什么只有这些站」属于**怎么算的**，不是异常，所以收起来；
+          真正的异常（一条 VIP 站都取不到）走下面的常驻 Alert。 */}
+      {isVipScoped && (
+        <CalcChainNote
+          title={t('gis.vipNote.title')}
+          sections={[
+            {
+              title: t('gis.vipNote.sec'),
+              lines: [t('gis.vipNote.line1'), t('gis.vipNote.line2')],
+            },
+          ]}
+        />
+      )}
+      {/* 取数结束仍是 0 条 —— 常驻可见，不能收进 tooltip（AGENTS 三.3b 的例外）：
+          要么站点表里确实没有 VIP 标记，要么 vip_site 列缺失/取值域变了，
+          两种都得让人看见，而不是让用户对着空地图猜「是不是没告警」。 */}
+      {isVipScoped && !loading && sites.length === 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 'var(--wh-space-sm)' }}
+          message={t('gis.vipEmpty')}
+        />
+      )}
       <Card style={controlCardStyle} styles={{ body: { padding: 'var(--wh-space-md)' } }}>
         <Row gutter={[16, 12]} align="middle">
           <Col>
@@ -2130,6 +2187,12 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
                   ? `${criteriaSites.length}/${sites.length}`
                   : sites.length}
               </Tag>
+              {/* VIP 专页的作用域标签（2026-11-30）：站点总数旁边必须有一句话
+                  说明「这 50 个不是全网 827 个，而是 VIP 站」。常驻一行 tag 是
+                  **状态**（当前范围）而不是口径解释，所以不违反「说明默认收起」。 */}
+              {isVipScoped && (
+                <Tag color="purple" title={t('gis.vipScopeTip')}>{t('gis.vipScope')}</Tag>
+              )}
               {/* 站点等级分档统计（2026-09-28 用户要求「在旁边添加 RRA/COOL/NORMAL 的统计」）。
                   数据来源与口径见 scopedSiteTypeStats 的注释（2026-10-21 改为跟随筛选）。
                   「（用户原话是 RRA，经确认为 ERA 的笔误）」
@@ -2782,6 +2845,15 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
                   : []),
               ]}
             />
+            {/* 站点类别浮层（2026-11-30 用户要求：放到地图右边，参照人员页
+                `MapTopRightOverlays` 里那张类别卡的位置）—— 整块复用 ?page=person
+                那张面板：4 个分组（维护分类 / VIP / HUB / 传输类型）、全部取值与
+                站点数都由后端扫库给出；默认一项都不选，点选后才在地图上叠加该类
+                站点的外圈（见 SiteClassSitesLayer）。只在 ?page=gis（mode='all'）出现。
+                ⚠️ **必须放在 <MapContainer> 内**：组件内部调 `useMap()` 取地图容器
+                作为挂载点（portal），否则会被门户「只看地图」的注入样式刷成通栏白块
+                （根因见 gismap/SiteClassLegendPanel.tsx 头注释）。 */}
+            {mode === 'all' && <SiteClassLegendPanel state={siteClasses} />}
             <MapController center={center} zoom={zoomLevel}
               shiftWestPx={shiftWestPx} shiftSouthPx={shiftSouthPx} />
             {/* 实测画布尺寸 + 真实 zoom 回报（2026-10-23）：县名标签避让的

@@ -283,7 +283,7 @@
 
   <!-- ===================== L0.4 · 关键业务（2026-11-23 新增） =====================
        用户要求：在 Network Status 之上新增一行「关键业务」，六张卡：
-         · VIP 站点的告警（点卡进 GIS 地图）
+         · VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis）
          · VIP 链路的容量利用率 / VIP FTTH 的状态（暂为占位，下钻待接入）
          · VLR Subscribers / Voice Traffic(Erl) / Data Subscribers · 4G
            （取 my_app CS/PS CN KPI 15 分钟看板的最新点 + 较昨日同时刻波动）
@@ -331,6 +331,13 @@
   <!-- ===================== 报告文件 + CCH / OSS 门户登录 =====================
        ⚠️ 2026-11-08 起这块面板的**显示名**是「客户投诉查询 / Customer Complaint Query」；
          下文与代码里的 CCH 一律指内部标识 cch（域键 / 槽位 / 类名），不是界面文案。
+       ⚠️ 2026-11-30（用户要求「加一个页签 User Location，使用 /myapp/?page=location
+         页面的地图组件内容」）：本面板由单页 iframe 改为**两个页签**，
+         页签条由 olbr.js 的 cchSectionHtml() 生成，这里不加 DOM ——
+           · CDR DeepDive —— 原内容（内嵌 my_app 的 /myapp/?page=vmax_user_query）恒定第一个；
+           · User Location —— 内嵌 /myapp/?page=location&maponly=1 的地图画布，
+             首次点开该页签才加载（懒加载，见 olbr.js 的 cchPaneHtml 注释）。
+         槽位、id、矩阵 cch 域、可见范围一律不变。
        ⚠️ 2026-11-04（用户要求「User Feedback 和 OSS Portal Login 的位置互换」＋
          「Knowledge Q&A 里面的 CCH 单独拆出来放到 User Feedback 的位置」＋
          「User Feedback 调整为一个功能放到头像里面的下拉里面」）：

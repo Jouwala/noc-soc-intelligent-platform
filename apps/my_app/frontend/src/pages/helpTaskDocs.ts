@@ -264,6 +264,22 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'fmm_site_monitor', group: 'm', cron: '17 * * * *',
+    script: 'services/fmm_site_monitor.py → run_fmm_site_monitor',
+    zh: {
+      name: 'FMM 站点监控 WhatsApp',
+      desc: '每小时登录 FMM UME，拉当前告警（列表为空就写「没有告警」）和登记网元最近 24 小时的 15 分钟 CSFB 指标。E-UTRAN FDD Cell Name 末尾的连续数字是扇区号（S10 与 S0 分开），同一扇区的小区画在一张图里，发到 WhatsApp 群 FMM Site Monitor',
+      flow: ['登录 FMM UME（凭据分组 fmm_ume）', '查当前告警表；0 条即没有告警', '查该网元 15 分钟 CSFB 历史', '按扇区出图并发送'],
+      maintain: ['口令只在凭据分组 fmm_ume，不要写进代码', '改网元或群名用环境变量 FMM_UME_ME_ID / FMM_WA_GROUP', 'worker m 组重启后每小时第 17 分才会自动跑'],
+    },
+    en: {
+      name: 'FMM Site Monitor WhatsApp',
+      desc: 'Every hour, log into the FMM UME, pull current alarms (an empty list is reported as no alarms) and the last 24 hours of 15-minute CSFB counters for the configured NE. The trailing number of the E-UTRAN FDD cell name is the sector id (S10 is not merged into S0); cells of one sector share one chart, sent to the WhatsApp group FMM Site Monitor',
+      flow: ['Log into the FMM UME (credential group fmm_ume)', 'Read the current-alarm table; zero rows means no alarms', 'Query 15-minute CSFB history for that NE', 'Chart by sector and send'],
+      maintain: ['The password stays in credential group fmm_ume, never in source', 'Override the NE or group with FMM_UME_ME_ID / FMM_WA_GROUP', 'After worker group m restarts, it runs at minute 17 of every hour'],
+    },
+  },
+  {
     // 2026-10-26 注册：Fiber Break 告警自动派单 + WhatsApp 通报
     id: 'eflow_fiber_assign', group: 'm', cron: '3-59/5 * * * *',
     script: 'services/eflow_fiber/fiber_assign_service.py → run_fiber_assign',

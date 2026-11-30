@@ -60,10 +60,11 @@
 | 36a | NOC 网络拓扑中心 | `nocTopology` | React |
 | 37 | MW 微波拓扑 | `mwUmeTopology` | **iframe** |
 | 37b | IP RAN 光纤拓扑 | `ipranTopo` | React |
-| 37c | OLIB 光纤拓扑 | `olibTopo` | React |
+| 37c | OLIB 微波拓扑 | `olibTopo` | React |
 | 37d | OLIB 地理网络拓扑 | `olibTopo_v2` | React |
 | 38 | MW 微波实时 | `mwRealTime` | **iframe** |
 | 39 | GIS 地图 | `gis` | React |
+| 39a | VIP 站点地图 | `vip_gis` | React（同组件，站点集合限定 VIP） |
 | 39b | 位置分析 | `location` | React |
 | 40 | 实时告警地图 | `realtime_alarm` | React（同组件另一模式） |
 | 41 | 人员位置地图 | `person` | React |
@@ -607,9 +608,11 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **导出**：`exportReport` 两个 sheet（网元 / 链路），文件名 `IPRAN_Topo_YYYYMMDD_HHmmss.xlsx`。
 - **门户入口**（2026-11-10 起挂在 GIS Map 的「IP」页签；**2026-11-16 起该页签不再内嵌本页**，改挂 OLIB 物理图，见 8c）。直开 `?page=ipranTopo` 仍是四层可切换的完整页。
 
-## 8c. OLIB 光纤拓扑（`?page=olibTopo`，2026-11-16 新增）
+## 8c. OLIB 微波拓扑（`?page=olibTopo`，2026-11-16 新增）
 
 Orange Liberia 全国光纤网络拓扑的**静态参考页**：把《Orange network topology_20260623.pdf》（2026-11-17 换版，旧版是 20251226）第 1 页物理图、以及《OLIB FO_Network_20260901.pdf》（2026-11-21 换版，单页逻辑图）的逻辑图原样嵌入，并在物理图上叠加 667 个提取站点。**不连后端、不写库**，所有数据都是源级静态文件。
+
+- **显示名变更（2026-11-30，用户要求）**：页面标题与左侧菜单由「OLIB FO Topology / OLIB 光纤拓扑」改为「OLIB MW Topology / OLIB 微波拓扑」（`i18n.tsx` 的 `nav.olibTopo`，中英两处；页面标题与侧栏共用这一个键）。**仅改显示名**，路由仍是 `?page=olibTopo`，数据来源、页面功能、PDF 原图与站点点位都不变；门户 Knowledge Q&A 的「MW Topology」页签本来就内嵌本页物理图，现在两边名称一致。
 
 - **换版与重抽（物理图 / 站点名单）**：PDF 换版时跑 `python backend/scripts/gen_olib_topo.py "<新 PDF 路径>" --write` —— 整表重抽站名/坐标/5G 标记，并同步 `TOPO_PAGE_SIZE.physical`；**不要手改单条坐标**。脚本口径：站点名取第 1 页物理图的文字对象（同一基线的碎片合并、断行续写合并），红色独立 `5G` 文字对象就近归属站点（>20pt 不认），`ISP` 取站名中的 ISP；图例（Backbone fiber / ON going IPRAN link / DWDM / 5G SITE / P26A-D）、里程与国名等说明文字按白名单剔除。本次换版实测：667 条（旧版 553 条）、5G 27 条、ISP 10 条；**画布从 4818.5×4159.5 变成 6491×4818.5，旧坐标与新图不同源，所以整表替换而不是平移**。
 - **换版与重抽（逻辑图，2026-11-21 新增）**：逻辑图是**单独一页**的 PDF，换版时跑 `python backend/scripts/gen_olib_logical.py "<逻辑图 PDF>" --write` —— 矢量导出 `logical.svg`（文字转轮廓，不依赖字体）、同步 `TOPO_PAGE_SIZE.logical`，并按页内文字对象重建 `LOGICAL_PINS`。点位口径：把 Visio 拆成单个词的文字对象先按同一基线拼行、再按行距/字号/颜色/水平中心合成标签簇；标签规范化后与站点表精确匹配，括号后缀（`Fendell(ISP)`）、缩写与拼写差异走脚本内 `ALIASES` 白名单（人工确认过的同一站），对不上的标签（KSB / UL / AML Loop 3 等不在 667 条名单里的）跳过不猜；同站出现两次时取非红色（现有）那条。本次 20260901 版实测：108 个逻辑点位（旧版 65）、画布 4065.4×1154.5。两个脚本互不覆盖。
@@ -669,6 +672,12 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
 ## 10 / 11. GIS 地图 与 实时告警地图（`?page=gis` / `?page=realtime_alarm`）
 
 同一个组件 `<GISMap/>` 的两种模式（`App.tsx:286-289`），实时模式传 `mode="realtime"`。站点在地图上的告警/工单分布与下钻。
+
+**第三个入口：VIP 站点地图（`?page=vip_gis`，2026-11-30 新增）。** 门户「关键业务」行的「VIP 站点的告警」卡从 `?page=gis`（全网地图）改为点进本页：同一个 `<GISMap/>` 组件，多传一个 `vipOnly`（`App.tsx` 的 `case 'vip_gis'`），在**取数入口**把 `/gis/sites` 的全量响应收窄到 `master_site_db.vip_site` 归一化为真（`Y` / `YES` / `1` / `TRUE`，去空白转大写，判定见 `pages/gismap/types.ts::isVipSite()`，与门户 VIP 卡的 `kbIsVip` 同口径）的站点。
+- **为什么在前端收窄**：站点表本来就要全量取回来算 TT / WO / 历史告警，服务端再过滤一遍省不下多少带宽，却要让后端跟着改、跟着重启（生产 7038 是常驻进程）。收窄发生在 `setSites` 之前，所以下游派生量（统计卡、图例计数、县块颜色、区域排名、抽屉、导出）**天然**只看到 VIP 站点，不会出现「卡片是 VIP 口径、地图还是全量」的半截筛选。
+- **页面上多出来的东西**：工具栏「站点总数」旁一个紫色 `仅 VIP 站点` Tag（常驻状态）；顶部一条默认收起的「VIP 站点口径说明」（`CalcChainNote`，说「怎么算的」→ 收起）；高级筛选里**去掉**「VIP 站点」这一档（范围已固定，留着只会诱导用户选 `N` 得到空地图）；一条 VIP 站都取不到时顶部常驻黄色提示（`vip_site` 列缺失或取值域变化，属「这次算不全」→ 常驻）。
+- **口径同源**：`isVipSite()` 同时被 `siteLegendKey()`（紫色 VIP 分档）和本页的取数过滤使用，改判定只改这一处；两处若分叉，会出现「图例把某站算进 VIP、专页却不显示它」。
+
 
 - **工具栏（2026-09-28 精简后）**只剩三样：**站点总数 Tag**、**ERA/COOL/NORMAL 分档 Tag**、**时间 `Segmented` + 自定义区间**，**第一行最右边**放高级筛选/清除/导出（2026-09-28 移入，见下）。**图层 Tag** 点击开关仍在；**图例已迁到地图上**（见 10a）。
   - **按钮移入第一行最右（2026-09-28 用户要求「高级筛选和导出 Excel 放到第一行最右边，不要单独占一行」）**：原先这三样自占一行，白白吃掉卡片的一行高度。用一个 `flex="auto"` 的空 `Col` 把它们推到第一行最右（实测导出按钮距视口右边 23px，与高级筛选 `top` 同为 27px）。`wrap` 生效时这一组会自然落到下一行，窄屏（门户内嵌）不会挤爆。高级筛选的**展开面板**仍留在 `Row` 下方独立一块。
@@ -869,23 +878,23 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
 
 
 
-### 10a-5. 站点类别嵌进图例的 Site Class 组（2026-11-23 首版 / 2026-11-24 改位置，仅 `?page=gis`）
+### 10a-5. 站点类别浮层放在地图右侧（2026-11-23 首版 / 2026-11-24 曾嵌进图例 / 2026-11-30 移回右侧，仅 `?page=gis`）
 
-**需求演进**：2026-11-23 用户原话「页面 `?page=gis` 的 Legend 里面的 Site Class 也添加 `?page=person` 的 site class 里面的所有内容」，首版做成了地图右上角一张独立浮层；**2026-11-24 用户纠正「是把 Site Classes 放到 Legend 里面的 Site class 里面」** → 内容改为嵌在左下角图例的「站点等级 / Site Class」组内（`MapLegendOverlay` 的 `MapLegendGroup.node` 插槽），右上角那块浮层及它的 portal 定位壳一并删除。
+**需求演进**：
+- 2026-11-23 用户原话「页面 `?page=gis` 的 Legend 里面的 Site Class 也添加 `?page=person` 的 site class 里面的所有内容」→ 首版做成地图右上角一张独立浮层（`gismap/SiteClassLegendPanel.tsx`）。
+- 2026-11-24 用户纠正「是把 Site Classes 放到 Legend 里面的 Site class 里面」→ 内容改为嵌在左下角图例的「站点等级 / Site Class」组内（当时给 `MapLegendOverlay` 加了 `MapLegendGroup.node` 插槽、给面板加了 `bare` 模式）。
+- **2026-11-30 用户再次要求「?page=gis 页面的 Site classes，放到地图的右边吧，参考 ?page=person 页面里面地图 site classes 的位置」** → 恢复独立浮层 `gismap/SiteClassLegendPanel.tsx`，位置与人员页 `personmap/MapTopRightOverlays.tsx` 里那张类别卡一致（右上角、同宽）；图例里的嵌入块及其 `bare` 模式、`node` 插槽、`index.css` 的排名条收起规则**全部删除**（原则 10：删除优于兼容）。
 
-- **组内结构**：`VIP站点 / 正常` 两行（圆点颜色图例，点它隐藏该类站点）下面多一行 **「站点类别 ▸」**；点开展开人员页那套四组取值（维护分类 / VIP / HUB / 传输类型），有选中时该行行尾显示「已显示 N / total」。
-- **默认收起**（2026-11-24 实测后定的）：四组共 11 个取值全部展开会把图例撑到约 600px（地图 654px 高时），直接盖住左上的 LAYERS 与区域排名条；收起时图例高度与改动前一致（约 207px），类别内容点一下就能展开。人员页那张独立卡片仍默认展开。
-- **展开时的布局约束**（缺一不可）：
-  - 图例 `maxHeight` 改为**实测跟踪**（2026-11-30，`MapLegendOverlay.tsx` 的 `useTrackedMaxHeight`）：容器高 − 区域排名条实测底边 − 底边间隙 35px − 8px 净距；容器与排名条都挂 ResizeObserver，任一尺寸变化都重算。旧的 `calc(100% - 12rem)` 只保留为测不到时的兜底（12rem≈192px 是给 LAYERS 留的位置）。排名条不存在或高为 0（被 `:has` 规则隐藏，如展开站点类别时）回 null，走旧 calc 兜底 —— 不能拿 0 当底边算，否则展开的图例会重新压住 LAYERS，另外三个没有排名条的调用方（IPT / 人员页 / 丢包页）也会被静默放宽。超出的内容在图例内部滚动。
-  - **区域排名条临时收起**：`index.css` 的 `.gis-legend-overlay:has(.gis-siteclass-block button[aria-expanded='true']) ~ .gis-rank-overlay { display: none }`。两块浮层同处左缘，叠在一起会互相透字，且排名条 DOM 靠后会把类别行挡住（Playwright 实测点击被 `.gis-rank-row__name` 拦截）。收起图例后排名条自动恢复。⚠️ 这条选择器依赖「两浮层都是地图卡片 body 的子节点、图例在前」的渲染顺序。
-- **同一组里有两层东西，语义不同，刻意并列**：上面两行 `VIP站点 / 正常` 是**圆点颜色**图例（色值与地图圆点一致）；下面这块是**类别选择器**（点它在地图上圈出该类站点；组内多选取并集、组间取交集）。去掉前两行，地图上的紫色（VIP）/灰色（正常）圆点就没有解释了。
-- **刻意不复制第二套**：数据 `personmap/useSiteClasses.ts`、面板 `personmap/SiteClassLegend.tsx`（2026-11-24 新增 `bare` 嵌入模式：无卡片外观 / 折叠开关集成进图例 / 行无边框、选中用类别色淡底 + 加粗）、配色 `personmap/siteClassColors.ts` 全部复用人员页那份（见 11 节「站点类别图例」）。GIS 侧只新增两个薄组件：`gismap/SiteClassLegendSection.tsx`（把面板以 `bare` 渲染成图例组内容）与 `gismap/SiteClassSitesLayer.tsx`（选中后的站点圈）。两页的类别名、计数口径（后端 `personnel.py::get_personnel_site_classes` 扫 `master_site_db` 四列）、选中语义因此不会各自漂移。
+- **位置与尺寸**：`right: 12 / top: 12`、宽 `min(58vw, 220px)`（220px 与人员页 `MapTopRightOverlays` 的列宽同值，两边卡片同宽）、`maxHeight: calc(100% - 24px)` 且外层滚动；面板自身 `maxHeight="none"`，滚动条只出现一次。选右上角是因为地图左缘已被 LAYERS（左上）、区域排名条（左上，LAYERS 下方）与站点状态图例（左下）占满，右下是 Leaflet 版权条。
+- **默认展开**（与人员页那张卡一致，不属于 `?page=gis` 图例）：四组 11 个取值全列出来，标题栏可点击折叠；有选中时标题显示「已显示 N / total」。
+- **⚠️ 必须渲染在 `<MapContainer>` 内、并用 `createPortal` 挂进 Leaflet 容器**：门户 `MAP_STRIP_CSS`（`apps/portal/` 下 7 份静态壳副本）会把地图卡片 body 里「不是地图、也不含地图」的直接子元素刷成通栏白底贴底块。图例靠白名单 `.gis-legend-overlay` 躲过，本浮层不在白名单内；挂进 `.leaflet-container` 内部则不属于该选择器目标，**门户侧不用改任何一份副本**。该约束的完整推导见组件头注释。
+- **刻意不复制第二套**：数据 `personmap/useSiteClasses.ts`、面板 `personmap/SiteClassLegend.tsx`、配色 `personmap/siteClassColors.ts` 全部复用人员页那份（见 11 节「站点类别图例」）。GIS 侧只有两个薄组件：`gismap/SiteClassLegendPanel.tsx`（定位壳 + portal）与 `gismap/SiteClassSitesLayer.tsx`（选中后的站点圈）。两页的类别名、计数口径（后端 `personnel.py::get_personnel_site_classes` 扫 `master_site_db` 四列）、选中语义因此不会各自漂移。
 - **默认一个都不画**：与人员页同一需求 —— `useSiteClasses` 的 `selected` 初值为空对象，`visibleSites` 为空，地图上零个类别圈。
 - **为什么画外圈而不是实心点**：GIS 底图**已经用颜色表示站点告警状态**，实心类别点会把它盖掉、同一批站点在图上变成两种读法。故圈只描边（类别色）+ 填充约 12%，挂 `siteClassPane`（`zIndex 660`）：高于站点圆点（`sitePane` 650）、低于县名标注（`countyLabelPane` 670）。
 - **圈不接收鼠标**：`components/LeafletMap.tsx` 的 `CircleMarker` 新增可选 `interactive`（仅明确传 `false` 时写进 Leaflet options，不传时行为不变）。实测选中 NORMAL 画出 597 个圈时，圈上点的 `elementFromPoint` 仍是 `leaflet-interactive` 的站点圆点，点站点照常打开下钻抽屉。
-- **⚠️ 承载体仍然只有 `.gis-legend-overlay` 一个**：内容跟着图例走，而图例本来就是门户 `MAP_STRIP_CSS`（`apps/portal/` 下 7 份副本）的白名单元素，所以门户静态壳**不用改**。首版右上角浮层为绕开「卡片 body 直接子元素被刷成通栏白块」曾用 `createPortal` 挂进 Leaflet 容器；改位置后这套壳已删除（原则 10：删除优于兼容）。
+- **图例恢复原状**：`MapLegendOverlay` 的 `maxHeight` 回到 `calc(100% - 1rem)`，`MapLegendGroup` 的 `node` 插槽删除，`index.css` 里「展开时收起排名条」的 `:has` 规则删除 —— 图例不再向上生长，左缘两块浮层不再重叠。
 - **只在 `?page=gis`**：`GISMap` 同时服务 `?page=realtime_alarm`（`mode='realtime'`），这块内容与取数都用 `mode === 'all'` 门控。实测实时页没有类别内容、0 次 `/gis/personnel/site-classes` 请求（不会白拉约 100KB）。
-- **复用处的两处小改动**：`useSiteClasses({ enabled })` —— 不取数时把 `loading` 置 `false`，否则这块内容永远停在「正在加载站点类别…」；`SiteClassLegend` 新增 `bare`，`maxHeight` 仍保留给人员页那张独立卡片。
+- **复用处的小改动**：`useSiteClasses({ enabled })` —— 不取数时把 `loading` 置 `false`，否则这块内容永远停在「正在加载站点类别…」；`SiteClassLegend` 的 `maxHeight` 只给独立卡片用（人员页默认 `calc(100vh - 120px)`，GIS 传 `'none'` 交给外层滚动）。
 
 ### 10a-6. 按实测画布高度自适应（2026-11-30，用户报障 1080p 下图例遮挡地图）
 
@@ -1323,7 +1332,7 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
 - **位置必须放右上角**（与 `LayerToggles` 纵向堆叠成一个浮层列，`PersonMapView.tsx` 里统一绝对定位）：首版放左下角，在门户嵌入（`?embed=1&mwembed=1`）下地图容器被撑到 1122px、底部超出视口约 320px，**实测图例按钮中心 y=982 而视口只有 805 —— 整块落在屏幕外，看不见也点不中**。两个浮层组件自身只负责卡片外观，定位交给调用方。
 - 面板可折叠（标题栏点击）；有选中时标题显示 `已显示 N / 824`。实测：VIP=Y → 50 点、再叠 HUB=Y → 28 点（交集，与 SQL 一致）、COOL → 64 点、四组全选 → 824 点（11 次点击累计约 1.4s，单次最慢 32ms，无需像辖区层那样下沉到原生批量建层）。
 - 守卫：`TMP/cdp_person_legend.mjs`（真实鼠标点击 + 点数与 SQL 对拍）、`TMP/cdp_legend_maponly.mjs`（门户 `?maponly=1` 形态）。
-- **2026-11-24 起 GIS 页（`?page=gis`）也复用了这张面板**（见 10a-5）：GIS 侧把它以 `bare` 模式嵌进图例的「站点等级 / Site Class」组，另加一个「外圈」图层；数据 / 面板 / 配色仍以本节为唯一实现。
+- **2026-11-23 起 GIS 页（`?page=gis`）也复用了这张面板**（见 10a-5）：2026-11-30 起固定在 GIS 地图右上角（`gismap/SiteClassLegendPanel`，与本节人员页的类别卡同一位置/同一张卡），另加一个「外圈」图层；数据 / 面板 / 配色仍以本节为唯一实现。
 
 **负责站点为 0 的空态说明**（`personmap/NoSitesNote.tsx`，2026-10-21）：有坐标的 24 人里 **6 人 `site_count` 恒为 0**，点他们地图上一片空白，实测就被报成「连线没画出来」。所以选中这样的人时，**地图底部居中**与**抽屉「站点」页签**各给一条同源说明（`pointerEvents:none`，不拦地图点击）。原因分两类，由 `/personnel/stats` 新增的 `supervised_sites` 区分：
 
@@ -1425,6 +1434,9 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
 
 以「一个经纬度」为视角的现场页：位置点在中心，周围最近的一圈站点、最近的 MW / 光纤链路一眼看全，再往下可以看某个订阅者在这片区域内的网络轨迹。
 
+- **默认不选位置（2026-11-30 用户要求）**：URL 没有 `lat` / `lon` 时 `location` 为 `null`，地图取景到利比里亚全国（`location/geo.ts` 的 `LIBERIA_BOUNDS` / `LIBERIA_CENTER`），只画县界，不画位置点、半径圈与「最近一圈」；经纬度输入框也留空。**此前默认 `6.300000, -10.795000`（`DEFAULT_LOCATION`），已删除** —— 用户打开页面时不该看到一个自己没选过的位置。用户通过 URL / 手输 / 浏览器定位 / 问答助手给出坐标后才进入以点为中心的视图，并照旧写回 URL 供分享。
+- **县（州）界底衬（2026-11-30 用户要求「地图要显示州的边界」）**：`location/CountyBoundaryLayer.tsx` 取 `GET /api/gis/county-boundaries`（与 GIS / 人员 / 丢包 / ipt / OLIB 拓扑同一份静态 GeoJSON，`cachedGet` 共享缓存），15 个县多边形淡填充 + 细虚线描边，深 / 浅主题各一套色；`interactive: false`，不抢站点 / 链路 / 轨迹点的点击。县名标签只在 zoom ≥ 8.5 时挂载，复用 `.gis-county-label` 的主题描边（不新增 CSS）。
+- **深色主题适配（2026-11-30）**：本机瓦片只有 place / transportation / water / waterway / poi / building，**没有 earth 图层**；地名与道路默认关，深色主题下陆地、海洋与容器底色几乎同色，用户看到的是「一块黑的」。除了县界底衬，`location/MapCanvasBackground.tsx` 把 Leaflet 容器（`leaflet.css` 默认 `#ddd`）的底色改成 `basemapTheme(isDark).background` —— 瓦片未到的那几百毫秒也不再闪浅灰。
 - **坐标四个入口**（互不覆盖）：
   - URL `?lat=&lon=`：问答助手答案里的链接、同事分享的地址直接可达；页面自身在改坐标时也会写回 URL（`location/geo.ts`、`pages/LocationMap.tsx`）。
   - 手动输入纬度 / 经度后点「应用坐标」。
@@ -1433,6 +1445,7 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
 - **页面结构（2026-11-23 用户要求，11-25 调整）**：地图在上、控制条在下。地图右上角是「查询订阅者」手机号搜索窗；右下角原有的「按经纬度定位」坐标搜索窗 **2026-11-25 起不再显示**（用户要求，右下角留给图层图例；组件 `location/CoordinateSearchOverlay.tsx` 保留，`LocationMapCard` 的 `coord` 参数改为可选，要恢复只需把它加回 canvas）。经纬度、半径、站点数、问答助手等完整控制条在**页面最下面**，按坐标定位走这里的「应用坐标」。订阅者轨迹结果表放在控制条之后；**标题与口径说明卡放在页面最下面一行**（页脚式收尾，用户 2026-11-23 要求）。
 - **底图与 `?page=gis` 完全同源**：本机自托管 PMTiles 离线瓦片（nginx `/tiles/liberia.pmtiles`），不依赖公网；默认**关闭地名注记与道路**（瓦片自带 1.7 万个地名，全开会糊住站点），地图左上角「图层」浮层可分别打开。右下角 attribution 里的 `© OpenStreetMap contributors` 是**瓦片数据的署名要求**（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。
 - **Find subscriber 的时间窗**：默认查**最近 3 小时**（与 VMAX 页同一默认）；地图搜索窗下方有起止时间选择器，可改开始/结束时间，最多回看 **24 小时**（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是**已执行**的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。
+- **门户页签形态（`?maponly=1`，2026-11-30 调整）**：`/v3/olbrportal/` 的**地图栏 Location 页签**与 **CCH 面板的 User Location 页签**内嵌 `?page=location&maponly=1&embed=1`，只留铺满的 Leaflet 画布——不渲染列表、控制条、轨迹表、标题卡，**也不渲染右上角「查询订阅者」搜索窗与画布左下角图例**（用户 2026-11-30 要求「location 页签里面不要显示 Find subscriber 和 legend」；`LocationMapCard` 的 `bare` 一路透传到 `LocationMapView`）。门户面板很窄，这两块浮层会盖住地图；要按号码查轨迹或看图例请点面板右上角「打开」进完整页，完整页 `/myapp/?page=location` 两样都照常显示。
 - **最近一圈站点**：`ringOf()`（`pages/location/geo.ts`）先按所选半径筛，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，控制条下方用 `loc.warn.widened` 写明原因与数字。
 - **站点配色与下钻与 GIS 完全同源**：
   - 分区规则抽到 `pages/gismap/types.ts::siteLegendKey()`（GISMap 同一次改动改为调用它），颜色仍走 `colorFor()` / `LEGEND_COLORS`；
@@ -1446,8 +1459,9 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
   - usertrack **本身没有时间字段**，所以地图只画点、不画连线（连线会被读成「按时间走过」）；拿到轨迹后地图自动 fit 到这些点，输了号码就能直接看到人；
   - **时间信息**：卡片顶部显示本次查询时间窗（诊断窗口优先）；表格「最新出现」列按小区匹配 VMAX 1100/1300/1301 记录的 `start_time` 取最后一次，匹配不到显示 `—`（只代表该窗口内没有对应记录，不代表没去过）；
   - 点小区圆点或列表行打开 `location/SubscriberDrawer.tsx`：复用 `VmaxCcaCards`（Subscriber Info / Terminal Info / User Track Cells / CCA 根因）、`VmaxWorkspaceAnalysis`（Fault analysis，内嵌 Evidence timeline）、`VmaxWorkspaceVerdict`（Root cause & recommendations），KPI / 根因明细沿用 `DraggableClickModal`。
-- **NGI 网络图层（2026-11-24 / 11-25 新增）**：「图层」浮层里在地名注记、道路之后多了三项 —— 覆盖 RSRP / LTE 小区 / 5G NR 小区，**默认全关、勾选后才取数**，不影响首屏。三层都用 Canvas `L.GridLayer` 按 256 px 瓦片绘制，**不为每个要素建 Leaflet 对象或 React 组件**（17.8 万格点 / 8 千扇面若逐个 `<Polygon>` 会卡死主线程，评估见 `location/coverageGrid.ts` 文件头）。tilePane 叠放顺序：覆盖 5 < LTE 6 < NR 7，均在站点 / 链路（overlayPane）之下；图例统一进右下角停靠区（`location/mapDock.ts`），自动上下排开、可折叠。
+- **NGI 网络图层（2026-11-24 / 11-25 / 11-30 新增）**：「图层」浮层里在地名注记、道路之后多了四项 —— 覆盖 RSRP / 用户分布 / LTE 小区 / 5G NR 小区，**默认全关、勾选后才取数**，不影响首屏。四层都用 Canvas `L.GridLayer` 按 256 px 瓦片绘制，**不为每个要素建 Leaflet 对象或 React 组件**（17.8 万格点 / 8 千扇面若逐个 `<Polygon>` 会卡死主线程，评估见 `location/coverageGrid.ts` 文件头）。tilePane 叠放顺序：用户分布 4 < 覆盖 5 < LTE 6 < NR 7，均在站点 / 链路（overlayPane）之下；图例统一进右下角停靠区（`location/mapDock.ts`），自动上下排开、可折叠。
   - **覆盖 RSRP**：数据 `app.ngi_coverage_grid`（NGI 覆盖评估 50 m 网格，一轮约 17.8 万格点）。`GET /api/ngi-coverage/meta`（各 kpi 行数 / run_id / 范围 / 档位 RSRP 统计）+ `GET /api/ngi-coverage/grid?kpi=`（`NGC1` 紧凑二进制：只含中心经纬度 float32 + 档位 uint8，**不传 `polygon` 列**，约 1.6 MB、gzip 后约 0.4 MB）。后端按 `run_id` 缓存打包结果，响应带弱 ETag + `Cache-Control: no-cache`，同一轮同步内浏览器只做 304 协商。7 档配色按每档实测 RSRP 均值从好到差排，不假设档位编号顺序。点格点调 `GET /api/ngi-coverage/point`（kpi + 经纬度小框，索引 `ix_ngi_grid_geo`）取 RSRP / 好点率 / 采样点 / 覆盖小区（回查 LTE 工参小区名）/ PCI。代码：`services/ngi_data/ngi_coverage_api.py`、`location/coverageGrid.ts`、`location/CoverageGridLayer.tsx`；二进制格式两边各有单测（`tests/test_ngi_coverage_api.py`、`location/__tests__/coverageGrid.test.ts`）。
+  - **用户分布（2026-11-30 新增；用户要求「用 `total_sample_points`、网格从 50×50 改 200×200、不要 grid 边框」）**：同一张 `app.ngi_coverage_grid`，把 50 m 格点的 `total_sample_points` 按 **200 m 见方**（4×4 个源格）聚合 —— `GET /api/ngi-coverage/density?kpi=&cell_m=200` 下发 `NGD1` 紧凑二进制（中心经纬度 float32 + 采样点总数 float32，约 2.9 万格 / 340 KB、gzip 后约 240 KB），与覆盖 RSRP 一样按 `run_id` 缓存 + 弱 ETag。聚合按 `(earthid, floor(offsetx/4), floor(offsety/4))` 分组 —— `floor` 不能省：PG 整数除法对负数向 0 截断，会让原点西/南侧的格错位挤进同一条。前端**不画方块、不描边**：每格画一团柔和径向圆斑（半径 ≈ 1.6 格，预制精灵 + `drawImage`），相邻圆斑叠压成连续云图，既满足「不要边框」又保留 200 m 尺度；色阶按 `log(1+n)` 拉伸、以 P99 封顶（200 m 格中位数 26、P99 约 8.6 千、最大 7.6 万，线性拉伸会让除热点外全图看不见）。代码：`services/ngi_data/ngi_coverage_api.py::density_blob`、`routers/ngi_coverage.py::density`、`location/densityGrid.ts`、`location/useDensityGrid.ts`、`location/DensityGridLayer.tsx`；格式两边各有单测（`tests/test_ngi_coverage_api.py`、`location/__tests__/densityGrid.test.ts`）。
   - **LTE / 5G NR 小区**：数据 `app.ngi_lte_cell_param`（约 8 227 小区）/ `app.ngi_nr_cell_param`（约 101 小区）。`GET /api/ngi-coverage/lte-cells` / `nr-cells` 下发全量列式 JSON；**两张表输出同一套列名**（NR 的 `gnb_*` / `ssb_arfcn` / `freq_band_index` / `dl_bandwidth` 在 SQL 里别名，没有的 `sector_id` / `tac` / `active` 给 NULL，见 `services/ngi_data/ngi_cell_api.py` 的 `NR_SELECT`，单测校验每个引用列都真实存在）。同样按「行数 + max(fetched_at)」缓存 + 弱 ETag。前端一个组件 `location/LteCellLayer.tsx`（`kind="lte" | "nr"`）、一份画法 `location/lteCells.ts` 两层共用。
     - 扇面固定 **65°**，以方位角为中线；方位角为空或室分（`cover_type` 含 indoor）画小圆点，不猜方向。坐标优先 `cell_lat/lon`，缺失退回站点坐标；都缺的不画，图例里写出跳过数量。
     - **频点决定颜色与半径**：频点从低到高排序，依次取色（LTE / NR 各一组调色板），半径比例从 1.0 线性降到 0.5（低频大、高频小）；先画大后画小，同站多载波层层可见。只有一个频点时比例取 1。
@@ -2984,6 +2998,7 @@ TT 复盘抽屉（`TtPostmortemPanel.tsx:693-710`）的红字
 | `ume_in` | UME iMonitor 大屏 | 172.17.208.1:28808 | 登录页填表（客户端模式反代 **8088**；同时被 `?page=imonitor` 复用） |
 | `battery_ume` | Battery UME 电池网管 | 192.168.170.2:443 | 直连上游（`direct=true`，登录页填表） |
 | `oss_portal` | OSS Portal 服务器网管 | 10.121.8.2:443（`/ngportal/login`） | 直连上游（`direct=true`，Keystone v3 登录页填表，复用凭据组 `ume_alarm`） |
+| `ngi` | NGI 规划平台 | 10.100.29.17:28001 | 直连上游（`direct=true`，ZTE uportal 登录页填表，复用凭据组 `ngi`；与 `ngi_param_coverage_sync` 同一套账号） |
 
 > `oss_portal` 的登录页由 Angular 渲染，账号/密码输入框**没有 id/name**，
 > 填表脚本只能靠 placeholder（`用户名` / `账号` / `user` / `account` 等）定位（`portal_login_service.py` 的

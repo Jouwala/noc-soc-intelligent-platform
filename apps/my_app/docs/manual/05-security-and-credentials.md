@@ -89,7 +89,7 @@
 
 所有上游系统账号集中在一个注册表里，前端"系统设置 → 凭据"统一维护：
 
-- **24 个分组 key**：`zte_ume`、`vmax_cxo`、`vmax_gbase`、`vmax_cca`、`ipran_ume`、`ccn_ume`、`eflow`、`rais`、`fms_portal`、`fw_kpi`、`mw_ume`、`ume_in`、`ume_alarm`、`battery_ume`、`cm_data`、`ngi`、`sftp_sp`、`sftp_sp_root`、`gp_ran_control`、`gp_ran_master`、`mail_126`、`owa_mail`、`weixin`、`prtg`（`backend/services/credential/credential_store.py`）。
+- **25 个分组 key**：`zte_ume`、`vmax_cxo`、`vmax_gbase`、`vmax_cca`、`ipran_ume`、`ccn_ume`、`eflow`、`rais`、`fms_portal`、`fw_kpi`、`mw_ume`、`ume_in`、`ume_alarm`、`fmm_ume`、`battery_ume`、`cm_data`、`ngi`、`sftp_sp`、`sftp_sp_root`、`gp_ran_control`、`gp_ran_master`、`mail_126`、`owa_mail`、`weixin`、`prtg`（`backend/services/credential/credential_store.py`）。
   - `vmax_cca`（2026-10-24 新增）：VMAX 用户查询页（`vmax_user_query`）登录 VMAX 门户调 CCA 投诉查询接口。**独立于 `vmax_cxo` 的原因**：门户同一账号会话数有限，8790 看板代理长持 `vmax_cxo` 会话，查询页共用会互踢。测试 kind 复用 `vmax_portal`（登录链路相同）。
   - `ume_alarm` / `gp_ran_control` / `gp_ran_master`：告警采集与 GP RAN 控制/主站相关链路的凭据分组。
   - `sftp_sp_root`（2026-11-20 新增）：备件机 `su - root` 口令。普通报表走 `sftp_sp`（pict）读 `/home/pict/sp/...`；`OCAuto/OCAutoOutput` 仍在 `/home/ubuntu`，pict 无权直读，同步任务 SSH 登录 pict 后再 su。root **不能**直接 SFTP 口令登录。
@@ -384,8 +384,9 @@ MW / CNN 的重复 OAuth2 实现与 `_rsa_encrypt_pem` 一并删除（与
 | --- | --- | --- |
 | `zte_ume` / `ccn_ume` / `ipran_ume` / `mw_ume` / `ume_in` | `/api/pm-analysis/v2/history` | 同为 ZTE UME PM-analysis 协议，共用一端点 |
 | `battery_ume` | `/api/monitor-manager/v1/realtime-data/get-by-condition` | **不是** UME PM 协议，必须用电池自己的业务接口 |
+| `ngi` | `/api/ngi-common-service-ms/v1/taskmanager/gettasklogbytaskid` | 与 `ngi_param_coverage_sync` 同一业务端点；**必须 GET**（活会话 POST 也回 `403 code=3329003`，会被误判成死会话），方法登记见 `PORTAL_PROBE_METHODS` |
 
-**未登记的门户返回 `None`＝不探活**（当前为 `eflow` / `rais` / `vmax_cxo` / `fw_kpi`），
+**未登记的门户返回 `None`＝不探活**（当前为 `rais` / `vmax_cxo` / `fw_kpi`），
 退回「只信 TTL」的历史行为。这是刻意的 —— 与其拿一个猜出来的端点去探
 （探错会把好会话判死、无谓增加登录），不如显式留空，等有实测依据再补。
 

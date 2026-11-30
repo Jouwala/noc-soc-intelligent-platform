@@ -359,8 +359,9 @@ window.OLBR_DATA = (function () {
       'keybiz.vipScopeNote': '快照',
       'keybiz.drill': '下钻',
       'keybiz.drillGis': 'GIS 地图',
+      'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
-      'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 GIS 地图。',
+      'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
       'keybiz.cnTip': '来源：{b} 最新点（{t}）；波动 = 今日最新值 vs 昨日同一时刻，|波动| 超过 {s}% 标红。',
       'keybiz.boardCs': 'CS CN KPI 15 分钟看板',
       'keybiz.boardPs': 'PS CN KPI 15 分钟看板',
@@ -724,6 +725,12 @@ window.OLBR_DATA = (function () {
          历史：2026-11-04 从 Knowledge Q&A 第三页签（qa.tabVmaxUser = 'CCH'）
          拆成独立面板时搬到这里，当时中英同值 'CCH'。 */
       'cch.title': '客户投诉查询',
+      /* 2026-11-30 加（与 v3 同一份改动）：CCH 面板改为两个页签（用户要求「加一个页签
+         User Location，当前页签名字为 CDR DeepDive」）。页签名是用户点名的英文写法，
+         中文界面也保持英文 —— 与地图栏 Alarm / Location / Person 同一处理，两本字典
+         同值，不是漏翻译。⚠️ 只加显示名：槽位 #cchSlot、函数 cch* 与键前缀 cch. 不动。 */
+      'cch.tabCdr': 'CDR DeepDive',
+      'cch.tabLocation': 'User Location',
       'aux.reports': 'Task report files', 'aux.tools': '本页相关',
       'aux.ms': '在 MsPortal 维护分组 / 看板 / 账号', 'aux.uni': '统一门户看板门户',
       'aux.more': '展开其余 {n} 项', 'aux.less': '收起',
@@ -1162,8 +1169,9 @@ window.OLBR_DATA = (function () {
       'keybiz.vipScopeNote': 'snapshot',
       'keybiz.drill': 'Drilldown',
       'keybiz.drillGis': 'GIS map',
+      'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
-      'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the GIS map.',
+      'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the VIP site map (VIP sites only).',
       'keybiz.cnTip': 'Source: {b}, latest point ({t}); change = today\'s latest vs the same time yesterday, |change| above {s}% is shown in red.',
       'keybiz.boardCs': 'CS CN KPI 15-minute board',
       'keybiz.boardPs': 'PS CN KPI 15-minute board',
@@ -1455,6 +1463,10 @@ window.OLBR_DATA = (function () {
       /* 2026-11-08 改：与 zh 字典同步换成业务名（说明见中文那份），
          英文界面不得回落中文；内部标识 cch 保持不变。 */
       'cch.title': 'Customer Complaint Query',
+      /* 2026-11-30 加：与 zh 字典同步（说明见中文那份）。页签名保持用户点名的写法，
+         中英同值，不是漏翻译。 */
+      'cch.tabCdr': 'CDR DeepDive',
+      'cch.tabLocation': 'User Location',
       'aux.reports': 'Task report files', 'aux.tools': 'About this page',
       'aux.ms': 'Manage groups / dashboards / accounts in MsPortal', 'aux.uni': 'Unified dashboard portal',
       'aux.more': 'Show {n} more', 'aux.less': 'Show less',
@@ -2203,7 +2215,9 @@ window.OLBR_DATA = (function () {
      ⚠️ 15 分钟数据的刷新节奏见 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET：它是
        15 分钟桶，按 5 分钟去拉只会拿到同一批数、白给上游加压。 */
   var KEYBIZ = [
-    { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'gis' },
+    /* 2026-11-30 用户要求：VIP 告警卡不再进 ?page=gis（全网地图），
+       改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。 */
+    { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'vip_gis' },
     { id: 'vipLink', kind: 'placeholder', name: 'keybiz.vipLink', unit: 'keybiz.unitPct',   page: '' },
     { id: 'vipFtth', kind: 'placeholder', name: 'keybiz.vipFtth', unit: '',                 page: '' },
     { id: 'vlr',    kind: 'cn', name: 'keybiz.vlr',   unit: 'keybiz.unitSubs', page: 'cs_cn_kpi_15mins',

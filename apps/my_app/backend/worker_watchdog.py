@@ -559,7 +559,13 @@ GROUP_TASK_MAP = {
         # 单轮 20~60s（876 行 × 43 列着色），与 sp_weekly_report / tt_mttr_report_generate
         # 同型（只读本地文件 + 产出 xlsx），属内务轻任务。
         # 新任务必须显式分组，否则无 worker 认领 → 队列 pending 卡死直到 300s 超时
-        "eflow_site_update"),
+        "eflow_site_update,"
+        # fmm_site_monitor 2026-11-30 注册：FMM 站点每小时告警 + 15 分钟 CSFB 出图发 WhatsApp。
+        # 归 m 组理由：出口是 WhatsApp（与同组告警推送共用 Baileys），上游是独立的
+        # 10.100.27.88 会话（凭据 fmm_ume），不碰 eFlow / RAN UME 10.100.28.27。
+        # 单网元 24 小时 15 分钟查询，量级远小于全网 KPI；cron 17 * * * * 避开 */5。
+        # 新任务必须显式分组，否则无 worker 认领 → 队列 pending 卡死直到 300s 超时
+        "fmm_site_monitor"),
     "c": (  # CN EMS (10.100.2.240) 独立会话：缓存同步与日聚合共享 _pmcache/daily_raw.json，
         # 同组串行保证互斥（ems_kpi_cache_sync 每15分钟 + ems_kpi_daily 每天00:20）
         "ems_kpi_cache_sync,ems_kpi_daily"),

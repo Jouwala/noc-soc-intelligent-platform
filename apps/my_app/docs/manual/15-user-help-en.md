@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-11-27.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-11-30.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (88 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (89 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (88 tasks)
+### 3.3 Full task catalog (89 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -96,6 +96,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | eFlow P1 Alarm WhatsApp Push | `tt_alarm_whatsapp_alert` | `2-59/5 * * * *` | m | `services/tt/tt_alarm_whatsapp_service.py → run_tt_alarm_whatsapp_alert` |
 | MS SLA Full Sync | `ms_sla_full` | `0 5 * * *` | n | `services/ms/ms_sla_service.py → run_full_sync` |
 | DC Server Alarm WhatsApp Push | `ume_alarm_whatsapp_alert` | `* * * * *` | m | `services/ume_alarm/ume_alarm_whatsapp_service.py → run_ume_alarm_whatsapp` |
+| FMM Site Monitor WhatsApp | `fmm_site_monitor` | `17 * * * *` | m | `services/fmm_site_monitor.py → run_fmm_site_monitor` |
 | Fiber Break Alarm Auto Assign | `eflow_fiber_assign` | `3-59/5 * * * *` | m | `services/eflow_fiber/fiber_assign_service.py → run_fiber_assign` |
 | 5G Site Alarm Auto Assign | `eflow_5g_assign` | `8-59/5 * * * *` | m | `services/eflow_5g/g5_assign_service.py → run_5g_assign` |
 | CMDB Site Sync Diff | `eflow_site_update` | `0 7 * * *` | m | `services/eflow/eflow_site_update_task.py → run_eflow_site_update` |
@@ -349,6 +350,26 @@ Workflow & maintenance notes per task:
 
 - The first round only registers and never sends, so the existing backlog is not dumped into the group
 - Independent of the eFlow tt_alarm_whatsapp_alert channel (different upstream and alarm-code scheme)
+
+#### FMM Site Monitor WhatsApp（`fmm_site_monitor`）
+
+- Default cron: `17 * * * *`　|　worker group: **m**
+- Workflow script: `services/fmm_site_monitor.py → run_fmm_site_monitor`
+
+**What it does**: Every hour, log into the FMM UME, pull current alarms (an empty list is reported as no alarms) and the last 24 hours of 15-minute CSFB counters for the configured NE. The trailing number of the E-UTRAN FDD cell name is the sector id (S10 is not merged into S0); cells of one sector share one chart, sent to the WhatsApp group FMM Site Monitor
+
+**Workflow & data flow**:
+
+1. Log into the FMM UME (credential group fmm_ume)
+1. Read the current-alarm table; zero rows means no alarms
+1. Query 15-minute CSFB history for that NE
+1. Chart by sector and send
+
+**Maintenance**:
+
+- The password stays in credential group fmm_ume, never in source
+- Override the NE or group with FMM_UME_ME_ID / FMM_WA_GROUP
+- After worker group m restarts, it runs at minute 17 of every hour
 
 #### Fiber Break Alarm Auto Assign（`eflow_fiber_assign`）
 
@@ -2158,7 +2179,7 @@ UME topology in four layers (IP RAN Fiber / IP Core / Metro Ring / DWDM): all fo
 
 #### olibTopo（`olibTopo`）
 
-OLIB FO nationwide fiber topology (static reference page): page 1 of the Orange Liberia network topology PDF and the 20260901 single-page logical drawing are embedded as-is, with 667 extracted sites overlaid on the physical map and 108 label pins matched to site names on the logical map. It supports zoom / pan / site search / backbone-core and 5G·ISP filters; click a site to see its region, approximate page position and type, then locate it or zoom into the nearby links.
+OLIB MW topology (static reference page): page 1 of the Orange Liberia network topology PDF and the 20260901 single-page logical drawing are embedded as-is, with 667 extracted sites overlaid on the physical map and 108 label pins matched to site names on the logical map. It supports zoom / pan / site search / backbone-core and 5G·ISP filters; click a site to see its region, approximate page position and type, then locate it or zoom into the nearby links.
 
 - Three views: "Original · Physical" (all site dots overlaid) / "Original · Logical" (the 20260901 drawing with 108 label pins matched to site names) / "Backbone schematic" (9 core nodes and links traced from the 202503 drawing)
 - Physical-map dots: grey = regular, red = 5G, blue = ISP, purple = backbone core. The radius is compensated against zoom so dots stay small when zoomed in. Wheel to zoom, drag to pan; the bottom-right mini map jumps on click, and the toolbar resets / goes fullscreen / hides dots
@@ -2596,7 +2617,7 @@ Site map: alarm/ticket distribution, topology lines, region polygons and multi-d
 
 - Region dropdown + layer tags to filter; click a legend item to hide that layer; time supports segments and custom range
 - The top-left "Layers" panel has three checkboxes — Place labels / Roads / Personnel — all **off by default**: place labels (17k names in the tiles) would bury the sites, and personnel are registered positions (not live GPS), so turn them on only when needed
-- In the bottom-left legend's "Site Class" group, under the VIP / Normal dot rows, there is a "Site Classes ▸" row (2026-11-24): expanding it shows the same class list as the Person Location Map (Site Category / VIP Site / Hub Site / TRM Type, values and counts read from the database). **Nothing is selected by default**; click a class to ring those sites on the map (union within a group, intersection across groups), click again to unselect, and "Clear" returns to nothing shown. It starts collapsed so the legend does not cover the top-left Layers panel or the county ranking (while expanded the ranking is hidden and comes back when you collapse the legend)
+- A "Site Classes" card sits at the top right of the map (since 2026-11-30, same spot and same card as the Person Location Map): it lists Site Category / VIP Site / Hub Site / TRM Type (values and counts read from the database). **Nothing is selected by default**; click a class to ring those sites on the map (union within a group, intersection across groups), click again to unselect, and "Clear" returns to nothing shown. Click the card title to collapse it; the top-left Layers panel, the county ranking and the bottom-left legend are unaffected
 - Class rings are outline-only with an almost transparent fill, so they **do not hide the sites' alarm colors**, and they do not block clicking a site to open the drawer (clicks pass through to the site dot)
 - The first cell of the "Advanced Filter" panel is a "Site Name" input: fuzzy match on a name fragment (case-insensitive); the rest are dropdowns for region/grade/form/FME etc.
 - Statistics follow the filter: site total and the ERA/COOL/NORMAL grades, the map legend, the county block colors and county labels, and the "MAINTENANCE ALERTS" county ranking panel are all recomputed from the filtered sites instead of showing the full-set numbers;
@@ -2609,19 +2630,32 @@ Site map: alarm/ticket distribution, topology lines, region polygons and multi-d
 - The volume chart follows the drawer's "Statistics range" (since 2026-11-04). Before that the KPI series was fixed at 60 days and ignored the 7/30/90/180 switch — now fixed
 - When a site sits under several BSC/RNC the upstream writes one row per ID per day: the API folds them by calendar day, **summing traffic** into the site total and **averaging ratios**. The ⓘ on each chart title, the table column headers and every number in the daily table are hover-explainable, and the text comes from API fields — nothing is recalculated in the browser
 
+#### vip_gis（`vip_gis`）
+
+VIP site map: same components as the GIS map (?page=gis), but the site set is pinned to VIP — only sites whose master_site_db.vip_site is Y / Yes / 1 / TRUE are loaded. Entry point is the "VIP Site Alarms" card in the portal Key Business row (since 2026-11-30 it opens this page instead of the all-sites ?page=gis map).
+
+- Total sites, the ERA/COOL/NORMAL split, legend counts, county fill and county labels, the county ranking, the site drawer and the Excel export are all recomputed from the VIP set only — not from the full network
+- The Advanced Filter panel has **no** "VIP Site" entry (the scope is fixed); region / site grade / site form / FME / site name filters work as usual
+- Colours follow the same rules as the GIS map: an alarming VIP site takes the alarm colour, a quiet one stays violet; legend and layer switches are unchanged
+- When no VIP site is returned, a persistent warning sits at the top of the page (usually the vip_site column is missing or its value domain changed) — it never pretends that there are simply no VIP sites
+- The "VIP scope notes" block at the top is collapsed by default; click its title to see the data source and what follows the narrowing
+
 #### location（`location`）
 
 Location analysis: centre the map on a coordinate, inspect the nearest ring of sites and the nearest MW / fiber links, and query a subscriber number to see its network track and VMAX diagnosis.
 
+- The page starts with **no location selected** (2026-11-30): the map fits the whole country and draws only the 15 county boundaries, with no location point or radius ring, and the lists do not invent "nearby sites". A coordinate from the URL, manual input, browser geolocation or the assistant switches to the point-centred view
 - Four coordinate entry points: URL lat / lon (a link in a QA answer opens the page directly), manual input, browser geolocation (https only), and Ask the assistant — POST /api/portal-qa/ask and parse the coordinate from the answer text
 - The basemap is the same self-hosted PMTiles offline archive as ?page=gis (/tiles/liberia.pmtiles), with no public-internet dependency. Place labels and roads are off by default and can be enabled in the Layers panel at the top left. The © OpenStreetMap credit at the bottom right is the required attribution for the tile data, not an online request
+- A **county boundary underlay** is drawn first (/gis/county-boundaries, the same GeoJSON as the GIS / person / packet-loss pages): a pale fill for the national landmass, thin dashed borders, and county names from zoom 8.5. The tiles have no earth layer, so without this underlay land and sea share the same dark colour in dark mode and the map looks like it failed to render
 - Find subscriber sits at the top right of the map: enter a phone number to see its track. Searches default to the **last 3 hours**; the start/end time can be changed under the search box (up to 24 hours back) and applies when you click Search. To locate by coordinates use the full control bar at the **bottom of the page** (coordinates, radius, site count, QA assistant) — the coordinate box that used to sit at the bottom right of the map was removed on 2026-11-25 to make room for the layer legends. The title and methodology card is the last row of the page
-- The Layers panel also has three network layers: Coverage RSRP / LTE cells / 5G NR cells. They are **all off by default and downloaded only when turned on**, so the page still opens fast; each has its own legend at the bottom right of the map (click the title to collapse it)
+- The Layers panel also has four network layers: Coverage RSRP / User density / LTE cells / 5G NR cells. They are **all off by default and downloaded only when turned on**, so the page still opens fast; each has its own legend at the bottom right of the map (click the title to collapse it)
 - Coverage RSRP: the NGI coverage evaluation 50 m grid (about 178k bins), coloured in 7 RSRP classes (green = good, red = poor, ordered by the measured average of each class). Zoom to 13+ to see individual bins; click a bin for RSRP, good ratio, samples, serving cells and PCI. "Zoom to coverage area" in the legend fits the map to the covered area
+- User density: the **total sample points** (total_sample_points) from the same coverage evaluation, aggregated into **200 m cells** (the source grid is 50 m, so 4×4 bins per cell) and drawn as a heat cloud with **no cell borders** — blue = sparse, red = dense. The colour scale is log-stretched and capped at the 99th percentile so a few hotspots do not flatten everything else. The legend shows the cell count, total samples, sync date, and "Zoom to coverage area"
 - LTE cells / 5G NR cells: each cell from the NGI parameter export is drawn as a **65° sector** pointing along its azimuth; **each frequency has its own colour**, and on the same site low bands are drawn larger and high bands smaller so every layer stays visible. Indoor cells and cells without an azimuth are drawn as small dots. Sector size **adapts to site spacing**: small in dense urban areas, larger in rural areas, so neighbouring sites never overlap at any zoom level; at country view a minimum visible size is kept
 - Hover a sector to see the site name, site ID, sector and every carrier in that sector (frequency / band / PCI / cell name); click it for the cell details (PCI, TAC, frequency / EARFCN, height, downtilt, cover type and more) with the sector outlined. Each frequency in the legend can be shown or hidden on its own, or use All / None
 - 5G NR uses a different colour set with a **dashed outline**, is drawn above LTE and is one size smaller than the LTE sectors of the same site; with both layers on, hovering or clicking where they overlap shows the 5G cell only. With a cell layer on, clicking a sector opens the cell and clicking empty map opens the coverage bin
-- All three network layers come from the weekly NGI sync (ngi_param_coverage_sync, Sundays 02:00); the browser downloads each only once per week, and a page refresh after a new sync shows the new data
+- All four network layers come from the weekly NGI sync (ngi_param_coverage_sync, Sundays 02:00); the browser downloads each only once per week, and a page refresh after a new sync shows the new data
 - The nearest ring takes the sites inside the chosen radius sorted by distance and keeps the first N. When fewer than three fall inside, the radius is widened to the third nearest site; the dashed circle and the list use the widened radius and a note states it below the controls
 - Site colours use exactly the same rule and values as ?page=gis (real-time alarm / history / VIP / normal). Clicking a site opens the same drill-down drawer as the GIS page (basic info + KPI charts + detail tabs)
 - MW links come from the same KML links as the GIS page sorted by point-to-segment distance; the nearest one is thicker. Clicking a link opens the "link details" drawer with the same fields as clicking a link on ?page=mwRealTime (capacity / node IP / interface / TX-RX throughput and utilization / 24H trend / interface details)

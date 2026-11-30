@@ -1,15 +1,21 @@
 /* ============================================================================
- * location/LocationMapCard —— 位置页的地图卡（地图 + 两个搜索窗）
+ * location/LocationMapCard —— 位置页的地图卡（地图 + 查询订阅者搜索窗）
  * ============================================================================
  * 从 pages/LocationMap.tsx 拆出（该页 537 行，超过 AGENTS 三.2 的 500 行上限）。
- * 卡片里只有三件事：
- *   · 地图画布（LocationMapView）
+ * 卡片里只有两件事：
+ *   · 地图画布（LocationMapView，图例在画布左下角）
  *   · 右上角「查询订阅者」手机号搜索窗
  *   · （2026-11-25 起不再在地图上显示「按经纬度定位」搜索窗：用户要求去掉，
  *     右下角留给图层图例；按坐标定位仍可用页面底部控制条的「应用坐标」）
+ *
+ * ⚠️ 2026-11-30（用户要求「location 页签里面不要显示 Find subscriber 和 legend」）：
+ *   `bare`（= 门户 iframe 的 `?maponly=1`，只留铺满的画布）**同时隐去**上面两件浮层 ——
+ *   搜索窗（Find subscriber）与画布左下角的图例。门户的地图栏 Location 页签与
+ *   CCH 面板的 User Location 页签都嵌这一形态，面板本身很窄，两件浮层会盖住地图；
+ *   完整页 `/myapp/?page=location` 不受影响，照常显示。
  * 取数、选中态、抽屉仍由页面持有；本组件只接收 props 并回调。
  *
- * 两个浮层都必须放在显式的 position:relative 容器里（不能用 Card body 自身）：
+ * 浮层必须放在显式的 position:relative 容器里（不能用 Card body 自身）：
  * antd 版本差异下 body 的定位会被忽略，浮层会相对整张卡定位、盖住卡头标题。
  * ========================================================================== */
 import { Spin, Typography } from 'antd'
@@ -31,7 +37,8 @@ export default function LocationMapCard({
   trackCells, fitToken, loadingSites, onSite, onMw, onFiber, onTrack,
   sub, bare = false,
 }: {
-  center: { lat: number; lon: number }
+  /** null = 默认不选位置（全国视图）；卡头不再显示经纬度与半径 */
+  center: { lat: number; lon: number } | null
   radiusKm: number
   ringSites: RingSite[]
   mwLinks: TopologyLink[]
@@ -71,7 +78,8 @@ export default function LocationMapCard({
     onApply: () => void
     error: string
   }
-  /** 门户 GIS Map 的 Location 页签（?maponly=1）：只留地图画布，不套卡片与标题 */
+  /** 门户 GIS Map 的 Location 页签（?maponly=1）：只留地图画布，不套卡片与标题，
+   *  也不渲染「查询订阅者」搜索窗与画布图例（2026-11-30 用户要求） */
   bare?: boolean
 }) {
   const { t } = useI18n()
@@ -98,25 +106,28 @@ export default function LocationMapCard({
           onMw={onMw}
           onFiber={onFiber}
           onTrack={onTrack}
+          bare={bare}
         />
       )}
 
-      {/* 手机号搜索窗：右上角 */}
-      <SubscriberSearchOverlay
-        msisdn={sub.msisdn}
-        onMsisdnChange={sub.onMsisdnChange}
-        onSearch={sub.onSearch}
-        loading={sub.loading}
-        diagLoading={sub.diagLoading}
-        searched={sub.searched}
-        resultMsisdn={sub.resultMsisdn}
-        cellCount={sub.cellCount}
-        missing={sub.missing}
-        hasResult={sub.hasResult}
-        onOpen={sub.onOpen}
-        range={sub.range}
-        onRangeChange={sub.onRangeChange}
-      />
+      {/* 手机号搜索窗：右上角。门户页签（bare）不渲染 —— 理由见文件头。 */}
+      {!bare && (
+        <SubscriberSearchOverlay
+          msisdn={sub.msisdn}
+          onMsisdnChange={sub.onMsisdnChange}
+          onSearch={sub.onSearch}
+          loading={sub.loading}
+          diagLoading={sub.diagLoading}
+          searched={sub.searched}
+          resultMsisdn={sub.resultMsisdn}
+          cellCount={sub.cellCount}
+          missing={sub.missing}
+          hasResult={sub.hasResult}
+          onOpen={sub.onOpen}
+          range={sub.range}
+          onRangeChange={sub.onRangeChange}
+        />
+      )}
     </div>
   )
 
@@ -140,7 +151,9 @@ export default function LocationMapCard({
             ? t('loc.map.offlineShort')
             : (
               <>
-                {fmtLatLon(center)} · {t('loc.map.radiusPlain', { r: radiusKm })}
+                {center
+                  ? <>{fmtLatLon(center)} · {t('loc.map.radiusPlain', { r: radiusKm })}</>
+                  : <>{t('loc.map.noLocation')}</>}
                 {' · '}{t('loc.map.offline')}
                 {trackCells.length > 0 ? ` · ${t('loc.map.trackShown', { n: trackCells.length })}` : ''}
               </>

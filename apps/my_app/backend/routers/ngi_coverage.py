@@ -4,6 +4,8 @@
 - `GET /api/ngi-coverage/meta`  —— 各 kpi 的格点数 / run_id / 范围 / 档位 RSRP 统计
 - `GET /api/ngi-coverage/grid?kpi=LTE_RSRP` —— `NGC1` 紧凑二进制（中心点 + 档位），
   带弱 ETag；浏览器同一轮同步内只做 304 协商
+- `GET /api/ngi-coverage/density?kpi=&cell_m=200` —— 「用户分布」热力云图：把
+  `total_sample_points` 按 200 m 见方聚合（`NGD1` 二进制），同样带弱 ETag
 - `GET /api/ngi-coverage/point?kpi=&lat=&lon=` —— 单个格点详情（点击地图时查）
 - `GET /api/ngi-coverage/lte-cells` —— LTE 工参全量（列式 JSON，约 8 千小区），位置页「LTE 小区」
   扇区图层用；同样带弱 ETag。放在本路由里是为了不再改 main.py 的注册表（同属 NGI 数据）
@@ -57,6 +59,44 @@ def grid(request: Request, kpi: str = Query(..., min_length=1, max_length=64)):
         "X-Grid-Points": str(blob["points"]),
         "X-Grid-Run-Id": str(blob["run_id"]),
         "Access-Control-Expose-Headers": "ETag, X-Grid-Points, X-Grid-Run-Id",
+    }
+    if svc.etag_matches(request.headers.get("if-none-match"), blob["etag"]):
+        return Response(status_code=304, headers=headers)
+    if "gzip" in (request.headers.get("accept-encoding") or "").lower():
+        return Response(content=blob["gz"], media_type="application/octet-stream",
+                        headers={**headers, "Content-Encoding": "gzip"})
+    return Response(content=blob["raw"], media_type="application/octet-stream", headers=headers)
+
+
+@router.get("/density")
+def density(
+    request: Request,
+    kpi: str = Query(..., min_length=1, max_length=64),
+    cell_m: int = Query(
+        svc.DENSITY_GRID_M, ge=50, le=svc.DENSITY_MAX_M,
+        description="聚合网格边长（米）；会吸附到 50 m 的整数倍",
+    ),
+):
+    """用户分布热力云图（`total_sample_points` 按 `cell_m` 见方聚合）。
+
+    默认 200 m：源数据是 50 m 格点（约 17.8 万行），4×4 合并后约 2.9 万个格。
+    前端 `location/DensityGridLayer.tsx` 用色阶画成云图，**不画格点边框**。
+    """
+    try:
+        blob = svc.density_blob(kpi, cell_m)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"没有 kpi={kpi!r} 的覆盖网格") from None
+    except svc.NotPgError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    headers = {
+        "ETag": blob["etag"],
+        "Cache-Control": "private, no-cache",
+        "Vary": "Accept-Encoding",
+        "X-Grid-Cells": str(blob["cells"]),
+        "X-Grid-Cell-M": str(blob["cell_m"]),
+        "X-Grid-Run-Id": str(blob["run_id"]),
+        "Access-Control-Expose-Headers": "ETag, X-Grid-Cells, X-Grid-Cell-M, X-Grid-Run-Id",
     }
     if svc.etag_matches(request.headers.get("if-none-match"), blob["etag"]):
         return Response(status_code=304, headers=headers)

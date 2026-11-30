@@ -1700,6 +1700,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'shell.ipTrace': 'IP 链路探测',
     'shell.warehouse': '仓库看板',
     'nav.gis': 'GIS地图',
+    'nav.vipGis': 'VIP站点地图',
     'nav.realtimeAlarm': '实时告警地图',
     'nav.person': '人员位置地图',
     'nav.packetLoss': '丢包看板',
@@ -3226,8 +3227,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.ipranTopo': 'IP RAN 光纤拓扑',
     'nav.emailReports': '任务报告文件',
 
-    // OLIB FO 网络拓扑（?page=olibTopo，2026-11-16）：PDF 原图 + 667 个提取站点（2026-11-17 换 20260623 版物理图；2026-11-21 逻辑图换 20260901 版），纯静态参考页
-    'nav.olibTopo': 'OLIB 光纤拓扑',
+    // OLIB MW 拓扑（?page=olibTopo，2026-11-16）：2026-11-30 按用户要求把页面显示名由「OLIB 光纤拓扑」改为「OLIB 微波拓扑」；
+    // 数据来源不变，仍是 PDF 原图 + 667 个提取站点（2026-11-17 换 20260623 版物理图；2026-11-21 逻辑图换 20260901 版），纯静态参考页
+    'nav.olibTopo': 'OLIB 微波拓扑',
     // 2026-11-16：顶部四张统计卡已去掉（用户要求），kpi./explain.* 两组键随之删除；
     // 站点 / 骨干核心 / AML 数据中心的数字口径并入页底问号里的「数据口径与来源」。
     'olibTopo.view.tabs': '拓扑视图',
@@ -4700,6 +4702,16 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.regionFilter': '区域筛选：',
     'gis.allRegions': '全部区域',
     'gis.totalSites': '站点总数',
+    /* ---- VIP 专页（?page=vip_gis，2026-11-30）----
+       门户「关键业务」的 VIP 告警卡点进来的页面：站点集合已固定在 VIP 上。
+       vipScope 是工具栏里那个紫色 Tag（常驻状态），vipNote.* 是默认收起的口径说明。 */
+    'gis.vipScope': '仅 VIP 站点',
+    'gis.vipScopeTip': '本页只显示 master_site_db 中 VIP 标记（vip_site 为 Y / Yes / 1 / TRUE）的站点；其余站点不参与地图、统计与导出。',
+    'gis.vipEmpty': '没有取到任何 VIP 站点：请确认 master_site_db.vip_site 列存在且取值为 Y / Yes / 1 / TRUE（该列缺失或取值域变化时本页会是空地图）。',
+    'gis.vipNote.title': 'VIP 站点口径说明（点此展开）',
+    'gis.vipNote.sec': '筛选范围',
+    'gis.vipNote.line1': '**站点集合**：/api/gis/sites 全量响应，在前端入口按 master_site_db.vip_site 归一化为真（Y / YES / 1 / TRUE，去空白转大写）后收窄；判定与门户 VIP 告警卡（olbr.js 的 kbIsVip）同口径。',
+    'gis.vipNote.line2': '**跟随收窄的量**：站点总数与 ERA/COOL/NORMAL 分档、地图圆点、图例计数、县块颜色与县名告警数、区域排名、高级筛选、右侧抽屉与导出 —— 都是同一批 VIP 站点，不存在「卡片是 VIP、地图还是全网」的半截口径。',
     /* 「地图显示」Tag（2026-10-21）：有筛选时出现在工具栏右侧，
        说的是「地图上画出来的站点数 / 筛选范围内站点数」，
        与左边的「站点总数」（筛选范围内）刻意区分开，避免两个同名数字对不上。 */
@@ -7616,7 +7628,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.subtitle': '以经纬度为中心，看周围最近的一圈站点与最近的 MW / 光纤链路，并可查看订阅者的网络轨迹',
     'loc.calc.title': '位置页口径说明',
     'loc.calc.posTitle': '坐标从哪来',
-    'loc.calc.pos': '四个入口：URL 的 lat / lon（问答助手答案里的链接、同事分享直接可达）、手动输入、浏览器定位（需 https 或 localhost）、以及「问问答助手」——向 /api/portal-qa/ask 提问后从答案文字里解析经纬度。解析失败会明确提示，**不会猜一个点**。',
+    'loc.calc.pos': '打开页面**默认不选位置**：地图取景全国、只画县（州）界，不显示位置点与半径圈，列表也不会凭空给出「附近的站点」。四个入口：URL 的 lat / lon（问答助手答案里的链接、同事分享直接可达）、手动输入、浏览器定位（需 https 或 localhost）、以及「问问答助手」——向 /api/portal-qa/ask 提问后从答案文字里解析经纬度。解析失败会明确提示，**不会猜一个点**。',
     'loc.calc.ringTitle': '最近的一圈站点',
     'loc.calc.ring': '以位置点为圆心，先取所选半径内的站点，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点（地图上的虚线圈与列表同步改用扩后的半径），并在上方提示实际半径。站点颜色与 ?page=gis 同一套规则（实时告警 / 历史 / VIP / 普通），不是另配一套。',
     'loc.calc.linkTitle': '最近的链路',
@@ -7646,6 +7658,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.map.radiusPlain': '半径 {r} km',
     'loc.map.offline': '离线瓦片（本机 PMTiles）',
     'loc.map.offlineShort': '离线瓦片',
+    'loc.map.noLocation': '未选择位置（全国视图）',
     'loc.coord.title': '按经纬度定位',
     'loc.coord.latPh': '纬度',
     'loc.coord.lonPh': '经度',
@@ -7685,6 +7698,16 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.cov.zoomHint': '放大到 13 级以上可看清单个格点',
     'loc.cov.clickHint': '点击格点查看详情',
     'loc.cov.fit': '定位到覆盖区',
+    'loc.den.layer': '用户分布',
+    'loc.den.layerHint': 'NGI 覆盖评估里的采样点总数（total_sample_points），按 200 m 见方聚合成热力云图；不画格点边框。默认关闭，打开时才下载',
+    'loc.den.title': '用户分布 · {cell} m 网格',
+    'loc.den.loading': '正在加载用户分布…',
+    'loc.den.error': '用户分布加载失败：{msg}',
+    'loc.den.unavailable': '暂无可聚合的采样点：{msg}',
+    'loc.den.summary': '{n} 个网格 · {total} 采样点 · 同步于 {at}',
+    'loc.den.low': '稀疏',
+    'loc.den.high': '密集',
+    'loc.den.scaleNote': '色阶按 log(1+采样点) 拉伸，上界取 P99',
     'loc.cov.popup.loading': '正在查询格点详情…',
     'loc.cov.popup.notFound': '这里没有覆盖格点',
     'loc.cov.popup.error': '查询失败：{msg}',
@@ -7732,6 +7755,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.list.sitesTitle': '最近的一圈站点（{n}）',
     'loc.list.ringRadius': '圈半径 {r}',
     'loc.list.noSites': '这个位置附近没有带坐标的站点',
+    'loc.list.noLocation': '还没有选择位置：输入经纬度、使用浏览器定位或问问答助手后，地图与列表才会计算该位置周围的站点和链路。',
+    'loc.list.noLocationShort': '先选择位置（页面底部控制条：经纬度 / 使用我的位置 / 问问答助手）。',
     'loc.list.mwTitle': '最近的 MW 链路',
     'loc.list.fiberTitle': '最近的光纤链路',
     'loc.list.clickHint': '点一行看详情',
@@ -9802,6 +9827,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'shell.ipTrace': 'IP Trace',
     'shell.warehouse': 'Warehouse Dashboard',
     'nav.gis': 'GIS Map',
+    'nav.vipGis': 'VIP Site Map',
     'nav.realtimeAlarm': 'RealTime Alarm Map',
     'nav.person': 'Person Location Map',
     'nav.packetLoss': 'Packet Loss',
@@ -11293,8 +11319,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.ipranTopo': 'IP RAN Fiber Topology',
     'nav.emailReports': 'Task Report Files',
 
-    // OLIB FO network topology (?page=olibTopo, 2026-11-16): PDF originals + 667 extracted sites (20260623 physical PDF replaced 2026-11-17; logical drawing replaced with the 20260901 edition on 2026-11-21), static reference page
-    'nav.olibTopo': 'OLIB FO Topology',
+    // OLIB MW topology (?page=olibTopo, 2026-11-16): display name changed from "OLIB FO Topology" to "OLIB MW Topology" on 2026-11-30 (user request).
+    // Data sources are unchanged: PDF originals + 667 extracted sites (20260623 physical PDF replaced 2026-11-17; logical drawing replaced with the 20260901 edition on 2026-11-21), static reference page
+    'nav.olibTopo': 'OLIB MW Topology',
     // 2026-11-16: the four stat cards are gone (user request); the kpi./explain.* keys were
     // removed with them. Site / core / AML data-center definitions now live in the
     // "Data scope & sources" popover at the bottom of the page.
@@ -12754,6 +12781,14 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.regionFilter': 'Region filter:',
     'gis.allRegions': 'All Regions',
     'gis.totalSites': 'Total Sites',
+    /* ---- VIP page (?page=vip_gis, 2026-11-30) ---- */
+    'gis.vipScope': 'VIP sites only',
+    'gis.vipScopeTip': 'This page only shows sites whose master_site_db.vip_site flag is Y / Yes / 1 / TRUE. All other sites are excluded from the map, statistics and export.',
+    'gis.vipEmpty': 'No VIP site was returned. Make sure master_site_db.vip_site exists and holds Y / Yes / 1 / TRUE — when the column is missing or its value domain changes, this page is an empty map.',
+    'gis.vipNote.title': 'VIP scope notes (click to expand)',
+    'gis.vipNote.sec': 'Filter scope',
+    'gis.vipNote.line1': '**Site set**: the full /api/gis/sites response is narrowed at the page entry to sites whose master_site_db.vip_site normalises to true (Y / YES / 1 / TRUE; trimmed, upper-cased). Same definition as the portal VIP alarm card (kbIsVip in olbr.js).',
+    'gis.vipNote.line2': '**Everything follows the narrowing**: total sites and the ERA/COOL/NORMAL split, map markers, legend counts, county fill and labels, region ranking, advanced filters, the site drawer and the Excel export all work on the same set of VIP sites.',
     /* 「地图显示」Tag（2026-10-21）：见 zh 侧注释 */
     'gis.onMap': 'On Map',
     'gis.exportSuccess': 'Export succeeded',
@@ -15605,7 +15640,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.subtitle': 'Centre the map on a coordinate, inspect the nearest ring of sites and the nearest MW / fiber links, and review a subscriber network track',
     'loc.calc.title': 'How this page is computed',
     'loc.calc.posTitle': 'Where the coordinate comes from',
-    'loc.calc.pos': 'Four entry points: URL lat / lon (a link in a QA answer or from a colleague opens the page directly), manual input, browser geolocation (https or localhost only), and Ask the assistant — POST /api/portal-qa/ask and parse the coordinate from the answer text. A failed parse is reported explicitly; the page **never guesses a point**.',
+    'loc.calc.pos': 'The page starts with **no location selected**: the map fits the whole country and draws only the county boundaries, with no location point or radius ring, and the lists do not invent "nearby sites". Four entry points: URL lat / lon (a link in a QA answer or from a colleague opens the page directly), manual input, browser geolocation (https or localhost only), and Ask the assistant — POST /api/portal-qa/ask and parse the coordinate from the answer text. A failed parse is reported explicitly; the page **never guesses a point**.',
     'loc.calc.ringTitle': 'Nearest ring of sites',
     'loc.calc.ring': 'Sites inside the chosen radius are sorted by haversine distance and the first N are kept. When fewer than three fall inside the radius, it is widened to the third nearest site (the dashed circle and the list use the widened radius, and a warning states it). Site colours follow the same rule as ?page=gis (real-time alarm / history / VIP / normal), not a separate palette.',
     'loc.calc.linkTitle': 'Nearest links',
@@ -15635,6 +15670,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.map.radiusPlain': 'radius {r} km',
     'loc.map.offline': 'Offline tiles (local PMTiles)',
     'loc.map.offlineShort': 'Offline tiles',
+    'loc.map.noLocation': 'No location selected (country view)',
     'loc.coord.title': 'Locate by coordinates',
     'loc.coord.latPh': 'Latitude',
     'loc.coord.lonPh': 'Longitude',
@@ -15674,6 +15710,16 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.cov.zoomHint': 'Zoom to 13+ to see individual bins',
     'loc.cov.clickHint': 'Click a bin for details',
     'loc.cov.fit': 'Zoom to coverage area',
+    'loc.den.layer': 'User density',
+    'loc.den.layerHint': 'Total sample points (total_sample_points) from the NGI coverage evaluation, aggregated into 200 m cells as a heat cloud; no cell borders. Off by default and downloaded only when turned on',
+    'loc.den.title': 'User density · {cell} m grid',
+    'loc.den.loading': 'Loading user density…',
+    'loc.den.error': 'User density failed to load: {msg}',
+    'loc.den.unavailable': 'No sample points to aggregate: {msg}',
+    'loc.den.summary': '{n} cells · {total} samples · synced {at}',
+    'loc.den.low': 'Sparse',
+    'loc.den.high': 'Dense',
+    'loc.den.scaleNote': 'Colour scale is log(1+samples), capped at P99',
     'loc.cov.popup.loading': 'Looking up this bin…',
     'loc.cov.popup.notFound': 'No coverage bin here',
     'loc.cov.popup.error': 'Lookup failed: {msg}',
@@ -15721,6 +15767,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.list.sitesTitle': 'Nearest ring of sites ({n})',
     'loc.list.ringRadius': 'ring radius {r}',
     'loc.list.noSites': 'No site with coordinates near this location',
+    'loc.list.noLocation': 'No location selected yet: enter coordinates, use your browser location or ask the assistant, and the map and lists will compute the sites and links around that point.',
+    'loc.list.noLocationShort': 'Select a location first (bottom control bar: coordinates / Use my location / ask the assistant).',
     'loc.list.mwTitle': 'Nearest MW links',
     'loc.list.fiberTitle': 'Nearest fiber links',
     'loc.list.clickHint': 'Click a row for details',
