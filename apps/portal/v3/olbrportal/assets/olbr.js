@@ -5773,6 +5773,42 @@
     box.innerHTML = html;
   }
 
+  /* 地图行高度按实测适配（2026-11-30 GIS 1080p 自适应，见 olbr.css 的 --maprow-h 说明）：
+     --maprow-h 的 860px 默认值只在好屏（1560×1440）上成立；1920×1080 下
+     顶栏 + 三条 band 占去约 470px，860px 的地图行底边会落到视口折叠线之下，
+     左下图例因此被截断。band 的高度由数据渲染、CSS 里没有定值，
+     所以偏移量不能写死成 calc(100dvh - Npx) —— 实测 .maprow 的文档顶边，
+     再算「视口内能给地图的高度」：
+       avail = innerHeight − maprow 文档顶 − 24（底边留白）
+       --maprow-h = clamp(620, avail, 860)
+     上限 860 保证好屏与改动前完全一致；下限 620 是内层自适应 C/D 档的分界，
+     再矮就由内层降 zoom + 收图例兜底（见 my_app useGISAdaptiveLayout）。
+     窄屏（≤640px）不参与：那档的 420px 是「能滚就行」的取舍，见 olbr.css，
+     本函数在该宽度下把行内变量清掉、交还给媒体查询。
+     ⚠️ 触发点刻意**不挂在 render() 那一行**：patch_team_portal.py 的
+     render-complaint 钩子按原文精确匹配 render() 的单行写法，往里加调用会
+     把团队门户生成物一致性守卫顶翻。故改走三条不碰锚点的路：
+     boot() 里初调一次 + window load / resize + main 上的 ResizeObserver
+     （band 重渲染改高度 → main 高度变 → 顶边变了才重算；本行自身高度变化
+     不触发重算，避免自循环；顶边与视口高都没变时直接返回）。 */
+  var mapRowFitRaf = 0
+  var mapRowFitSeen = { top: -1, vh: -1 }
+  function fitMapRowHeight() {
+    var row = $('.maprow')
+    if (!row) return
+    if (window.innerWidth <= 640) { row.style.removeProperty('--maprow-h'); return }
+    var top = row.getBoundingClientRect().top + window.scrollY
+    var vh = window.innerHeight
+    if (top === mapRowFitSeen.top && vh === mapRowFitSeen.vh) return
+    mapRowFitSeen = { top: top, vh: vh }
+    var avail = Math.round(vh - top - 24)
+    var h = Math.max(620, Math.min(860, avail))
+    row.style.setProperty('--maprow-h', h + 'px')
+  }
+  function onMapRowResize() {
+    if (mapRowFitRaf) cancelAnimationFrame(mapRowFitRaf)
+    mapRowFitRaf = requestAnimationFrame(fitMapRowHeight)
+  }
   function render() { renderBand(); renderKpi(); renderKeybiz(); renderViews6(); renderL0(); renderEsc(); renderEmailSection(); renderQaSection(); renderOssSection(); renderCchSection(); renderAux(); renderArchive(); applyI18n(); }
 
   /* 目录保存后的重绘：只画「看得懂目录改动」的那几块，且**不重新加载地图**。
@@ -9284,6 +9320,15 @@
       renderGate(); mainLocked(false); start();
     });
     render();
+    /* 地图行高度按实测适配（2026-11-30）：初调一次 + 字体/图片落定与窗口变化后复核
+       + main 尺寸变化时跟调（band 重渲染改高度会改 .maprow 顶边），见 fitMapRowHeight。 */
+    fitMapRowHeight();
+    window.addEventListener('load', fitMapRowHeight);
+    window.addEventListener('resize', onMapRowResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      var mainEl = $('main');
+      if (mainEl) new ResizeObserver(onMapRowResize).observe(mainEl);
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

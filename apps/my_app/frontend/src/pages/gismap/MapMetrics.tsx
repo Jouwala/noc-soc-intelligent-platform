@@ -28,11 +28,19 @@ export function MapMetrics({
   const map = useMap()
   useEffect(() => {
     const container = map.getContainer()
+    let raf = 0
+    /* rAF 防抖（2026-11-30 自适应新增）：拖动窗口改尺寸时 ResizeObserver
+       会连续触发，未节流的 setState 会连带重算县名避让与档位。rAF 把同一帧
+       内的多次回报合并成一次；0 尺寸（容器尚未布局 / 被 display:none 藏起）
+       不回报，避免自适应拿到 0 后误判进 D 档。 */
     const report = () => {
-      onMetrics({
-        width: container.clientWidth,
-        height: container.clientHeight,
-        zoom: map.getZoom(),
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const width = container.clientWidth
+        const height = container.clientHeight
+        if (width > 0 && height > 0) {
+          onMetrics({ width, height, zoom: map.getZoom() })
+        }
       })
     }
     report()
@@ -40,6 +48,7 @@ export function MapMetrics({
     ro.observe(container)
     map.on('zoomend', report)
     return () => {
+      cancelAnimationFrame(raf)
       ro.disconnect()
       map.off('zoomend', report)
     }

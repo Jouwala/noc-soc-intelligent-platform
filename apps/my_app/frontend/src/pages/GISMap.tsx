@@ -37,6 +37,7 @@ import { MapOverlayToggle } from './gismap/MapOverlayToggle'
 import { PersonnelLayer } from './gismap/PersonnelLayer'
 /* 2026-11-23：?page=gis 的图例新增「站点类别」（整块复用 ?page=person 那张面板） */
 import { SiteClassLegendSection } from './gismap/SiteClassLegendSection'
+import { GIS_ADAPTIVE_ENABLED, useGISAdaptiveLayout } from './gismap/useGISAdaptiveLayout'
 import { SiteClassSitesLayer } from './gismap/SiteClassSitesLayer'
 import { useSiteClasses } from './personmap/useSiteClasses'
 import { exportAoaReport } from '../utils/excelReport'
@@ -392,6 +393,19 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
       prev && prev.width === m.width && prev.height === m.height && prev.zoom === m.zoom ? prev : m
     ))
   }, [])
+  /* 按实测画布高度自适应的档位档案（2026-11-30，见 gismap/useGISAdaptiveLayout.ts）。
+     唯一真相源是 mapMetrics 的实测 clientHeight：门户内嵌与直开同一分辨率下
+     画布高度不同，档位必须跟实测值走。未测到时回 A 档（= 改动前行为）。 */
+  const layout = useGISAdaptiveLayout(mapMetrics?.height ?? null)
+  /* 手动 zoom 优先：用户点过取景档位下拉后，自动 zoom 不再改写他的选择
+     （档位档案的 rankRows / 图例折叠仍跟档位走，那两样与取景意图不冲突）。
+     滚轮缩放不算「手动选档」—— 它只改地图真实 zoom，不动 zoomLevel 这个档位值，
+     故这里只在下拉 onChange 里置位。 */
+  const zoomTouchedRef = useRef(false)
+  useEffect(() => {
+    if (!GIS_ADAPTIVE_ENABLED) return
+    if (!zoomTouchedRef.current) setZoomLevel(layout.zoom)
+  }, [layout.zoom])
   const [counties, setCounties] = useState<CountyBoundary[]>([])
   /* 站点等级（ERA / COOL / NORMAL）统计：随 /gis/sites 一起下发，不额外发请求。
      口径 = **全量站点表**（827），刻意与旁边的「站点总数」对齐，而不是跟随地图上的
@@ -2183,7 +2197,7 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
               <Segmented
                 className="wh-seg"
                 value={zoomLevel}
-                onChange={(v) => setZoomLevel(v as number)}
+                onChange={(v) => { zoomTouchedRef.current = true; setZoomLevel(v as number) }}
                 options={ZOOM_LEVELS.map(z => ({
                   label: `${z}${t('gis.zoomLevelSuffix')}`,
                   value: z,
@@ -3000,6 +3014,10 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
           <MapLegendOverlay
             title={t('gis.legendTitle')}
             groups={legendGroups}
+            collapsed={layout.legendCollapsed}
+            compact={layout.legendCompact}
+            panelWidthPx={layout.legendWidthPx}
+            tier={layout.tier}
             utilTitle={showUtilLegend ? t('gis.utilLegendTitle') : undefined}
             utilRows={showUtilLegend ? utilLegendRows : undefined}
             utilNote={showUtilLegend && showTopology && showUtil && utilMeta
@@ -3020,7 +3038,8 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
             rows={regionRanking}
             hint={stripBold(t('gis.rankHint'))}
             emptyText={t('gis.rankEmpty')}
-            maxRows={8}
+            maxRows={layout.rankRows}
+            panelWidthPx={layout.rankWidthPx}
             footnote={t('gis.rankFootnote', {
               n: regionRanking.filter(r => r.count > 0).length,
               total: regionRanking.length,

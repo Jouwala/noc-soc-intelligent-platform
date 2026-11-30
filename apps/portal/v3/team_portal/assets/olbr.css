@@ -2175,6 +2175,21 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
      --maprow-h  960 → 582km → 余 24.5%，上下大片空瓦片，反而显得图小
    860px 与 MsPortal 的 .map-canvas（正好也是 860px）一致，等于沿用了兄弟门户已验证的档位。
 
+   ⚠️ 2026-11-30（GIS 1080p 自适应）：860px 从此只是**上限与无 JS 时的默认值**，
+   不再是所有视口的定值。1920×1080 下顶栏 + 三条 band 占去约 470px，
+   860px 的地图行底边会落到视口折叠线之下，左下图例因此被截断
+   （用户报障：1080p 下图例完全遮挡地图，1560×1440 正常）。
+   band 的高度由数据渲染、CSS 里没有定值，偏移量写不成 calc(100dvh - Npx），
+   故由 olbr.js 的 fitMapRowHeight() 实测 .maprow 的文档顶边，行内改写本变量为
+   clamp(620, innerHeight − 顶边 − 24, 860)。触发点是 boot() 初调 + window load /
+   resize + main 上的 ResizeObserver（band 重渲染改高度会改顶边）；刻意不挂在
+   render() 那一行（patch_team_portal.py 的 render-complaint 钩子按原文精确匹配
+   render() 的单行写法，往里加调用会把团队门户守卫顶翻）。
+   上限 860 保证好屏与改动前完全一致；下限 620 是内层自适应 C/D 档的分界，
+   再矮由内层降 zoom + 收图例兜底（见 my_app useGISAdaptiveLayout）。
+   窄屏 420px 档不受影响（JS 在 ≤640px 时把行内变量清掉、交还媒体查询）。
+   若将来某天 band 高度在 CSS 里定死了，再把本函数换成纯 clamp 也不迟。
+
    ⚠️ 这个数与 GISMap 的 zoom=8 绑定。哪天 my_app 改了这个 zoom，
    必须按上面的式子重算并重跑 TMP\probe_sweep.py 复核。
 

@@ -165,10 +165,13 @@ interface Props {
      而不是留着不传（AGENTS.md 原则 10：删除优于兼容）。
      数字是多少本身由标题和 ⓘ 说明表达；每行再挂一个单位字，
      14 行就是 14 次重复，正是用户要去掉的那份噪声。 */
-  /** 最多显示多少行，超出部分折叠为一行「还有 N 个」。默认 8 */
+  /** 最多显示多少行，超出部分折叠为一行「还有 N 个」。默认 8。
+   *  0 = D 档：只显示总数 + 展开入口（见下方 isEntryMode），不直接列行。 */
   maxRows?: number
   /** 覆盖率脚注（如「12 / 15 个县有告警」），无则不渲染 */
   footnote?: string
+  /** 自适应：面板宽（px），默认 240（= 旧的 15rem 上限） */
+  panelWidthPx?: number
 }
 
 const panelStyle: CSSProperties = {
@@ -256,13 +259,18 @@ function Row({ row }: { row: RegionRankingRow }) {
 }
 
 export default function RegionRankingOverlay({
-  title, rows, hint, emptyText, maxRows = 8, footnote,
+  title, rows, hint, emptyText, maxRows = 8, footnote, panelWidthPx = 240,
 }: Props) {
-  /* 截断：只展示前 maxRows 行，其余折成一行计数。
-     用户示例里是 6 行，但真实数据有 12 个县非 0，全铺出来会占掉地图左缘一大条。
-     截断必须**显式暴露**（AGENTS.md 三.1b 对「静默截断」的禁止）——
-     这里用「+N more」明说还有多少行没显示，而不是悄悄砍掉。 */
-  const shown = rows.slice(0, maxRows)
+  /* 手动展开（2026-11-30 自适应）：「+N」行点开后显示全部行（单向展开，
+     不另设收起入口 —— 展开是「想看更多」的一次性动作；档位变化时收回，
+     不让展开态跨档位残留）。展开后 overflowY 改 auto：行数超过实测上限时
+     在面板内滚动，而不是像以前那样被 overflowY: hidden 静默裁掉。 */
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => { setShowAll(false) }, [maxRows])
+  /* D 档（maxRows = 0）：只显示总数 + 展开入口。入口文案复用脚注
+     （「n / 15 个县有告警」），没有脚注时复用「+N」计数 —— 都不新增 i18n 键。 */
+  const isEntryMode = maxRows === 0 && !showAll && rows.length > 0
+  const shown = showAll ? rows : rows.slice(0, maxRows)
   const rest = rows.length - shown.length
 
   /* top 由 LAYERS 面板实测高度决定；CSS 里的 124 只是面板尚未挂载时的兜底值
@@ -276,8 +284,10 @@ export default function RegionRankingOverlay({
       className="gis-rank-overlay"
       style={{
         ...panelStyle,
+        width: `min(58vw, ${panelWidthPx}px)`,
         top: anchorTop,
         ...(anchorMaxHeight != null ? { maxHeight: anchorMaxHeight } : null),
+        overflowY: showAll ? 'auto' : 'hidden',
       }}
       role="region"
       aria-label={title}
@@ -286,16 +296,36 @@ export default function RegionRankingOverlay({
         {title}
         {hint && <span className="gis-rank-hint" title={hint}>ⓘ</span>}
       </div>
-      {shown.length === 0 ? (
-        <div style={{ color: WH.textDim, fontSize: '0.6875rem' }}>{emptyText}</div>
+      {isEntryMode ? (
+        <button
+          type="button"
+          className="gis-rank-more"
+          onClick={() => setShowAll(true)}
+          aria-expanded={false}
+        >
+          {footnote ?? `+${rows.length}`}
+        </button>
       ) : (
-        shown.map(r => <Row key={r.name} row={r} />)
+        <>
+          {shown.length === 0 ? (
+            <div style={{ color: WH.textDim, fontSize: '0.6875rem' }}>{emptyText}</div>
+          ) : (
+            shown.map(r => <Row key={r.name} row={r} />)
+          )}
+          {rest > 0 && (
+            /* 折叠行沿用同一份「+N」文案；点开后显示全部行（见上方 showAll） */
+            <button
+              type="button"
+              className="gis-rank-more"
+              onClick={() => setShowAll(true)}
+              aria-expanded={false}
+            >
+              {`+${rest}`}
+            </button>
+          )}
+        </>
       )}
-      {rest > 0 && (
-        /* 折叠行沿用同一份「+N」文案键；数字由 t() 插值，不由本组件拼句子 */
-        <div className="gis-rank-more">{`+${rest}`}</div>
-      )}
-      {footnote && <div className="gis-rank-footnote">{footnote}</div>}
+      {footnote && !isEntryMode && <div className="gis-rank-footnote">{footnote}</div>}
     </div>
   )
 }

@@ -876,7 +876,7 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
 - **组内结构**：`VIP站点 / 正常` 两行（圆点颜色图例，点它隐藏该类站点）下面多一行 **「站点类别 ▸」**；点开展开人员页那套四组取值（维护分类 / VIP / HUB / 传输类型），有选中时该行行尾显示「已显示 N / total」。
 - **默认收起**（2026-11-24 实测后定的）：四组共 11 个取值全部展开会把图例撑到约 600px（地图 654px 高时），直接盖住左上的 LAYERS 与区域排名条；收起时图例高度与改动前一致（约 207px），类别内容点一下就能展开。人员页那张独立卡片仍默认展开。
 - **展开时的布局约束**（缺一不可）：
-  - 图例 `maxHeight` 由 `calc(100% - 1rem)` 改为 **`calc(100% - 12rem)`**（`MapLegendOverlay.tsx` 的 `panelStyle`）：12rem≈192px 是给 LAYERS（实测高约 84px）留的位置，展开后图例最高到相对 y≈158，与 LAYERS 底边仍留 60px 净距；超出的内容在图例内部滚动。
+  - 图例 `maxHeight` 改为**实测跟踪**（2026-11-30，`MapLegendOverlay.tsx` 的 `useTrackedMaxHeight`）：容器高 − 区域排名条实测底边 − 底边间隙 35px − 8px 净距；容器与排名条都挂 ResizeObserver，任一尺寸变化都重算。旧的 `calc(100% - 12rem)` 只保留为测不到时的兜底（12rem≈192px 是给 LAYERS 留的位置）。超出的内容在图例内部滚动。
   - **区域排名条临时收起**：`index.css` 的 `.gis-legend-overlay:has(.gis-siteclass-block button[aria-expanded='true']) ~ .gis-rank-overlay { display: none }`。两块浮层同处左缘，叠在一起会互相透字，且排名条 DOM 靠后会把类别行挡住（Playwright 实测点击被 `.gis-rank-row__name` 拦截）。收起图例后排名条自动恢复。⚠️ 这条选择器依赖「两浮层都是地图卡片 body 的子节点、图例在前」的渲染顺序。
 - **同一组里有两层东西，语义不同，刻意并列**：上面两行 `VIP站点 / 正常` 是**圆点颜色**图例（色值与地图圆点一致）；下面这块是**类别选择器**（点它在地图上圈出该类站点；组内多选取并集、组间取交集）。去掉前两行，地图上的紫色（VIP）/灰色（正常）圆点就没有解释了。
 - **刻意不复制第二套**：数据 `personmap/useSiteClasses.ts`、面板 `personmap/SiteClassLegend.tsx`（2026-11-24 新增 `bare` 嵌入模式：无卡片外观 / 折叠开关集成进图例 / 行无边框、选中用类别色淡底 + 加粗）、配色 `personmap/siteClassColors.ts` 全部复用人员页那份（见 11 节「站点类别图例」）。GIS 侧只新增两个薄组件：`gismap/SiteClassLegendSection.tsx`（把面板以 `bare` 渲染成图例组内容）与 `gismap/SiteClassSitesLayer.tsx`（选中后的站点圈）。两页的类别名、计数口径（后端 `personnel.py::get_personnel_site_classes` 扫 `master_site_db` 四列）、选中语义因此不会各自漂移。
@@ -886,6 +886,26 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
 - **⚠️ 承载体仍然只有 `.gis-legend-overlay` 一个**：内容跟着图例走，而图例本来就是门户 `MAP_STRIP_CSS`（`apps/portal/` 下 7 份副本）的白名单元素，所以门户静态壳**不用改**。首版右上角浮层为绕开「卡片 body 直接子元素被刷成通栏白块」曾用 `createPortal` 挂进 Leaflet 容器；改位置后这套壳已删除（原则 10：删除优于兼容）。
 - **只在 `?page=gis`**：`GISMap` 同时服务 `?page=realtime_alarm`（`mode='realtime'`），这块内容与取数都用 `mode === 'all'` 门控。实测实时页没有类别内容、0 次 `/gis/personnel/site-classes` 请求（不会白拉约 100KB）。
 - **复用处的两处小改动**：`useSiteClasses({ enabled })` —— 不取数时把 `loading` 置 `false`，否则这块内容永远停在「正在加载站点类别…」；`SiteClassLegend` 新增 `bare`，`maxHeight` 仍保留给人员页那张独立卡片。
+
+### 10a-6. 按实测画布高度自适应（2026-11-30，用户报障 1080p 下图例遮挡地图）
+
+**根因**：1560×1440 下正常、1920×1080 的 100% 与 125% 下图例盖住地图 —— 不是宽度问题，是**高度与系统缩放吃掉 CSS 像素**：1080p 下顶栏 + 三条 band 占去约 470px，860px 定高的地图行底边落到视口折叠线之下；同一分辨率在门户内嵌（画布约 800px）与直开 `?page=gis`（约 574px）下画布高度也不同，写死视口档位必然错一半。
+
+**唯一真相源是 Leaflet 画布的实测高度 H**（`MapMetrics` 回报的 `clientHeight`，rAF 防抖 + 0 尺寸不回报），实现在 `gismap/useGISAdaptiveLayout.ts`：
+
+| 档 | H | zoom | 排名行数 | 图例 | 宽度（图例/排名） |
+| --- | --- | --- | --- | --- | --- |
+| A | ≥840 | 8 | 8 | 展开 | 240 / 240 |
+| B | 700–839 | 7.5 | 5 | 折叠为标题栏 | 210 / 190 |
+| C | 620–699 | 7.5 | 3 | 折叠 + 紧凑 | 180 / 164 |
+| D | <620 | 7 | 0（仅总数 + 展开入口） | 折叠 + 紧凑 | 180 / 0 |
+
+- **迟滞**：档位边界（840/700/620）各带 20px 死区 —— 跌出要低于边界 20px，回升要达到边界本身，窗口在边界附近抖动时不跳档。
+- **手动优先**：用户手动点的 zoom 下拉、手动展开的图例，自动逻辑不重置；只有档位向更矮一档跃迁时，图例的手动展开才被收回（安全降级）。zoom 手动值永不被自动改写。
+- **图例跟踪**：见 10a-5 的 `useTrackedMaxHeight`（实测排名条底边算 maxHeight）；排名条 `maxRows` 由档位给，`+N` 行点开展示全部行（展开后面板内滚动，不再静默裁掉）；D 档排名条只留总数 + 展开入口。
+- **外层门户一起改**：`olbr.js` 的 `fitMapRowHeight()` 实测 `.maprow` 文档顶边，把 `--maprow-h` 行内改写为 `clamp(620, innerHeight − 顶边 − 24, 860)`（上限 860 保证好屏与改动前一致；触发点是 boot 初调 + load / resize + main 上的 ResizeObserver，刻意不挂在 `render()` 那一行 —— `patch_team_portal.py` 的 render-complaint 钩子按原文精确匹配它）。改完上游要重跑 `patch_team_portal.py` 与 `sync_team_assets.py`，否则团队门户一致性守卫会拦（2026-11-30 本次就踩过一次）。
+- **总开关**：`GIS_ADAPTIVE_ENABLED = false` 时回到改动前行为（zoom 8、排名 8 行、图例展开、旧宽度），不用回滚代码。
+- **单测**：`gismap/__tests__/useGISAdaptiveLayout.test.ts`（18 个用例，档位阈值 / 迟滞 / 档位档案 / 安全 zoom）。Playwright 端到端未补 —— 仓库没有 Playwright 基建，档位逻辑由 vitest 覆盖；三视口实测（1560×1440→A、1920×1080→B、1920×1080@125%→B 或 C）待在 MSNOC1 上跑探针复核。
 
 ### 10b. 边界蒙层：大区（Voronoi）与县界（真实行政边界）
 
