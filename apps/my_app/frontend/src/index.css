@@ -1632,6 +1632,24 @@ body .leaflet-container,
   font-size: 0.6875rem;
   opacity: 0.75;
 }
+/* 2026-11-30 自适应：「+N」行改成按钮（点开展示全部行）。button 默认样式
+   （灰底、边框、居中）会把它画成一颗按钮，必须清掉，回到原来 div 的外观。 */
+button.gis-rank-more {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  /* font: inherit 会连 .gis-rank-more 的 0.6875rem（11px）一起盖掉，
+     「+N」行变成继承的 13px —— 再显式写回 11px（PR #338 审核第 9 条）。 */
+  font-size: 0.6875rem;
+  text-align: left;
+  cursor: pointer;
+  padding-top: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
 /* 覆盖率脚注：说明「有几个县有告警」，避免把排名条误读成全部 15 个县 */
 .gis-rank-footnote {
   margin-top: var(--wh-space-xs);

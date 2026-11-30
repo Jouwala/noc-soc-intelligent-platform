@@ -42,10 +42,13 @@
  *    `t()` 好再传进来。这样 `check:i18n` 的漏键守卫仍能在 GISMap.tsx 里看见字面量键；
  *    若在这里写 `t('gis.legend.' + key)` 这类拼接，守卫看不见、拼错时只会界面显示键名。
  */
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DownOutlined, UpOutlined } from '@ant-design/icons'
 import { WH } from '../../theme'
 import { ExplainIcon } from '../../components/MetricExplain'
 import { stripBold } from '../../utils/richText'
+import type { GISLayoutTier } from './useGISAdaptiveLayout'
 
 /** 一行图例。dot = 站点圆点；line = MW 链路实线；dashed = 无 KPI 链路虚线 */
 export interface MapLegendRow {
@@ -111,6 +114,78 @@ interface Props {
   utilNote?: string
   /** 站点计数口径说明 */
   note?: string
+  /** 自适应：该档默认是否折叠为标题栏（B/C/D 档为 true）。用户手动展开后
+   *  不被自动重置，只在档位向更矮一档跃迁时收回（见下方 tier 监听）。 */
+  collapsed?: boolean
+  /** 自适应：紧凑模式（行距/内边距收一档，C/D 档用） */
+  compact?: boolean
+  /** 自适应：面板宽（px），默认 208（= 旧的 13rem 上限） */
+  panelWidthPx?: number
+  /** 自适应：当前档位；只用来判断「档位变矮了」以收回手动展开 */
+  tier?: GISLayoutTier
+  /** 自适应是否启用（默认 true）。false = 总开关关 / 实时页：不跟踪高度，
+   *  maxHeight 走旧的 calc 兜底，与 collapsed/compact/宽度一起回到改动前。 */
+  adaptiveEnabled?: boolean
+}
+
+/** 图例可用高度跟踪（2026-11-30，用户要求「图例组件也要跟踪适配」）：
+ *  图例贴地图卡片左下角、向上生长，头顶是左上的 LAYERS 与区域排名条 ——
+ *  旧的 maxHeight `calc(100% - 12rem)` 只按「容器高减 192px」估算，排名条
+ *  变高（8 行）或容器变矮（1080p）时都会估错，图例不是盖住排名条就是被截断。
+ *  这里改为实测：容器高 − 排名条实测底边 − 底边间隙（35px）− 8px 净距。
+ *  容器（地图 Card body，position:relative）与排名条都挂 ResizeObserver，
+ *  任一尺寸变化都重算；排名条不存在或高为 0 时回 null（调用方用旧的 calc 兜底）。
+ *  enabled = false 时不跟踪（总开关关 / 实时页），同样回 null。
+ *  返回 null = 未测到，不参与 maxHeight。 */
+function useTrackedMaxHeight(panelRef: RefObject<HTMLDivElement | null>, enabled = true): number | null {
+  const [maxHeight, setMaxHeight] = useState<number | null>(null)
+  useEffect(() => {
+    /* 自适应关掉时不跟踪，回 null 走旧的 calc 兜底 —— 总开关「一键回到改动前」
+       必须连 maxHeight 一起回（PR #338 审核第 8 条）。 */
+    if (!enabled) {
+      setMaxHeight(null)
+      return
+    }
+    const panel = panelRef.current
+    if (!panel) return
+    const container = panel.offsetParent as HTMLElement | null
+    if (!container) return
+    let raf = 0
+    const measure = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const cRect = container.getBoundingClientRect()
+        const rankEl = container.querySelector('.gis-rank-overlay')
+        const rankRect = rankEl ? rankEl.getBoundingClientRect() : null
+        /* 排名条不存在或高为 0（被 :has 规则隐藏，如展开站点类别时）→ 回 null，
+           调用方用旧的 calc(100% - 12rem) 兜底。不能拿 0 当底边算 H−43：
+           那会吃掉给 LAYERS 留的 12rem，展开的图例重新压住 LAYERS；另外三个
+           没有排名条的调用方（IPT / 人员页 / 丢包页）也会被静默放宽
+           （PR #338 审核第 4 条）。 */
+        if (!rankRect || rankRect.height === 0) {
+          setMaxHeight(null)
+          return
+        }
+        const rankBottom = rankRect.bottom - cRect.top
+        /* 底边间隙 35px = bottom 的 space-sm（≈8.5px）+ 26px（躲门户 .canvas-note 条，
+           见下方 panelStyle 注释）；再留 8px 净距。下限 48px 只保标题栏 + 一行 ——
+           旧的 120 下限在可用高度 <120 时反而把图例顶过排名条（审核第 12 条）。 */
+        const avail = container.clientHeight - Math.max(rankBottom, 0) - 35 - 8
+        const next = Math.max(48, Math.round(avail))
+        setMaxHeight(prev => (prev === next ? prev : next))
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(container)
+    const rankEl = container.querySelector('.gis-rank-overlay')
+    if (rankEl) ro.observe(rankEl)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
+  }, [panelRef, enabled])
+  return maxHeight
 }
 
 const panelStyle: CSSProperties = {
@@ -208,7 +283,7 @@ function Swatch({ row }: { row: MapLegendRow }) {
   return <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: row.color }} />
 }
 
-function Row({ row }: { row: MapLegendRow }) {
+function Row({ row, compact = false }: { row: MapLegendRow; compact?: boolean }) {
   const clickable = typeof row.onClick === 'function'
   /** 有数量时显示「标签 (n)」；IPT 电源页这类只要颜色含义的图例不传数量 */
   const labelText = row.count == null ? row.label : `${row.label} (${row.count})`
@@ -216,7 +291,7 @@ function Row({ row }: { row: MapLegendRow }) {
     display: 'flex',
     alignItems: 'center',
     gap: 'var(--wh-space-xs)',
-    padding: '2px 0',
+    padding: compact ? '1px 0' : '2px 0',
     color: WH.text,
     opacity: row.hidden ? 0.45 : 1,
     cursor: clickable ? 'pointer' : 'default',
@@ -260,8 +335,37 @@ function Row({ row }: { row: MapLegendRow }) {
   )
 }
 
-export default function MapLegendOverlay({ title, groups, rows, utilTitle, utilRows, utilNote, note }: Props) {
+export default function MapLegendOverlay({
+  title, groups, rows, utilTitle, utilRows, utilNote, note,
+  collapsed = false, compact = false, panelWidthPx = 208, tier = 'A',
+  adaptiveEnabled = true,
+}: Props) {
   const hasUtil = !!utilTitle && !!utilRows && utilRows.length > 0
+  /* 手动展开优先（2026-11-30 自适应）：null = 跟随档位默认值；用户点标题栏后
+     锁定手动值，档位变化不重置。唯一例外是档位**变矮**（A→B→C→D）：展开的图例
+     在矮画布上会重新盖住地图，此时收回手动值、回到档位默认的折叠态。
+     档位变高时不收回 —— 用户在小屏上手动展开过，回到大屏不该替他关掉。 */
+  const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null)
+  const prevTierRef = useRef<GISLayoutTier>(tier)
+  useEffect(() => {
+    const order: Record<GISLayoutTier, number> = { D: 0, C: 1, B: 2, A: 3 }
+    if (order[tier] < order[prevTierRef.current]) setUserCollapsed(null)
+    prevTierRef.current = tier
+  }, [tier])
+  const isCollapsed = userCollapsed ?? collapsed
+  /* 图例可用高度跟踪（2026-11-30）：实测值优先，测不到时回旧的 calc 兜底。
+     折叠态只有标题栏一行，不需要限高（maxHeight 会把标题栏也裁掉）。 */
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const trackedMaxHeight = useTrackedMaxHeight(panelRef, adaptiveEnabled)
+  const style: CSSProperties = {
+    ...panelStyle,
+    width: `min(58vw, ${panelWidthPx}px)`,
+    maxHeight: isCollapsed ? 'none' : (trackedMaxHeight != null ? `${trackedMaxHeight}px` : panelStyle.maxHeight),
+    overflowY: isCollapsed ? 'visible' : 'auto',
+    padding: compact
+      ? 'calc(var(--wh-space-sm) - 2px) var(--wh-space-md)'
+      : panelStyle.padding,
+  }
   /* 统一成 groups：调用方还没升级时（只传 rows）当作「一个无标题的组」，
      这样旧调用方式仍然工作，且渲染路径只有一条（避免两套 JSX 分叉）。 */
   const effectiveGroups: MapLegendGroup[] = groups && groups.length > 0
@@ -273,29 +377,53 @@ export default function MapLegendOverlay({ title, groups, rows, utilTitle, utilR
      改用项目统一的 ExplainIcon（与各看板指标卡的 ⓘ 同一个组件、同一种交互），
      需要时悬停即可看全文，还顺带获得「一键复制说明」。 */
   return (
-    <div className="gis-legend-overlay" style={panelStyle} role="region" aria-label={title}>
-      <div style={groupTitleStyle}>
+    <div
+      ref={panelRef}
+      className="gis-legend-overlay"
+      style={style}
+      role="region"
+      aria-label={title}
+      data-layout-tier={tier}
+      data-collapsed={isCollapsed}
+    >
+      <div
+        style={{ ...groupTitleStyle, cursor: 'pointer' }}
+        onClick={() => setUserCollapsed(!isCollapsed)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setUserCollapsed(!isCollapsed)
+          }
+        }}
+        role="button"
+        aria-expanded={!isCollapsed}
+        tabIndex={0}
+        title={title}
+      >
         {title}
         {note && <ExplainIcon text={note} size={12} placement="right" />}
+        <span style={{ marginLeft: 'auto', color: WH.textDim, fontSize: '0.625rem' }}>
+          {isCollapsed ? <DownOutlined /> : <UpOutlined />}
+        </span>
       </div>
-      {effectiveGroups.map((g, gi) => (
+      {!isCollapsed && effectiveGroups.map((g, gi) => (
         <div key={g.title || `g${gi}`} style={{ marginTop: gi === 0 ? 0 : 'var(--wh-space-sm)' }}>
           {/* 组标题只在该组非空（有行或自定义内容）且有名字时渲染 ——
               空组不该留下一条孤零零的标题 */}
           {g.title && (g.rows.length > 0 || g.node) && (
             <div style={subGroupTitleStyle}>{g.title}</div>
           )}
-          {g.rows.map(r => <Row key={r.id} row={r} />)}
+          {g.rows.map(r => <Row key={r.id} row={r} compact={compact} />)}
           {g.node}
         </div>
       ))}
-      {hasUtil && (
+      {!isCollapsed && hasUtil && (
         <>
           <div style={{ ...groupTitleStyle, marginTop: 'var(--wh-space-sm)' }}>
             {utilTitle}
             {utilNote && <ExplainIcon text={utilNote} size={12} placement="right" />}
           </div>
-          {(utilRows || []).map(r => <Row key={r.id} row={r} />)}
+          {(utilRows || []).map(r => <Row key={r.id} row={r} compact={compact} />)}
         </>
       )}
     </div>
