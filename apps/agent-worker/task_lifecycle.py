@@ -40,8 +40,23 @@ class ActiveTask:
     aborted: bool = False                     # 租约/尝试已被判旧（StaleFencing）
     result_summary: str = ""
     commit_sha: Optional[str] = None
+    #: 执行开始前记录的 HEAD（Worker 在 _execute 前填；#333 交付校验用）
+    base_commit_sha: Optional[str] = None
     executor_confirmed_exit: bool = True       # 子进程树确认退出才允许删 worktree
     cleanup_errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DeliveryVerdict:
+    """判定 completed 前的交付校验结论（#333）。
+
+    passed=False 时调用方必须 mark_blocked（code/message 已给），绝不能
+    把「没查到交付物」当成完成。
+    """
+
+    passed: bool
+    code: str = ""       # 阻塞码：no-commit / no-pr
+    message: str = ""    # 写给人看的原因（含下一步怎么办）
 
 
 @dataclass
@@ -110,6 +125,41 @@ class TaskLifecycle:
                 self.log(f"[worker] 范围锁认领被拒（租约已旧）：{exc}")
                 active.aborted = True
                 return False
+
+    # -- 交付校验（#333） ---------------------------------------------------------
+    def verify_delivery(
+        self, active, *, head_after, pr, requires_pr: bool
+    ) -> DeliveryVerdict:
+        """判定 completed 前的交付校验：只看子进程退出码不够。
+
+        - 分支上必须真有新提交：执行后 HEAD 必须与执行前不同。退出码 0 但
+          HEAD 没动（Agent 没提交、Worker 也没提交到东西）→ 阻塞 no-commit，
+          不是完成。#329 的教训：Agent 因超范围噪音决定不提交、静默退出 0，
+          Worker 照样报了 completed。
+        - 任务要求开 PR 时，GitHub 上必须真有该分支对应的 open/merged PR；
+          只有未合并就关掉的 PR 不算 → 阻塞 no-pr。
+        - requires_pr=False 的任务（如 Issue 显式给的执行命令）只校验提交。
+
+        纯判定，不写状态；调用方按结论 mark_blocked 或继续 complete。
+        """
+        if not head_after or head_after == active.base_commit_sha:
+            return DeliveryVerdict(
+                False,
+                "no-commit",
+                "子进程退出码为 0，但分支上没有新提交（执行前后 HEAD 未变），"
+                "不能判定为完成。请查 worktree/TMP/execution.log 看 Agent "
+                "为什么没提交：若它因超范围噪音等原因主动不提交，把原因写进"
+                "Issue 评论后重新派发；若只是漏提交，修好后重跑。",
+            )
+        if requires_pr and pr is None:
+            return DeliveryVerdict(
+                False,
+                "no-pr",
+                "分支上有新提交，但 GitHub 上找不到该分支对应的 open/merged "
+                "PR，不能判定为完成。请确认提交已推送并创建 PR 后重新派发；"
+                "若该任务确实不需要 PR，改任务书去掉开 PR 的要求再重跑。",
+            )
+        return DeliveryVerdict(True)
 
     # -- 状态迁移 ---------------------------------------------------------------
     def mark_running(self, active, S) -> bool:

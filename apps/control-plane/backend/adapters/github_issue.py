@@ -112,6 +112,13 @@ class Transport(Protocol):
     def set_labels(self, number: int, labels: Sequence[str]) -> None:
         ...
 
+    def list_pull_requests(self, head: str, state: str = "all") -> list[dict]:
+        """按 head 分支列出 PR（原始字典：number / state / merged_at / html_url）。
+
+        head 形如 `owner:branch`；state 为 open / closed / all。#333 交付校验用：
+        Worker 在判定 completed 前确认分支上真有对应的 open/merged PR。
+        """
+
 
 #: 需要重试的 HTTP 状态：限流（403/429）与瞬时服务端错误（5xx）。
 RETRYABLE_HTTP_STATUS = frozenset({403, 429, 500, 502, 503, 504})
@@ -391,6 +398,16 @@ class RestGitHubTransport:
     def set_labels(self, number: int, labels: Sequence[str]) -> None:
         self._request("PUT", f"/issues/{number}/labels", {"labels": list(labels)})
 
+    def list_pull_requests(self, head: str, state: str = "all") -> list[dict]:
+        """按 head（`owner:branch`）列出 PR 原始字典。只读 GET，可重试。
+
+        #333 交付校验用；分页走与 list_issues 相同的全量逻辑，任一页失败
+        抛 TransportError，不返回半截列表。
+        """
+        return self._get_json_pages(
+            "/pulls", {"head": head, "state": state}
+        )
+
 
 class InMemoryGitHubTransport:
     """内存版传输：与 REST 版语义一致，供离线自测与断网/重派仿真。"""
@@ -400,6 +417,37 @@ class InMemoryGitHubTransport:
         self._issues: dict[int, Issue] = {}
         self._comments: dict[int, list[Comment]] = {}
         self._next_comment_id = 1
+        self._pull_requests: list[dict] = []
+
+    # 测试辅助：建 PR（head 为分支名；state 为 open/closed，merged_at 非空表示已合并）
+    def create_pull_request(
+        self,
+        number: int,
+        head_branch: str,
+        state: str = "open",
+        merged_at: Optional[str] = None,
+    ) -> dict:
+        pr = {
+            "number": number,
+            "head": head_branch,
+            "state": state,
+            "merged_at": merged_at,
+            "html_url": f"https://example.invalid/pull/{number}",
+        }
+        self._pull_requests.append(pr)
+        return pr
+
+    def list_pull_requests(self, head: str, state: str = "all") -> list[dict]:
+        """按 head 列出 PR；head 可为 `owner:branch` 或裸分支名。"""
+        branch = head.split(":", 1)[-1]
+        out = []
+        for pr in self._pull_requests:
+            if pr["head"] != branch:
+                continue
+            if state != "all" and pr["state"] != state:
+                continue
+            out.append(dict(pr))
+        return out
 
     # 测试辅助：建 Issue
     def create_issue(
@@ -708,6 +756,22 @@ class GitHubIssueAdapter:
             expires_at=last_activity + self.lease_ttl,
             attempt_id=attempt_id,
         )
+
+    def find_open_or_merged_pr(self, branch: str) -> Optional[dict]:
+        """找该分支对应的 PR：open 的算，已合并的（closed + merged_at）算，
+        closed 未合并的不算（工作被拒，不可当成已交付）。找不到返回 None。
+
+        #333 交付校验用（只读）。TransportError 由调用方处理：查不到≠没有，
+        不能把网络失败当成「无 PR」来放行完成。
+        """
+        owner = getattr(self.transport, "owner", "") or ""
+        head = f"{owner}:{branch}" if owner else branch
+        for pr in self.transport.list_pull_requests(head, state="all"):
+            if pr.get("state") == "open":
+                return pr
+            if pr.get("state") == "closed" and pr.get("merged_at"):
+                return pr
+        return None
 
     def list_claimable(self) -> list[Issue]:
         """可认领 = 打了 agent:<我> + state:todo，且不存在未过期租约。"""
