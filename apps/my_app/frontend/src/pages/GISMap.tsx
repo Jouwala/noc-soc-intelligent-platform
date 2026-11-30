@@ -395,17 +395,21 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
   }, [])
   /* 按实测画布高度自适应的档位档案（2026-11-30，见 gismap/useGISAdaptiveLayout.ts）。
      唯一真相源是 mapMetrics 的实测 clientHeight：门户内嵌与直开同一分辨率下
-     画布高度不同，档位必须跟实测值走。未测到时回 A 档（= 改动前行为）。 */
-  const layout = useGISAdaptiveLayout(mapMetrics?.height ?? null)
+     画布高度不同，档位必须跟实测值走。未测到时回 A 档（= 改动前行为）。
+     ⚠️ 只在 ?page=gis 生效（mode === 'all'，PR #338 审核第 5 条）：实时页没有
+     取景档位控件，自动降 zoom / 折叠图例后用户无处恢复，故整套自适应（含图例
+     高度跟踪）都不启用，行为保持改动前。 */
+  const adaptiveOn = GIS_ADAPTIVE_ENABLED && mode === 'all'
+  const layout = useGISAdaptiveLayout(mapMetrics?.height ?? null, adaptiveOn)
   /* 手动 zoom 优先：用户点过取景档位下拉后，自动 zoom 不再改写他的选择
      （档位档案的 rankRows / 图例折叠仍跟档位走，那两样与取景意图不冲突）。
      滚轮缩放不算「手动选档」—— 它只改地图真实 zoom，不动 zoomLevel 这个档位值，
      故这里只在下拉 onChange 里置位。 */
   const zoomTouchedRef = useRef(false)
   useEffect(() => {
-    if (!GIS_ADAPTIVE_ENABLED) return
+    if (!adaptiveOn) return
     if (!zoomTouchedRef.current) setZoomLevel(layout.zoom)
-  }, [layout.zoom])
+  }, [layout.zoom, adaptiveOn])
   const [counties, setCounties] = useState<CountyBoundary[]>([])
   /* 站点等级（ERA / COOL / NORMAL）统计：随 /gis/sites 一起下发，不额外发请求。
      口径 = **全量站点表**（827），刻意与旁边的「站点总数」对齐，而不是跟随地图上的
@@ -3018,6 +3022,7 @@ export default function GISMap({ mode = 'all' }: { mode?: 'all' | 'realtime' }) 
             compact={layout.legendCompact}
             panelWidthPx={layout.legendWidthPx}
             tier={layout.tier}
+            adaptiveEnabled={adaptiveOn}
             utilTitle={showUtilLegend ? t('gis.utilLegendTitle') : undefined}
             utilRows={showUtilLegend ? utilLegendRows : undefined}
             utilNote={showUtilLegend && showTopology && showUtil && utilMeta

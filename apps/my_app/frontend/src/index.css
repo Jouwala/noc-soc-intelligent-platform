@@ -1641,6 +1641,9 @@ button.gis-rank-more {
   border: none;
   color: inherit;
   font: inherit;
+  /* font: inherit 会连 .gis-rank-more 的 0.6875rem（11px）一起盖掉，
+     「+N」行变成继承的 13px —— 再显式写回 11px（PR #338 审核第 9 条）。 */
+  font-size: 0.6875rem;
   text-align: left;
   cursor: pointer;
   padding-top: 0;

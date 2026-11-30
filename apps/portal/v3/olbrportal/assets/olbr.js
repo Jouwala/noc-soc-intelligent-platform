@@ -5781,8 +5781,9 @@
      再算「视口内能给地图的高度」：
        avail = innerHeight − maprow 文档顶 − 24（底边留白）
        --maprow-h = clamp(620, avail, 860)
-     上限 860 保证好屏与改动前完全一致；下限 620 是内层自适应 C/D 档的分界，
-     再矮就由内层降 zoom + 收图例兜底（见 my_app useGISAdaptiveLayout）。
+     上限 860 保证好屏与改动前完全一致；下限 620 对应画布约 482–522（C 档，
+     1560 宽 482 / 1920 宽 522，Muse 1 实测），再矮就由内层降 zoom + 收图例
+     兜底（见 my_app useGISAdaptiveLayout）。
      窄屏（≤640px）不参与：那档的 420px 是「能滚就行」的取舍，见 olbr.css，
      本函数在该宽度下把行内变量清掉、交还给媒体查询。
      ⚠️ 触发点刻意**不挂在 render() 那一行**：patch_team_portal.py 的
@@ -5796,7 +5797,13 @@
   function fitMapRowHeight() {
     var row = $('.maprow')
     if (!row) return
-    if (window.innerWidth <= 640) { row.style.removeProperty('--maprow-h'); return }
+    if (window.innerWidth <= 640) {
+      row.style.removeProperty('--maprow-h')
+      /* 窄屏退出时把 seen 一起清掉（PR #338 审核第 7 条）：否则宽度恢复后
+         top/innerHeight 没变会在下面早退，行内变量再也不写回（行回到 CSS 的 860）。 */
+      mapRowFitSeen = { top: -1, vh: -1 }
+      return
+    }
     var top = row.getBoundingClientRect().top + window.scrollY
     var vh = window.innerHeight
     if (top === mapRowFitSeen.top && vh === mapRowFitSeen.vh) return

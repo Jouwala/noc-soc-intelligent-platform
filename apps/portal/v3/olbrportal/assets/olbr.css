@@ -2185,8 +2185,9 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    resize + main 上的 ResizeObserver（band 重渲染改高度会改顶边）；刻意不挂在
    render() 那一行（patch_team_portal.py 的 render-complaint 钩子按原文精确匹配
    render() 的单行写法，往里加调用会把团队门户守卫顶翻）。
-   上限 860 保证好屏与改动前完全一致；下限 620 是内层自适应 C/D 档的分界，
-   再矮由内层降 zoom + 收图例兜底（见 my_app useGISAdaptiveLayout）。
+   上限 860 保证好屏与改动前完全一致；下限 620 对应画布约 482–522（C 档，
+   1560 宽 482 / 1920 宽 522，Muse 1 实测），再矮由内层降 zoom + 收图例兜底
+   （见 my_app useGISAdaptiveLayout）。
    窄屏 420px 档不受影响（JS 在 ≤640px 时把行内变量清掉、交还媒体查询）。
    若将来某天 band 高度在 CSS 里定死了，再把本函数换成纯 clamp 也不迟。
 

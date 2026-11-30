@@ -123,6 +123,9 @@ interface Props {
   panelWidthPx?: number
   /** 自适应：当前档位；只用来判断「档位变矮了」以收回手动展开 */
   tier?: GISLayoutTier
+  /** 自适应是否启用（默认 true）。false = 总开关关 / 实时页：不跟踪高度，
+   *  maxHeight 走旧的 calc 兜底，与 collapsed/compact/宽度一起回到改动前。 */
+  adaptiveEnabled?: boolean
 }
 
 /** 图例可用高度跟踪（2026-11-30，用户要求「图例组件也要跟踪适配」）：
@@ -131,11 +134,18 @@ interface Props {
  *  变高（8 行）或容器变矮（1080p）时都会估错，图例不是盖住排名条就是被截断。
  *  这里改为实测：容器高 − 排名条实测底边 − 底边间隙（35px）− 8px 净距。
  *  容器（地图 Card body，position:relative）与排名条都挂 ResizeObserver，
- *  任一尺寸变化都重算；排名条不存在时回 null（调用方用旧的 calc 兜底）。
+ *  任一尺寸变化都重算；排名条不存在或高为 0 时回 null（调用方用旧的 calc 兜底）。
+ *  enabled = false 时不跟踪（总开关关 / 实时页），同样回 null。
  *  返回 null = 未测到，不参与 maxHeight。 */
-function useTrackedMaxHeight(panelRef: RefObject<HTMLDivElement | null>): number | null {
+function useTrackedMaxHeight(panelRef: RefObject<HTMLDivElement | null>, enabled = true): number | null {
   const [maxHeight, setMaxHeight] = useState<number | null>(null)
   useEffect(() => {
+    /* 自适应关掉时不跟踪，回 null 走旧的 calc 兜底 —— 总开关「一键回到改动前」
+       必须连 maxHeight 一起回（PR #338 审核第 8 条）。 */
+    if (!enabled) {
+      setMaxHeight(null)
+      return
+    }
     const panel = panelRef.current
     if (!panel) return
     const container = panel.offsetParent as HTMLElement | null
@@ -146,13 +156,22 @@ function useTrackedMaxHeight(panelRef: RefObject<HTMLDivElement | null>): number
       raf = requestAnimationFrame(() => {
         const cRect = container.getBoundingClientRect()
         const rankEl = container.querySelector('.gis-rank-overlay')
-        const rankBottom = rankEl
-          ? rankEl.getBoundingClientRect().bottom - cRect.top
-          : 0
+        const rankRect = rankEl ? rankEl.getBoundingClientRect() : null
+        /* 排名条不存在或高为 0（被 :has 规则隐藏，如展开站点类别时）→ 回 null，
+           调用方用旧的 calc(100% - 12rem) 兜底。不能拿 0 当底边算 H−43：
+           那会吃掉给 LAYERS 留的 12rem，展开的图例重新压住 LAYERS；另外三个
+           没有排名条的调用方（IPT / 人员页 / 丢包页）也会被静默放宽
+           （PR #338 审核第 4 条）。 */
+        if (!rankRect || rankRect.height === 0) {
+          setMaxHeight(null)
+          return
+        }
+        const rankBottom = rankRect.bottom - cRect.top
         /* 底边间隙 35px = bottom 的 space-sm（≈8.5px）+ 26px（躲门户 .canvas-note 条，
-           见下方 panelStyle 注释）；再留 8px 净距。下限 120px 保证标题栏 + 两行可见。 */
+           见下方 panelStyle 注释）；再留 8px 净距。下限 48px 只保标题栏 + 一行 ——
+           旧的 120 下限在可用高度 <120 时反而把图例顶过排名条（审核第 12 条）。 */
         const avail = container.clientHeight - Math.max(rankBottom, 0) - 35 - 8
-        const next = Math.max(120, Math.round(avail))
+        const next = Math.max(48, Math.round(avail))
         setMaxHeight(prev => (prev === next ? prev : next))
       })
     }
@@ -165,7 +184,7 @@ function useTrackedMaxHeight(panelRef: RefObject<HTMLDivElement | null>): number
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [panelRef])
+  }, [panelRef, enabled])
   return maxHeight
 }
 
@@ -319,6 +338,7 @@ function Row({ row, compact = false }: { row: MapLegendRow; compact?: boolean })
 export default function MapLegendOverlay({
   title, groups, rows, utilTitle, utilRows, utilNote, note,
   collapsed = false, compact = false, panelWidthPx = 208, tier = 'A',
+  adaptiveEnabled = true,
 }: Props) {
   const hasUtil = !!utilTitle && !!utilRows && utilRows.length > 0
   /* 手动展开优先（2026-11-30 自适应）：null = 跟随档位默认值；用户点标题栏后
@@ -336,7 +356,7 @@ export default function MapLegendOverlay({
   /* 图例可用高度跟踪（2026-11-30）：实测值优先，测不到时回旧的 calc 兜底。
      折叠态只有标题栏一行，不需要限高（maxHeight 会把标题栏也裁掉）。 */
   const panelRef = useRef<HTMLDivElement | null>(null)
-  const trackedMaxHeight = useTrackedMaxHeight(panelRef)
+  const trackedMaxHeight = useTrackedMaxHeight(panelRef, adaptiveEnabled)
   const style: CSSProperties = {
     ...panelStyle,
     width: `min(58vw, ${panelWidthPx}px)`,
@@ -369,8 +389,15 @@ export default function MapLegendOverlay({
       <div
         style={{ ...groupTitleStyle, cursor: 'pointer' }}
         onClick={() => setUserCollapsed(!isCollapsed)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setUserCollapsed(!isCollapsed)
+          }
+        }}
         role="button"
         aria-expanded={!isCollapsed}
+        tabIndex={0}
         title={title}
       >
         {title}

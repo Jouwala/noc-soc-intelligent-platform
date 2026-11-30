@@ -301,7 +301,7 @@ export default function RegionRankingOverlay({
           type="button"
           className="gis-rank-more"
           onClick={() => setShowAll(true)}
-          aria-expanded={false}
+          aria-expanded={showAll}
         >
           {footnote ?? `+${rows.length}`}
         </button>
@@ -318,7 +318,7 @@ export default function RegionRankingOverlay({
               type="button"
               className="gis-rank-more"
               onClick={() => setShowAll(true)}
-              aria-expanded={false}
+              aria-expanded={showAll}
             >
               {`+${rest}`}
             </button>
