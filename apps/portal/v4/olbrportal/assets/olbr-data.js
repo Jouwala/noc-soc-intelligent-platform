@@ -725,6 +725,12 @@ window.OLBR_DATA = (function () {
          历史：2026-11-04 从 Knowledge Q&A 第三页签（qa.tabVmaxUser = 'CCH'）
          拆成独立面板时搬到这里，当时中英同值 'CCH'。 */
       'cch.title': '客户投诉查询',
+      /* 2026-11-30 加（与 v3 同一份改动）：CCH 面板改为两个页签（用户要求「加一个页签
+         User Location，当前页签名字为 CDR DeepDive」）。页签名是用户点名的英文写法，
+         中文界面也保持英文 —— 与地图栏 Alarm / Location / Person 同一处理，两本字典
+         同值，不是漏翻译。⚠️ 只加显示名：槽位 #cchSlot、函数 cch* 与键前缀 cch. 不动。 */
+      'cch.tabCdr': 'CDR DeepDive',
+      'cch.tabLocation': 'User Location',
       'aux.reports': 'Task report files', 'aux.tools': '本页相关',
       'aux.ms': '在 MsPortal 维护分组 / 看板 / 账号', 'aux.uni': '统一门户看板门户',
       'aux.more': '展开其余 {n} 项', 'aux.less': '收起',
@@ -1457,6 +1463,10 @@ window.OLBR_DATA = (function () {
       /* 2026-11-08 改：与 zh 字典同步换成业务名（说明见中文那份），
          英文界面不得回落中文；内部标识 cch 保持不变。 */
       'cch.title': 'Customer Complaint Query',
+      /* 2026-11-30 加：与 zh 字典同步（说明见中文那份）。页签名保持用户点名的写法，
+         中英同值，不是漏翻译。 */
+      'cch.tabCdr': 'CDR DeepDive',
+      'cch.tabLocation': 'User Location',
       'aux.reports': 'Task report files', 'aux.tools': 'About this page',
       'aux.ms': 'Manage groups / dashboards / accounts in MsPortal', 'aux.uni': 'Unified dashboard portal',
       'aux.more': 'Show {n} more', 'aux.less': 'Show less',
