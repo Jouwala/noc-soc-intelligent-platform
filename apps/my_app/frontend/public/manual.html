@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-11-27<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-11-30<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -6818,25 +6818,48 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 <li><strong>可复用探针 <code>TMP/_verify_gis_series.py</code>（勿删）</strong>：<code>python TMP/_verify_gis_series.py</code> 直接调 <code>_load_site_kpi_series()</code>，逐制式打印 <code>matched_by / days / day 是否唯一 / volume 列清单 / 末日各业务量值</code>，不依赖 HTTP 也不依赖前端构建 —— 改了 <code>_RAT_KPI_SPEC</code> 或折叠逻辑就跑一次（2026-11-04 实测 4472 与 3620 两站、7/30 两档全绿）。</li>
 </ul>
 <p><a id="ch-11-s25"></a></p>
-<h4>10a-5. 站点类别嵌进图例的 Site Class 组（2026-11-23 首版 / 2026-11-24 改位置，仅 <code>?page=gis</code>）</h4>
-<p><strong>需求演进</strong>：2026-11-23 用户原话「页面 <code>?page=gis</code> 的 Legend 里面的 Site Class 也添加 <code>?page=person</code> 的 site class 里面的所有内容」，首版做成了地图右上角一张独立浮层；<strong>2026-11-24 用户纠正「是把 Site Classes 放到 Legend 里面的 Site class 里面」</strong> → 内容改为嵌在左下角图例的「站点等级 / Site Class」组内（<code>MapLegendOverlay</code> 的 <code>MapLegendGroup.node</code> 插槽），右上角那块浮层及它的 portal 定位壳一并删除。</p>
+<h4>10a-5. 站点类别浮层放在地图右侧（2026-11-23 首版 / 2026-11-24 曾嵌进图例 / 2026-11-30 移回右侧，仅 <code>?page=gis</code>）</h4>
+<p><strong>需求演进</strong>：</p>
 <ul>
-<li><strong>组内结构</strong>：<code>VIP站点 / 正常</code> 两行（圆点颜色图例，点它隐藏该类站点）下面多一行 <strong>「站点类别 ▸」</strong>；点开展开人员页那套四组取值（维护分类 / VIP / HUB / 传输类型），有选中时该行行尾显示「已显示 N / total」。</li>
-<li><strong>默认收起</strong>（2026-11-24 实测后定的）：四组共 11 个取值全部展开会把图例撑到约 600px（地图 654px 高时），直接盖住左上的 LAYERS 与区域排名条；收起时图例高度与改动前一致（约 207px），类别内容点一下就能展开。人员页那张独立卡片仍默认展开。</li>
-<li><strong>展开时的布局约束</strong>（缺一不可）：
-<ul>
-<li>图例 <code>maxHeight</code> 由 <code>calc(100% - 1rem)</code> 改为 <strong><code>calc(100% - 12rem)</code></strong>（<code>MapLegendOverlay.tsx</code> 的 <code>panelStyle</code>）：12rem≈192px 是给 LAYERS（实测高约 84px）留的位置，展开后图例最高到相对 y≈158，与 LAYERS 底边仍留 60px 净距；超出的内容在图例内部滚动。</li>
-<li><strong>区域排名条临时收起</strong>：<code>index.css</code> 的 <code>.gis-legend-overlay:has(.gis-siteclass-block button[aria-expanded='true']) ~ .gis-rank-overlay { display: none }</code>。两块浮层同处左缘，叠在一起会互相透字，且排名条 DOM 靠后会把类别行挡住（Playwright 实测点击被 <code>.gis-rank-row__name</code> 拦截）。收起图例后排名条自动恢复。⚠️ 这条选择器依赖「两浮层都是地图卡片 body 的子节点、图例在前」的渲染顺序。</li>
-</ul>
+<li>
+<p>2026-11-23 用户原话「页面 <code>?page=gis</code> 的 Legend 里面的 Site Class 也添加 <code>?page=person</code> 的 site class 里面的所有内容」→ 首版做成地图右上角一张独立浮层（<code>gismap/SiteClassLegendPanel.tsx</code>）。</p>
 </li>
-<li><strong>同一组里有两层东西，语义不同，刻意并列</strong>：上面两行 <code>VIP站点 / 正常</code> 是<strong>圆点颜色</strong>图例（色值与地图圆点一致）；下面这块是<strong>类别选择器</strong>（点它在地图上圈出该类站点；组内多选取并集、组间取交集）。去掉前两行，地图上的紫色（VIP）/灰色（正常）圆点就没有解释了。</li>
-<li><strong>刻意不复制第二套</strong>：数据 <code>personmap/useSiteClasses.ts</code>、面板 <code>personmap/SiteClassLegend.tsx</code>（2026-11-24 新增 <code>bare</code> 嵌入模式：无卡片外观 / 折叠开关集成进图例 / 行无边框、选中用类别色淡底 + 加粗）、配色 <code>personmap/siteClassColors.ts</code> 全部复用人员页那份（见 11 节「站点类别图例」）。GIS 侧只新增两个薄组件：<code>gismap/SiteClassLegendSection.tsx</code>（把面板以 <code>bare</code> 渲染成图例组内容）与 <code>gismap/SiteClassSitesLayer.tsx</code>（选中后的站点圈）。两页的类别名、计数口径（后端 <code>personnel.py::get_personnel_site_classes</code> 扫 <code>master_site_db</code> 四列）、选中语义因此不会各自漂移。</li>
-<li><strong>默认一个都不画</strong>：与人员页同一需求 —— <code>useSiteClasses</code> 的 <code>selected</code> 初值为空对象，<code>visibleSites</code> 为空，地图上零个类别圈。</li>
-<li><strong>为什么画外圈而不是实心点</strong>：GIS 底图<strong>已经用颜色表示站点告警状态</strong>，实心类别点会把它盖掉、同一批站点在图上变成两种读法。故圈只描边（类别色）+ 填充约 12%，挂 <code>siteClassPane</code>（<code>zIndex 660</code>）：高于站点圆点（<code>sitePane</code> 650）、低于县名标注（<code>countyLabelPane</code> 670）。</li>
-<li><strong>圈不接收鼠标</strong>：<code>components/LeafletMap.tsx</code> 的 <code>CircleMarker</code> 新增可选 <code>interactive</code>（仅明确传 <code>false</code> 时写进 Leaflet options，不传时行为不变）。实测选中 NORMAL 画出 597 个圈时，圈上点的 <code>elementFromPoint</code> 仍是 <code>leaflet-interactive</code> 的站点圆点，点站点照常打开下钻抽屉。</li>
-<li><strong>⚠️ 承载体仍然只有 <code>.gis-legend-overlay</code> 一个</strong>：内容跟着图例走，而图例本来就是门户 <code>MAP_STRIP_CSS</code>（<code>apps/portal/</code> 下 7 份副本）的白名单元素，所以门户静态壳<strong>不用改</strong>。首版右上角浮层为绕开「卡片 body 直接子元素被刷成通栏白块」曾用 <code>createPortal</code> 挂进 Leaflet 容器；改位置后这套壳已删除（原则 10：删除优于兼容）。</li>
-<li><strong>只在 <code>?page=gis</code></strong>：<code>GISMap</code> 同时服务 <code>?page=realtime_alarm</code>（<code>mode='realtime'</code>），这块内容与取数都用 <code>mode === 'all'</code> 门控。实测实时页没有类别内容、0 次 <code>/gis/personnel/site-classes</code> 请求（不会白拉约 100KB）。</li>
-<li><strong>复用处的两处小改动</strong>：<code>useSiteClasses({ enabled })</code> —— 不取数时把 <code>loading</code> 置 <code>false</code>，否则这块内容永远停在「正在加载站点类别…」；<code>SiteClassLegend</code> 新增 <code>bare</code>，<code>maxHeight</code> 仍保留给人员页那张独立卡片。</li>
+<li>
+<p>2026-11-24 用户纠正「是把 Site Classes 放到 Legend 里面的 Site class 里面」→ 内容改为嵌在左下角图例的「站点等级 / Site Class」组内（当时给 <code>MapLegendOverlay</code> 加了 <code>MapLegendGroup.node</code> 插槽、给面板加了 <code>bare</code> 模式）。</p>
+</li>
+<li>
+<p><strong>2026-11-30 用户再次要求「?page=gis 页面的 Site classes，放到地图的右边吧，参考 ?page=person 页面里面地图 site classes 的位置」</strong> → 恢复独立浮层 <code>gismap/SiteClassLegendPanel.tsx</code>，位置与人员页 <code>personmap/MapTopRightOverlays.tsx</code> 里那张类别卡一致（右上角、同宽）；图例里的嵌入块及其 <code>bare</code> 模式、<code>node</code> 插槽、<code>index.css</code> 的排名条收起规则<strong>全部删除</strong>（原则 10：删除优于兼容）。</p>
+</li>
+<li>
+<p><strong>位置与尺寸</strong>：<code>right: 12 / top: 12</code>、宽 <code>min(58vw, 220px)</code>（220px 与人员页 <code>MapTopRightOverlays</code> 的列宽同值，两边卡片同宽）、<code>maxHeight: calc(100% - 24px)</code> 且外层滚动；面板自身 <code>maxHeight=&quot;none&quot;</code>，滚动条只出现一次。选右上角是因为地图左缘已被 LAYERS（左上）、区域排名条（左上，LAYERS 下方）与站点状态图例（左下）占满，右下是 Leaflet 版权条。</p>
+</li>
+<li>
+<p><strong>默认展开</strong>（与人员页那张卡一致，不属于 <code>?page=gis</code> 图例）：四组 11 个取值全列出来，标题栏可点击折叠；有选中时标题显示「已显示 N / total」。</p>
+</li>
+<li>
+<p><strong>⚠️ 必须渲染在 <code>&lt;MapContainer&gt;</code> 内、并用 <code>createPortal</code> 挂进 Leaflet 容器</strong>：门户 <code>MAP_STRIP_CSS</code>（<code>apps/portal/</code> 下 7 份静态壳副本）会把地图卡片 body 里「不是地图、也不含地图」的直接子元素刷成通栏白底贴底块。图例靠白名单 <code>.gis-legend-overlay</code> 躲过，本浮层不在白名单内；挂进 <code>.leaflet-container</code> 内部则不属于该选择器目标，<strong>门户侧不用改任何一份副本</strong>。该约束的完整推导见组件头注释。</p>
+</li>
+<li>
+<p><strong>刻意不复制第二套</strong>：数据 <code>personmap/useSiteClasses.ts</code>、面板 <code>personmap/SiteClassLegend.tsx</code>、配色 <code>personmap/siteClassColors.ts</code> 全部复用人员页那份（见 11 节「站点类别图例」）。GIS 侧只有两个薄组件：<code>gismap/SiteClassLegendPanel.tsx</code>（定位壳 + portal）与 <code>gismap/SiteClassSitesLayer.tsx</code>（选中后的站点圈）。两页的类别名、计数口径（后端 <code>personnel.py::get_personnel_site_classes</code> 扫 <code>master_site_db</code> 四列）、选中语义因此不会各自漂移。</p>
+</li>
+<li>
+<p><strong>默认一个都不画</strong>：与人员页同一需求 —— <code>useSiteClasses</code> 的 <code>selected</code> 初值为空对象，<code>visibleSites</code> 为空，地图上零个类别圈。</p>
+</li>
+<li>
+<p><strong>为什么画外圈而不是实心点</strong>：GIS 底图<strong>已经用颜色表示站点告警状态</strong>，实心类别点会把它盖掉、同一批站点在图上变成两种读法。故圈只描边（类别色）+ 填充约 12%，挂 <code>siteClassPane</code>（<code>zIndex 660</code>）：高于站点圆点（<code>sitePane</code> 650）、低于县名标注（<code>countyLabelPane</code> 670）。</p>
+</li>
+<li>
+<p><strong>圈不接收鼠标</strong>：<code>components/LeafletMap.tsx</code> 的 <code>CircleMarker</code> 新增可选 <code>interactive</code>（仅明确传 <code>false</code> 时写进 Leaflet options，不传时行为不变）。实测选中 NORMAL 画出 597 个圈时，圈上点的 <code>elementFromPoint</code> 仍是 <code>leaflet-interactive</code> 的站点圆点，点站点照常打开下钻抽屉。</p>
+</li>
+<li>
+<p><strong>图例恢复原状</strong>：<code>MapLegendOverlay</code> 的 <code>maxHeight</code> 回到 <code>calc(100% - 1rem)</code>，<code>MapLegendGroup</code> 的 <code>node</code> 插槽删除，<code>index.css</code> 里「展开时收起排名条」的 <code>:has</code> 规则删除 —— 图例不再向上生长，左缘两块浮层不再重叠。</p>
+</li>
+<li>
+<p><strong>只在 <code>?page=gis</code></strong>：<code>GISMap</code> 同时服务 <code>?page=realtime_alarm</code>（<code>mode='realtime'</code>），这块内容与取数都用 <code>mode === 'all'</code> 门控。实测实时页没有类别内容、0 次 <code>/gis/personnel/site-classes</code> 请求（不会白拉约 100KB）。</p>
+</li>
+<li>
+<p><strong>复用处的小改动</strong>：<code>useSiteClasses({ enabled })</code> —— 不取数时把 <code>loading</code> 置 <code>false</code>，否则这块内容永远停在「正在加载站点类别…」；<code>SiteClassLegend</code> 的 <code>maxHeight</code> 只给独立卡片用（人员页默认 <code>calc(100vh - 120px)</code>，GIS 传 <code>'none'</code> 交给外层滚动）。</p>
+</li>
 </ul>
 <p><a id="ch-11-s26"></a></p>
 <h4>10b. 边界蒙层：大区（Voronoi）与县界（真实行政边界）</h4>
@@ -7513,7 +7536,7 @@ PMT 取不到时显示 <code>—</code> 而不是 0（AGENTS.md 三.6），所�
 <li><strong>位置必须放右上角</strong>（与 <code>LayerToggles</code> 纵向堆叠成一个浮层列，<code>PersonMapView.tsx</code> 里统一绝对定位）：首版放左下角，在门户嵌入（<code>?embed=1&amp;mwembed=1</code>）下地图容器被撑到 1122px、底部超出视口约 320px，<strong>实测图例按钮中心 y=982 而视口只有 805 —— 整块落在屏幕外，看不见也点不中</strong>。两个浮层组件自身只负责卡片外观，定位交给调用方。</li>
 <li>面板可折叠（标题栏点击）；有选中时标题显示 <code>已显示 N / 824</code>。实测：VIP=Y → 50 点、再叠 HUB=Y → 28 点（交集，与 SQL 一致）、COOL → 64 点、四组全选 → 824 点（11 次点击累计约 1.4s，单次最慢 32ms，无需像辖区层那样下沉到原生批量建层）。</li>
 <li>守卫：<code>TMP/cdp_person_legend.mjs</code>（真实鼠标点击 + 点数与 SQL 对拍）、<code>TMP/cdp_legend_maponly.mjs</code>（门户 <code>?maponly=1</code> 形态）。</li>
-<li><strong>2026-11-24 起 GIS 页（<code>?page=gis</code>）也复用了这张面板</strong>（见 10a-5）：GIS 侧把它以 <code>bare</code> 模式嵌进图例的「站点等级 / Site Class」组，另加一个「外圈」图层；数据 / 面板 / 配色仍以本节为唯一实现。</li>
+<li><strong>2026-11-23 起 GIS 页（<code>?page=gis</code>）也复用了这张面板</strong>（见 10a-5）：2026-11-30 起固定在 GIS 地图右上角（<code>gismap/SiteClassLegendPanel</code>，与本节人员页的类别卡同一位置/同一张卡），另加一个「外圈」图层；数据 / 面板 / 配色仍以本节为唯一实现。</li>
 </ul>
 <p><strong>负责站点为 0 的空态说明</strong>（<code>personmap/NoSitesNote.tsx</code>，2026-10-21）：有坐标的 24 人里 <strong>6 人 <code>site_count</code> 恒为 0</strong>，点他们地图上一片空白，实测就被报成「连线没画出来」。所以选中这样的人时，<strong>地图底部居中</strong>与<strong>抽屉「站点」页签</strong>各给一条同源说明（<code>pointerEvents:none</code>，不拦地图点击）。原因分两类，由 <code>/personnel/stats</code> 新增的 <code>supervised_sites</code> 区分：</p>
 <table>
@@ -18891,7 +18914,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-11-27。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-11-30。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -22128,7 +22151,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <ul>
 <li>区域下拉 + 图层 Tag 开关筛选；图例点击可隐藏该类图层；时间支持分段切换与自定义区间</li>
 <li>地图左上角「Layers」浮层里有地名注记 / 道路 / 人员三个勾选框，<strong>默认全关</strong>：地名（瓦片自带 1.7 万个）会糊住站点；人员是现场登记位置（非实时定位），需要时再勾</li>
-<li>左下角图例的「站点等级」组里，VIP站点 / 正常 两行圆点颜色下面有一行「站点类别 ▸」（2026-11-24）：点开就是人员位置地图同一份类别列表（维护分类 / VIP 站点 / HUB 站点 / 传输类型，取值和站点数都来自数据库），<strong>默认一项都不选</strong>；点某一类就在地图上把这些站点圈出来（组内并集、组间交集），再点取消，「清除」回到一个都不显示。默认收起是为了不把图例撑高盖住左上角的图层开关与区域排名（展开期间区域排名暂时收起，收起图例后自动回来）</li>
+<li>地图右上角有一张「站点类别」卡片（2026-11-30 起，与人员位置地图同一位置、同一张卡、同一份数据）：列出维护分类 / VIP 站点 / HUB 站点 / 传输类型四组（取值和站点数都来自数据库），<strong>默认一项都不选</strong>；点某一类就在地图上把这些站点圈出来（组内并集、组间交集），再点取消，「清除」回到一个都不显示。点卡片标题可折叠；左上角的图层开关、区域排名与左下角图例位置都不受影响</li>
 <li>类别圈只描外框、填充几乎透明，<strong>不会盖掉站点本身的告警颜色</strong>，也不影响点站点开抽屉（点击穿透到站点圆点）</li>
 <li>「高级筛选」面板第一格是「站点名称」输入框：按名称片段模糊匹配（不区分大小写），其余是区域/等级/站型/FME 等下拉；</li>
 <li>筛选后统计同步变化：站点总数与 ERA/COOL/NORMAL 分档、地图图例、县块颜色与县名标注、右上角「MAINTENANCE ALERTS」区域排名条都按筛选后的站点重新统计，不再显示全量数字；</li>
@@ -22925,7 +22948,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-11-27 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-11-30 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>
