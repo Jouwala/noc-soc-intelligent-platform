@@ -36,6 +36,12 @@ assignees: []
 <!-- 重叠文件范围的任务由 Muse 1 串行化，见 docs/workspace/dispatch-rules.md -->
 <!-- - apps/my_app/backend/services/xxx.py -->
 
+> **提交纪律：禁止 `git add .` / `git add -A`。** 提交前用 `git status` 核对改动列表，
+> 只 `git add` 本任务范围内的文件。worktree / 便携副本里
+> `apps/my_app/monitor_fixes/nginx_monitor.ps1` 的 `NginxPort`（生产 80 / 副本 8080）
+> 会被 post-checkout 钩子按本机角色改写，不是你改的 —— 用 `git checkout -- <文件>`
+> 还原，不要带进 PR。规则原文见 `docs/workspace/agent-protocol.md` 第六节。
+
 ## 依赖任务
 
 <!-- 前置任务全部完成（state:merged）后才能认领。无依赖写“无”。 -->
@@ -47,7 +53,7 @@ assignees: []
 
 <!-- 可逐条打勾的验收项。验收不通过即返工，不由口头确认代替。 -->
 <!-- - [ ] agent-done-check.mjs 通过（改动前后端加 --full） -->
-<!-- - [ ] quality.yml 5 个 job 全绿 -->
+<!-- - [ ] quality.yml 全部 job 全绿 -->
 <!-- - [ ] D:\02 本机冒烟通过（smoke-passed 标签，smoke-watcher 自动打） -->
 
 - [ ]
