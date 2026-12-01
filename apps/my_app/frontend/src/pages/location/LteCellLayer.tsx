@@ -27,6 +27,7 @@ import {
   type CellKind, type LteCell,
 } from './lteCells'
 import type { LteCellState } from './useLteCells'
+import { claimSectorClick } from '../siteKpiJump'
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>
@@ -128,9 +129,28 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
     }
 
     const onClick = (e: L.LeafletMouseEvent) => {
-      const hit = (e.originalEvent as CellMarkedEvent | undefined)?.[CELL_HIT_KEY]
-      if (!hit || hit.kind !== kind) return
-      const c = data.index.cells[hit.i]
+      const raw = e.originalEvent as (CellMarkedEvent & { target?: EventTarget | null }) | undefined
+      const target = raw?.target as Element | null
+      /* 点在站点圆点 / 链路 / 浮层上时不抢：那些有自己的点击。 */
+      if (target?.closest?.(BLOCK_SELECTOR)) return
+      /* 不单靠 preclick 写在事件上的标记：那一标记若没带上，点击会静默无反应。
+         这里自己再做一次命中；LTE 与 NR 同时命中时由 claimSectorClick 留 prio 高的。 */
+      const marked = raw?.[CELL_HIT_KEY]
+      const i = marked?.kind === kind
+        ? marked.i
+        : hitCell(data.index, data.styleMap, visibleRef.current, e.latlng.lat, e.latlng.lng, map.getZoom())
+      if (i < 0) return
+      const c = data.index.cells[i]
+      if ((c.enbName || '').trim() || (c.enbId || '').trim()) {
+        claimSectorClick({
+          prio: cfg.prio,
+          name: c.enbName || '',
+          id: c.enbId || '',
+          tech: kind === 'nr' ? '5G' : '4G',
+          sector: c.sector,
+        })
+        return
+      }
       const s = data.styleMap.get(c.freqKey)
       const tt = tRef.current
       clearHighlight()

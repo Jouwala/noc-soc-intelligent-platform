@@ -8,6 +8,7 @@
   GET /api/prtg/anomalies?window=...            异常事件（#229 规则 + Ping 状态机）
   GET /api/prtg/logs?sensor_id=&reason=&...     PRTG 日志明细（P0：本地长期保留，PRTG 只留 30 天）
   GET /api/prtg/incidents?window=24h|7d|30d     设备级事件（同设备 120 秒内相继 Down 合并）
+  GET /api/prtg/key-link                        地图 control1（id 2389）2 小时流量图
   GET /api/prtg/collector/status                采集同步状态（排障用）
 
 全部只读；取不到数据返回 null/空数组，前端显示「—」，不补 0。
@@ -17,6 +18,8 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query
 
 from backend.services.prtg import dashboard
+from backend.services.prtg.client import PrtgConfigError, PrtgError, PrtgUnavailable
+from backend.services.prtg.key_link import fetch_key_link
 
 router = APIRouter(prefix="/api/prtg", tags=["prtg"])
 
@@ -143,6 +146,17 @@ def prtg_report(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"report": report, "markdown": reports.render_markdown(report)}
+
+
+@router.get("/key-link")
+def prtg_key_link():
+    """地图 control1 上每张流量图的最近 2 小时 In/Out（kbit/s）。只读。"""
+    try:
+        return fetch_key_link()
+    except PrtgConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (PrtgUnavailable, PrtgError) as exc:
+        raise HTTPException(status_code=503, detail="PRTG 暂不可达，Key Link 没有取到") from exc
 
 
 @router.get("/collector/status")

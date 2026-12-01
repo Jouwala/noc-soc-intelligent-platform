@@ -7624,6 +7624,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'nocTopo.toolbar.granularityRt': '15 分钟',
     // ===== 位置页（?page=location，2026-11-23 新建）=====
     'nav.location': '位置分析',
+    'nav.coverage': 'Coverage&User',
+
     'loc.title': '位置分析',
     'loc.subtitle': '以经纬度为中心，看周围最近的一圈站点与最近的 MW / 光纤链路，并可查看订阅者的网络轨迹',
     'loc.calc.title': '位置页口径说明',
@@ -7672,7 +7674,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.search.openDiag': '打开诊断',
     'loc.search.time': '时间',
     'loc.search.rangeHint': '默认最近 3 小时；最多回看 24 小时（上游保留期）',
-    'loc.sub.emptyNoQuery': '还没有查询订阅者。请用地图右上角的「查询订阅者」窗口输入号码。',
+    'loc.sub.emptyNoQuery': '还没有查询订阅者。请用右侧栏最上方的「查询订阅者」输入号码。',
     'loc.map.here': '位置点',
     'loc.map.legend': '图例',
     'loc.map.legend.rt': '实时告警',
@@ -7731,7 +7733,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.cell.hint': '扇面 {deg}°，半径按站间距自适应；圆点 = 室分或无方位角。悬浮看扇区，点击看详情',
     'loc.cell.tip.siteId': '站点 ID',
     'loc.cell.tip.carriers': '本扇区 {n} 个载波',
-    'loc.cell.tip.click': '点击查看小区详情',
+    'loc.cell.tip.click': '点击在右侧查看该站 PRB',
     'loc.cell.skipped': '另有 {n} 个小区缺坐标，未画出',
     'loc.cell.toggleLegend': '点击折叠 / 展开',
     'loc.cell.popup.site': '站点',
@@ -7846,6 +7848,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.fo.coordsB': '端点 B 坐标',
     'loc.fo.type': '类型',
     'loc.fo.note': '光纤链路来自 OLIB 拓扑 PDF 第 1 页的数字化结果：它只表达「PDF 上画了哪些站到站连接」，没有光缆走向、容量或实时指标 —— 所以这里不显示利用率。',
+    'loc.sectorKpi.openFull': '打开完整站点 KPI',
+    'loc.sectorKpi.prbNote': '这里只显示 PRB。点上面的链接，在新页面查看全部指标。',
+    'loc.sectorKpi.noPrb': '这次结果里没有 PRB。',
 
     /* ---- PRTG 核心链路健康度（?page=prtg_links，Issue #228） ----
      * 口径见 backend/services/prtg/dashboard.py 的模块 docstring 与
@@ -8129,28 +8134,74 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.incidents.col.start': '开始（UTC）',
     'prtg.incidents.col.device': '设备',
     'prtg.incidents.col.kind': '类型',
+    'prtg.key.note.name': '传感器名、分组和设备来自 PRTG 对象属性或本地目录。采集账号读不到对象名时，标题退回传感器编号。',
+
     'prtg.incidents.col.sensors': '涉及传感器',
+    'prtg.key.note.nameTitle': '图题',
+
     'prtg.incidents.col.duration': '时长',
+    'prtg.key.note.unit': '纵轴是 kbit/s。优先用 historicdata 的速率显示值；没有显示值时用原始 byte/s × 8 ÷ 1000。青色面积是 Traffic In，粉色线是 Traffic Out。Min / Max 只标 Traffic In，不是两条曲线放在一起的极值。纵轴在两条曲线都远离 0 时不从 0 起画。',
+
     'prtg.incidents.col.end': '结束（UTC）',
+    'prtg.key.note.unitTitle': '单位和曲线',
+
     'prtg.incidents.col.flaps': '抖动',
+    'prtg.key.note.source': '传感器清单是 PRTG 地图 control1（map id 2389，View Map）上的流量图，顺序按地图从上到下、从左到右。每张图都是该传感器最近 2 小时，对应 PRTG 的 Live Graph。',
+
     'prtg.incidents.colExplain.start': '事件里第一个传感器进入 Down 的时间（PRTG 日志秒级时间）。',
+    'prtg.key.note.sourceTitle': '数据从哪来',
+
     'prtg.incidents.colExplain.kind': '按事件期间同设备是否出现 ICMP 超时、涉及几个传感器判定；悬停看判定依据。',
+    'prtg.key.note.title': '这页怎么算',
+
     'prtg.incidents.colExplain.sensors': '事件内去重的传感器数；点行首展开看每个传感器的 Down / Up 时间。',
+    'prtg.key.explainMax': 'Traffic In 在这 2 小时里的最大值，单位 kbit/s，直接取接口 in_max_kbit_s。',
+
     'prtg.incidents.colExplain.duration': '第一个 Down 到最后一个 Up。未结束的事件没有时长（显示「未结束」，不是 0）。',
+    'prtg.key.explainMin': 'Traffic In 在这 2 小时里的最小值，单位 kbit/s，直接取接口 in_min_kbit_s。',
+
     'prtg.incidents.colExplain.flaps': '事件结束后 120 秒内同设备又 Down、被并回同一事件的次数。',
+    'prtg.key.namesMissing': 'PRTG 拒绝了这批传感器的对象名，图题暂时用传感器编号，没有编造名称。',
+
     'prtg.incidents.cellExplain.kind': '判定依据：ICMP 超时 {icmp} 条；设备有 Ping 传感器：{ping}；合并窗口 {window} 秒；关联日志 {logs} 条。',
+    'prtg.key.out': '出向 Traffic Out',
+
     'prtg.incidents.kind.deviceUnreachable': '设备不可达',
+    'prtg.key.in': '入向 Traffic In',
+
     'prtg.incidents.kind.snmpMgmt': 'SNMP 管理面',
+    'prtg.key.sensorId': 'Sensor: {id}',
+
     'prtg.incidents.kind.singleLink': '单链路',
+    'prtg.key.sensor': 'Sensor: {name}',
+
     'prtg.incidents.kind.other': '其他',
+    'prtg.key.max': 'Max',
+
     'prtg.incidents.open': '未结束',
+    'prtg.key.min': 'Min',
+
     'prtg.incidents.sensor': '传感器',
+    'prtg.key.unit': 'kbit/s',
+
     'prtg.incidents.sensorDown': 'Down 时间',
+    'prtg.key.live': 'Live Graph, 2 hours',
+
     'prtg.incidents.sensorUp': '恢复时间',
+    'prtg.key.noSeries': '这 2 小时没有流量采样',
+
     'prtg.incidents.loadFailed': '设备事件加载失败',
+    'prtg.key.error': 'Key Link 没有取到',
+
     'prtg.incidents.notYet': '设备事件还没有生成：日志采集与合并每 5 分钟运行一次，上线后首轮完成前这里为空。',
+    'prtg.key.empty': '这张地图上没有流量图',
+
     'prtg.incidents.empty': '所选时间范围内没有设备事件',
+    'prtg.key.loading': '正在读取地图上的 2 小时流量…',
+
     'prtg.incidents.note': '数据来自 PRTG 日志（只读）；当前账号只能看到 25 个传感器所在的 3 台设备。',
+    'prtg.tab.key': 'Key Link',
+
   },
   en: {
     // App / Layout
@@ -15636,6 +15687,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'nocTopo.toolbar.granularityRt': '15 min',
     // ===== Location page (?page=location, added 2026-11-23) =====
     'nav.location': 'Location',
+    'nav.coverage': 'Coverage&User',
+
     'loc.title': 'Location analysis',
     'loc.subtitle': 'Centre the map on a coordinate, inspect the nearest ring of sites and the nearest MW / fiber links, and review a subscriber network track',
     'loc.calc.title': 'How this page is computed',
@@ -15684,7 +15737,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.search.openDiag': 'Open diagnosis',
     'loc.search.time': 'Time',
     'loc.search.rangeHint': 'Default last 3 hours; up to 24 hours back (upstream retention)',
-    'loc.sub.emptyNoQuery': 'No subscriber queried yet. Use the Find subscriber window at the top right of the map.',
+    'loc.sub.emptyNoQuery': 'No subscriber queried yet. Use Find subscriber at the top of the right column.',
     'loc.map.here': 'Location',
     'loc.map.legend': 'Legend',
     'loc.map.legend.rt': 'Real-time alarm',
@@ -15743,7 +15796,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.cell.hint': '{deg}° sectors, radius scaled to site spacing; dots = indoor or no azimuth. Hover for the sector, click for details',
     'loc.cell.tip.siteId': 'Site ID',
     'loc.cell.tip.carriers': '{n} carrier(s) in this sector',
-    'loc.cell.tip.click': 'Click for cell details',
+    'loc.cell.tip.click': 'Click to open this site PRB on the right',
     'loc.cell.skipped': '{n} more cells have no coordinates and are not drawn',
     'loc.cell.toggleLegend': 'Click to collapse / expand',
     'loc.cell.popup.site': 'Site',
@@ -15858,6 +15911,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.fo.coordsB': 'Endpoint B coordinate',
     'loc.fo.type': 'Type',
     'loc.fo.note': 'Fiber links come from digitising OLIB topology PDF page 1: they only express which site-to-site connections are drawn on the PDF. There is no cable route, capacity or live metric, so no utilization is shown here.',
+    'loc.sectorKpi.openFull': 'Open full site KPI',
+    'loc.sectorKpi.prbNote': 'Only PRB is shown here. Use the link above to open every metric in a new page.',
+    'loc.sectorKpi.noPrb': 'This result has no PRB.',
 
     /* ---- PRTG link health (?page=prtg_links, Issue #228) ----
      * Caliber documented in backend/services/prtg/dashboard.py and
@@ -16141,28 +16197,74 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.incidents.col.start': 'Start (UTC)',
     'prtg.incidents.col.device': 'Device',
     'prtg.incidents.col.kind': 'Type',
+    'prtg.key.note.name': 'Sensor, group and device names come from PRTG object properties or the local catalog. If the collector account cannot read the object name, the title falls back to the sensor id.',
+
     'prtg.incidents.col.sensors': 'Sensors',
+    'prtg.key.note.nameTitle': 'Titles',
+
     'prtg.incidents.col.duration': 'Duration',
+    'prtg.key.note.unit': 'The axis is kbit/s. The historicdata display rate is preferred; if it is missing, raw byte/s is converted with × 8 ÷ 1000. The cyan area is Traffic In and the pink line is Traffic Out. Min / Max mark Traffic In only, not the extreme of both series. The axis does not start at 0 when both series sit well above zero.',
+
     'prtg.incidents.col.end': 'End (UTC)',
+    'prtg.key.note.unitTitle': 'Unit and series',
+
     'prtg.incidents.col.flaps': 'Flaps',
+    'prtg.key.note.source': 'The sensor list is the traffic graphs on PRTG map control1 (map id 2389, View Map), ordered top to bottom then left to right. Each chart is that sensor’s latest 2 hours, the same window as a PRTG Live Graph.',
+
     'prtg.incidents.colExplain.start': 'When the first sensor in the incident went Down (PRTG log time, to the second).',
+    'prtg.key.note.sourceTitle': 'Where the data comes from',
+
     'prtg.incidents.colExplain.kind': 'Decided by whether the device had ICMP timeouts during the incident and how many sensors were involved; hover for the evidence.',
+    'prtg.key.note.title': 'How this page is calculated',
+
     'prtg.incidents.colExplain.sensors': 'Distinct sensors in the incident; expand the row to see each sensor\'s Down / Up time.',
+    'prtg.key.explainMax': 'Maximum Traffic In over these 2 hours, in kbit/s, taken from in_max_kbit_s.',
+
     'prtg.incidents.colExplain.duration': 'First Down to last Up. Open incidents have no duration (shown as "Open", not 0).',
+    'prtg.key.explainMin': 'Minimum Traffic In over these 2 hours, in kbit/s, taken from in_min_kbit_s.',
+
     'prtg.incidents.colExplain.flaps': 'Times the device went Down again within 120 seconds after recovering and was merged back into the same incident.',
+    'prtg.key.namesMissing': 'PRTG denied object names for these sensors. Titles fall back to the sensor id; names are not invented.',
+
     'prtg.incidents.cellExplain.kind': 'Evidence: {icmp} ICMP timeouts; device has a Ping sensor: {ping}; merge window {window} s; {logs} related log entries.',
+    'prtg.key.out': 'Traffic Out',
+
     'prtg.incidents.kind.deviceUnreachable': 'Device unreachable',
+    'prtg.key.in': 'Traffic In',
+
     'prtg.incidents.kind.snmpMgmt': 'SNMP management',
+    'prtg.key.sensorId': 'Sensor: {id}',
+
     'prtg.incidents.kind.singleLink': 'Single link',
+    'prtg.key.sensor': 'Sensor: {name}',
+
     'prtg.incidents.kind.other': 'Other',
+    'prtg.key.max': 'Max',
+
     'prtg.incidents.open': 'Open',
+    'prtg.key.min': 'Min',
+
     'prtg.incidents.sensor': 'Sensor',
+    'prtg.key.unit': 'kbit/s',
+
     'prtg.incidents.sensorDown': 'Down at',
+    'prtg.key.live': 'Live Graph, 2 hours',
+
     'prtg.incidents.sensorUp': 'Recovered at',
+    'prtg.key.noSeries': 'No traffic samples in these 2 hours',
+
     'prtg.incidents.loadFailed': 'Failed to load device incidents',
+    'prtg.key.error': 'Key Link could not be loaded',
+
     'prtg.incidents.notYet': 'No device incidents yet: log collection and merging run every 5 minutes, so this stays empty until the first run after deployment.',
+    'prtg.key.empty': 'This map has no traffic graphs',
+
     'prtg.incidents.empty': 'No device incidents in the selected range',
+    'prtg.key.loading': 'Loading the 2-hour traffic from the map…',
+
     'prtg.incidents.note': 'Built from PRTG logs (read-only); this account can only see the 3 devices that host the 25 sensors.',
+    'prtg.tab.key': 'Key Link',
+
   },
 }
 

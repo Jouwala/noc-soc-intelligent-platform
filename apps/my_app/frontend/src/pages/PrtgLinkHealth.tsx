@@ -32,12 +32,30 @@ import PrtgAttentionPanel from './prtg/PrtgAttentionPanel'
 import PrtgHealthKpis from './prtg/PrtgHealthKpis'
 import PrtgLinksTable from './prtg/PrtgLinksTable'
 import PrtgTopologyView, { PrtgVisualModeSwitch } from './prtg/PrtgTopologyView'
+import PrtgKeyLinkView from './prtg/PrtgKeyLinkView'
 import {
   NA, PRTG_WINDOWS, PrtgLink, PrtgLinkDetailData, PrtgOverview, PrtgWindow,
   cleanSensorName, fmtTime, shortDeviceName, windowLabelKey,
 } from './prtg/prtgModels'
 
 const { Text } = Typography
+
+type PrtgPageView = 'health' | 'sla' | 'key'
+
+/** 页签写进 ?view=，刷新后还在；health 不带参数，避免把旧链接弄脏。 */
+function readPrtgView(): PrtgPageView {
+  const value = new URLSearchParams(window.location.search).get('view')
+  if (value === 'sla' || value === 'key') return value
+  return 'health'
+}
+
+function selectPrtgView(view: PrtgPageView, setView: (next: PrtgPageView) => void) {
+  setView(view)
+  const url = new URL(window.location.href)
+  if (view === 'health') url.searchParams.delete('view')
+  else url.searchParams.set('view', view)
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
 
 /** 数据新鲜度阈值：超过 5 分钟按「已过期」常驻告警 */
 const STALE_SECONDS = 300
@@ -57,7 +75,7 @@ export default function PrtgLinkHealth() {
   const { t } = useI18n()
   const { isDark } = useTheme()
 
-  const [view, setView] = useState<'health' | 'sla'>('health')
+  const [view, setView] = useState<'health' | 'sla' | 'key'>(readPrtgView)
   const [windowKey, setWindowKey] = useState<PrtgWindow>('24h')
 
   const [overview, setOverview] = useState<PrtgOverview | null>(null)
@@ -154,13 +172,25 @@ export default function PrtgLinkHealth() {
     <Segmented
       className="wh-seg"
       value={view}
-      onChange={v => setView(v as 'health' | 'sla')}
+      onChange={v => selectPrtgView(v as 'health' | 'sla' | 'key', setView)}
       options={[
         { value: 'health', label: t('prtg.tab.health') },
+        { value: 'key', label: t('prtg.tab.key') },
         { value: 'sla', label: t('prtg.tab.sla') },
       ]}
     />
   )
+
+  if (view === 'key') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
+        <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}>
+          {viewSwitcher}
+        </CardBase>
+        <PrtgKeyLinkView />
+      </div>
+    )
+  }
 
   if (view === 'sla') {
     return (

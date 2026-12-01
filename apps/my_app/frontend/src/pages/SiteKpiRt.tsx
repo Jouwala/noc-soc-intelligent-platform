@@ -168,7 +168,7 @@ export default function SiteKpiRt() {
 
   useEffect(() => () => stopPolling(), [stopPolling])
 
-  const start = useCallback(async (siteId: string, force = false) => {
+  const start = useCallback(async (siteId: string, force = false, techOverride?: '4G' | '5G') => {
     if (!siteId) return
     setError('')
     setStatus('running')
@@ -176,7 +176,7 @@ export default function SiteKpiRt() {
     setMessage('')
     setResult(null)
     try {
-      const r = await siteKpiRtQuery({ site: siteId, days, gran, force, tech })
+      const r = await siteKpiRtQuery({ site: siteId, days, gran, force, tech: techOverride ?? tech })
       const jid = r.data?.job_id
       if (!jid) throw new Error(t('siteKpiRt.badResponse'))
       setJobId(jid)
@@ -216,26 +216,51 @@ export default function SiteKpiRt() {
     return stopPolling
   }, [jobId, status, stopPolling, t])
 
-  const search = useCallback(async () => {
-    const kw = keyword.trim()
-    if (!kw) return
+  const search = useCallback(async (kwOverride?: string, techOverride?: '4G' | '5G', idHint?: string) => {
+    const kw = (kwOverride ?? keyword).trim()
+    const useTech = techOverride ?? tech
+    if (!kw && !idHint?.trim()) return
+    const q = kw || idHint!.trim()
     setError('')
     try {
-      const r = await siteKpiRtSites({ q: kw, limit: 30, tech })
+      const r = await siteKpiRtSites({ q, limit: 30, tech: useTech })
       const list: SiteRow[] = r.data?.sites || []
       setCandidates(list)
       if (!list.length) {
-        setError(t('siteKpiRt.notFound', { kw }))
+        setError(t('siteKpiRt.notFound', { kw: q }))
         return
       }
-      if (list.length === 1) {
-        setSite(list[0].enodeb_id)
-        void start(list[0].enodeb_id)
+      /* 地图点小区带了站点 ID：模糊列表里可能有同名前缀，按 ID 点名再开查。
+         没有 ID 时，站名完全一致、或只剩一个候选，也直接开查。 */
+      const wantedId = (idHint || '').trim()
+      const byId = wantedId ? list.find((s) => String(s.enodeb_id) === wantedId) : undefined
+      const byName = list.find((s) => (s.name || '').trim().toLowerCase() === q.toLowerCase())
+      const pick = byId || byName || (list.length === 1 ? list[0] : undefined)
+      if (pick) {
+        setSite(String(pick.enodeb_id))
+        if (pick.name) setKeyword(pick.name)
+        void start(String(pick.enodeb_id), false, useTech)
       }
     } catch (e: any) {
       setError(e?.response?.data?.detail || e?.message || String(e))
     }
   }, [keyword, tech, start, t])
+
+  /* 从地图小区跳来：?site=站名&siteId=&tech=4G|5G。填搜索框并自动开查，只跑一次。 */
+  const jumped = useRef(false)
+  useEffect(() => {
+    if (jumped.current) return
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('page') !== 'site_kpi_rt') return
+    const name = q.get('site')?.trim() || ''
+    const id = q.get('siteId')?.trim() || ''
+    if (!name && !id) return
+    jumped.current = true
+    const nextTech: '4G' | '5G' = q.get('tech') === '5G' ? '5G' : '4G'
+    setTech(nextTech)
+    setKeyword(name || id)
+    void search(name || id, nextTech, id)
+  }, [search])
 
   const sectors = useMemo(() => {
     if (!result) return []

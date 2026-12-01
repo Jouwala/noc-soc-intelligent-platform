@@ -624,6 +624,25 @@ CREDENTIAL_GROUPS = [
         "env_user": "PRTG_USERNAME",
         "env_secret": "PRTG_PASSHASH",
     },
+    {
+        "key": "prtg_web",
+        "name": "PRTG 网页登录 (192.168.15.244/welcome.htm)",
+        "name_en": "PRTG Web Login (192.168.15.244/welcome.htm)",
+        "usage": "门户一键登录打开 PRTG /welcome.htm 时用的网页口令。不要填进 prtg 组：那一组的口令字段是采集用的 Passhash，两套不能混。",
+        "usage_en": "Web login password for the portal one-click login to PRTG /welcome.htm. Do not put it in the prtg group: that secret is the collector Passhash.",
+        "default_user": "control1",
+        "default_secret": "",
+        "username_label": "用户名",
+        "username_label_en": "Username",
+        "secret_label": "登录密码",
+        "secret_label_en": "Login Password",
+        "has_username": True,
+        "testable": False,
+        "test_host": "192.168.15.244",
+        "test_port": 80,
+        "env_user": "PRTG_WEB_USERNAME",
+        "env_secret": "PRTG_WEB_PASSWORD",
+    },
 ]
 
 _GROUP_INDEX = {g["key"]: g for g in CREDENTIAL_GROUPS}

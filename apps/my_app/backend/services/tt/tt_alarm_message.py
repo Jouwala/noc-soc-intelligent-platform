@@ -14,7 +14,7 @@
     Occurred: 2026-09-27 01:03
     Title: 4530.[Ganta 4]Complete site down (CSD)
     Alarm: 9920(Critical) | RAN | Communication Alarm
-    Alarm object: BSC1(1)/Ganta 4 | 10.17.17.129/129.0.1.1 | 2G SITE DOWN
+    Alarm Name: Complete site down (CSD)
     Impact: 2G,3G,4G outage | site outage | 1 site(s) down | VIP Yes
     Severity: P1
 
@@ -25,7 +25,35 @@ from typing import Any, Dict, List
 from backend.services.tt.tt_severity import norm_alarm_severity
 
 __all__ = ["s", "dash", "norm_alarm_code", "split_multi", "build_tt_message",
-           "reminder_banner"]
+           "alarm_code_name", "reminder_banner"]
+
+# 与 tt-analyze.py 的 `_ALARM_CODE_NAMES`、tt_postmortem.ALARM_CODE_SEMANTICS 的 name 一致。
+# 降级模板不走引擎，所以这里留一份；改名时三处一起改。
+_ALARM_CODE_NAMES = {
+    "99933": "SITE DOWN DUE TO POWER OFF",
+    "9995": "MW LINK DOWN",
+    "9920": "Complete site down (CSD)",
+    "9910": "Partial site down (PSD)",
+    "9970": "4G SITE DOWN",
+    "9980": "2G SITE DOWN",
+    "9990": "3G SITE DOWN",
+    "9981": "2G CELL DOWN",
+    "9991": "3G CELL DOWN",
+    "9971": "4G CELL DOWN",
+    "4758": "Fiber Break",
+}
+
+
+def alarm_code_name(row: Dict[str, Any]) -> str:
+    """告警码对应的告警名。工单文本优先，静态表兜底。子告警名不算。"""
+    for key in ("alarm_description", "specific_problem"):
+        text = s(row.get(key))
+        if text:
+            return text
+    code = row.get("_alarm_code_norm")
+    if code is None:
+        code = norm_alarm_code(row.get("alarm_code"))
+    return _ALARM_CODE_NAMES.get(str(code or ""), "")
 
 
 def s(val: Any) -> str:
@@ -115,33 +143,27 @@ def build_tt_message(row: Dict[str, Any]) -> str:
 
     # ---- 第 5 行：告警对象 ----
     #
-    # 格式对照样例 `BSC1(1)/Ganta 4 | 10.17.17.129/129.0.1.1 | 2G SITE DOWN`：
-    # **所有网元名用 `/` 连成一组，所有 IP 用 `/` 连成一组**，两组之间用 ` | `，
-    # 再与子告警名用 ` | ` 相连。注意不是按下标 zip 成
-    # `BSC1(1)/10.17.17.129/Ganta 4/129.0.1.1`（那会把名与 IP 交错，与样例不符）。
-    #
-    # ⚠️ 实测（2026-09-28）：`sub_alarm_*` 三个字段在**近期单**上填充率 >95%
-    # （近 30 天 4462 单里空 202~505），但在**历史遗留的未清除老单**上**全为空**
-    # （16 张未清除 P1 单，16 张都空）。只取 sub_alarm_* 会让老单渲染成
-    # "Alarm object: —"，故兜底：网元名 → ne_name；子告警名 → specific_problem
-    # → alarm_description。
-    ne_names = split_multi(row.get("sub_alarm_ne_name")) or split_multi(row.get("ne_name"))
-    ne_ips = split_multi(row.get("sub_alarm_ne_ip"))
-    sub_alarm = (_first(row.get("sub_alarm_name"))
-                 or s(row.get("specific_problem"))
-                 or s(row.get("alarm_description")))
-    obj_groups: List[str] = []
-    if ne_names:
-        obj_groups.append("/".join(ne_names))
-    if ne_ips:
-        obj_groups.append("/".join(ne_ips))
-    if not obj_groups and sub_alarm:
-        # 网元名与 IP 都缺（历史老单常见）时，至少给出子告警名
-        obj_groups.append(sub_alarm)
-        sub_alarm = ""
-    if sub_alarm:
-        obj_groups.append(sub_alarm)
-    line5 = "Alarm object: " + (" | ".join(obj_groups) if obj_groups else "—")
+    # 有告警码名字时，这一行**只写这个名字**（9920 → Complete site down (CSD)）。
+    # 不拼子告警网元：那些字段经常是下挂小区告警，不是 9920 的对象名。
+    # 告警码名字取不到时，才退回网元 | IP | 子告警名（老单网元空则 ne_name）。
+    code_name = alarm_code_name(row)
+    if code_name:
+        line5 = "Alarm Name: " + code_name
+    else:
+        ne_names = split_multi(row.get("sub_alarm_ne_name")) or split_multi(row.get("ne_name"))
+        ne_ips = split_multi(row.get("sub_alarm_ne_ip"))
+        sub_alarm = _first(row.get("sub_alarm_name"))
+        obj_groups: List[str] = []
+        if ne_names:
+            obj_groups.append("/".join(ne_names))
+        if ne_ips:
+            obj_groups.append("/".join(ne_ips))
+        if not obj_groups and sub_alarm:
+            obj_groups.append(sub_alarm)
+            sub_alarm = ""
+        if sub_alarm:
+            obj_groups.append(sub_alarm)
+        line5 = "Alarm Name: " + (" | ".join(obj_groups) if obj_groups else "—")
 
     # ---- 第 6 行：影响面 ----
     #

@@ -66,7 +66,7 @@ EXPECTED_HEAD = [
     "TT202609290045 · Loguatuo(4715) | Nimba | Site type NORMAL | Site subtype REGULAR",
     "Title: 4715.[Loguatuo]Partial site down (PSD)",
     "Alarm: 9910(Critical) | RAN | Communication Alarm",
-    "Alarm object: BSC1(1)/Loguatuo | 129.0.1.1 | 2G SITE DOWN",
+    "Alarm Name: BSC1(1)/Loguatuo | 129.0.1.1 | 2G SITE DOWN",
     "Impact: 2G,3G outage | site outage | 1 site(s) down | VIP No",
     "Severity: P2 (matches rule)",
     "Matched rule: #227 无线断站级别重定义-P2-new",

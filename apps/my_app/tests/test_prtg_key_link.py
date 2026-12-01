@@ -1,0 +1,307 @@
+# -*- coding: utf-8 -*-
+"""Key Link 页签：地图解析、kbit/s 换算、纵轴，全程不连 PRTG。"""
+from datetime import datetime
+
+from backend.services.prtg.client import PrtgConfig
+from backend.services.prtg.key_link import (
+    HISTORIC_AVG_SECONDS,
+    SWING_SUSTAINED_STEPS,
+    assemble_key_link,
+    fetch_key_link,
+    inbound_swing_flags,
+    kbit_s_from_channel,
+    parse_map_graphs,
+    parse_sensor_labels,
+    parse_chart_title,
+    points_from_historic,
+    series_stats,
+)
+from backend.services.prtg.parsing import parse_historic_csv
+
+MAP_HTML = """
+<div id="mapshow" data-mapid="2389">
+<div class="map_object map_graph" id="mapelement_2389_2" objectid="2736" subid="2" style="height:115px;width:425px;top:281px;left:11px;z-index:2">
+  <div class="PNGGraph livegraph" data-graphid="0"></div>
+</div>
+<div class="map_object map_graph" id="mapelement_2389_1" objectid="2962" subid="1" style="height:140px;width:440px;top:10px;left:20px;z-index:1">
+  <div class="PNGGraph livegraph" data-graphid="0"></div>
+</div>
+</div>
+"""
+
+CSV = """Date Time,Date Time(RAW),Traffic Total (volume),Traffic Total (volume)(RAW),Traffic Total (speed),Traffic Total (speed)(RAW),Traffic In (volume),Traffic In (volume)(RAW),Traffic In (speed),Traffic In (speed)(RAW),Traffic Out (volume),Traffic Out (volume)(RAW),Traffic Out (speed),Traffic Out (speed)(RAW),Coverage,Coverage(RAW)
+12/1/2026 1:00:00 PM,46357.5416667,1 KByte,1024,1000 kbit/s,125000,1 KByte,1024,4959554 kbit/s,619944250,1 KByte,1024,900000 kbit/s,112500000,100 %,100
+12/1/2026 1:05:00 PM,46357.5451389,1 KByte,1024,1100 kbit/s,137500,1 KByte,1024,7007696 kbit/s,875962000,1 KByte,1024,861000 kbit/s,107625000,100 %,100
+Averages (of 2 values),,1 KByte,1024,1050 kbit/s,131250,1 KByte,1024,1 kbit/s,1,1 KByte,1024,1 kbit/s,1,100 %,100
+"""
+
+DENIED = """<sensordata><name><![CDATA[Access Denied]]></name>
+<parentgroupname><![CDATA[Access Denied]]></parentgroupname>
+<parentdevicename><![CDATA[Access Denied]]></parentdevicename></sensordata>"""
+
+NAMED = """<sensordata><name><![CDATA[GGC_CACHE E1/19]]></name>
+<parentgroupname><![CDATA[Core Routing]]></parentgroupname>
+<parentdevicename><![CDATA[NEXUS4]]></parentdevicename></sensordata>"""
+
+
+def test_parse_map_graphs_orders_later():
+    graphs = parse_map_graphs(MAP_HTML)
+    assert [g["sensor_id"] for g in graphs] == [2736, 2962]
+    assert graphs[0]["top"] == 281
+    assert graphs[0]["graph_id"] == 0
+    assert graphs[1]["left"] == 20
+
+
+def test_kbit_prefers_display_and_keeps_zero():
+    assert kbit_s_from_channel({"value_display": "4,959,554 kbit/s", "value_num": 1}) == 4959554
+    assert kbit_s_from_channel({"value_display": None, "value_num": 125000}) == 1000
+    assert kbit_s_from_channel({"value_display": "0 kbit/s", "value_num": 0}) == 0
+    assert kbit_s_from_channel({"value_display": None, "value_num": None}) is None
+    assert kbit_s_from_channel(None) is None
+
+
+def test_points_skip_summary_row_and_scale_axis_like_live_graph():
+    points = points_from_historic(parse_historic_csv(CSV))
+    assert len(points) == 2
+    assert points[0]["in_kbit_s"] == 4959554
+    assert points[1]["out_kbit_s"] == 861000
+    stats = series_stats(points)
+    assert stats["in_min_kbit_s"] == 4959554
+    assert stats["in_max_kbit_s"] == 7007696
+    # 两条曲线都在高位，纵轴不从 0 起
+    assert stats["y_min_kbit_s"] > 0
+    assert stats["y_max_kbit_s"] > 7007696
+    # 从 0 起的安静链路
+    flat = series_stats([{"t": "t", "in_kbit_s": 10, "out_kbit_s": 0}])
+    assert flat["y_min_kbit_s"] == 0
+    zeros = series_stats([{"t": "t", "in_kbit_s": 0, "out_kbit_s": 0}])
+    assert zeros["y_min_kbit_s"] == 0
+    assert zeros["y_max_kbit_s"] > 0
+
+
+def test_denied_label_is_not_a_name():
+    assert parse_sensor_labels(DENIED) == {"name": None, "group_name": None, "device_name": None}
+    named = parse_sensor_labels(NAMED)
+    assert named["name"] == "GGC_CACHE E1/19"
+    assert named["group_name"] == "Core Routing"
+    assert named["device_name"] == "NEXUS4"
+
+
+class _FakeClient:
+    def __init__(self, xml: str):
+        self.xml = xml
+        self.closed = False
+
+    def get_text(self, path, params=None):
+        if path == "/controls/mapview.htm":
+            return MAP_HTML
+        if path == "/api/getsensordetails.xml":
+            return self.xml
+        raise AssertionError(path)
+
+    def close(self):
+        self.closed = True
+
+
+def test_fetch_assembles_map_order_without_network():
+    seen = []
+
+    def fetcher(_config, sensor_id, _start, _end):
+        seen.append(sensor_id)
+        return points_from_historic(parse_historic_csv(CSV))
+
+    payload = fetch_key_link(
+        client=_FakeClient(NAMED),
+        config=PrtgConfig(base_url="http://prtg.invalid", username="u", passhash="secret"),
+        now=datetime(2026, 12, 1, 15, 0, 0),
+        use_cache=False,
+        local_labels=lambda _ids: {},
+        point_fetcher=fetcher,
+    )
+    assert payload["map_id"] == 2389
+    assert payload["unit"] == "kbit/s"
+    assert payload["names_available"] is True
+    assert [g["sensor_id"] for g in payload["graphs"]] == [2962, 2736]
+    assert payload["graphs"][0]["name"] == "GGC_CACHE E1/19"
+    assert payload["graphs"][0]["group_name"] == "Core Routing"
+    assert payload["graphs"][0]["in_max_kbit_s"] == 7007696
+    assert sorted(seen) == [2736, 2962]
+    assert "secret" not in str(payload)
+
+
+def test_fetch_marks_names_unavailable_when_prtg_denies():
+    payload = fetch_key_link(
+        client=_FakeClient(DENIED),
+        config=PrtgConfig(base_url="http://prtg.invalid", username="u", passhash="secret"),
+        now=datetime(2026, 12, 1, 15, 0, 0),
+        use_cache=False,
+        local_labels=lambda _ids: {},
+        point_fetcher=lambda *_args: [],
+    )
+    assert payload["names_available"] is False
+    assert payload["graphs"][0]["name"] is None
+    assert "Access Denied" not in str(payload)
+
+
+def test_assemble_puts_min_max_only_on_inbound():
+    graphs = [{"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0}]
+    points = [{"t": "2026-12-01T13:00:00Z", "in_kbit_s": 5, "out_kbit_s": 1}]
+    payload = assemble_key_link(
+        graphs, {1: points}, {1: {"name": "A", "group_name": None, "device_name": None}},
+        names_checked=True, generated_at=datetime(2026, 12, 1, 15, 0, 0),
+    )
+    assert payload["graphs"][0]["in_min_kbit_s"] == 5
+    assert payload["count"] == 1
+    # 只有一个点，没有「上一个粒度」可比
+    assert payload["swing"]["sustained_count"] == 0
+    assert payload["swing"]["uncompared"] == 1
+    assert payload["swing"]["threshold_pct"] == 20
+
+
+def _minute_points(values):
+    """从 13:00 起每 60 秒一个 Traffic In。"""
+    points = []
+    for index, value in enumerate(values):
+        minute = index
+        points.append({
+            "t": f"2026-12-01T13:{minute:02d}:00Z",
+            "in_kbit_s": value,
+            "out_kbit_s": 1,
+        })
+    return points
+
+
+def test_swing_needs_three_consecutive_steps_over_20_percent():
+    # 100 → 130 → 170 → 230：三步都超过 20%，算持续
+    hot = inbound_swing_flags(_minute_points([100, 130, 170, 230]))
+    assert hot["sustained"] is True
+    assert hot["latest"] is True
+    # 正好 20%（100 → 120）不算「超过」；121 才算
+    exact = inbound_swing_flags(_minute_points([100, 120]))
+    assert exact["comparable"] is True
+    assert exact["latest"] is False
+    assert inbound_swing_flags(_minute_points([100, 121]))["latest"] is True
+    # 只有最后一步超过 20%：最新一跳计入，持续不计入
+    spike = inbound_swing_flags(_minute_points([100, 100, 100, 130]))
+    assert spike["latest"] is True
+    assert spike["sustained"] is False
+    # 上一点为 0：这一步不是比值，连续被打断
+    zero = inbound_swing_flags(_minute_points([0, 100, 140, 200]))
+    assert zero["comparable"] is True
+    assert zero["sustained"] is False
+    assert SWING_SUSTAINED_STEPS == 3
+    assert HISTORIC_AVG_SECONDS == 60
+
+
+def test_swing_breaks_when_the_previous_bucket_is_missing():
+    points = _minute_points([100, 140, 200, 280])
+    # 最后一格跳到 13:05，距上一格 3 分钟，不能当成「上一个 1 分钟」
+    points[-1]["t"] = "2026-12-01T13:05:00Z"
+    flags = inbound_swing_flags(points)
+    assert flags["comparable"] is False
+    assert flags["latest"] is False
+    assert flags["sustained"] is False
+
+
+def test_assemble_counts_links_and_sustained_swings():
+    graphs = [
+        {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0},
+        {"sensor_id": 2, "graph_id": 0, "top": 10, "left": 0},
+    ]
+    calm = _minute_points([100, 101, 102, 103])
+    hot = _minute_points([100, 130, 170, 230])
+    payload = assemble_key_link(
+        graphs,
+        {1: calm, 2: hot},
+        {
+            1: {"name": "A", "group_name": None, "device_name": None},
+            2: {"name": "B", "group_name": None, "device_name": None},
+        },
+        names_checked=True,
+        generated_at=datetime(2026, 12, 1, 15, 0, 0),
+    )
+    assert payload["count"] == 2
+    assert payload["swing"]["sustained_count"] == 1
+    assert payload["swing"]["latest_count"] == 1
+    assert payload["swing"]["uncompared"] == 0
+    assert payload["swing"]["latest_at"] == "2026-12-01T13:03:00Z"
+    assert payload["swing"]["series"] == "in"
+
+
+# ---------------- 图题取名（chart.svg） ----------------
+
+CHART_SVG = """<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="425" height="115">
+<text x="5" y="10">0</text>
+<text x="5" y="20">71,723,000</text>
+<text x="5" y="30">3:15 PM</text>
+<text x="200" y="10">Sensor: GGC_CACHE E1/19 (Live Graph, 2 hours)</text>
+<text x="200" y="25">Core Routing / NEXUS4</text>
+<text x="200" y="40">Max: 7,007,696 kbit/s</text>
+</svg>"""
+
+
+def test_parse_chart_title_reads_name_and_path():
+    labels = parse_chart_title(CHART_SVG)
+    assert labels["name"] == "GGC_CACHE E1/19"
+    assert labels["group_name"] == "Core Routing"
+    assert labels["device_name"] == "NEXUS4"
+
+
+def test_parse_chart_title_keeps_parenthesised_name():
+    svg = CHART_SVG.replace("GGC_CACHE E1/19", "(002) AML_TOKADEH_ISP Link")
+    assert parse_chart_title(svg)["name"] == "(002) AML_TOKADEH_ISP Link"
+
+
+def test_parse_chart_title_returns_empty_on_error_page():
+    labels = parse_chart_title("Error creating chart.")
+    assert labels == {"name": None, "group_name": None, "device_name": None}
+
+
+def test_parse_map_graphs_keeps_chart_params_without_credentials():
+    html = (
+        '<div class="map_object map_graph" objectid="2736" subid="1" '
+        'style="height:115px;width:425px;top:281px;left:11px;z-index:2">'
+        '<img src="/chart.png?forcepng=true&type=graph&id=2736&graphid=0&width=425'
+        '&height=115&mapid=E70C614E&username=u&passhash=p">'
+        "</div>"
+    )
+    graph = parse_map_graphs(html)[0]
+    assert graph["chart_params"]["id"] == "2736"
+    assert graph["chart_params"]["mapid"] == "E70C614E"
+    assert "username" not in graph["chart_params"]
+    assert "passhash" not in graph["chart_params"]
+
+
+def test_fetch_uses_chart_title_when_object_pages_are_denied():
+    html = MAP_HTML.replace(
+        '<div class="PNGGraph livegraph" data-graphid="0"></div>',
+        '<img src="/chart.png?type=graph&id=2962&graphid=0&mapid=E70C">',
+    )
+
+    class _Client:
+        def get_text(self, path, params=None):
+            if path == "/controls/mapview.htm":
+                return html
+            raise AssertionError(path)
+
+        def close(self):
+            pass
+
+    def chart_fetcher(_config, items):
+        assert items and all(params.get("mapid") == "E70C" for _, params in items)
+        return {sid: {"name": "GGC_CACHE E1/19", "group_name": "Core Routing", "device_name": "NEXUS4"}
+                for sid, _ in items}
+
+    payload = fetch_key_link(
+        client=_Client(),
+        config=PrtgConfig(base_url="http://prtg.invalid", username="u", passhash="secret"),
+        now=datetime(2026, 12, 1, 15, 0, 0),
+        use_cache=False,
+        local_labels=lambda _ids: {},
+        point_fetcher=lambda *_args: [],
+        chart_name_fetcher=chart_fetcher,
+    )
+    assert payload["names_available"] is True
+    assert payload["graphs"][0]["name"] == "GGC_CACHE E1/19"
+    assert payload["graphs"][0]["group_name"] == "Core Routing"

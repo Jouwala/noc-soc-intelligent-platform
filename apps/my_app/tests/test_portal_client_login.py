@@ -1,5 +1,7 @@
 """无网络测试：客户端门户扩展的短票据与会话计划。"""
 
+import re
+
 import pytest
 from fastapi import HTTPException
 
@@ -48,6 +50,24 @@ def test_oauth2_direct_portal_plan_uses_generic_branch(monkeypatch):
         {"name": "D", "value": "two", "httpOnly": True},
     ]
     assert "username" not in plan and "password" not in plan
+
+
+def test_prtg_web_login_url_is_http_and_not_a_client_session():
+    """PRTG 是明文表单门户：登录地址必须是 http，且不能走扩展种 Cookie。"""
+    spec = svc.PORTALS["prtg"]
+    assert spec["cred_key"] == "prtg_web"
+    assert spec.get("direct") is True
+    assert spec.get("scheme") == "http"
+    url = svc.build_login_url(spec)
+    assert url == "http://192.168.15.244:80/public/login.htm?loginurl=%2Fwelcome.htm"
+    assert re.search(spec["success_regex"], "http://192.168.15.244/welcome.htm")
+    assert not re.search(spec["success_regex"], url)
+
+    with pytest.raises(ValueError):
+        svc.build_client_login_plan("prtg")
+    with pytest.raises(HTTPException) as error:
+        portals.create_client_login_ticket(portals.PortalClientTicketRequest(system="prtg"))
+    assert error.value.status_code == 400
 
 
 def test_non_direct_portal_is_rejected():

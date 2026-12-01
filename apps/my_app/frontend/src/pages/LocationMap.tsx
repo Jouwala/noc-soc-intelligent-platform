@@ -6,9 +6,10 @@
  * 经纬度入口：URL、手动、浏览器定位、问答助手（/api/portal-qa/ask）。
  * 口径与交互细节见 docs/manual/11-feature-guide.md 的 11b 节。
  *
- * 门户 GIS Map 的 Location 页签用 `?maponly=1`：只渲染地图画布（100vh），
- * 不渲染列表/控制条/轨迹表/标题卡，也不渲染地图上的「查询订阅者」搜索窗与图例
- * （后者 2026-11-30 用户要求）；见下方 mapOnly 分支。
+ * 两种「只留地图」入口，画布上都只留 LAYER，不画图例、不画 Find subscriber：
+ *   · `?maponly=1`（CCH 的 User Location 页签仍走这条）
+ *   · `?page=coverage`（GIS Map 的 Coverage&User 页签；App 传入 forceMapOnly）
+ * 见下方 mapOnly 分支。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert } from 'antd'
@@ -22,11 +23,14 @@ import { SiteDrilldownDrawer } from './gismap/SiteDrilldownDrawer'
 import { useVmaxDiagnosis, LEGACY_NS } from './useVmaxDiagnosis'
 import { SitePanel, LinksPanel, SubscriberPanel } from './location/LocationPanels'
 import LocationMapCard from './location/LocationMapCard'
+import SubscriberSearchCard from './location/SubscriberSearchCard'
 import LocationIntroCard from './location/LocationIntroCard'
 import type { TrackCell } from './location/LocationMapView'
 import { buildTrackTimes, timeOfCell } from './location/trackTime'
 import LocationControls from './location/LocationControls'
 import MwLinkDrawer from './location/MwLinkDrawer'
+import SectorKpiDrawer from './location/SectorKpiDrawer'
+import { setSectorClickHandler, type SectorTarget } from './siteKpiJump'
 import FiberLinkDrawer from './location/FiberLinkDrawer'
 import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
@@ -44,12 +48,13 @@ import {
 const cellKeyOf = (c: { cell?: unknown; cellkey?: unknown; cellname?: unknown }, i: number): string =>
   String(c.cell ?? c.cellkey ?? c.cellname ?? i)
 
-export default function LocationMap() {
+export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: boolean } = {}) {
   const { t, locale } = useI18n()
   const data = useLocationData()
   const sub = useVmaxDiagnosis(LEGACY_NS)
-  /* 门户地图页签：?maponly=1 只留地图画布（与 Person/olibTopo 同一约定） */
+  /* 只留地图画布：?page=coverage 由调用方强制；?maponly=1 给仍嵌入完整位置页的入口。 */
   const [mapOnly] = useState(() => {
+    if (forceMapOnly) return true
     const v = new URLSearchParams(window.location.search).get('maponly')
     return v === '1' || v === 'true'
   })
@@ -89,6 +94,12 @@ export default function LocationMap() {
 
   /* ---------------- 链路 / 订阅者抽屉 ---------------- */
   const [mwLink, setMwLink] = useState<TopologyLink | null>(null)
+  const [sectorKpi, setSectorKpi] = useState<SectorTarget | null>(null)
+  /* 点扇面不离开地图：打开右侧 PRB 抽屉。覆盖页（maponly）同样要能点开。 */
+  useEffect(() => {
+    setSectorClickHandler(setSectorKpi)
+    return () => setSectorClickHandler(null)
+  }, [])
   const [fiberLink, setFiberLink] = useState<FiberLink | null>(null)
   const [subOpen, setSubOpen] = useState(false)
 
@@ -293,8 +304,8 @@ export default function LocationMap() {
   const layerErrors = [data.sitesError, data.mwError, data.fiberError].filter(Boolean)
 
   /* 门户 GIS Map 的 Location 页签（?maponly=1）：只渲染地图卡，不渲染
-     站点/链路列表、控制条、轨迹表、标题卡；地图卡内部会切成无卡片壳的 100vh 画布，
-     并隐去「查询订阅者」搜索窗与图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。 */
+     左侧栏（查询订阅者、站点/链路列表、控制条、轨迹表、标题卡）；地图卡内部会切成
+     无卡片壳的 100vh 画布，并隐去图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。 */
   const renderMapCard = (bare: boolean) => (
     <LocationMapCard
       bare={bare}
@@ -312,21 +323,6 @@ export default function LocationMap() {
             onMw={setMwLink}
             onFiber={setFiberLink}
             onTrack={() => setSubOpen(true)}
-            sub={{
-              msisdn: sub.msisdn,
-              onMsisdnChange: sub.setMsisdn,
-              onSearch: submitSubscriber,
-              loading: sub.loading,
-              diagLoading: sub.diagLoading,
-              searched: sub.searched,
-              resultMsisdn: sub.result?.msisdn,
-              cellCount: track.cells.length,
-              missing: track.missing,
-              hasResult: !!sub.result,
-              onOpen: () => setSubOpen(true),
-              range: sub.range,
-              onRangeChange: sub.setRange,
-            }}
             coord={{
               latText,
               lonText,
@@ -342,12 +338,13 @@ export default function LocationMap() {
     return (
       <div style={{ width: '100%', height: '100vh', margin: 0, padding: 0, overflow: 'hidden' }}>
         {renderMapCard(true)}
+        <SectorKpiDrawer target={sectorKpi} onClose={() => setSectorKpi(null)} />
       </div>
     )
   }
 
-  /* 地图占满内容区高度；站点 / 链路 / 控制条 / 轨迹表 / 口径卡都在右侧
-     （窄屏落到地图下面）。高度链见 index.css 的 .loc-page。 */
+  /* 宽屏：地图在左、侧栏在右（DOM 顺序即从左到右，不用 order）。
+     窄屏地图在上、侧栏在下。侧栏第一张是查询订阅者，紧接着是经纬度搜索。 */
   return (
     <div
       className="loc-page"
@@ -358,18 +355,21 @@ export default function LocationMap() {
           {renderMapCard(false)}
         </div>
         <aside className="loc-side" aria-label={t('nav.location')}>
-          <SitePanel items={ring.items} radiusKm={ring.radiusKm} onOpen={(s) => void openSite(s)} noLocation={!location} />
-          <LinksPanel
-            mw={mwNear}
-            fiber={fiberNear}
-            loadingMw={data.loadingMw}
-            loadingFiber={data.loadingFiber}
-            onOpenMw={setMwLink}
-            onOpenFiber={setFiberLink}
-            noLocation={!location}
+          <SubscriberSearchCard
+            msisdn={sub.msisdn}
+            onMsisdnChange={sub.setMsisdn}
+            onSearch={submitSubscriber}
+            loading={sub.loading}
+            diagLoading={sub.diagLoading}
+            searched={sub.searched}
+            resultMsisdn={sub.result?.msisdn}
+            cellCount={track.cells.length}
+            missing={track.missing}
+            hasResult={!!sub.result}
+            onOpen={() => setSubOpen(true)}
+            range={sub.range}
+            onRangeChange={sub.setRange}
           />
-          {/* 控制条原来在页面最下面（2026-11-23）。2026-12-01 起跟列表一起放到右侧，
-              地图才能占满整页高度。地图上仍有「查询订阅者」浮窗。 */}
           <LocationControls
             latText={latText}
             lonText={lonText}
@@ -398,8 +398,18 @@ export default function LocationMap() {
               effectiveKm: ring.radiusKm,
             } : null}
           />
-          {/* 订阅者轨迹结果表：输入窗在地图上，这里只展示本次查询结果；
-              表格行仍可点开右侧 VMAX 诊断抽屉。 */}
+          <SitePanel items={ring.items} radiusKm={ring.radiusKm} onOpen={(s) => void openSite(s)} noLocation={!location} />
+          <LinksPanel
+            mw={mwNear}
+            fiber={fiberNear}
+            loadingMw={data.loadingMw}
+            loadingFiber={data.loadingFiber}
+            onOpenMw={setMwLink}
+            onOpenFiber={setFiberLink}
+            noLocation={!location}
+          />
+          {/* 订阅者轨迹结果表：输入在本栏最上方的查询卡，这里只展示本次查询结果；
+              表格行仍可点开 VMAX 诊断抽屉。 */}
           <SubscriberPanel
             msisdn={sub.msisdn}
             searched={sub.searched}
@@ -437,6 +447,7 @@ export default function LocationMap() {
       )}
 
       <MwLinkDrawer link={mwLink} center={location} onClose={() => setMwLink(null)} />
+      <SectorKpiDrawer target={sectorKpi} onClose={() => setSectorKpi(null)} />
       <FiberLinkDrawer link={fiberLink} center={location} onClose={() => setFiberLink(null)} />
       <SubscriberDrawer
         open={subOpen}

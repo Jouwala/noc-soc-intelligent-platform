@@ -1079,7 +1079,8 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 | --- | --- | --- |
 | `alarm_code` 形态不一 | 库里 `'99933'`（2159 行）与 `'99933.0'`（16599 行）**并存** | 匹配**必须**在 Python 侧走 `norm_alarm_code()` 归一化后判等；写进 SQL 的 `<> '99933'` 会漏掉 `.0` 那批，`CAST(... AS INTEGER)` 又会在文本告警码上抛错（库里有 `'Ethernet Physical (ETPI)…'` 这类值） |
 | `down_site_count` 的 `'0'` 是有效值 | 全表 27254 行为 `'0'`；`site_outage` 是 `'Yes'/'No'` 文本 | 只在 `> 0` 时输出 `N site(s) down`；只有 `site_outage='Yes'` 才算断站。旧写法把 `'0'` 当假值、把 `'No'` 当断站，两条都错 |
-| 历史单的告警对象字段为空 | `sub_alarm_*` 在近 30 天单上填充率 >95%，但在**未清除的老单上 100% 为空** | 回退链：`sub_alarm_ne_name → ne_name`、`sub_alarm_name → specific_problem → alarm_description` |
+| 历史单的告警对象字段为空 | `sub_alarm_*` 在近 30 天单上填充率 >95%，但在**未清除的老单上 100% 为空** | **Alarm Name 只写告警码自己的名字**（`alarm_description → specific_problem → 静态表`，9920 = Complete site down (CSD)），不拼子告警网元。名字取不到时才回退 `网元 | IP | 子告警名`，网元空再退 `ne_name` |
+| 工单 `vip_site` / `hub_site` 为空 | 站点主数据是 VIP 且 hub，通报和查单仍写 `Missing fields: vipSite` | 规则判定前按 `site_id` 补空列：先 `eflow_site`，没有再 `master_site_db`。工单上已有 Yes/No **不覆盖**。查询 TT 与 P1 通报都走这一处 |
 
 > ⚠️ **「每轮 0 条」是正常结果，不是故障**：触发窗口内「带 TT + P1 + 白名单告警码」
 > 的实时告警本来就少（告警升起 → eFlow 建 TT 有时差，power-off 类 99933 告警默认不推），
