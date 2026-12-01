@@ -26,7 +26,7 @@ import { BASEMAP_MAX_ZOOM, BASEMAP_PMTILES_URL } from '../gismap/basemap'
 import type { Site, TopologyLink } from '../gismap/types'
 import { UTIL_LEVEL_COLORS, colorFor, utilLevelOf } from '../gismap/types'
 import { LIBERIA_BOUNDS, LIBERIA_CENTER, circlePolygon, fmtKm, type LatLon } from './geo'
-import { fmtSeen } from './trackTime'
+import { fmtSeen, latestByTime } from './trackTime'
 import type { FiberLink } from './useLocationData'
 import { siteColor } from './siteColors'
 import { CoverageGridLayer } from './CoverageGridLayer'
@@ -96,10 +96,17 @@ function CenterController({
   }, [fitToken, map])
 
   useEffect(() => {
-    // 容器尺寸在 flex 布局里可能晚一拍确定；不 invalidate 会半屏灰
-    const t = window.setTimeout(() => map.invalidateSize(), 80)
-    return () => window.clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // 容器尺寸在 flex 里会晚到，右侧栏变宽也会改画布；不 invalidate 会半屏灰
+    const el = map.getContainer()
+    let frame = 0
+    const bump = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { if (isMapAlive(map)) map.invalidateSize() })
+    }
+    const t = window.setTimeout(bump, 80)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bump) : null
+    ro?.observe(el)
+    return () => { window.clearTimeout(t); cancelAnimationFrame(frame); ro?.disconnect() }
   }, [map])
 
   /* 订阅者轨迹到手后**自动把视野放到轨迹上**（2026-11-23 用户要求：
@@ -184,6 +191,8 @@ export function LocationMapView({
   const [showNr, setShowNr] = useState(false)
   const nrCells = useNrCells(showNr)
 
+  /* 人形落在诊断记录时间最晚的那一格，每帧只算一次 */
+  const latestIdx = latestByTime(trackCells)
   const bounds: [number, number][] = [
     ...(center ? [[center.lat, center.lon] as [number, number]] : []),
     ...ringSites.map((r) => [r.site.lat, r.site.lng] as [number, number]),
@@ -195,7 +204,7 @@ export function LocationMapView({
   ]
 
   return (
-    <div style={{ position: 'relative', height: '100%', minHeight: 420 }}>
+    <div style={{ position: 'relative', flex: '1 1 auto', height: '100%', minHeight: 0 }}>
       <MapContainer
         center={center ? [center.lat, center.lon] : [LIBERIA_CENTER.lat, LIBERIA_CENTER.lon]}
         zoom={center ? 11 : 7}
@@ -212,8 +221,7 @@ export function LocationMapView({
              那几十个灰点会被读成「这里有站点」，而列表其实还是 0 个（2026-11-30）。 */
           showPlaces={false}
         />
-        {/* 县（州）界底衬：2026-11-30 用户要求显示州边界；同时给没有 earth
-            图层的底图托出国土轮廓（深色主题下尤其必要，见组件文件头）。 */}
+        {/* 县（州）界底衬：只托国土轮廓，pane 在业务图层之下（见 CountyBoundaryLayer）。 */}
         <CountyBoundaryLayer isDark={isDark} />
         {/* 底图注记 / 道路开关：复用 GIS 页同一个 LAYERS 浮层，文案也复用 gis.layer* 键。
             必须放在 <MapContainer> 内（组件内部 useMap() 取容器做 portal 挂载点）。 */}
@@ -361,14 +369,10 @@ export function LocationMapView({
           </CircleMarker>
         ))}
 
-        {/* 订阅者驻留小区（2026-11-23 用户要求放到地图上）：
-            CCA 的 usertrack 没有时间字段，返回顺序也不保证时间序，所以
-            **只画点、不画连线**（连线会被读成「用户按这个顺序走过」，是错的）。
-            最后一个有坐标的小区用**人形符号**标出，即用户最近一次驻留的小区。 */}
+        {/* 驻留小区只画点、不画连线（usertrack 无时间，连线会被读成走过的路径）。
+            人形符号落在 lastSeen 最大的那一格，不跟列表第 1 条。 */}
         {trackCells.map((c, i) => {
-          /* CCA usertrack 是**倒序**（用户 2026-11-23 确认）：第 1 条即最新，
-             所以人形符号画在 i === 0，而不是最后一条。 */
-          const isLatest = i === 0
+          const isLatest = i === latestIdx
           if (!isLatest) {
             return (
               <CircleMarker
@@ -405,7 +409,7 @@ export function LocationMapView({
             >
               <Tooltip direction="top">
                 <span style={{ fontSize: 12 }}>
-                  <b>{t('loc.map.trackLast')}</b>（#1）· {c.name}{c.vendor ? ` · ${c.vendor}` : ''}
+                  <b>{t('loc.map.trackLast')}</b> #{i + 1} · {c.name}{c.vendor ? ` · ${c.vendor}` : ''}
                   {c.lastSeen ? ` · ${fmtSeen(c.lastSeen)}` : ''}
                 </span>
               </Tooltip>

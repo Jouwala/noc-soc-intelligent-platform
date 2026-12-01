@@ -1,5 +1,5 @@
 /* ============================================================================
- * location/LocationControls —— 位置页顶部控制条
+ * location/LocationControls —— 位置页右侧控制条
  * ============================================================================
  * 从 pages/LocationMap.tsx 拆出（该页原 539 行，AGENTS 三.2 单文件 ≤500 行）。
  *
@@ -91,7 +91,7 @@ export default function LocationControls({
             onChange={(e) => onQaQuestion(e.target.value)}
             onPressEnter={onAskQa}
             placeholder={t('loc.qa.placeholder')}
-            style={{ width: 380, maxWidth: '100%' }}
+            style={{ width: '100%', maxWidth: 380, minWidth: 0 }}
             maxLength={500}
           />
           <Button loading={qaBusy} onClick={onAskQa}>{t('loc.qa.ask')}</Button>

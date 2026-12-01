@@ -4,8 +4,8 @@
  *
  * 三块，全部只在 LAYERS 浮层里打开「覆盖 RSRP」后才挂载：
  *   1. Canvas GridLayer：按 256 px 瓦片只画落在瓦片里的格点（coverageGrid.drawTile），
- *      17.8 万点不建任何 Leaflet 对象 / React 组件。放在 tilePane（zIndex 5），
- *      即压在 PMTiles 底图之上、站点 / 链路等矢量层（overlayPane）之下，不挡点击。
+ *      17.8 万点不建任何 Leaflet 对象 / React 组件。放在 locBizPane（zIndex 5），
+ *      压在州界之上、站点 / 链路（overlayPane）之下，不挡点击。
  *   2. 点击查详情：本地索引先判「点到的是哪一格」，再调 /ngi-coverage/point 取
  *      小区 / PCI / 采样点 / 好点率（这些列不进大包）。点到站点、链路、轨迹点时
  *      （.leaflet-interactive）不弹，避免和它们自己的抽屉打架。
@@ -23,7 +23,7 @@ import { isMapAlive, useMap } from '../../components/LeafletMap'
 import { useI18n } from '../../i18n'
 import { WH } from '../../theme'
 import { bboxToBounds, binColors, drawTile, nearestCell, COVERAGE_NA_COLOR } from './coverageGrid'
-import { CELL_HIT_KEY, useRightDock } from './mapDock'
+import { CELL_HIT_KEY, ensureLocBizPane, LOC_BIZ_PANE, useRightDock } from './mapDock'
 import type { CoverageState } from './useCoverageGrid'
 
 type PointResp = {
@@ -77,7 +77,9 @@ export function CoverageGridLayer({ state, opacity = 0.62 }: { state: CoverageSt
         return tile
       },
     })
+    ensureLocBizPane(map)
     const layer = new (CanvasLayer as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({
+      pane: LOC_BIZ_PANE,
       opacity,
       zIndex: 5,
       // 缩放动画中不重画（避免 17.8 万点在每一帧重算），落定后再画

@@ -18,7 +18,7 @@ import { CardBase } from '../../components/cards'
 import { ExplainIcon } from '../../components/MetricExplain'
 import { UTIL_LEVEL_COLORS, utilLevelOf, type Site, type TopologyLink } from '../gismap/types'
 import { fmtKm } from './geo'
-import { fmtSeen } from './trackTime'
+import { fmtSeen, latestByTime } from './trackTime'
 import type { FiberLink } from './useLocationData'
 import type { RingSite, TrackCell } from './LocationMapView'
 import { siteColor } from './siteColors'
@@ -244,8 +244,9 @@ export function SubscriberPanel({
 }) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
-  /* CCA usertrack 倒序：第 1 条是最新（用户 2026-11-23 确认） */
-  const latestKey = trackKm[0]?.cell.key
+  /* 人形跟诊断记录里最晚的 lastSeen，不跟 CCA 列表第 1 条 */
+  const latestAt = latestByTime(trackKm.map((x) => x.cell))
+  const latestKey = latestAt >= 0 ? trackKm[latestAt]?.cell.key : undefined
   /** CCA 的 rat 数值 → 制式（1/2/6 是项目里实测到的三档；其它原样显示）。 */
   const ratText = (rat: number | string | undefined): string => {
     const s = String(rat ?? '')

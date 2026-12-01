@@ -6,8 +6,10 @@
  *     cellname / cell / celllat / celllon / pci / rat 等，没有 start_time）。
  *   · 但 VMAX 诊断的 1100 / 1300 / 1301 行带 `start_time` 和 cell 标识，
  *     可以按小区匹配出「该窗口内最后一次出现在信令/用户面记录里的时间」。
- *   · 列表顺序按用户确认的 CCA 倒序：**第 1 条是最新**；时间列只是补充，
- *     匹配不到就显示 —，不代表「没去过」，只代表该窗口内没有对应记录。
+ *   · 列表仍按 CCA 返回顺序展示；**人形图标不跟这个顺序**。
+ *     usertrack 没有时间，第 1 条并不是最新（2026-12-01 实测 07:21 被标成最新，
+ *     而诊断记录里还有更晚的时间）。人形落在 lastSeen 最大的那一格。
+ *   · 时间列匹配不到就显示 —，不代表「没去过」，只代表该窗口内没有对应记录。
  *
  * 本模块只做纯计算：输入诊断 sources，输出「小区键 → {最后时间, 命中条数}」。
  * 键同时索引 cellname / cell / cellid / cell_id 并做 trim+lower，
@@ -73,6 +75,22 @@ export function timeOfCell(
   const byName = times.get(norm(cell.cellname))
   if (byName) return byName
   return times.get(norm(cell.cell))
+}
+
+/** 人形图标该落在哪一格：lastSeen 最大的下标。没有时间的格子不参与；
+ *  一格都没有时间时返回 -1（不猜「第 1 条就是最新」）。同时间取先出现的那格。 */
+export function latestByTime<T extends { lastSeen?: string }>(cells: readonly T[]): number {
+  let best = -1
+  let bestTime = ''
+  cells.forEach((c, i) => {
+    const t = c.lastSeen || ''
+    if (!t) return
+    if (best < 0 || t > bestTime) {
+      best = i
+      bestTime = t
+    }
+  })
+  return best
 }
 
 /** 展示用：同一天只显示 MM-DD HH:mm:ss；原串放在 title 里由调用方处理。 */

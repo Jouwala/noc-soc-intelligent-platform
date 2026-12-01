@@ -9,7 +9,7 @@
  *   · 不画方块、不描边：每格画一团柔和径向圆斑（`drawDensityTile`，半径 ≈ 1.6 格），
  *     相邻圆斑互相叠压成连续的云；这样既保留 200 m 的空间尺度，又没有棋盘格边。
  *   · 圆斑用「预制精灵 + drawImage」：一个瓦片上几千格，逐格建渐变会卡主线程。
- *   · 放在 tilePane（zIndex 4）：压在 PMTiles 底图之上、「覆盖 RSRP」(5)、
+ *   · 放在 locBizPane（zIndex 4）：压在州界之上、「覆盖 RSRP」(5)、
  *     小区扇面 (6/7) 与站点 / 链路之下，两层同时打开时互不遮挡图例。
  *
  * 图例（右下角停靠区，与「覆盖 RSRP」同一套 `mapDock`）：色带 + P99 上界 +
@@ -28,7 +28,7 @@ import { bboxToBounds } from './coverageGrid'
 import {
   densityAlpha, densityColor, drawDensityTile, rampCss, rgba, type Splat,
 } from './densityGrid'
-import { useRightDock } from './mapDock'
+import { ensureLocBizPane, LOC_BIZ_PANE, useRightDock } from './mapDock'
 import type { DensityState } from './useDensityGrid'
 
 /** 精灵缓存：色阶 0~24 档 × 半径（0.5 px 一档）× dpr；上限约 2000 个，够用且不会无限长 */
@@ -89,7 +89,9 @@ export function DensityGridLayer({ state, opacity = 0.9 }: { state: DensityState
         return tile
       },
     })
+    ensureLocBizPane(map)
     const layer = new (CanvasLayer as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({
+      pane: LOC_BIZ_PANE,
       opacity,
       zIndex: 4,
       // 缩放动画中不重画（每帧重排几万格没有意义），落定后再画
