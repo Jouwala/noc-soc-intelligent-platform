@@ -261,6 +261,41 @@ def norm_alarm_code_text(v) -> str:
     return re.sub(r'\.0+$', '', str(v).strip())
 
 
+# 告警码 → 告警名。与 my_app `tt_postmortem.ALARM_CODE_SEMANTICS` 的 name 一致。
+# 引擎是独立脚本，不能 import my_app（会带上数据库依赖）。改名时两处一起改：
+# 另一份在 `backend/services/tt/tt_alarm_message.py` 的同名表。
+_ALARM_CODE_NAMES = {
+    '99933': 'SITE DOWN DUE TO POWER OFF',
+    '9995': 'MW LINK DOWN',
+    '9920': 'Complete site down (CSD)',
+    '9910': 'Partial site down (PSD)',
+    '9970': '4G SITE DOWN',
+    '9980': '2G SITE DOWN',
+    '9990': '3G SITE DOWN',
+    '9981': '2G CELL DOWN',
+    '9991': '3G CELL DOWN',
+    '9971': '4G CELL DOWN',
+    '4758': 'Fiber Break',
+}
+
+
+def alarm_code_name(row: dict) -> str:
+    """告警码对应的告警名，不是子告警名。
+
+    优先级：`alarm_description` → `specific_problem` → 静态表。
+    子告警（如 9920 单下挂的 "2G SITE DOWN" / "Cell is out of service"）
+    **不能**拿来当这条告警码的名字 —— 那是另一个码。
+    """
+    if not isinstance(row, dict):
+        return ''
+    for key in ('alarm_description', 'specific_problem'):
+        text = re.sub(r'\s+', ' ', str(row.get(key) if row.get(key) is not None else '')).strip()
+        if text and text.lower() not in ('none', 'nan', 'null', '-'):
+            return text[:80]
+    code = norm_alarm_code_text(row.get('alarm_code'))
+    return _ALARM_CODE_NAMES.get(code, '')
+
+
 def norm_alarm_severity(v) -> str:
     """展示用：把上游的告警级别**数字码**还原成人能读的等级。
 
@@ -1298,7 +1333,7 @@ _TT_COLUMNS = (
     'impacted_service', 'whether_impacted_service', 'site_outage',
     'ne_id', 'site_id', 'hub_site', 'vendor', 'suspended',
     'sub_alarm_ne_name', 'sub_alarm_ne_ip', 'alarm_type', 'alarm_reason_type',
-    'specific_problem', 'down_site_list',
+    'specific_problem', 'alarm_description', 'down_site_list',
     'col_2g_down_site_count', 'col_3g_down_site_count',
     'col_4g_down_site_count', 'col_5g_down_site_count', 'vip_down_site_count',
     '_sync_time',
@@ -1359,6 +1394,148 @@ def _connect():
     对本用途可接受）。
     """
     return sqlite3.connect(f'file:{DB_PATH}?immutable=1', uri=True)
+
+
+def _blank_field(v) -> bool:
+    """None / 空白 / 占位符都算「工单上没这个值」。"""
+    if v is None:
+        return True
+    text = str(v).strip()
+    return text == '' or text.lower() in ('none', 'nan', 'null', '-')
+
+
+def _yn_to_yesno(v) -> str:
+    """站点主数据是 Yes/No 或 Y/N，规则要的是 Yes/No（再由 norm_vip 变成 1/0）。"""
+    text = str(v or '').strip()
+    low = text.lower()
+    if low in ('y', 'yes', 'true', '1'):
+        return 'Yes'
+    if low in ('n', 'no', 'false', '0'):
+        return 'No'
+    return text
+
+
+def _catalog_db_paths() -> list[str]:
+    """站点主数据可能在的库。
+
+    通报渲染把引擎的 `MY_APP_DB` 指到「只有 eflow_tt 一行」的临时快照，
+    那份库里没有 eflow_site。查询 TT 则直接打开完整 app.db。
+    两条路都要能补到 VIP/HUB，所以快照之后再回退到 my_app 自己的 app.db。
+    """
+    paths: list[str] = []
+    seen: set[str] = set()
+
+    def add(path) -> None:
+        if not path:
+            return
+        ap = os.path.abspath(str(path))
+        key = os.path.normcase(ap)
+        if key in seen or not os.path.isfile(ap):
+            return
+        seen.add(key)
+        paths.append(ap)
+
+    add(DB_PATH)
+    if MY_APP_DIR:
+        add(os.path.join(MY_APP_DIR, 'db', 'app.db'))
+    return paths
+
+
+def _lookup_site_attrs(site_id: str) -> dict:
+    """按 site_id 取站点主数据。查不到返回 {}，不抛异常。
+
+    优先 `eflow_site`（vipsite/hubsite 是 Yes/No，sitesubtype 是 REGULAR/ERA）。
+    缺的再补 `master_site_db`（vip_site/hub_site 是 Y/N，victims 是下属站点数）。
+    """
+    sid = str(site_id or '').strip()
+    if not sid:
+        return {}
+    out: dict = {}
+    for path in _catalog_db_paths():
+        uri = os.path.abspath(path).replace(os.sep, '/')
+        try:
+            con = sqlite3.connect(f'file:{uri}?immutable=1', uri=True)
+        except Exception:
+            continue
+        try:
+            cur = con.cursor()
+            names = {r[0] for r in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            if 'eflow_site' in names:
+                row = cur.execute(
+                    'SELECT vipsite, hubsite, sitesubtype, site_type, '
+                    'downstream_sites_count FROM eflow_site '
+                    'WHERE CAST(site_id AS TEXT) = ? LIMIT 1',
+                    (sid,),
+                ).fetchone()
+                if row:
+                    vip, hub, sub, stype, down = row
+                    if not _blank_field(vip):
+                        out['vip_site'] = _yn_to_yesno(vip)
+                    if not _blank_field(hub):
+                        out['hub_site'] = _yn_to_yesno(hub)
+                    if not _blank_field(sub):
+                        out['site_information'] = str(sub).strip()
+                    if not _blank_field(stype):
+                        out['site_type'] = str(stype).strip()
+                    if not _blank_field(down):
+                        out['downstream_sites'] = str(down).strip()
+            if 'master_site_db' in names and (
+                _blank_field(out.get('vip_site'))
+                or _blank_field(out.get('hub_site'))
+                or _blank_field(out.get('downstream_sites'))
+            ):
+                row = cur.execute(
+                    'SELECT vip_site, hub_site, victims FROM master_site_db '
+                    'WHERE CAST(site_id AS TEXT) = ? LIMIT 1',
+                    (sid,),
+                ).fetchone()
+                if row:
+                    vip, hub, victims = row
+                    if _blank_field(out.get('vip_site')) and not _blank_field(vip):
+                        out['vip_site'] = _yn_to_yesno(vip)
+                    if _blank_field(out.get('hub_site')) and not _blank_field(hub):
+                        out['hub_site'] = _yn_to_yesno(hub)
+                    if _blank_field(out.get('downstream_sites')) and not _blank_field(victims):
+                        out['downstream_sites'] = str(victims).strip()
+        except Exception:
+            out = {}
+        finally:
+            try:
+                con.close()
+            except Exception:
+                pass
+        if out.get('vip_site') or out.get('hub_site'):
+            break
+    return out
+
+
+def fill_site_rule_fields(row: dict) -> None:
+    """工单上 VIP/HUB/站点子类型为空时，用站点主数据补上。只补空，不覆盖已有值。
+
+    实测 TT202612010035（Aureus Mining / 4255，Grand Cape Mount）：
+    `eflow_tt.vip_site` 与 `hub_site` 都是 NULL，于是规则 267（9920 且 vipSite=1 → P1）
+    被判成「缺字段」，通报和查单都写出 `Missing fields: vipSite`。
+    同一站点在 `eflow_site` / `master_site_db` 里是 VIP 且 hub。
+    查询 TT 与 P1 通报都走 `analyze()`，所以补在取到行之后、规则判定之前。
+    """
+    if not isinstance(row, dict):
+        return
+    keys = ('vip_site', 'hub_site', 'site_information', 'site_type')
+    missing = [k for k in keys if _blank_field(row.get(k))]
+    need_down = _blank_field(row.get('downstream_sites'))
+    if not missing and not need_down:
+        return
+    sid = str(row.get('site_id') or row.get('ne_id') or '').strip()
+    if not sid:
+        return
+    attrs = _lookup_site_attrs(sid)
+    for key in missing:
+        if not _blank_field(attrs.get(key)):
+            row[key] = attrs[key]
+    if need_down and not _blank_field(attrs.get('downstream_sites')):
+        row['downstream_sites'] = attrs['downstream_sites']
 
 
 # 操作人 objectid → 真实姓名。**进程内缓存**，一张单分析只查一次 person 表。
@@ -1745,6 +1922,10 @@ def analyze(tt_no: str, rules: list[dict], lang: str = DEFAULT_LANG,
     else:
         row = fetch_tt(tt_no, lang)
 
+    # 工单列空着时，VIP/HUB 以站点主数据为准。查询和通报共用这里。
+    if row:
+        fill_site_rule_fields(row)
+
     if not row:
         return {'found': False, 'tt_no': tt_no, 'latest_tt_no': latest_tt_no()}
 
@@ -1839,7 +2020,7 @@ def analyze(tt_no: str, rules: list[dict], lang: str = DEFAULT_LANG,
                 # 告警
                 'alarm_code', 'alarm_severity', 'domain', 'alarm_type',
                 'sub_alarm_name', 'sub_alarm_ne_name', 'sub_alarm_ne_ip',
-                'specific_problem',
+                'specific_problem', 'alarm_description',
                 # 影响面
                 # ⚠️ `down_site_list`（受影响站点号清单，如 '3748,4251,4091'）
                 # 必须在 `_TT_COLUMNS`（取数）**和**这里（进 record）同时出现，
@@ -2093,7 +2274,7 @@ _LABELS: dict[str, dict[str, str]] = {
         # 免得把 DB 里的脏值（`REGULAR（Normal)`）原样端给用户。
         'site_type': '站点类型', 'site_sub_type': '站点子类型',
         'no_site': '(无站点)',
-        'title': '标题：', 'alarm': '告警：', 'alarm_object': '告警对象：',
+        'title': '标题：', 'alarm': '告警：', 'alarm_object': '告警名：',
         'impact': '影响：',
         'svc_down': '{svc} 中断', 'site_outage': '站点退服',
         'sites_down': '断站 {n}', 'hub_site': 'Hub 站',
@@ -2223,7 +2404,7 @@ _LABELS: dict[str, dict[str, str]] = {
         # 与中文同义。英文标签必须是纯 ASCII —— 抬头会进 cjk_left 断言。
         'site_type': 'Site type', 'site_sub_type': 'Site subtype',
         'no_site': '(no site)',
-        'title': 'Title: ', 'alarm': 'Alarm: ', 'alarm_object': 'Alarm object: ',
+        'title': 'Title: ', 'alarm': 'Alarm: ', 'alarm_object': 'Alarm Name: ',
         'impact': 'Impact: ',
         'svc_down': '{svc} outage', 'site_outage': 'site outage',
         'sites_down': '{n} site(s) down', 'hub_site': 'hub site',
@@ -3362,12 +3543,22 @@ def render_text(res: dict, lang: str = DEFAULT_LANG) -> str:
         alarm += sep + delay
     out.append(alarm)
 
-    if r.get('sub_alarm_name'):
+    # Alarm object 用这条告警码自己的名字（9920 → Complete site down (CSD)）。
+    # 不把子告警网元/子告警名拼进来：那些经常是下挂小区告警，不是 9920 的名字。
+    # 告警码名字取不到时，才退回「网元 | IP | 子告警名」。
+    code_name = _one_line(alarm_code_name(r), 80)
+    if code_name:
+        out.append(L['alarm_object'] + code_name)
+    elif r.get('sub_alarm_name') or r.get('sub_alarm_ne_name') or r.get('sub_alarm_ne_ip'):
         where = sep.join(v for v in (_multi(r.get('sub_alarm_ne_name'), lang=lang),
                                      _multi(r.get('sub_alarm_ne_ip'), lang=lang)) if v)
-        # 子告警名可能挂着多个（分号/换行分隔），只取第一个，避免这一行过长
-        name = _one_line(re.split(r'[;\n]', str(r['sub_alarm_name']))[0], 50)
-        out.append(L['alarm_object'] + (f"{where}{sep}{name}" if where else name))
+        child = ''
+        if r.get('sub_alarm_name'):
+            child = _one_line(re.split(r'[;\n]', str(r['sub_alarm_name']))[0], 50)
+        if where and child:
+            out.append(L['alarm_object'] + f'{where}{sep}{child}')
+        elif where or child:
+            out.append(L['alarm_object'] + (where or child))
 
     impact = []
     if str(r.get('whether_impacted_service') or '').lower() in ('yes', '1'):
@@ -3539,9 +3730,9 @@ def render_text_brief(res: dict, lang: str = DEFAULT_LANG) -> str:
     )
     # 告警码本身对值班人没有语义 —— 9995 是什么？2026-10-28 用户反馈：
     # 群里只看到 `Alarm: 9995 | Communication Alarm`，没人知道这是微波链路中断。
-    # 故把 eFlow 的 `specific_problem`（= 告警码的 codename，如 MW LINK DOWN）
-    # 紧跟告警码之后；缺值时不占位（与 domain/alarm_type 同语义）。
-    codename = _one_line(r.get('specific_problem'), 60)
+    # 名字取告警码自己的（alarm_description → specific_problem → 静态表），
+    # 不取子告警名。缺值时不占位。
+    codename = _one_line(alarm_code_name(r), 60)
     if codename:
         alarm += sep + codename
     tail = [v for v in (r.get('domain'), r.get('alarm_type')) if v]
@@ -3551,9 +3742,12 @@ def render_text_brief(res: dict, lang: str = DEFAULT_LANG) -> str:
     delay = _delay_short((res.get('alarm_row') or {}).get('assign_delay'), lang)
     if delay:
         alarm += sep + delay
-    obj = _first_obj_name(r)
-    if obj:
-        alarm += sep + obj
+    # 告警码名字已经写在上面。只在名字缺失时才把子告警名补上，
+    # 避免 9920 通报把 "Cell is out of service" 当成这条告警的名字。
+    if not codename:
+        obj = _first_obj_name(r)
+        if obj:
+            alarm += sep + obj
     out.append(alarm)
 
     # ── 站点行：名字(站号) + IP ──（2026-10-28 用户要求放在 Alarm 行下面）

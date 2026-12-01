@@ -842,8 +842,16 @@ check(not left, '全字段单：英文输出无中文残留', f'残留：{left!r
 check('[suggest' in en_full, '英文输出含「建议改级别」标记')
 check('9187.[Dulay]2G SITE DOWN' in en_full,
       '英文输出原样保留 title（数据不做翻译）')
-check('BSC1(1)/Kileaken' in en_full,
-      '多值字段已压平成 A/B 形式（不把回复拆成多行）')
+check('Alarm Name: Site down' in en_full,
+      'Alarm Name 用告警码名字（specific_problem），不拼子告警网元')
+check('BSC1(1)/Kileaken' not in en_full,
+      '有告警码名字时不把子告警网元写进 Alarm object')
+_no_name = copy.deepcopy(RES_FULL)
+_no_name['record']['specific_problem'] = ''
+_no_name['record']['alarm_description'] = ''
+_no_name['record']['alarm_code'] = '1234567'
+check('BSC1(1)/Kileaken' in tt.render_text(_no_name, 'en'),
+      '没有告警码名字时，多值网元仍压成 A/B（不把回复拆成多行）')
 
 # 旧「链路顺序」断言已由 [4a] 的里程碑 9 跳顺序断言取代
 #（契约顺序 + 真实时间排序都在那里覆盖）。
