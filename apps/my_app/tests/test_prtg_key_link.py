@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Key Link 页签：地图解析、kbit/s 换算、纵轴，全程不连 PRTG。"""
+import threading
+import time
 from datetime import datetime
 
 from backend.services.prtg.client import PrtgConfig
@@ -305,3 +307,41 @@ def test_fetch_uses_chart_title_when_object_pages_are_denied():
     assert payload["names_available"] is True
     assert payload["graphs"][0]["name"] == "GGC_CACHE E1/19"
     assert payload["graphs"][0]["group_name"] == "Core Routing"
+
+
+def test_fetch_key_link_single_flight(monkeypatch):
+    """冷缓存并发只允许一个线程真正取数，其余复用同一份结果（2026-12-01 审核建议）。
+
+    生产路径（不传任何测试替身）才会进 single-flight；这里把真正的取数换成
+    计时桩，四个线程同时起跑，验证 build 只被调用一次、返回值是同一份。
+    """
+    from backend.services.prtg import key_link as K
+
+    calls: list[int] = []
+    lock = threading.Lock()
+
+    def fake_build():
+        with lock:
+            calls.append(1)
+        time.sleep(0.2)
+        return {"generated_at": "test", "graphs": [], "count": 0, "swing": {}}
+
+    monkeypatch.setattr(K, "_build_key_link", fake_build)
+    monkeypatch.setattr(K, "_cache", {})
+
+    barrier = threading.Barrier(4)
+    results: list[dict] = []
+
+    def worker() -> None:
+        barrier.wait()
+        results.append(K.fetch_key_link())
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(calls) == 1, f"冷缓存并发应只取数一次，实际 {len(calls)} 次"
+    assert len(results) == 4
+    assert all(item is results[0] for item in results), "并发请求应复用同一份 payload"
