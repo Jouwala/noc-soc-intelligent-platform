@@ -110,10 +110,12 @@ def test_watcher_qa_comments_are_deduplicated_by_marker(watcher: str) -> None:
 
 def test_watcher_issue_resolution_unchanged(watcher: str) -> None:
     # 关联解析沿用既有三路顺序，不许自造第四路（Issue #48 范围约束）。
+    # 分支路现为 agent/[<agent-slug>-]task-<N>（#345：新旧格式都认），
+    # 定位用分支正则里唯一的 task-(\d+) 字面量。
     body = _function_body(watcher, "Resolve-IssueNumber")
     i_close = body.index("(closes|fixes|resolves)")
     i_task = body.index("task:")
-    i_branch = body.index("agent/task-")
+    i_branch = body.index("task-(\\d+)")
     assert i_close < i_task < i_branch
 
 
