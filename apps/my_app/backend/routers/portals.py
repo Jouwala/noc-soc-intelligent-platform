@@ -101,6 +101,9 @@ def create_client_login_ticket(body: PortalClientTicketRequest):
     if spec.get("captcha"):
         raise HTTPException(status_code=400,
                             detail="该门户登录需人工输入图形验证码，不支持客户端会话登录")
+    # 表单登录（如 PRTG）服务端拿不到可种进浏览器的会话，不能签发票据。
+    if spec.get("kind") != "oauth2":
+        raise HTTPException(status_code=400, detail="该门户不支持客户端会话登录")
     now = time.monotonic()
     ticket = secrets.token_urlsafe(32)
     with _CLIENT_TICKETS_LOCK:

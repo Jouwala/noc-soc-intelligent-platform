@@ -1672,12 +1672,14 @@ button.gis-rank-more {
   min-height: var(--wh-page-min-height);
 }
 
-/* 位置页（?page=location）：地图占满内容区高度，其余组件在右侧自己滚。
+/* 位置页（?page=location）：地图在左并占满内容区高度，其余组件在右侧栏自己滚。
+   DOM 顺序是地图在前、栏在后，宽屏 flex-direction:row 时地图在左、栏在右，
+   焦点顺序与看到的顺序一致（不要用 order / row-reverse 倒交互内容）。
    高度用 flex:1（basis 0%）向 #main-content 要剩余空间，不要改回写死的
    100vh 减法 —— GIS 页实测那种减法会在视口底留出一段空白
    （见 pages/GISMap.tsx 根样式注释）。
    窄容器（侧栏展开后内容区 < 56rem）改成上下排：地图仍占满当前一屏，
-   列表和控制条在下面，由 .loc-split 接着滚，不把地图压矮。 */
+   查询卡和列表在下面，由 .loc-split 接着滚，不把地图压矮。 */
 .loc-page {
   container: loc-page / inline-size;
   flex: 1;
@@ -1735,6 +1737,7 @@ button.gis-rank-more {
     overflow: auto;
     scrollbar-gutter: stable;
     scroll-padding-block: 0.75rem;
+    overscroll-behavior: contain;
   }
 }
 

@@ -233,9 +233,9 @@ const FINEBI_PAGE_TO_SLUG: Record<string, string> = Object.fromEntries(
   FINEBI_BOARDS.map((b) => [`finebi_${b.slug}`, b.slug]),
 )
 
-type PageKey = 'overview' | 'tables' | 'upload' | 'dashboard' | 'alarm' | 'ttwo' | 'v1_ttwo' | 'tt' | 'wo' | 'tt_state' | 'gis' | 'vip_gis' | 'location' | 'realtime_alarm' | 'packet_loss' | 'archive' | 'sync' | 'warehouse' | 'sp_material' | 'sp_details' | 'sp_report' | 'com_report' | 'warehouse_summary' | 'ms_wo_sla' | 'ms_contract_kpi' | 'battery' | 'person' | 'settings' | 'ip_trace' | 'incident_overview' | 'nur' | 'ms_sla' | 'ms_nur_only' | 'ms_sla_only' | 'alarmManagement' | 'cxoDashboard' | 'vmaxCxoDashboard' | 'vmaxCxoDashboard_Daily' | 'vmaxCxoDashboard_90Days' | 'socTrendDashboard' | 'imonitor' | 'email_reports' | 'mwUmeTopology' | 'ipranTopo' | 'olibTopo' | 'olibTopo_v2' | 'nocTopology' | 'mwRealTime' | 'portalLogin' | 'eflow_qa' | 'eflow_flow' | 'site_avail' | 'avail_ms' | 'avail_flm' | 'avail_county' | 'fme_ranking' | 'noc_analyst' | 'repeat_site_down' | 'cr_analysis' | 'pm_analysis' | 'ran_cells_kpi' | 'ran_inventory' | 'bm_speedtest' | 'bm_meta' | 'bp_report' | 'cn_kpi' | 'cn_kpi_5mins' | 'cn_hourly_kpi' | 'cs_cn_kpi' | 'ps_cn_kpi' | 'cs_cn_kpi_15mins' | 'ps_cn_kpi_15mins' | 'ran_kpi_15mins' | 'ume_in_kpi' | 'vmax_user_cca' | 'vmax_selftest' | 'ipt_power' | 'feedback' | 'ap_center' | 'site_sync_ops' | 'prtg_links' | 'site_kpi_rt' | 'help' | `finebi_${string}`
+type PageKey = 'overview' | 'tables' | 'upload' | 'dashboard' | 'alarm' | 'ttwo' | 'v1_ttwo' | 'tt' | 'wo' | 'tt_state' | 'gis' | 'vip_gis' | 'location' | 'coverage' | 'realtime_alarm' | 'packet_loss' | 'archive' | 'sync' | 'warehouse' | 'sp_material' | 'sp_details' | 'sp_report' | 'com_report' | 'warehouse_summary' | 'ms_wo_sla' | 'ms_contract_kpi' | 'battery' | 'person' | 'settings' | 'ip_trace' | 'incident_overview' | 'nur' | 'ms_sla' | 'ms_nur_only' | 'ms_sla_only' | 'alarmManagement' | 'cxoDashboard' | 'vmaxCxoDashboard' | 'vmaxCxoDashboard_Daily' | 'vmaxCxoDashboard_90Days' | 'socTrendDashboard' | 'imonitor' | 'email_reports' | 'mwUmeTopology' | 'ipranTopo' | 'olibTopo' | 'olibTopo_v2' | 'nocTopology' | 'mwRealTime' | 'portalLogin' | 'eflow_qa' | 'eflow_flow' | 'site_avail' | 'avail_ms' | 'avail_flm' | 'avail_county' | 'fme_ranking' | 'noc_analyst' | 'repeat_site_down' | 'cr_analysis' | 'pm_analysis' | 'ran_cells_kpi' | 'ran_inventory' | 'bm_speedtest' | 'bm_meta' | 'bp_report' | 'cn_kpi' | 'cn_kpi_5mins' | 'cn_hourly_kpi' | 'cs_cn_kpi' | 'ps_cn_kpi' | 'cs_cn_kpi_15mins' | 'ps_cn_kpi_15mins' | 'ran_kpi_15mins' | 'ume_in_kpi' | 'vmax_user_cca' | 'vmax_selftest' | 'ipt_power' | 'feedback' | 'ap_center' | 'site_sync_ops' | 'prtg_links' | 'site_kpi_rt' | 'help' | `finebi_${string}`
 
-const VALID_PAGES: PageKey[] = ['overview', 'tables', 'upload', 'dashboard', 'alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'gis', 'vip_gis', 'location', 'realtime_alarm', 'packet_loss', 'archive', 'sync', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary', 'ms_wo_sla', 'ms_contract_kpi', 'battery', 'person', 'settings', 'ip_trace', 'incident_overview', 'nur', 'ms_sla','ms_nur_only', 'ms_sla_only', 'alarmManagement', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'imonitor', 'email_reports', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'portalLogin', 'eflow_qa', 'eflow_flow', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'fme_ranking', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'ran_cells_kpi', 'ran_inventory', 'bm_speedtest', 'bm_meta', 'bp_report', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'ume_in_kpi', 'vmax_user_cca', 'vmax_selftest', 'ipt_power', 'feedback', 'ap_center', 'site_sync_ops', 'prtg_links', 'site_kpi_rt', 'help', ...FINEBI_BOARDS.map((b) => `finebi_${b.slug}` as PageKey)]
+const VALID_PAGES: PageKey[] = ['overview', 'tables', 'upload', 'dashboard', 'alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'packet_loss', 'archive', 'sync', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary', 'ms_wo_sla', 'ms_contract_kpi', 'battery', 'person', 'settings', 'ip_trace', 'incident_overview', 'nur', 'ms_sla','ms_nur_only', 'ms_sla_only', 'alarmManagement', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'imonitor', 'email_reports', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'portalLogin', 'eflow_qa', 'eflow_flow', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'fme_ranking', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'ran_cells_kpi', 'ran_inventory', 'bm_speedtest', 'bm_meta', 'bp_report', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'ume_in_kpi', 'vmax_user_cca', 'vmax_selftest', 'ipt_power', 'feedback', 'ap_center', 'site_sync_ops', 'prtg_links', 'site_kpi_rt', 'help', ...FINEBI_BOARDS.map((b) => `finebi_${b.slug}` as PageKey)]
 
 /* ==================== 自动刷新（大屏 / NOC 值班场景） ====================
  * 背景：各页面此前只在挂载时拉取一次数据（legacy iframe 页面同样只在 onload
@@ -319,7 +319,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
   cs_cn_kpi_15mins: 300, ps_cn_kpi_15mins: 300, ran_kpi_15mins: 300, ume_in_kpi: 300,
   cxoDashboard: 300, vmaxCxoDashboard: 300, vmaxCxoDashboard_Daily: 300,
   imonitor: 300, incident_overview: 300,
-  gis: 300, vip_gis: 300, location: 300, person: 300, battery: 300,
+  gis: 300, vip_gis: 300, location: 300, coverage: 300, person: 300, battery: 300,
   // IP RAN 拓扑：后端聚合结果缓存 120s，上游告警随 eFlow/UME 分钟级变化，300 足够
   ipranTopo: 300,
   // NOC 拓扑中心：三个来源里最快的是 IPRAN（后端缓存 120s），MW 15 分钟采集、
@@ -364,7 +364,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
  *  cn_kpi_5mins（2026-11-10）：重挂载会把 data 清掉，`loading && !data` 期间
  *  11 张图全部变成转圈空白；远端取数往往比刷新间隔还慢，下一轮重挂载还会
  *  丢掉还没落地的响应。该页监听 myapp-refresh 静默重取，失败保留上一帧。 */
-const AR_INPLACE_REFRESH_PAGES: PageKey[] = ['person', 'location', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'nocTopology', 'site_kpi_rt']
+const AR_INPLACE_REFRESH_PAGES: PageKey[] = ['person', 'location', 'coverage', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'nocTopology', 'site_kpi_rt']
 // 支持软刷新协议（postMessage myapp-refresh 原地重拉数据）的 legacy 页面 / React 内嵌页。
 // imonitor：跨端口 iframe 无法由外壳重挂载来刷新（会整页闪白），改由页面自己
 // 监听 myapp-refresh 后在 iframe 内原地重载（见 ImonitorScreen.tsx）。
@@ -620,6 +620,10 @@ const PAGE_META: Record<PageKey, { icon: ReactNode; labelKey: string }> = {
   vip_gis: { icon: <GlobalOutlined />, labelKey: 'nav.vipGis' },
   // 位置页：以经纬度为中心看「周围最近的一圈站点 + 最近的 MW/光纤链路 + 订阅者轨迹」
   location: { icon: <EnvironmentOutlined />, labelKey: 'nav.location' },
+  /* 覆盖与用户：位置页的只留地图形态。不进侧栏（MENU_HIDDEN_PAGES），
+     给门户 GIS Map 的 Coverage&User 页签和 ?page=coverage 直链。
+     仍要有 PAGE_META：它的类型是 Record<PageKey, …>。 */
+  coverage: { icon: <EnvironmentOutlined />, labelKey: 'nav.coverage' },
   realtime_alarm: { icon: <AlertOutlined />, labelKey: 'nav.realtimeAlarm' },
   person: { icon: <TeamOutlined />, labelKey: 'nav.person' },
   packet_loss: { icon: <DisconnectOutlined />, labelKey: 'nav.packetLoss' },
@@ -702,6 +706,12 @@ function builtinGroupLabelKey(key: string): string | undefined {
  *  - 过滤非页面键、跨目录去重；
  *  - 代码里新增的页面并入最后一个目录（否则新页面在菜单里「失踪」）；
  *  - 空目录合法保留（用户新建后先在侧栏看到它，再往里搬页面）。 */
+/* 能用 ?page= 打开、但不出现在侧栏的页。
+   coverage 是 location 的只留地图形态（图层开关还在，图例和 Find subscriber 没有），
+   侧栏里仍只放完整的位置分析页。放进菜单会让 PAGE_META 缺项时渲染崩掉，
+   所以布局归一化时直接丢掉。 */
+const MENU_HIDDEN_PAGES: ReadonlySet<PageKey> = new Set(['coverage'])
+
 function normalizeMenuLayout(raw: unknown): MenuLayout | null {
   const obj = raw as MenuLayout | null | undefined
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.groups) || !obj.groups.length) return null
@@ -710,7 +720,7 @@ function normalizeMenuLayout(raw: unknown): MenuLayout | null {
   for (const g of obj.groups) {
     if (!g || typeof g.key !== 'string' || !Array.isArray(g.items)) continue
     const items = g.items.filter((k): k is PageKey =>
-      (VALID_PAGES as string[]).includes(k as unknown as string) && !seen.has(k))
+      (VALID_PAGES as string[]).includes(k as unknown as string) && !seen.has(k) && !MENU_HIDDEN_PAGES.has(k as PageKey))
     items.forEach(k => seen.add(k))
     groups.push({
       key: g.key,
@@ -739,8 +749,9 @@ function normalizeMenuLayout(raw: unknown): MenuLayout | null {
 
   // 2) 仍然没出现在任何目录里的新页面：并入它「默认所属」的目录；
   //    没有默认归属时才退回最后一个目录（保持旧行为，不至于让页面失踪）。
+  //    MENU_HIDDEN_PAGES 是能直链打开、但不进侧栏的页（coverage 只是位置页的地图）。
   const byKey = new Map(groups.map(g => [g.key, g]))
-  const fresh = (VALID_PAGES as PageKey[]).filter(k => !seen.has(k))
+  const fresh = (VALID_PAGES as PageKey[]).filter(k => !seen.has(k) && !MENU_HIDDEN_PAGES.has(k))
   for (const k of fresh) {
     const target = byKey.get(DEFAULT_GROUP_OF[k] ?? '') ?? groups[groups.length - 1]
     target.items.push(k)
@@ -1794,6 +1805,10 @@ function AppContent() {
         return <GISMap vipOnly />
       case 'location':
         return <LocationMap />
+      /* 覆盖与用户：位置页的只留地图形态。不进侧栏（见 MENU_HIDDEN_PAGES），
+         给门户 GIS Map 的 Coverage&User 页签和 ?page=coverage 直链用。 */
+      case 'coverage':
+        return <LocationMap forceMapOnly />
       case 'realtime_alarm':
         return <GISMap mode="realtime" />
       case 'person':

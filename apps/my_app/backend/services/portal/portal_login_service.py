@@ -231,6 +231,26 @@ PORTALS = {
         # 上游登录页没有反代端口可用（见上），客户端模式直连上游。
         "direct": True,
     },
+    # PRTG 网页（http://192.168.15.244/welcome.htm）。采集任务用的 prtg 组存的是
+    # Passhash，不是网页登录口令，所以这里单独用 prtg_web，避免把登录密码写进
+    # Passhash 字段把采集打坏。
+    # 登录页实测：/welcome.htm → 302 /public/login.htm?loginurl=%2Fwelcome.htm，
+    # 表单 #loginusername / #loginpassword / #submitter1，无图形验证码，可全自动填表。
+    # 没有空闲的反代端口（8081-8086/8088 已占，8087 是 ShadowBot），客户端模式只打开
+    # 上游登录页；kind 不是 oauth2，扩展种 Cookie 那条路不走（见 build_client_login_plan）。
+    "prtg": {
+        "name": "PRTG 监控 (192.168.15.244)",
+        "name_en": "PRTG (192.168.15.244/welcome.htm)",
+        "cred_key": "prtg_web",
+        "kind": "form",
+        "scheme": "http",
+        "host_env": "PRTG_HOST", "port_env": "PRTG_PORT",
+        "default_host": "192.168.15.244", "default_port": 80,
+        "login_path": "/public/login.htm?loginurl=%2Fwelcome.htm",
+        # 必须锚在路径上：登录页 query 里也有 loginurl=%2Fwelcome.htm，子串匹配会误判成功。
+        "success_regex": r"https?://[^/?#]+(?::\d+)?/welcome\.htm(?:[?#]|$)",
+        "direct": True,
+    },
 }
 
 
@@ -243,16 +263,23 @@ def resolve_endpoint(spec: dict):
     return host, port
 
 
-def build_login_url(spec: dict):
+def portal_origin(spec: dict) -> str:
+    """门户源（含协议）。默认 https；PRTG 这类明文门户在 spec 里写 scheme=http。"""
     host, port = resolve_endpoint(spec)
+    scheme = spec.get("scheme") or "https"
+    return f"{scheme}://{host}:{port}"
+
+
+def build_login_url(spec: dict):
+    origin = portal_origin(spec)
     # 显式给了 login_path 的门户按该路径打开（如 oss_portal 的 /ngportal/login）
     if spec.get("login_path"):
-        return f"https://{host}:{port}{spec['login_path']}"
+        return origin + spec["login_path"]
     if spec["kind"] == "oauth2":
-        return (f"https://{host}:{port}/api/oauth2/v1/authorize"
+        return (f"{origin}/api/oauth2/v1/authorize"
                 f"?scope=user.login&response_type=code&redirect_uri={spec['redirect']}")
     # umc / vmax
-    return f"https://{host}:{port}{spec['login_path']}"
+    return origin + spec["login_path"]
 
 
 # ============ 常驻浏览器会话 & 任务状态 ============
@@ -1672,9 +1699,12 @@ def build_client_login_plan(system_key: str) -> dict:
     spec = PORTALS.get(system_key)
     if spec is None or not spec.get("direct") or spec.get("captcha"):
         raise ValueError(f"门户 {system_key} 不支持客户端会话登录")
+    # 只有能在服务端复刻登录、拿到会话 Cookie 的门户才走扩展。
+    # 表单门户（PRTG）没有这套鉴权，强行走 _oauth2_direct_auth 只会失败。
+    if spec.get("kind") != "oauth2":
+        raise ValueError(f"门户 {system_key} 不支持客户端会话登录")
 
-    host, port = resolve_endpoint(spec)
-    origin = f"https://{host}:{port}"
+    origin = portal_origin(spec)
 
     if system_key == "eflow":
         cookie_str, forgery_token = _eflow_direct_auth(spec)
@@ -1824,6 +1854,7 @@ def list_portals() -> list:
             "host": host,
             "port": port,
             "kind": spec["kind"],
+            "scheme": spec.get("scheme") or "https",
             "live": live,
             # 客户端本机登录（nginx 反代）：/portal/<key>/ → 门户根
             "proxy_prefix": PROXY_PREFIXES.get(key),

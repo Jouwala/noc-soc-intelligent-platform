@@ -114,19 +114,36 @@ def test_missing_values_render_as_dash_not_zero():
 
 
 def test_alarm_object_falls_back_for_legacy_rows():
-    """历史遗留未清除单的 sub_alarm_* 实测全为空，须回退到 ne_name / specific_problem。"""
-    row = _sample_row(sub_alarm_ne_name=None, sub_alarm_ne_ip=None, sub_alarm_name=None,
-                      ne_name="Ganta 4")
+    """未知告警码、子告警字段又空时，网元名回退到 ne_name，不能渲染成 —。"""
+    row = _sample_row(alarm_code="1234567", _alarm_code_norm="1234567",
+                      sub_alarm_ne_name=None, sub_alarm_ne_ip=None, sub_alarm_name=None,
+                      ne_name="Ganta 4", specific_problem=None, alarm_description=None)
     line = S.build_tt_message(row).split("\n")[4]
-    assert line.startswith("Alarm object: ")
-    assert "Ganta 4" in line and "Complete site down (CSD)" in line
-    assert line != "Alarm object: —"
+    assert line == "Alarm Name: Ganta 4"
 
 
 def test_alarm_object_dash_when_everything_missing():
-    row = _sample_row(sub_alarm_ne_name=None, sub_alarm_ne_ip=None, sub_alarm_name=None,
+    """未知告警码、又没有任何名字和网元时，才显示 —。9920 有静态名，不能走这条。"""
+    row = _sample_row(alarm_code="1234567", _alarm_code_norm="1234567",
+                      sub_alarm_ne_name=None, sub_alarm_ne_ip=None, sub_alarm_name=None,
                       ne_name=None, specific_problem=None, alarm_description=None)
-    assert S.build_tt_message(row).split("\n")[4] == "Alarm object: —"
+    assert S.build_tt_message(row).split("\n")[4] == "Alarm Name: —"
+
+
+def test_alarm_object_uses_code_name_not_sub_alarm():
+    """9920 的 Alarm object 只写告警码自己的名字，不写子告警网元。"""
+    row = _sample_row()
+    line = S.build_tt_message(row).split("\n")[4]
+    assert line == "Alarm Name: Complete site down (CSD)"
+
+
+def test_alarm_object_name_from_static_map_when_ticket_text_empty():
+    """工单没写 alarm_description / specific_problem 时，仍用 9920 的静态名。"""
+    row = _sample_row(alarm_description=None, specific_problem=None,
+                      sub_alarm_name="1 Cell is out of service")
+    line = S.build_tt_message(row).split("\n")[4]
+    assert "Complete site down (CSD)" in line
+    assert "Cell is out of service" not in line
 
 
 def test_multi_value_split_handles_semicolon_and_newline():

@@ -12,6 +12,7 @@ type Portal = {
   host: string
   port: number
   kind: string
+  scheme?: string
   live: boolean
   // 客户端本机登录（nginx 反代）：null = 未配置；"" = 按门户原生根路径反代
   proxy_prefix?: string | null
@@ -202,7 +203,9 @@ export default function PortalLogin() {
     // eFlow / Battery UME 直连时，由受管扩展在用户自己的 Chrome profile 内种会话 Cookie。
     // 页面只传一次性票据；账号密码和 Cookie 从不放进 DOM 或 URL。
     // 验证码门户（RAIS）跳过这条路：上游登录需人工图形验证码，服务端没有会话可交。
-    if (direct && !p.captcha && portalExtensionReady) {
+    // 只有服务端能复刻出会话的 OAuth2 直连门户才交给扩展种 Cookie。
+    // 表单门户（PRTG）没有会话计划，走下面的「打开登录页」兜底。
+    if (direct && !p.captcha && p.kind === 'oauth2' && portalExtensionReady) {
       setStatus((prev) => ({ ...prev, [p.key]: { state: 'launching', message: '' } }))
       void api.post('/portals/client-login/ticket', { system: p.key })
         .then(({ data }) => {
@@ -229,8 +232,9 @@ export default function PortalLogin() {
     // （Chrome 显示「…sent an invalid response」，与 iMonitor 大屏同一个坑）。
     // 故显式补 https:，不跟随 location.protocol。空前缀（eFlow，同源 443）保持原样。
     const rawPrefix = (p.proxy_prefix || '').replace('{HOST}', window.location.hostname)
+    const scheme = p.scheme === 'http' ? 'http' : 'https'
     const base = direct
-      ? `https://${p.host}:${p.port}`
+      ? `${scheme}://${p.host}:${p.port}`
       : (rawPrefix.startsWith('//') ? `https:${rawPrefix}` : rawPrefix)
     const url = `${base}${p.login_uri || ''}`
     // UME 系门户（反代到 808x）历史上出现过 3329008 跨站拒绝，保留 noreferrer 兜底；

@@ -1400,6 +1400,11 @@ export function getPrtgCapacity() {
   return api.get('/prtg/capacity')
 }
 
+/** Key Link 页签：PRTG 地图 control1（id 2389）上各传感器最近 2 小时的 In/Out，单位 kbit/s。 */
+export function getPrtgKeyLink() {
+  return api.get('/prtg/key-link')
+}
+
 /** 门户/链路健康共用的流量拓扑（Issue #230）：节点 + 边 + KPI；period=live|1h|24h|7d */
 export function getNetworkTopologyTraffic(params?: { period?: 'live' | '1h' | '24h' | '7d' }) {
   return api.get('/network-topology/traffic', { params })

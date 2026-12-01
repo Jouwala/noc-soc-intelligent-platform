@@ -22,8 +22,8 @@
  *     且数据晚到时后挂上的 SVG 还会压住已经画好的站点与链路。
  *   · `interactive: false` + pane `pointer-events: none` —— 不拦点击
  *     （人员页 2026-10-21 的命中链事故就是县界可交互）；
- *   · 县名在 locCountyLabelPane（z 260）：紧贴州界，仍低于业务图层。只在
- *     zoom ≥ 8.5 时挂载。样式复用 `.gis-county-label`，不为本页另写 CSS。
+ *   · 县名在 locCountyLabelPane（z 260）：紧贴州界，仍低于业务图层。
+ *     zoom ≥ NAME_MIN_ZOOM 时挂载。样式复用 `.gis-county-label`，不为本页另写 CSS。
  * ========================================================================== */
 import { useEffect, useMemo, useState } from 'react'
 
@@ -40,6 +40,12 @@ import {
 const STROKE = { dark: '#5b7fb0', light: '#8b9bb0' }
 const FILL = { dark: '#1c3552', light: '#e7eef6' }
 const FILL_OPACITY = { dark: 0.45, light: 0.55 }
+
+/** 县名出现的最低缩放。
+ *  2026-12-01：原先 8.5。直开整页时 fitBounds(全国) 大约 8.7，能看到县名；
+ *  门户 GIS Map 栏高 860px、宽更窄，同一取景大约 8.1，县名被门槛切掉。
+ *  降到 7.5，门户默认全国视图就有县名；再缩小到看不清时仍收起。 */
+const NAME_MIN_ZOOM = 7.5
 
 /** 县名 pane 必须显式给 z-index（Leaflet 兜底 createPane 不带 z-index）。
  *  数值见 mapDock.ts：高于州界填充、低于覆盖 / 小区 / 站点。 */
@@ -89,7 +95,7 @@ export function CountyBoundaryLayer({ isDark }: { isDark: boolean }) {
   }, [map])
 
   const labels = useMemo(() => {
-    if (zoom < 8.5) return []
+    if (zoom < NAME_MIN_ZOOM) return []
     return counties
       .map(c => ({ c, at: centroidOf(c) }))
       .filter((x): x is { c: CountyBoundary; at: [number, number] } => !!x.at)

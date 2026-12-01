@@ -1421,6 +1421,9 @@ main > .qarow:not(:has(section:not([hidden]):not([data-tl-off]))) {
 }
 
 .qc-card {
+  /* 骨架卡没有走势时只有标题+数字，数据回来补上 26px 走势会把下面整页顶下去。
+     132px = 上下内边距 21 + 标题行 + 36px 数字 + 8px 间距 + 26px 走势 + 副文。 */
+  min-height: 132px;
   --qc-accent: var(--b);
   --qc-accent-soft: var(--b-tint);
   --qc-accent-line: var(--b-line);
@@ -1491,7 +1494,7 @@ main > .qarow:not(:has(section:not([hidden]):not([data-tl-off]))) {
   color: var(--qc-accent); background: var(--qc-accent-soft);
   border: 1px solid var(--qc-accent-line);
 }
-.qc-numrow { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 8px; }
+.qc-numrow { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 8px; min-height: 36px; }
 /* ⚠️ 2026-09-24 修：这里原先是 `font: 600 1em/1`，那个 `1em` 是**继承父级字号**，
    不是一个确定的数。原版之所以看不出问题，是因为它的 qcCardHtml 一定会额外输出
    `qc-card--lg`(26px) / `qc-card--sm`(21px) 把字号顶掉；v1 摘掉等级徽章时
@@ -1629,7 +1632,7 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
      会给数据带"贴纸感"、降低可信度，QC 卡改版就是这么改的。
      所以底色仍用 .qc-card 的 var(--surface-2) 纯色，靠边框 + 内发光分层。
      渐变只保留在「迷你走势的面积」上 —— 那是图表元素，不是卡片底。 */
-.qc-card--rich { align-items: stretch; text-align: left; padding-bottom: 9px; }
+.qc-card--rich { align-items: stretch; text-align: left; padding-bottom: 9px; min-height: 176px; }
 /* ⚠️ 2026-11-05：原 .qc-card--rt（CXO RealTime 的三段式短卡样式）**已删除**。
    实时卡改成与 90 天看板那张富卡**同构**（标题+单位 / 大数字 / 口径行 /
    两个对比徽章 / 迷你走势 / Max-Avg-Min 三格页脚），外层挂 .qc-card--rich，
@@ -1949,7 +1952,7 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
 
 /* 大数字：字号跟 QC 卡那档一致（24px），不要另开一档 ——
    同一屏上两组卡片数字不一样大，会让人以为量级不同。 */
-.qc-val { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; width: 100%; min-width: 0; }
+.qc-val { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; width: 100%; min-width: 0; min-height: calc(var(--fs-num) * 1.05); }
 .qc-val span {
   font: 600 var(--fs-num)/1.05 var(--mono); color: var(--t1);
   font-variant-numeric: tabular-nums;
@@ -2180,15 +2183,21 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    860px 的地图行底边会落到视口折叠线之下，左下图例因此被截断
    （用户报障：1080p 下图例完全遮挡地图，1560×1440 正常）。
    band 的高度由数据渲染、CSS 里没有定值，偏移量写不成 calc(100dvh - Npx），
-   故由 olbr.js 的 fitMapRowHeight() 实测 .maprow 的文档顶边，行内改写本变量为
-   clamp(620, innerHeight − 顶边 − 24, 860)。触发点是 boot() 初调 + window load /
+   故由 olbr.js 的 fitMapRowHeight() 实测 .maprow 的文档顶边，行内改写本变量。
+   2026-11-30 的式子是 clamp(620, innerHeight − 顶边 − 24, 860)。
+   ⚠️ 2026-12-01（用户要求 GIS Map 与 Knowledge Q&A 加高 20%）：
+   那个结果整体 ×1.2，现式是 clamp(744, round(avail×1.2), 1032)
+   （744 = 620×1.2，1032 = 860×1.2）。只抬上限不够 —— 1080p 上高度被下限
+   或 avail 卡住，页面上看不到变化。下排 .qarow（Auto Report / CCH / OSS）
+   不在这次要求里，仍是 860、窄屏 420。
+   触发点是 boot() 初调 + window load /
    resize + main 上的 ResizeObserver（band 重渲染改高度会改顶边）；刻意不挂在
    render() 那一行（patch_team_portal.py 的 render-complaint 钩子按原文精确匹配
    render() 的单行写法，往里加调用会把团队门户守卫顶翻）。
-   上限 860 保证好屏与改动前完全一致；下限 620 对应画布约 482–522（C 档，
-   1560 宽 482 / 1920 宽 522，Muse 1 实测），再矮由内层降 zoom + 收图例兜底
-   （见 my_app useGISAdaptiveLayout）。
-   窄屏 420px 档不受影响（JS 在 ≤640px 时把行内变量清掉、交还媒体查询）。
+   旧下限 620 对应画布约 482–522（C 档，1560 宽 482 / 1920 宽 522，Muse 1 实测），
+   再矮由内层降 zoom + 收图例兜底（见 my_app useGISAdaptiveLayout）。
+   加高后下限 744，画布大约再高 20%，1080p 可能从 C 档升到 B 档（图例仍折叠）。
+   窄屏档随本次从 420px 调到 504px（420×1.2）；JS 在 ≤640px 时把行内变量清掉、交还媒体查询。
    若将来某天 band 高度在 CSS 里定死了，再把本函数换成纯 clamp 也不迟。
 
    ⚠️ 这个数与 GISMap 的 zoom=8 绑定。哪天 my_app 改了这个 zoom，
@@ -2215,9 +2224,14 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
 .maprow {
   display: grid; gap: var(--s4);
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  --maprow-h: 860px;
+  --maprow-h: 1032px; /* 2026-12-01：860×1.2，无 JS 时的默认值；JS 上限同此数 */
 }
-/* 两块内部的 .canvas 共用同一个下限，等高由此保证（不是靠两边都写一遍数字） */
+/* 两块内部的 .canvas 共用同一个下限（不是靠两边都写一遍数字）。
+   ⚠️ 2026-12-01：这个下限只保证画布不低于 --maprow-h，不再单独保证两张卡片等高。
+   Knowledge Q&A 的标题条是两行（页签独占第二行，见 #qaSlot .p-head），
+   GIS Map 的标题条仍是一行，所以「同下限的画布 + 不同高的标题」会让
+   问答卡片比地图卡片高出那一行页签。等高改由下面 .map-slot > .panel.map
+   吃满被栅格拉伸的槽位来补齐。 */
 .maprow > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* ↑ 2026-10-13 加 min-height:0：同上，grid item 默认 min-height:auto
    会按内容最大者撑到 iframe 实际高度（674px），把 .maprow 撑高并
@@ -2229,16 +2243,25 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    ⚠️ 只改 --maprow-h 一个变量，两块仍然等高（若在这里单独改某一侧的
    min-height，等高就破了）。 */
 @media (max-width: 1200px) { .maprow { grid-template-columns: minmax(0, 1fr); } }
-/* 窄屏档：420px（2026-10-13 随主档 860px 一起复原）。
-   ⚠️ 2026-10-12 曾与主档同比例降为 280px（420 × 2/3），本次主档回到 860px 时
-      一并复原。手机屏幕本来就放不下全国地图，此档只求「能滚」，不追求装下全国，
-      故 420px 与主档 860px 不是同一比例关系 —— 主档按「装下全国」算，本档按「能滚」算。 */
-@media (max-width: 640px) { .maprow { --maprow-h: 420px; } }
+/* 窄屏档：504px（2026-12-01 随主档 1032px 按 420×1.2 抬高，只动地图 + Knowledge Q&A）。
+   历史：2026-10-13 随主档 860px 复原为 420px；2026-10-12 曾与主档同比例降为 280px。
+   手机屏幕本来就放不下全国地图，此档只求「能滚」，不追求装下全国。
+   ⚠️ 下排 .qarow 的窄屏仍是 420px，不要为了“看起来对称”改过去。 */
+@media (max-width: 640px) { .maprow { --maprow-h: 504px; } }
 
 /* 地图槽位：.map-slot 本身只是个占位容器，视觉全部交给里面的 .panel.map；
    它为空（mapItems() 一个都没匹配上，比如权限被收窄到看不到任何地图页）时整块收起，
    不留一段空白把下面的升级带顶下去。 */
 .map-slot:empty { display: none; }
+/* 视觉卡片是槽位里面的 .panel.map，不是槽位自己。
+   .maprow 栅格默认 stretch，#l0Map 会被拉到与右边 #qaSlot 一样高；
+   但 .panel 默认不伸长（flex-grow:0），只按「一行标题 + 画布下限」排，
+   底边就比两行标题的 Knowledge Q&A 矮一截（2026-11-20 页签改两行之后才出现）。
+   flex:1 1 auto 让卡片吃满槽位。槽位的高度来自栅格行（由较高的问答卡片定），
+   不是这张卡片自己撑出来的，所以不存在「父子互相把对方撑满」的循环。
+   多出来的高度由 .canvas（已是 flex:1）吃掉，两张卡片的底边才对齐。
+   不要改成写死高度：--maprow-h 仍只是画布下限，行高继续由较高的那一侧决定。 */
+.map-slot > .panel.map { flex: 1 1 auto; }
 /* 报告文件槽位：容器自己就是 .panel（见 index.html 的注释 —— 内容里没有 .panel）。
    做成纵向 flex，让 .canvas 吃掉标题栏之外的全部高度，与左边的地图齐平。
    没权限 / 未登录时 ensureEmail() 会在 .canvas 里画一句提示，
@@ -2275,9 +2298,9 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    ⚠️ 高度只有一个真相源：--qarow-h（本行总高）。
    --oss-h 用 calc(var(--qarow-h) / 2) 派生，改主档时 OSS 与 CCH 自动按比例分，
    不会出现「OSS 还是老高度、上面空一块」的漂移。
-   ⚠️ 2026-10-15 之前这里记过「本行与地图等高」的约定，那条现在只对
-   **--qarow-h** 成立（它仍与 --maprow-h 同值 860px）；OSS 那一格已按
-   2026-10-21 的要求减半，两者不再是同一口径。 */
+   ⚠️ 2026-10-15 之前这里记过「本行与地图等高」的约定。
+   2026-12-01 起地图行单独加高到 1032px，本行仍是 860px，不再互相同值。
+   OSS 那一格按 2026-10-21 的要求只占本行一半，与地图更不是同一口径。 */
 .qarow {
   display: grid; gap: var(--s4);
   /* ⚠️ 2026-11-05（用户反馈「Auto Report 和地图之间的空白明显比其他的多一点」）：
@@ -2313,9 +2336,9 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
 .qarow > section.email-slot .canvas { min-height: var(--qarow-h); }
 @media (max-width: 1200px) { .qarow { grid-template-columns: minmax(0, 1fr); } }
 /* 窄屏档：420px（2026-10-15 随主档 860px 一起从 280px 复原为 420px）。
-   与 .maprow 的窄屏档同值 —— 主档既然恢复等高（都是 860px），窄屏档也应对齐。
-   280px 是 2026-10-12 从 573px 主档按比例（≈0.49）推来的，主档回到 860 后该比例
-   不再成立；420px 与 .maprow 的取舍一致（手机屏放不下，只求"能滚"）。 */
+   280px 是 2026-10-12 从 573px 主档按比例（≈0.49）推来的。
+   ⚠️ 2026-12-01：.maprow 窄屏已改 504px，本行不在「地图 + Knowledge Q&A 加高 20%」
+   里，仍是 420px，不要再改成与地图行对齐。 */
 @media (max-width: 640px) { .qarow { --qarow-h: 420px; } }
 /* 下排右列：CCH（上）+ OSS 门户登录（下）上下叠放（2026-11-04 对调）。
    纵向 flex + gap：#ossSlot 固定 --oss-h，#cchSlot 用 flex:1 吃掉剩余高度，
@@ -2329,7 +2352,7 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    内部 .oss-grid 用 flex:1 吃掉标题栏之外剩下的高度（见下），行数不够时滚动。 */
 .qarow-col > .cch-slot { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* ↑ CCH 是内嵌 iframe，容器走纵向 flex 让 .canvas 吃掉标题栏之外的全部高度。 */
-/* CCH 面板的两个页签（2026-11-30 加：CDR DeepDive / User Location）。
+/* CCH 面板的两个页签（2026-11-30 加；2026-12-01 显示名改为 CDR / Location）。
    标题条沿用地图栏 / QA 栏的三段式（.p-hd 标题 / .map-tabs 页签 / .map-tools 按钮），
    但本栏只有两个页签，单行 nowrap 足够，不需要 QA 栏那种两行排法。
    ⚠️ 只点名 #cchSlot：全局 .p-hd 仍是 flex:1 1 auto，其它面板靠它把页签留在中间；
@@ -3577,7 +3600,9 @@ html.dark {
 /* VIP 告警 > 0 时大数字标红。特异性压过 .qc-val span 的 --t1，
    不写 !important（同文件既有写法一致）。 */
 .qc-card--rich .qc-val span.kb-crit { color: var(--crit); }
-/* 占位卡（VIP 链路容量 / VIP FTTH）：没有下钻，不做可点手势。 */
+/* 占位卡（目前只剩 VIP FTTH）：没有下钻，不做可点手势。
+   VIP 链路状态已可点，持续波动的页脚数字单独染红，不染链路总数。 */
+#keybiz .qc-ext > div.kb-swing.is-hot b { color: var(--crit); }
 .qc-card.is-static { cursor: default; }
 .qc-card.is-static:hover {
   transform: none;
@@ -3585,8 +3610,8 @@ html.dark {
 }
 
 /* 窄屏（.qc-grid 收到 2 列）：标题允许折行、页脚从三格收成两格。
-   ⚠️ 不折行就会出省略号：390px 视口下卡宽约 170px，「VIP 链路的容量利用率」
-      与英文 "Data Subscribers · 4G" 都会被 .qc-ttl b 的 nowrap + ellipsis 切掉；
+   ⚠️ 不折行就会出省略号：390px 视口下卡宽约 170px，英文 "Data Subscribers · 4G"
+      会被 .qc-ttl b 的 nowrap + ellipsis 切掉；
       三格页脚每格只有约 50px，数字（1,120,206）与「超阈标红」同样放不下。
    取舍：保留「昨日同时 / 波动阈值」，隐藏「7 天前同时」；VIP 卡隐藏
    「统计口径」，保留「告警站点 / 下钻」。被隐藏的是**背景信息**，
@@ -3594,7 +3619,7 @@ html.dark {
 @media (max-width: 760px) {
   #keybiz .qc-ttl { align-items: flex-start; }
   /* 单位在标题右侧与数值右侧各出现一次；窄屏去掉标题那份，把宽度让给卡名，
-     避免「VIP 链路的容量利用率」被折成孤零零的一个「率」字。 */
+     避免长卡名被折成孤零零的一个字。 */
   #keybiz .qc-ttl i { display: none; }
   #keybiz .qc-ttl b { white-space: normal; overflow: visible; min-width: 0; }
   #keybiz .qc-ext { flex-wrap: wrap; }

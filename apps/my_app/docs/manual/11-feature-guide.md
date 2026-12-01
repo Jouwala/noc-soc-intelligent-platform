@@ -1435,17 +1435,18 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
 以「一个经纬度」为视角的现场页：位置点在中心，周围最近的一圈站点、最近的 MW / 光纤链路一眼看全，再往下可以看某个订阅者在这片区域内的网络轨迹。
 
 - **默认不选位置（2026-11-30 用户要求）**：URL 没有 `lat` / `lon` 时 `location` 为 `null`，地图取景到利比里亚全国（`location/geo.ts` 的 `LIBERIA_BOUNDS` / `LIBERIA_CENTER`），只画县界，不画位置点、半径圈与「最近一圈」；经纬度输入框也留空。**此前默认 `6.300000, -10.795000`（`DEFAULT_LOCATION`），已删除** —— 用户打开页面时不该看到一个自己没选过的位置。用户通过 URL / 手输 / 浏览器定位 / 问答助手给出坐标后才进入以点为中心的视图，并照旧写回 URL 供分享。
-- **县（州）界底衬（2026-11-30 用户要求「地图要显示州的边界」；2026-12-01 沉到业务图层之下）**：`location/CountyBoundaryLayer.tsx` 取 `GET /api/gis/county-boundaries`（与 GIS / 人员 / 丢包 / ipt / OLIB 拓扑同一份静态 GeoJSON，`cachedGet` 共享缓存），15 个县多边形淡填充 + 细虚线描边，深 / 浅主题各一套色。多边形在 `locCountyPane`（z-index 250，`mapDock.ts`），只压在 PMTiles 底图（tilePane 200）之上；覆盖 / 用户分布 / LTE / NR 改挂 `locBizPane`（320，pane 内 zIndex 仍是 4 / 5 / 6 / 7），站点 / 链路仍在 overlayPane（400）。州界不再盖住这些业务图层。`interactive: false` 且 pane `pointer-events: none`，不抢点击。县名在 `locCountyLabelPane`（260，紧贴州界、仍在业务图层之下），只在 zoom ≥ 8.5 时挂载，复用 `.gis-county-label`（不新增 CSS）。
+- **县（州）界底衬（2026-11-30 用户要求「地图要显示州的边界」；2026-12-01 沉到业务图层之下）**：`location/CountyBoundaryLayer.tsx` 取 `GET /api/gis/county-boundaries`（与 GIS / 人员 / 丢包 / ipt / OLIB 拓扑同一份静态 GeoJSON，`cachedGet` 共享缓存），15 个县多边形淡填充 + 细虚线描边，深 / 浅主题各一套色。多边形在 `locCountyPane`（z-index 250，`mapDock.ts`），只压在 PMTiles 底图（tilePane 200）之上；覆盖 / 用户分布 / LTE / NR 改挂 `locBizPane`（320，pane 内 zIndex 仍是 4 / 5 / 6 / 7），站点 / 链路仍在 overlayPane（400）。州界不再盖住这些业务图层。`interactive: false` 且 pane `pointer-events: none`，不抢点击。县名在 `locCountyLabelPane`（260，紧贴州界、仍在业务图层之下），只在 zoom ≥ 7.5 时挂载（2026-12-01 从 8.5 下调：门户 GIS Map 栏高 860px，`fitBounds` 全国大约 8.1，旧门槛会把县名切掉；直开整页大约 8.7，本来就能看到），复用 `.gis-county-label`（不新增 CSS）。
 - **深色主题适配（2026-11-30）**：本机瓦片只有 place / transportation / water / waterway / poi / building，**没有 earth 图层**；地名与道路默认关，深色主题下陆地、海洋与容器底色几乎同色，用户看到的是「一块黑的」。除了县界底衬，`location/MapCanvasBackground.tsx` 把 Leaflet 容器（`leaflet.css` 默认 `#ddd`）的底色改成 `basemapTheme(isDark).background` —— 瓦片未到的那几百毫秒也不再闪浅灰。
 - **坐标四个入口**（互不覆盖）：
   - URL `?lat=&lon=`：问答助手答案里的链接、同事分享的地址直接可达；页面自身在改坐标时也会写回 URL（`location/geo.ts`、`pages/LocationMap.tsx`）。
   - 手动输入纬度 / 经度后点「应用坐标」。
   - 浏览器定位（`navigator.geolocation`，需 https 或 localhost）；权限拒绝 / 超时分别给出不同提示。
   - 「问问答助手」：向 `POST /api/portal-qa/ask` 提问，再从**答案文字**里解析经纬度（`parseLatLon` 支持 `6.29, -10.78`、`lat: … lng: …`、`6.29 N, 10.78 W` 等写法）。答案原样显示在输入框下方；解析不到坐标时如实提示，**不猜点**。
-- **页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 改为左图右栏）**：地图占满内容区高度（`index.css` 的 `.loc-page` / `.loc-split`：`flex: 1` + `min-height: 0`，与 GIS 页同一套理由，不写死 `100vh` 减法）。站点列表、链路、控制条、订阅者轨迹表、标题与口径说明卡都在**右侧**（`aside.loc-side`，内容超出时右侧自己滚，不把地图拉高）。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面由 `.loc-split` 滚动。地图右上角是「查询订阅者」手机号搜索窗；右下角原有的「按经纬度定位」坐标搜索窗 **2026-11-25 起不再显示**（用户要求，右下角留给图层图例；组件 `location/CoordinateSearchOverlay.tsx` 保留，`LocationMapCard` 的 `coord` 参数改为可选，要恢复只需把它加回 canvas）。经纬度、半径、站点数、问答助手等完整控制条在右侧栏，按坐标定位走这里的「应用坐标」。
+- **页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 定为左图右栏）**：地图在**左侧**并占满内容区高度（`index.css` 的 `.loc-page` / `.loc-split`：地图节点写在 `aside.loc-side` 前面，宽屏 `flex-direction: row` 时自然在左；不用 `order`。`flex: 1` + `min-height: 0`，与 GIS 页同一套理由，不写死 `100vh` 减法）。站点列表、链路、订阅者轨迹、口径说明在**右侧**自己滚，不把地图拉高。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面。「查询订阅者」是右侧栏**最上面的单独卡片**（`location/SubscriberSearchCard.tsx`）。经纬度 / 位置搜索（`LocationControls`：应用坐标、浏览器定位、问答助手，以及半径和站点数）紧挨在它下面，再往下才是「最近一圈站点」。右下角原有的「按经纬度定位」浮层 **2026-11-25 起不再显示**（组件 `location/CoordinateSearchOverlay.tsx` 保留）。
 - **底图与 `?page=gis` 完全同源**：本机自托管 PMTiles 离线瓦片（nginx `/tiles/liberia.pmtiles`），不依赖公网；默认**关闭地名注记与道路**（瓦片自带 1.7 万个地名，全开会糊住站点），地图左上角「图层」浮层可分别打开。右下角 attribution 里的 `© OpenStreetMap contributors` 是**瓦片数据的署名要求**（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。
-- **Find subscriber 的时间窗**：默认查**最近 3 小时**（与 VMAX 页同一默认）；地图搜索窗下方有起止时间选择器，可改开始/结束时间，最多回看 **24 小时**（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是**已执行**的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。
-- **门户页签形态（`?maponly=1`，2026-11-30 调整）**：`/v3/olbrportal/` 的**地图栏 Location 页签**与 **CCH 面板的 User Location 页签**内嵌 `?page=location&maponly=1&embed=1`，只留铺满的 Leaflet 画布——不渲染列表、控制条、轨迹表、标题卡，**也不渲染右上角「查询订阅者」搜索窗与画布左下角图例**（用户 2026-11-30 要求「location 页签里面不要显示 Find subscriber 和 legend」；`LocationMapCard` 的 `bare` 一路透传到 `LocationMapView`）。门户面板很窄，这两块浮层会盖住地图；要按号码查轨迹或看图例请点面板右上角「打开」进完整页，完整页 `/myapp/?page=location` 两样都照常显示。
+- **Find subscriber 的时间窗**：默认查**最近 3 小时**（与 VMAX 页同一默认）；右侧栏查询卡里有起止时间选择器，可改开始/结束时间，最多回看 **24 小时**（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是**已执行**的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。
+- **Coverage&User 地图页（`?page=coverage`，2026-12-01）**：与本页同一套地图组件（`LocationMap` 传 `forceMapOnly`，`App.tsx` 的 `coverage` 分支），但页面本身只渲染铺满的 Leaflet 画布。地图上只留左上角 LAYER；不渲染右侧栏「查询订阅者」、也不渲染左下角站点图例（`LocationMapCard` / `LocationMapView` 的 `bare`，且不挂 `aside.loc-side`）。不进侧栏（`MENU_HIDDEN_PAGES`），所以功能页计数不含它。`/v3/olbrportal/` GIS Map 的 **Coverage&User** 页签内嵌 `?page=coverage&embed=1`（`olbr-data.js` 的 `MAP_TABS`）。直开 `/myapp/?page=coverage` 也是这张地图。列表、控制条、轨迹、查询订阅者和图例仍只在完整页 `/myapp/?page=location`（查询卡在右侧栏最上面）。
+- **CCH 的 User Location 页签**仍内嵌 `?page=location&maponly=1&embed=1`（同样只留地图和 LAYER）。点该面板的「打开」进的是完整位置页，不是 coverage。
 - **最近一圈站点**：`ringOf()`（`pages/location/geo.ts`）先按所选半径筛，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，控制条下方用 `loc.warn.widened` 写明原因与数字。
 - **站点配色与下钻与 GIS 完全同源**：
   - 分区规则抽到 `pages/gismap/types.ts::siteLegendKey()`（GISMap 同一次改动改为调用它），颜色仍走 `colorFor()` / `LEGEND_COLORS`；
@@ -1468,7 +1469,7 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
     - **半径按站间距自适应**（2026-11-25 用户反馈「固定米数在密集区叠成一片」）：每站取「到最近邻站的距离 × `SITE_R_RATIO`（0.45）」作为最外层扇面的地面半径，夹在 50 m ~ 1.5 km；相距 < 30 m 视为共站址（同铁塔不同 eNB），不算邻站。半径是地面米数，缩放时与站间距同比例变化，相邻两站在 13~18 级都不会互相压住（有单测）。像素再夹在下限 `MIN_PX_BY_ZOOM`（全国视图 7~9 px，保证看得见；高频至少保留 80%）与上限 `MAX_PX`（160）之间；12 级以下填充加深、描边加粗。
     - **5G NR 的区别**：另一组颜色 + **虚线描边**，画在 LTE 之上；站间距按「NR + LTE 全部站点」算（NR 站稀疏，只看自己会顶到上限、盖住周围 LTE 站），所以打开 NR 时会顺带取一次 LTE 工参（与 LTE 图层共用同一份前端缓存）；整体半径再乘 `NR_SCALE`（0.8），LTE 外环仍露在外面。NR 工参没有扇区号，同扇区按方位角 ±3° 分组；弹窗里频点号显示为 SSB-ARFCN，Band 写成 `n78`。
     - **悬浮**：站点名 / 站点 ID / 扇区（或方位角）/ 本扇区全部载波（频点、Band、PCI、小区名），当前载波加粗；mousemove 用 requestAnimationFrame 节流，拖动中、压在站点 / 链路 / 浮层上时不出提示。**点击**：弹窗显示站点、Cell ID、扇区、PCI/TAC、频点 / EARFCN（NR 为 SSB-ARFCN）/ Band / 带宽、方位角、挂高、下倾、覆盖类型、状态 / 厂家，并高亮该扇面轮廓。图例每个频点一行，可逐个勾选显隐（隐藏的既不画也点不中）。
-    - **多层点击仲裁**：命中判断放在 Leaflet `preclick`，结果挂在原生事件上（`mapDock.CELL_HIT_KEY`）；NR 与 LTE 都命中时 prio 高的 NR 留下，「覆盖 RSRP」看到标记就让路 —— 点扇面只弹小区、点空白处才弹格点，**与监听器注册顺序无关**。悬浮同理（`CELL_HOVER_KEY`）。
+    - **多层点击仲裁**：命中判断放在 Leaflet `preclick`，结果挂在原生事件上（`mapDock.CELL_HIT_KEY`）；NR 与 LTE 都命中时 prio 高的 NR 留下，「覆盖 RSRP」看到标记就让路 —— 点扇面打开右侧抽屉 `location/SectorKpiDrawer.tsx`（与 `MwLinkDrawer` 同一套 antd `Drawer`：`placement="right"`，点遮罩或 Esc 关闭），默认只画该扇区 PRB。抽屉内链接用 `siteKpiPageUrl` 在新标签页打开 `?page=site_kpi_rt&site=&siteId=&tech=`，完整页自动开查，点空白处才弹格点，**与监听器注册顺序无关**。站名和 ID 都空时才留在原地弹小区详情。悬浮同理（`CELL_HOVER_KEY`）。浏览器后退回到地图。
     - **可调参数**（都在 `location/lteCells.ts`）：`SITE_R_RATIO`（扇面相对站间距的大小，0.35 更疏 / 0.5 更大）、`MIN_PX_BY_ZOOM`（缩小时的最小尺寸，`[缩放级别, 像素]`）、`NR_SCALE`、`FREQ_OVERRIDES` / `NR_FREQ_OVERRIDES`（按频点固定颜色或半径比例，键为保留 1 位小数的频点，如 `'1815.1'`）。
   - **数据新鲜度**：三层都来自每周日 02:00 的 `ngi_param_coverage_sync`（见 `04-task-system.md`）；后端缓存最多 60 s 后自动发现新一轮数据，无需重启。前端在同一次页面会话内只下载、建索引一次（关掉再开不重下），刷新页面后靠 ETag 协商。
 - **刷新**：本页登记在 `AR_PAGE_DEFAULTS`（300 秒）且进 `AR_INPLACE_REFRESH_PAGES`，收到 `myapp-refresh` 后只静默重取三层数据与订阅者数据，地图不重挂载。
@@ -2999,6 +3000,7 @@ TT 复盘抽屉（`TtPostmortemPanel.tsx:693-710`）的红字
 | `battery_ume` | Battery UME 电池网管 | 192.168.170.2:443 | 直连上游（`direct=true`，登录页填表） |
 | `oss_portal` | OSS Portal 服务器网管 | 10.121.8.2:443（`/ngportal/login`） | 直连上游（`direct=true`，Keystone v3 登录页填表，复用凭据组 `ume_alarm`） |
 | `ngi` | NGI 规划平台 | 10.100.29.17:28001 | 直连上游（`direct=true`，ZTE uportal 登录页填表，复用凭据组 `ngi`；与 `ngi_param_coverage_sync` 同一套账号） |
+| `prtg` | PRTG 监控 | 192.168.15.244:80（`http`，`/public/login.htm`，登录后进 `/welcome.htm`） | 直连上游（`direct=true`，普通表单填 `#loginusername` / `#loginpassword`）。凭据组是 `prtg_web`（网页口令），**不是**采集用的 `prtg` Passhash。无图形验证码，服务器模式可全自动提交。kind=`form`，不走扩展种 Cookie |
 
 > `oss_portal` 的登录页由 Angular 渲染，账号/密码输入框**没有 id/name**，
 > 填表脚本只能靠 placeholder（`用户名` / `账号` / `user` / `account` 等）定位（`portal_login_service.py` 的
@@ -6555,6 +6557,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 - **指标**：`1638004469342` DL PRB、`1638004469343` UL PRB、`1638004469330` DL 业务量、`1638004469331` UL 业务量、`1638004469332` DL IP 吞吐、`1638004469785` UL IP 吞吐、`C373384373` 活跃用户数；单用户速率 = 吞吐 ÷ 活跃用户（网络侧估算）。注意 `C373384373` 在日粒度会被 UME 静默丢列，15 分钟/小时粒度正常返回，服务端会校验列存在性，缺列直接报错而不是当空数据。
 - **接口**：`GET /api/site-kpi-rt/sites`（站点搜索）、`POST /api/site-kpi-rt/query`（起异步任务，返回 `job_id`）、`GET /api/site-kpi-rt/jobs/{job_id}`（轮询进度/结果）、`POST /api/site-kpi-rt/cache/clear`、`GET /api/site-kpi-rt/health`。仍用异步：单网元路径约 8s，但回退全网时 8 天窗口可达数分钟，超过前端 axios 的 120s 超时。
 - **按页刷新**：`App.tsx` 的 `AR_PAGE_DEFAULTS` 登记 `site_kpi_rt: 300`，并进 `AR_INPLACE_REFRESH_PAGES`（图多，整页重挂载会闪白）。
+- **从位置页小区进来（2026-12-01）**：打开 LTE / NR 图层后点扇面，先在右侧抽屉里只看该扇区 PRB。抽屉链接在**新标签页**打开 `?page=site_kpi_rt&site=<站名>&siteId=<eNodeB 或 gNB ID>&tech=4G|5G`（保留原有 `lang`）。`SiteKpiRt` 挂载时读这三个参数：搜索框填站名，`GET /sites` 的结果里按 `siteId` 点名那一站（同名前缀不会点错），然后 `POST /query` 自动开查。只跑一次；直接打开本页且不带 `site` / `siteId` 时仍是空表，不会自己查。
 
 ## 42b. PRTG 核心链路健康度看板（`?page=prtg_links`，2026-11-24 新增）
 

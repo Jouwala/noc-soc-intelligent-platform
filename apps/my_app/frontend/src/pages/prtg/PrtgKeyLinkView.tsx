@@ -1,0 +1,311 @@
+/* ============================================================================
+ * PRTG Key Link 页签（?page=prtg_links&view=key）
+ * ----------------------------------------------------------------------------
+ * 数据：GET /api/prtg/key-link，来自 PRTG 地图 control1（id 2389）上的流量图。
+ * 图的样子对齐 PRTG Live Graph（2 小时）：白底、青色面积 = Traffic In、
+ * 粉色线 = Traffic Out、Min/Max 只标在 In 上。纵轴上下界用接口的
+ * y_min_kbit_s / y_max_kbit_s，前端不另算口径。
+ * ========================================================================== */
+
+import { useCallback, useEffect, useState } from 'react'
+import { Alert, Empty, Spin } from 'antd'
+
+import { getPrtgKeyLink } from '../../api'
+import CalcChainNote from '../../components/CalcChainNote'
+import { CardBase } from '../../components/cards'
+import { ExplainPopover } from '../../components/MetricExplain'
+import { useI18n } from '../../i18n'
+import { useTheme } from '../../theme'
+import { NA } from './prtgModels'
+
+export interface KeyLinkPoint {
+  t: string
+  in_kbit_s: number | null
+  out_kbit_s: number | null
+}
+
+export interface KeyLinkGraph {
+  sensor_id: number
+  graph_id: number | null
+  top?: number | null
+  left?: number | null
+  name: string | null
+  group_name: string | null
+  device_name: string | null
+  points: KeyLinkPoint[]
+  in_min_kbit_s: number | null
+  in_max_kbit_s: number | null
+  y_min_kbit_s: number | null
+  y_max_kbit_s: number | null
+}
+
+interface KeyLinkPayload {
+  generated_at?: string | null
+  names_available?: boolean
+  count?: number
+  graphs?: KeyLinkGraph[]
+}
+
+/** 浅色保持 PRTG 白底；深色跟 --wh-map-bg，线色换亮，避免海军蓝糊在深底上。 */
+function palette(isDark: boolean) {
+  if (isDark) {
+    return {
+      bg: '#050d22',
+      title: '#f5f7ff',
+      axis: '#aebbd4',
+      baseline: 'rgba(174,187,212,0.35)',
+      area: 'rgba(94,234,212,0.38)',
+      inLine: '#5eead4',
+      outLine: '#f9a8d4',
+    }
+  }
+  return {
+    bg: '#ffffff',
+    title: '#1a1a1a',
+    axis: '#5c6b7a',
+    baseline: '#d5dee8',
+    area: '#b7ebe4',
+    inLine: '#1e3a6e',
+    outLine: '#e06aa0',
+  }
+}
+
+function fmtKbit(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return NA
+  return Math.round(value).toLocaleString('en-US')
+}
+
+/** 接口时间是 PRTG 时钟加 Z，按 UTC 字段取出，避免再被浏览器时区挪一次。 */
+function fmtClock(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  let hour = date.getUTCHours()
+  const minute = String(date.getUTCMinutes()).padStart(2, '0')
+  const suffix = hour >= 12 ? 'PM' : 'AM'
+  hour = hour % 12 || 12
+  return `${hour}:${minute} ${suffix}`
+}
+
+function tickIndexes(count: number): number[] {
+  if (count <= 1) return [0]
+  const slots = Math.min(6, count)
+  const indexes = new Set<number>()
+  for (let i = 0; i < slots; i += 1) {
+    indexes.add(Math.round((i * (count - 1)) / (slots - 1)))
+  }
+  return [...indexes].sort((a, b) => a - b)
+}
+
+function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
+  const { t } = useI18n()
+  const { isDark } = useTheme()
+  const color = palette(isDark)
+  const points = graph.points || []
+  const yMin = graph.y_min_kbit_s
+  const yMax = graph.y_max_kbit_s
+  const sensorTitle = graph.name
+    ? t('prtg.key.sensor', { name: graph.name })
+    : t('prtg.key.sensorId', { id: graph.sensor_id })
+  const pathLabel = [graph.group_name, graph.device_name].filter(Boolean).join(' / ') || NA
+  const hasScale = yMin != null && yMax != null && yMax > yMin
+    && points.some(p => p.in_kbit_s != null || p.out_kbit_s != null)
+
+  const W = 980
+  const H = 310
+  const pad = { l: 92, r: 18, t: 72, b: 32 }
+  const plotW = W - pad.l - pad.r
+  const plotH = H - pad.t - pad.b
+  const xAt = (index: number) => pad.l + (points.length <= 1 ? plotW / 2 : (index / (points.length - 1)) * plotW)
+  const yAt = (value: number) => {
+    const span = (yMax as number) - (yMin as number)
+    return pad.t + plotH - ((value - (yMin as number)) / span) * plotH
+  }
+
+  const runs = (key: 'in_kbit_s' | 'out_kbit_s') => {
+    const pieces: string[] = []
+    let current = ''
+    points.forEach((point, index) => {
+      const value = point[key]
+      if (value == null) {
+        if (current) pieces.push(current.trim())
+        current = ''
+        return
+      }
+      current += `${current ? 'L' : 'M'}${xAt(index).toFixed(1)},${yAt(value).toFixed(1)} `
+    })
+    if (current) pieces.push(current.trim())
+    return pieces
+  }
+
+  const area = () => {
+    const pieces: string[] = []
+    let run: number[] = []
+    const flush = () => {
+      if (run.length < 1) return
+      const base = yAt(yMin as number).toFixed(1)
+      const line = run.map(index => {
+        const value = points[index].in_kbit_s as number
+        return `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`
+      })
+      const end = xAt(run[run.length - 1]).toFixed(1)
+      const start = xAt(run[0]).toFixed(1)
+      pieces.push(`M${line[0]} L${line.slice(1).join(' L')} L${end},${base} L${start},${base} Z`)
+      run = []
+    }
+    points.forEach((point, index) => {
+      if (point.in_kbit_s == null) flush()
+      else run.push(index)
+    })
+    flush()
+    return pieces
+  }
+
+  const mark = (target: number | null) => {
+    if (target == null) return null
+    const index = points.findIndex(point => point.in_kbit_s === target)
+    if (index < 0 || points[index].in_kbit_s == null) return null
+    return { index, value: points[index].in_kbit_s as number }
+  }
+  const minMark = mark(graph.in_min_kbit_s)
+  const maxMark = mark(graph.in_max_kbit_s)
+  const lastIn = [...points].reverse().find(point => point.in_kbit_s != null)
+  const lastInIndex = lastIn ? points.lastIndexOf(lastIn) : -1
+
+  return (
+    <CardBase bodyStyle={{ padding: 8 }}>
+      {!hasScale ? (
+        <Empty description={t('prtg.key.noSeries')} />
+      ) : (
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${sensorTitle}. ${pathLabel}`} style={{ width: '100%', height: 'auto', display: 'block', background: color.bg }}>
+          <rect width={W} height={H} fill={color.bg} />
+          <text x={W / 2} y={18} textAnchor="middle" fill={color.title} fontSize={15} fontWeight={600}>
+            {sensorTitle}
+          </text>
+          <text x={W / 2} y={36} textAnchor="middle" fill={color.axis} fontSize={13}>
+            {pathLabel} · {t('prtg.key.live')}
+          </text>
+          <g transform={`translate(${pad.l},58)`}>
+            <rect x={0} y={-8} width={16} height={8} fill={color.area} stroke={color.inLine} />
+            <text x={20} y={0} fill={color.axis} fontSize={12}>{t('prtg.key.in')}</text>
+            <line x1={148} y1={-4} x2={170} y2={-4} stroke={color.outLine} strokeWidth={2} />
+            <text x={176} y={0} fill={color.axis} fontSize={12}>{t('prtg.key.out')}</text>
+          </g>
+          <line x1={pad.l} y1={yAt(yMin as number)} x2={W - pad.r} y2={yAt(yMin as number)} stroke={color.baseline} />
+          <text x={pad.l - 8} y={pad.t + 4} textAnchor="end" fill={color.axis} fontSize={12} style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {fmtKbit(yMax)}
+          </text>
+          <text x={pad.l - 8} y={pad.t + plotH} textAnchor="end" fill={color.axis} fontSize={12} style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {fmtKbit(yMin)}
+          </text>
+          {area().map((d, index) => <path key={`area-${index}`} d={d} fill={color.area} stroke="none" />)}
+          {runs('in_kbit_s').map((d, index) => (
+            <path key={`in-${index}`} d={d} fill="none" stroke={color.inLine} strokeWidth={1.6} />
+          ))}
+          {runs('out_kbit_s').map((d, index) => (
+            <path key={`out-${index}`} d={d} fill="none" stroke={color.outLine} strokeWidth={1.6} />
+          ))}
+          {lastInIndex >= 0 && lastIn?.in_kbit_s != null && (
+            <circle cx={xAt(lastInIndex)} cy={yAt(lastIn.in_kbit_s)} r={3.5} fill={color.inLine} />
+          )}
+          {minMark && (
+            <g>
+              <circle cx={xAt(minMark.index)} cy={yAt(minMark.value)} r={2.5} fill={color.inLine} />
+              <text x={xAt(minMark.index)} y={Math.min(yAt(minMark.value) + 16, H - 6)} textAnchor="middle" fill={color.axis} fontSize={11}>
+                {t('prtg.key.min')}: {fmtKbit(minMark.value)} {t('prtg.key.unit')}
+              </text>
+            </g>
+          )}
+          {maxMark && (
+            <g>
+              <circle cx={xAt(maxMark.index)} cy={yAt(maxMark.value)} r={2.5} fill={color.inLine} />
+              <text x={Math.min(xAt(maxMark.index) + 8, W - pad.r)} y={Math.max(yAt(maxMark.value) - 8, pad.t + 12)} textAnchor="end" fill={color.axis} fontSize={11}>
+                {t('prtg.key.max')}: {fmtKbit(maxMark.value)} {t('prtg.key.unit')}
+              </text>
+            </g>
+          )}
+          {tickIndexes(points.length).map(index => (
+            <text
+              key={`x-${index}`}
+              x={xAt(index)}
+              y={H - 8}
+              textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
+              fill={color.axis}
+              fontSize={11}
+            >
+              {fmtClock(points[index].t)}
+            </text>
+          ))}
+          {points.map((point, index) => (
+            <circle key={`${point.t}-${index}`} cx={xAt(index)} cy={yAt(point.in_kbit_s ?? yMin as number)} r={point.in_kbit_s == null ? 0 : 6} fill="transparent">
+              <title>{`${fmtClock(point.t)} · In ${fmtKbit(point.in_kbit_s)} · Out ${fmtKbit(point.out_kbit_s)} ${t('prtg.key.unit')}`}</title>
+            </circle>
+          ))}
+        </svg>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 16, fontSize: 12, color: color.axis, padding: '0 8px 4px' }}>
+        <ExplainPopover text={t('prtg.key.explainMin')}>
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{t('prtg.key.min')}: {fmtKbit(graph.in_min_kbit_s)} {t('prtg.key.unit')}</span>
+        </ExplainPopover>
+        <ExplainPopover text={t('prtg.key.explainMax')}>
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{t('prtg.key.max')}: {fmtKbit(graph.in_max_kbit_s)} {t('prtg.key.unit')}</span>
+        </ExplainPopover>
+      </div>
+    </CardBase>
+  )
+}
+
+export default function PrtgKeyLinkView() {
+  const { t } = useI18n()
+  const [data, setData] = useState<KeyLinkPayload | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => {
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    getPrtgKeyLink()
+      .then(res => { if (!cancelled) setData(res.data || null) })
+      .catch((reason: unknown) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
+      })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => load(), [load])
+
+  const graphs = Array.isArray(data?.graphs) ? data.graphs : []
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
+      <CalcChainNote
+        title={t('prtg.key.note.title')}
+        sections={[
+          { title: t('prtg.key.note.sourceTitle'), lines: [t('prtg.key.note.source')] },
+          { title: t('prtg.key.note.unitTitle'), lines: [t('prtg.key.note.unit')] },
+          { title: t('prtg.key.note.nameTitle'), lines: [t('prtg.key.note.name')] },
+        ]}
+      />
+      {error && <Alert type="error" showIcon message={t('prtg.key.error')} description={error} />}
+      {data && data.names_available === false && graphs.length > 0 && (
+        <Alert type="warning" showIcon message={t('prtg.key.namesMissing')} />
+      )}
+      {loading && graphs.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 32 }}>
+          <Spin />
+          <div style={{ marginTop: 8 }}>{t('prtg.key.loading')}</div>
+        </div>
+      ) : null}
+      {!loading && !error && graphs.length === 0 ? (
+        <Empty description={t('prtg.key.empty')} />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 12 }}>
+          {graphs.map(graph => (
+            <LiveGraph key={`${graph.sensor_id}-${graph.graph_id ?? 0}-${graph.top ?? 0}-${graph.left ?? 0}`} graph={graph} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

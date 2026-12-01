@@ -2683,7 +2683,7 @@ backbone 这个页签」（my_app 侧，见 `apps/my_app/docs/manual/11-feature-
 ## 九之二十四、2026-11-23 `/v3/olbrportal/` 新增「关键业务」行（#keybiz）
 
 **需求原话。**「V3 门户新建一行，位置在 Network Status 的上面，标题是『关键业务』」，
-六项：VIP 站点的告警（点击进 `?page=gis`，2026-11-30 起改为 `?page=vip_gis`）/ VIP 链路的容量利用率（占位）/
+六项：VIP 站点的告警（点击进 `?page=gis`，2026-11-30 起改为 `?page=vip_gis`）/ VIP 链路（当日为占位；2026-12-01 起改为 VIP 链路状态，见九之二十六）/
 VIP FTTH 的状态（占位）/ VLR Subscribers / Voice Traffic(Erl) /
 Data Subscribers · 4G —— 后三项要求显示波动百分比、超过 5% 标红。
 
@@ -2697,7 +2697,7 @@ Data Subscribers · 4G —— 后三项要求显示波动百分比、超过 5% �
 | 卡片 | 来源 | 口径 |
 | --- | --- | --- |
 | VIP 站点的告警 | `/api/gis/realtime/sites`（与 GIS 地图同一份实时告警站点） | 只取 `vip_site` 为真（Y/YES/1/TRUE 归一）的站点，`rt_alarm_count` 求和；>0 时大数字与徽章标红 |
-| VIP 链路的容量利用率 | —（占位） | 大数字 `—`、徽章「占位」、不可点（`.is-static`） |
+| VIP 链路的容量利用率 | —（占位，2026-12-01 起已替换，见九之二十六） | 当日：大数字 `—`、徽章「占位」、不可点（`.is-static`） |
 | VIP FTTH 的状态 | —（占位） | 同上 |
 | VLR Subscribers | `/api/cn-kpi-15mins/cs/overview` 的 `cs_15m_vlr` | 最新 **D0** 点为最新值；波动 =（D0 最新 − D1 同一 HH:MM）/ D1 × 100 |
 | Voice Traffic(Erl) | 同上的 `cs_15m_voice` | 同上，2 位小数 |
@@ -2798,6 +2798,45 @@ Data Subscribers · 4G —— 后三项要求显示波动百分比、超过 5% �
 my_app：`frontend/src/{App.tsx,i18n.tsx}`、`frontend/src/pages/{GISMap.tsx,pages/gismap/types.ts}`、
 `frontend/src/pages/helpContent.ts`、`docs/manual/{01-overview,11-feature-guide,README,15-user-help*}.md`、
 `frontend/public/manual.html`（生成物）。
+
+## 九之二十六、2026-12-01 「关键业务」VIP 链路卡改为 VIP Link Status
+
+**需求。** Key Business 里的 VIP Link Capacity Utilization 改名为 VIP Link Status，
+点击打开 `/myapp/?page=prtg_links&view=key`（与本机 `https://localhost/myapp/?page=prtg_links&view=key` 同一页）。
+卡面要能看到当前有多少条链路，以及跟上一个时间粒度相比、持续波动超过 20% 的链路数。
+
+**口径在后端，不在门户里重算。** `backend/services/prtg/key_link.py` 的 `assemble_key_link()`
+在原有 `count`（地图 control1 上的流量图条数，即当前链路数）之外增加 `swing`：
+
+| 字段 | 含义 |
+| --- | --- |
+| `grain_seconds` | 60，与 Key Link 页 historicdata 的 avg 相同 |
+| `threshold_pct` | 20。严格大于才算，正好 20% 不算 |
+| `sustained_steps` | 3。最近连续 3 步都超过阈值才算「持续」 |
+| `sustained_count` | 持续波动的链路数 |
+| `latest_count` | 只有最新一跳超过 20% 的链路数（单步尖峰也在这里） |
+| `uncompared` | 没有可对比的上一粒度（缺桶、上一格为 0、或没有采样） |
+| `latest_at` | 各链路最新 Traffic In 样本里最晚的那个时刻 |
+| `series` | `in`。只看 Traffic In，与 Key Link 页 Min/Max 同一条曲线 |
+
+缺桶的判定是相邻两点间隔超过 1.5 个粒度。上一格为 0 时不算百分比，连续被打断。
+两小时窗口里更早的尖峰不算，只看现在还在抖。
+
+**卡面。** 大数字是当前链路数，不因波动染红。徽章在 `sustained_count > 0` 时为红色
+「N 条持续波动 >20%」，否则为绿色「未持续超过 20%」。页脚三格：持续波动（连续步数）、
+最新一跳（相对上一分钟）、下钻 Key。取不到 `swing` 时大数字是 `—`，不补 0。
+采样时刻按 UTC 字段显示，与 Key Link 页同一条，避免浏览器再挪一次时区。
+
+**跳转。** 相对路径 `/myapp/?page=prtg_links&view=key`，再带门户既有的 `&lang=`。
+不写死 `https://localhost`，生产主机不是 localhost。
+
+**刷新。** 跟 VIP 告警的 5 分钟档，不进首屏那条 15 分钟查询。每次取数要向 PRTG 拉
+整张地图 2 小时历史，服务端缓存 60 秒，按 1 分钟粒度去打会把上游打穿。
+
+**改动文件。** `apps/my_app/backend/services/prtg/key_link.py`、`apps/my_app/tests/test_prtg_key_link.py`；
+`v3/olbrportal/{index.html,assets/olbr.js,assets/olbr-data.js,assets/olbr.css}`；
+`v3/team_portal/assets/*` 由 `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改。
+VIP FTTH 仍是占位。
 
 ## 十、相关文档
 

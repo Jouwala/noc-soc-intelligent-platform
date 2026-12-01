@@ -96,7 +96,7 @@ function CenterController({
   }, [fitToken, map])
 
   useEffect(() => {
-    // 容器尺寸在 flex 里会晚到，右侧栏变宽也会改画布；不 invalidate 会半屏灰
+    // 容器尺寸在 flex 里会晚到，侧栏变宽也会改画布；不 invalidate 会半屏灰
     const el = map.getContainer()
     let frame = 0
     const bump = () => {
