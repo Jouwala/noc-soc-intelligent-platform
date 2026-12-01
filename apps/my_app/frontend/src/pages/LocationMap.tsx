@@ -11,13 +11,11 @@
  * （后者 2026-11-30 用户要求）；见下方 mapOnly 分支。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Col, Row } from 'antd'
+import { Alert } from 'antd'
 
 import api from '../api'
 import { useI18n } from '../i18n'
 import { pageWrap } from '../theme'
-import { CardBase } from '../components/cards'
-import { ExplainIcon } from '../components/MetricExplain'
 import { readParam, writeParams } from '../urlState'
 import type { DrilldownAnalytics, DrilldownData, Site, TopologyLink } from './gismap/types'
 import { SiteDrilldownDrawer } from './gismap/SiteDrilldownDrawer'
@@ -348,16 +346,19 @@ export default function LocationMap() {
     )
   }
 
+  /* 地图占满内容区高度；站点 / 链路 / 控制条 / 轨迹表 / 口径卡都在右侧
+     （窄屏落到地图下面）。高度链见 index.css 的 .loc-page。 */
   return (
-    <div style={pageWrap}>
-      <Row gutter={[12, 12]} align="stretch">
-        <Col xs={24} xl={15}>
+    <div
+      className="loc-page"
+      style={{ ...pageWrap, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+    >
+      <div className="loc-split">
+        <div className="loc-map">
           {renderMapCard(false)}
-        </Col>
-
-        <Col xs={24} xl={9}>
+        </div>
+        <aside className="loc-side" aria-label={t('nav.location')}>
           <SitePanel items={ring.items} radiusKm={ring.radiusKm} onOpen={(s) => void openSite(s)} noLocation={!location} />
-          <div style={{ height: 12 }} />
           <LinksPanel
             mw={mwNear}
             fiber={fiberNear}
@@ -367,59 +368,53 @@ export default function LocationMap() {
             onOpenFiber={setFiberLink}
             noLocation={!location}
           />
-        </Col>
-      </Row>
-
-      {/* 控制条：经纬度/半径/问答助手都放在页面最下面（用户 2026-11-23 要求）。
-          地图上另有「按经纬度定位」与「查询订阅者」两个浮窗，常用操作不用滚到底。 */}
-      <LocationControls
-        latText={latText}
-        lonText={lonText}
-        onLatText={setLatText}
-        onLonText={setLonText}
-        onApply={applyManual}
-        geoBusy={geoBusy}
-        onUseMyLocation={useMyLocation}
-        radiusKm={radiusKm}
-        onRadiusKm={setRadiusKm}
-        siteLimit={siteLimit}
-        onSiteLimit={setSiteLimit}
-        onFit={() => setFitToken((n) => n + 1)}
-        onRefresh={data.reload}
-        qaQuestion={qaQuestion}
-        onQaQuestion={setQaQuestion}
-        qaBusy={qaBusy}
-        onAskQa={() => void askQaForLocation()}
-        qaError={qaError}
-        qaNote={qaNote}
-        qaAnswer={qaAnswer}
-        locError={locError}
-        widened={ring.widened ? {
-          radiusKm,
-          withinOriginal: ring.withinOriginal,
-          effectiveKm: ring.radiusKm,
-        } : null}
-      />
-
-
-      {/* 订阅者轨迹结果表：放在页面最下面（用户 2026-11-23 要求）。
-          输入窗已经在地图上，这里只负责展示本次查询的结果；
-          表格行仍可点开右侧 VMAX 诊断抽屉。 */}
-      <div style={{ height: 12 }} />
-      <SubscriberPanel
-        msisdn={sub.msisdn}
-        searched={sub.searched}
-        loading={sub.loading}
-        diagLoading={sub.diagLoading}
-        trackKm={trackWithKm}
-        missing={track.missing}
-        resultMsisdn={sub.result?.msisdn}
-        hasResult={!!sub.result}
-        windowText={subWindowText}
-        onOpen={() => setSubOpen(true)}
-      />
-
-      <LocationIntroCard layerErrors={layerErrors} />
+          {/* 控制条原来在页面最下面（2026-11-23）。2026-12-01 起跟列表一起放到右侧，
+              地图才能占满整页高度。地图上仍有「查询订阅者」浮窗。 */}
+          <LocationControls
+            latText={latText}
+            lonText={lonText}
+            onLatText={setLatText}
+            onLonText={setLonText}
+            onApply={applyManual}
+            geoBusy={geoBusy}
+            onUseMyLocation={useMyLocation}
+            radiusKm={radiusKm}
+            onRadiusKm={setRadiusKm}
+            siteLimit={siteLimit}
+            onSiteLimit={setSiteLimit}
+            onFit={() => setFitToken((n) => n + 1)}
+            onRefresh={data.reload}
+            qaQuestion={qaQuestion}
+            onQaQuestion={setQaQuestion}
+            qaBusy={qaBusy}
+            onAskQa={() => void askQaForLocation()}
+            qaError={qaError}
+            qaNote={qaNote}
+            qaAnswer={qaAnswer}
+            locError={locError}
+            widened={ring.widened ? {
+              radiusKm,
+              withinOriginal: ring.withinOriginal,
+              effectiveKm: ring.radiusKm,
+            } : null}
+          />
+          {/* 订阅者轨迹结果表：输入窗在地图上，这里只展示本次查询结果；
+              表格行仍可点开右侧 VMAX 诊断抽屉。 */}
+          <SubscriberPanel
+            msisdn={sub.msisdn}
+            searched={sub.searched}
+            loading={sub.loading}
+            diagLoading={sub.diagLoading}
+            trackKm={trackWithKm}
+            missing={track.missing}
+            resultMsisdn={sub.result?.msisdn}
+            hasResult={!!sub.result}
+            windowText={subWindowText}
+            onOpen={() => setSubOpen(true)}
+          />
+          <LocationIntroCard layerErrors={layerErrors} />
+        </aside>
+      </div>
 
       {/* ---------------- 抽屉 ---------------- */}
       <SiteDrilldownDrawer

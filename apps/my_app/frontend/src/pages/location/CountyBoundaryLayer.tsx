@@ -15,12 +15,15 @@
  *   正好画出国土轮廓：淡填充托出陆地、虚线描出县界，深浅主题都靠这层把
  *   地图「立」起来。同类做法见 `networkTopologyV2/CountyLayer.tsx`。
  *
- * 层级与命中：
- *   · 多边形是**装饰层**，`interactive: false` —— 不能拦住站点圆点 /
- *     链路 / 轨迹点的点击（人员页 2026-10-21 的命中链事故就是县界可交互）；
- *   · 县名标签只在 zoom ≥ 8.5 时挂载（全国视角下 15 个大字会盖住站点），
- *     用 `.gis-county-label` 这套既有样式：深色主题白字暗描边、浅色主题
- *     深字白描边，两个主题都可读，不为本页另写 CSS。
+ * 层级与命中（2026-12-01 用户要求「州边界放在最下面，不要遮挡业务图层」）：
+ *   · 多边形放在 locCountyPane（z 250）：高于 PMTiles 底图（tilePane 200），
+ *     低于覆盖 / 用户分布 / 小区（locBizPane 320）和站点 / 链路（overlayPane 400）。
+ *     此前多边形在默认 overlayPane，半透明填充会盖住 tilePane 里的业务瓦片，
+ *     且数据晚到时后挂上的 SVG 还会压住已经画好的站点与链路。
+ *   · `interactive: false` + pane `pointer-events: none` —— 不拦点击
+ *     （人员页 2026-10-21 的命中链事故就是县界可交互）；
+ *   · 县名在 locCountyLabelPane（z 260）：紧贴州界，仍低于业务图层。只在
+ *     zoom ≥ 8.5 时挂载。样式复用 `.gis-county-label`，不为本页另写 CSS。
  * ========================================================================== */
 import { useEffect, useMemo, useState } from 'react'
 
@@ -28,16 +31,18 @@ import api from '../../api'
 import { cachedGet } from '../../cache'
 import { Marker, Pane, Polygon, Tooltip, isMapAlive, useMap } from '../../components/LeafletMap'
 import type { CountyBoundary } from '../gismap/types'
+import {
+  LOC_BIZ_PANE, LOC_BIZ_PANE_Z, LOC_COUNTY_LABEL_PANE, LOC_COUNTY_LABEL_Z,
+  LOC_COUNTY_PANE, LOC_COUNTY_PANE_Z,
+} from './mapDock'
 
 /** 县界线 / 填充色（深色主题用亮一档的蓝灰，浅色主题用中性灰蓝） */
 const STROKE = { dark: '#5b7fb0', light: '#8b9bb0' }
 const FILL = { dark: '#1c3552', light: '#e7eef6' }
 const FILL_OPACITY = { dark: 0.45, light: 0.55 }
 
-/** 县名标签的 pane 必须显式给 z-index（Leaflet 兜底 createPane 不带 z-index，
- *  会掉到 overlayPane 之下被县块盖住，见 iptPower/IptCountyLayer.tsx 注释）。 */
-const LABEL_PANE = 'locCountyLabelPane'
-const LABEL_PANE_Z = 670
+/** 县名 pane 必须显式给 z-index（Leaflet 兜底 createPane 不带 z-index）。
+ *  数值见 mapDock.ts：高于州界填充、低于覆盖 / 小区 / 站点。 */
 
 /** 取最大外环的坐标平均值作为标签落点（与 OLIB 拓扑页同一近似算法，够用）。 */
 function centroidOf(county: CountyBoundary): [number, number] | null {
@@ -96,12 +101,15 @@ export function CountyBoundaryLayer({ isDark }: { isDark: boolean }) {
 
   return (
     <>
-      <Pane name={LABEL_PANE} style={{ zIndex: LABEL_PANE_Z }} />
+      <Pane name={LOC_COUNTY_PANE} style={{ zIndex: LOC_COUNTY_PANE_Z, pointerEvents: 'none' }} />
+      <Pane name={LOC_BIZ_PANE} style={{ zIndex: LOC_BIZ_PANE_Z }} />
+      <Pane name={LOC_COUNTY_LABEL_PANE} style={{ zIndex: LOC_COUNTY_LABEL_Z }} />
       {counties.map(c => (
         <Polygon
           key={`loc-county-${c.name}`}
           positions={c.polygons as any}
           pathOptions={{
+            pane: LOC_COUNTY_PANE,
             color: stroke,
             fillColor: fill,
             fillOpacity,
@@ -115,7 +123,7 @@ export function CountyBoundaryLayer({ isDark }: { isDark: boolean }) {
       ))}
       {labels.map(({ c, at }) => (
         <Marker key={`loc-county-lb-${c.name}`} position={at} interactive={false}>
-          <Tooltip permanent direction="center" className="gis-county-label" pane={LABEL_PANE}>
+          <Tooltip permanent direction="center" className="gis-county-label" pane={LOC_COUNTY_LABEL_PANE}>
             <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.04em' }}>
               {c.name.toUpperCase()}
             </span>

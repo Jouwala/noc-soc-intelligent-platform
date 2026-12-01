@@ -6,7 +6,7 @@
  *   · 地图画布（LocationMapView，图例在画布左下角）
  *   · 右上角「查询订阅者」手机号搜索窗
  *   · （2026-11-25 起不再在地图上显示「按经纬度定位」搜索窗：用户要求去掉，
- *     右下角留给图层图例；按坐标定位仍可用页面底部控制条的「应用坐标」）
+ *     右下角留给图层图例；按坐标定位用右侧控制条的「应用坐标」，窄屏时控制条在地图下方）
  *
  * ⚠️ 2026-11-30（用户要求「location 页签里面不要显示 Find subscriber 和 legend」）：
  *   `bare`（= 门户 iframe 的 `?maponly=1`，只留铺满的画布）**同时隐去**上面两件浮层 ——
@@ -86,7 +86,7 @@ export default function LocationMapCard({
   const isMobile = useIsMobile()
 
   const canvas = (
-    <div style={{ position: 'relative', flex: 1, minHeight: 520 }}>
+    <div style={{ position: 'relative', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {loadingSites ? (
         <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Spin />
@@ -160,8 +160,9 @@ export default function LocationMapCard({
             )}
         </Text>
       }
-      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      bodyStyle={{ padding: 0, flex: '1 1 0%', minHeight: 520, display: 'flex' }}
+      className="loc-map-card"
+      style={{ height: '100%', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      bodyStyle={{ padding: 0, flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}
     >
       {canvas}
     </CardBase>

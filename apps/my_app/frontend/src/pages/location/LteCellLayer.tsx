@@ -5,8 +5,8 @@
  * 一个组件两层共用：`kind="lte"`（app.ngi_lte_cell_param）/ `kind="nr"`（app.ngi_nr_cell_param）。
  * 只在 LAYERS 浮层里打开对应开关后才挂载。四块：
  *   1. Canvas GridLayer：按瓦片画 65° 扇面（lteCells.drawCellsTile），频点决定颜色与半径，
- *      半径按站间距自适应。放在 tilePane：覆盖 RSRP 5 < LTE 6 < NR 7，都在站点 / 链路
- *      （overlayPane）之下。NR 用另一组颜色 + 虚线描边，两层同时打开也分得清。
+ *      半径按站间距自适应。放在 locBizPane：覆盖 RSRP 5 < LTE 6 < NR 7，都在州界之上、
+ *      站点 / 链路（overlayPane）之下。NR 用另一组颜色 + 虚线描边，两层同时打开也分得清。
  *   2. 点选：在 Leaflet 的 `preclick` 里做命中判断，把 `CellHit` 挂到原生事件上
  *      （见 mapDock.CELL_HIT_KEY）；两层都命中时 prio 高的（NR）留下，`click` 里只有它开弹窗。
  *      「覆盖 RSRP」看到这个标记就让路 —— 与监听器注册顺序无关。
@@ -21,7 +21,7 @@ import L from 'leaflet'
 import { isMapAlive, useMap } from '../../components/LeafletMap'
 import { useI18n } from '../../i18n'
 import { WH } from '../../theme'
-import { CELL_HIT_KEY, CELL_HOVER_KEY, useRightDock, type CellMarkedEvent } from './mapDock'
+import { CELL_HIT_KEY, CELL_HOVER_KEY, ensureLocBizPane, LOC_BIZ_PANE, useRightDock, type CellMarkedEvent } from './mapDock'
 import {
   SECTOR_DEG, bandLabel, drawCellsTile, hitCell, sameSectorCells, sectorOutline, sectorRadiusPx,
   type CellKind, type LteCell,
@@ -76,7 +76,9 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
         return tile
       },
     })
+    ensureLocBizPane(map)
     const layer = new (CanvasLayer as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({
+      pane: LOC_BIZ_PANE,
       zIndex: cfg.zIndex,
       updateWhenZooming: false,
       keepBuffer: 2,
