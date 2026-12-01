@@ -154,6 +154,10 @@
     signedOut: false,
     /* 登录闸门 / 登出时主内容是否被锁住（2026-11-23 加，见 mainLocked）。 */
     mainLocked: false,
+    /* 首屏让路（2026-12-01）：关键业务的 15 分钟查询回来之前，
+       不发 90 天数仓 / 30 天聚合，也不给视口里的 iframe 赋 src。
+       冷加载时这几路并行会把 LCP 拖到 10 秒以上。true = 还在让路。 */
+    lcpGate: true,
     /* 登录闸门的两态（2026-09-25 加）：
        · gateMode —— 'login' 登录 / 'request' 自助注册申请，与 /uniplam/ 的
          LoginView 同一套两态切换；
@@ -189,7 +193,7 @@
        数据源、自己的两档刷新节奏（VIP 5 分钟 / 15 分钟指标 15 分钟），
        混进 state.kpi 会让任一路的失败或 loading 把另一块也拖成空。
        vip / cs / ps 是**按来源分**的三份快照；cs / ps 是 { 组件 id: 点位 }。 */
-    keybiz: { vipLoading: true, cnLoading: true, vip: null, cs: null, ps: null, vipErr: '', cnErr: '' },
+    keybiz: { vipLoading: true, cnLoading: true, linkLoading: true, vip: null, cs: null, ps: null, link: null, vipErr: '', cnErr: '', linkErr: '' },
     /* v1 新增：六个视图入口卡里「展开其余 N 项」的开合态。
        与 auxOpen 同一套语义（键 = 视图分组 id），但**分开存** ——
        上面的 L2 辅助区与这里的入口卡是两处独立的 UI，
@@ -232,7 +236,10 @@
           本栏 MAP_TABS 不再有它 —— 旧会话记着的 'olibTopo' 经 curMap() 的兜底
           回落到第一页（Alarm），与「页签没了就回落」的既有口径一致，不必再迁移。 */
        var v = ls('olbr.maptab', 'gis');
-       return v === 'ipranTopo' ? 'olibTopo' : v;
+       if (v === 'ipranTopo') return 'olibTopo';
+       /* 2026-12-01：Location 页签改成 Coverage&User，page 从 location 换成 coverage。 */
+       if (v === 'location') return 'coverage';
+       return v;
      })(),
     /* 知识问答栏当前选中的页签（'rag' / 'eflow'，2026-10-12 加）。
        与 mapTab 同一口径：持久化到 localStorage，跨会话记住上次看的那一个。
@@ -2683,7 +2690,7 @@
      ----------------------------------------------------------------------------
      用户要求：在 Network Status 之上新增一行「关键业务」，六张卡：
        ① VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis，只显示 VIP 站点）
-       ② VIP 链路的容量利用率（占位）
+       ② VIP 链路状态（点卡进 Key Link ?page=prtg_links&view=key）
        ③ VIP FTTH 的状态（占位）
        ④ VLR Subscribers（CS CN KPI 15 分钟看板）
        ⑤ Voice Traffic(Erl)（CS CN KPI 15 分钟看板）
@@ -2707,11 +2714,15 @@
             这也正是 my_app 那两页把 D0/D1/D7 叠在同一根时刻轴上的读法。
          ⚠️ 超过 ±5% 只把**百分比**染红，不染大数字 —— 大数字是量级，
             本次要判断的对象是波动。
-       · ②③：按用户要求先占位（「占位，下钻还没有数据，可以」）：
-         大数字 —、徽章「占位」、页脚「数据源 待接入 / 下钻 暂无」，
-         并去掉点击手势（.is-static）—— 不可点的卡不能长成可点的样子。
+       · ②：/api/prtg/key-link 与 Key Link 页同一份。大数字 = count（当前链路数）。
+         持续波动 = swing.sustained_count。最新一跳 = swing.latest_count。
+         百分比与连续步数由后端算好，这里只排版。
+         点卡打开 /myapp/?page=prtg_links&view=key（相对路径，本机即 localhost）。
+       · ③：仍占位。大数字 —、徽章「占位」、去掉点击手势（.is-static）。
 
      刷新节奏：VIP 告警跟 QC 告警那一档（5 分钟，见 startQcLoops）；
+     VIP 链路跟同一档。不按 1 分钟去打 PRTG：每次要拉整张地图 2 小时历史，
+     服务端缓存 60 秒，5 分钟一档够用。
      三条 15 分钟指标单独 15 分钟一档（KEYBIZ_CN_MIN，偏移 120s 留落库时间）。
      15 分钟数据在后端还有 300s 缓存，所以这一档不会把上游打穿。
 
@@ -2917,6 +2928,63 @@
       tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.vipMap') })
     });
   }
+  /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带。
+     用站内相对路径 /myapp/，不要写死 https://localhost —— 生产不是 localhost。 */
+  function kbPageHref(spec) {
+    if (!spec || !spec.page) return '';
+    var href = '/myapp/?page=' + encodeURIComponent(spec.page);
+    if (spec.view) href += '&view=' + encodeURIComponent(spec.view);
+    return href + langQs();
+  }
+  /* Key Link 的时间是 PRTG 时钟末尾加 Z。按 UTC 字段取时分，
+     避免浏览器再按本地时区挪一次（与 PrtgKeyLinkView 的 fmtClock 同一条）。 */
+  function kbPrtgClock(iso) {
+    var d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return '—';
+    function p(v) { return String(v).padStart(2, '0'); }
+    return p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+  }
+  function kbLinkCard(spec) {
+    var href = kbPageHref(spec);
+    var v = state.keybiz.link;
+    var drill = kbFootCell(t('keybiz.drill'), 'Key', t('keybiz.linkPage'), 'kb-drill');
+    if (!v) {
+      /* 加载中也保持可点：这张卡的下钻是用户点名要的，不能等 PRTG 回来才变成链接。
+         加载中不标「读取失败」，那是请求结束后才成立的。 */
+      var failed = !state.keybiz.linkLoading;
+      return kbFrame(spec, {
+        href: href, na: true, value: '—', asof: t('keybiz.noData'),
+        chip: kbChip(failed ? t('keybiz.err') : t('keybiz.noData'), failed ? 'is-hot' : 'neu'),
+        foot: kbFootCell(t('keybiz.linkSustained'), '—', '—', 'kb-swing') +
+              kbFootCell(t('keybiz.linkStep'), '—', t('keybiz.linkStepNote'), 'kb-step') +
+              drill,
+        tip: tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
+      });
+    }
+    var hot = v.sustained > 0;
+    var chipTip = tf('keybiz.linkChipTip', {
+      u: kbNumText(v.uncompared, 0), p: v.threshold, n: v.steps
+    });
+    var chip;
+    if (v.sustained == null) chip = kbChip(t('keybiz.err'), 'is-hot', chipTip);
+    else if (!v.links) chip = kbChip(t('keybiz.noData'), 'neu', chipTip);
+    else if (v.uncompared === v.links) chip = kbChip(t('keybiz.chgNa'), 'neu', chipTip);
+    else if (hot) chip = kbChip(tf('keybiz.linkHot', { n: kbNumText(v.sustained, 0) }), 'is-hot', chipTip);
+    else chip = kbChip(t('keybiz.linkOk'), 'is-ok', chipTip);
+    return kbFrame(spec, {
+      href: href,
+      value: kbNumText(v.links, 0),
+      asof: v.at ? tf('keybiz.linkAsOf', { t: v.at, g: v.grain }) : t('keybiz.noData'),
+      chip: chip,
+      foot: kbFootCell(
+          t('keybiz.linkSustained'), kbNumText(v.sustained, 0),
+          (v.steps == null ? '—' : tf('keybiz.linkSteps', { n: v.steps })), hot ? 'kb-swing is-hot' : 'kb-swing') +
+            kbFootCell(t('keybiz.linkStep'), kbNumText(v.latest, 0), t('keybiz.linkStepNote'), 'kb-step') +
+            drill,
+      tip: tf('keybiz.linkTip', { p: v.threshold, n: v.steps, g: v.grain }) + '\n' +
+           tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
+    });
+  }
   function kbPlaceholderCard(spec) {
     return kbFrame(spec, {
       static: true, na: true, value: '—',
@@ -2930,6 +2998,7 @@
   function kbCardFor(spec) {
     if (spec.kind === 'placeholder') return kbPlaceholderCard(spec);
     if (spec.kind === 'vip') return kbVipCard(spec);
+    if (spec.kind === 'link') return kbLinkCard(spec);
     return kbCnCard(spec);
   }
   function renderKeybiz() {
@@ -2947,13 +3016,41 @@
     /* 取数失败常驻可见（AGENTS.md 第四节第 10 条：说「这次算错了 / 算不全」
        的是异常，不能收进 tooltip）。卡片上保留的是上一次的值与它的时间戳，
        这行红字说明「这次没取到」——两者同时存在才不会被误读成数据正常。 */
-    var errMsg = state.keybiz.cnErr || state.keybiz.vipErr;
-    box.innerHTML = '<div class="band-h"><div class="band-txt"><div class="band-k" title="' +
-      esc(t('keybiz.sub')) + '">' + esc(t('keybiz.title')) + '</div>' +
-      (errMsg ? '<p class="band-n" style="color:var(--crit)">' +
-        esc(t('keybiz.err') + ': ' + errMsg) + '</p>' : '') +
-      '</div></div>' +
-      '<div class="qc-grid">' + DATA.KEYBIZ.map(kbCardFor).join('') + '</div>';
+    var errMsg = state.keybiz.cnErr || state.keybiz.vipErr || state.keybiz.linkErr;
+    /* 标题节点只建一次。每次数据回来都 innerHTML 整段的话，
+       div.band-k 会被换成新元素，LCP 的计时被重置到这次绘制
+       （冷加载实测 14s，元素就是这个标题）。 */
+    var head = box.querySelector('.band-h');
+    if (!head) {
+      head = document.createElement('div');
+      head.className = 'band-h';
+      head.innerHTML = '<div class="band-txt"><div class="band-k" data-i18n="keybiz.title"></div></div>';
+      box.insertBefore(head, box.firstChild);
+    }
+    var title = head.querySelector('.band-k');
+    if (title) {
+      if (title.textContent !== t('keybiz.title')) title.textContent = t('keybiz.title');
+      title.setAttribute('title', t('keybiz.sub'));
+    }
+    var errEl = head.querySelector('.band-n');
+    if (errMsg) {
+      if (!errEl) {
+        errEl = document.createElement('p');
+        errEl.className = 'band-n';
+        errEl.style.color = 'var(--crit)';
+        head.querySelector('.band-txt').appendChild(errEl);
+      }
+      errEl.textContent = t('keybiz.err') + ': ' + errMsg;
+    } else if (errEl && errEl.parentNode) {
+      errEl.parentNode.removeChild(errEl);
+    }
+    var grid = box.querySelector('.qc-grid');
+    if (!grid) {
+      grid = document.createElement('div');
+      grid.className = 'qc-grid';
+      box.appendChild(grid);
+    }
+    grid.innerHTML = DATA.KEYBIZ.map(kbCardFor).join('');
     box.hidden = !!state.mainLocked || !allowed;
   }
 
@@ -3641,6 +3738,137 @@
       mapToolsHtml() + '</div>';
   }
 
+  /* ------------------------------------------------- 内嵌页内存闸门（2026-12-01） --
+     /v3/olbrportal/ 首屏原先同时拉起四份 my_app：GIS 地图、Knowledge Q&A、
+     Auto Report、CCH。每份 iframe 都是独立浏览上下文，JS 堆不共享，
+     整页任务管理器里能到 700MB 以上。
+     content-visibility 只省父页面的布局/绘制，释不放子文档的堆；
+     loading=lazy 的距离由浏览器猜，这一页两行内嵌区加起来不到两屏，
+     快网下经常四份一起下。所以这里自己管 src：
+       · 槽位不在视口附近：只记 data-src，不赋 src（子文档根本不创建）；
+       · 离开视口持续 EMBED_RELEASE_MS：把 src 收成 about:blank，节点留在文档里
+         （「iframe 离开文档就丢内容」那条旧结论仍然成立，这里不是把节点摘掉）；
+       · 地图一旦装上就不再自动卸 —— renderCatalog 的注释记过，地图重载要几十秒；
+       · 问答 / CCH 在用户点进 iframe（focus）之后同样不再卸，避免清掉查号现场；
+       · 报告列表没有草稿，离开视口就可以卸。
+     回到视口按 data-src 装回。卸之前尽量把同源地址栏记回 data-src，
+     这样 Master Site 页内换过的 ?table= 不会被冲回默认表。 */
+  /* 0：只有真正进入视口才装 iframe。180px 的预加载边距会在首屏只露一条边时
+     就把地图和问答两份 my_app 一起拉起来（无痕实测约 240MB）。 */
+  var EMBED_NEAR_PX = 0;
+  var EMBED_RELEASE_MS = 15000;
+  var embedReleaseTimer = null;
+  var embedSyncRaf = 0;
+  function embedIsBlank(frame) {
+    var s = (frame && frame.getAttribute('src')) || '';
+    return !s || s === 'about:blank';
+  }
+  function embedSlotOf(frame) {
+    return frame && frame.closest ? frame.closest('#l0Map, #qaSlot, #emailSlot, #cchSlot') : null;
+  }
+  function embedSlotNear(slot) {
+    if (!slot || slot.hidden) return false;
+    var r = slot.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) return false;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    return r.bottom > -EMBED_NEAR_PX && r.top < vh + EMBED_NEAR_PX;
+  }
+  function embedActiveChoice(frame) {
+    if (!frame) return false;
+    if (frame.id === 'cchLocFrame') return state.cchTab === CCH_TAB_LOCATION;
+    if (frame.id === 'cchFrame') return state.cchTab === CCH_TAB_CDR;
+    return true;
+  }
+  function embedRemember(frame) {
+    try {
+      var href = frame.contentWindow && frame.contentWindow.location && frame.contentWindow.location.href;
+      if (href && href.indexOf('about:blank') === -1) frame.setAttribute('data-src', href);
+    } catch (e) { /* 跨域（RAG）读不到地址栏，保留原来的 data-src */ }
+  }
+  function armEmbed(frame, src, force) {
+    if (!frame || !src) return;
+    frame.setAttribute('data-src', src);
+    /* 关键业务的冷查询还没回来时，视口里的 iframe 先别装。
+       用户点刷新（force）不受这道闸限制。 */
+    if (state.lcpGate && !force) return;
+    /* 问答和地图并排。两份一起装是无痕里仍有约 240MB 的原因。
+       地图照常进视口就装；问答等用户点进这块（force / embedWant）再装。
+       已经装上的问答仍走下面的离开视口回收。 */
+    if (frame.id === 'qaFrame' && !force && frame.dataset.embedWant !== '1' && embedIsBlank(frame)) return;
+    if (frame.dataset.embedFocusWatch !== '1') {
+      frame.dataset.embedFocusWatch = '1';
+      frame.addEventListener('focus', function () {
+        /* 点进问答或 CCH 说明用户在用这份现场，滚走不要卸。
+           报告列表不钉住：没有需要保留的输入。 */
+        if (frame.id === 'qaFrame' || frame.id === 'cchFrame' || frame.id === 'cchLocFrame')
+          frame.dataset.embedSticky = '1';
+      });
+    }
+    var near = !!force || embedSlotNear(embedSlotOf(frame));
+    var cur = frame.getAttribute('src') || '';
+    if (near) {
+      frame._embedAway = 0;
+      if (cur !== src) frame.setAttribute('src', src);
+      if (!embedIsBlank(frame)) {
+        frame.dataset.embedStarted = '1';
+        if (frame.id === 'mapFrame') frame.dataset.embedSticky = '1';
+      }
+      return;
+    }
+    if (embedIsBlank(frame)) return;
+    if (frame.dataset.embedSticky === '1') { frame._embedAway = 0; return; }
+    if (document.activeElement === frame) { frame._embedAway = 0; return; }
+    if (!frame._embedAway) frame._embedAway = Date.now();
+    if (Date.now() - frame._embedAway >= EMBED_RELEASE_MS) {
+      embedRemember(frame);
+      frame.setAttribute('src', 'about:blank');
+    }
+  }
+  function syncEmbedMemory() {
+    var waiting = false;
+    ['mapFrame', 'qaFrame', 'emailFrame', 'cchFrame', 'cchLocFrame'].forEach(function (id) {
+      var f = document.getElementById(id);
+      if (!f) return;
+      var src = f.getAttribute('data-src');
+      if (!src) return;
+      var chosen = embedActiveChoice(f);
+      var started = f.dataset.embedStarted === '1' || !embedIsBlank(f);
+      /* 没被选中、也从没装过的那一帧（CCH 的另一个页签）保持空着。 */
+      if (!chosen && !started) return;
+      /* 面板还在视口里时，另一个已装过的页签留着，切回来不用重下。 */
+      if (!chosen && embedSlotNear(embedSlotOf(f))) return;
+      armEmbed(f, src, false);
+      if (f._embedAway && !embedIsBlank(f)) waiting = true;
+    });
+    if (waiting && !embedReleaseTimer) {
+      embedReleaseTimer = window.setTimeout(function () {
+        embedReleaseTimer = null;
+        syncEmbedMemory();
+      }, 1000);
+    }
+  }
+  function queueEmbedSync() {
+    if (embedSyncRaf) return;
+    embedSyncRaf = window.requestAnimationFrame(function () {
+      embedSyncRaf = 0;
+      syncEmbedMemory();
+    });
+  }
+  function watchEmbedMemory() {
+    if (window.__olbrEmbedWatch) return;
+    window.__olbrEmbedWatch = 1;
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function () { queueEmbedSync(); },
+        { rootMargin: EMBED_NEAR_PX + 'px 0px' });
+      ['l0Map', 'qaSlot', 'emailSlot', 'cchSlot'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+      });
+    }
+    window.addEventListener('scroll', queueEmbedSync, { passive: true });
+    window.addEventListener('resize', queueEmbedSync);
+  }
+
   /* 地图容器渲染：把内嵌面板写进 #l0Map。
      函数名沿用 renderL0 是为了不动 render() / renderCatalog() / 主题切换那几处调用点。 */
   function renderL0(keepMap) {
@@ -3663,10 +3891,12 @@
     }
     mapBox.innerHTML = '<section class="panel map" data-tier="0" aria-label="GIS Map">' +
       mapHeadHtml() +
-      '<div class="canvas"><iframe id="mapFrame" title="' + esc(headTitleText()) + '" src="' + esc(mapSrc()) + '"></iframe>' +
+      '<div class="canvas"><iframe id="mapFrame" title="' + esc(headTitleText()) + '" data-src="' + esc(mapSrc()) + '"></iframe>' +
       '<div class="canvas-note"><span>' + esc(t('map.title')) + '</span>' +
       '<span>/myapp/?page=' + esc(curMap().page) + '</span></div></div></section>';
+    /* 先挂 load 钩子再赋 src：视口内会立刻装上，视口外只留 data-src。 */
     wireMap();
+    armEmbed($('#mapFrame'), mapSrc(), false);
   }
 
   /* 二级子分组：与 MsPortal 同一份口径，定义随服务端目录落盘（catalog.subGroups）。
@@ -5148,7 +5378,8 @@
     };
   }
   function cchSrc() { return qaSrc({ key: 'vmax', item: cchItem() }); }
-  /* 位置页（2026-11-30 加）：本面板第二页签「User Location」的内容。
+  /* 位置页（2026-11-30 加）：本面板第二页签「Location」的内容
+     （2026-12-01 页签名由 User Location 改为 Location）。
      取 my_app 的 /myapp/?page=location&maponly=1 —— 与地图栏 Location 页签
      同一约定（LocationMap.tsx 的 mapOnly 分支只留铺满的 Leaflet 画布），
      完整页的列表 / 控制条 / 轨迹表都剥掉，嵌进本面板的 .canvas 里正好。
@@ -5158,7 +5389,8 @@
     return '/myapp/?page=location&maponly=1&embed=1' +
       (state.theme === 'dark' ? '&theme=dark' : '') + langQs();
   }
-  /* 页签清单。显示名是用户点名的英文写法（'CDR DeepDive' / 'User Location'），
+  /* 页签清单。显示名是用户点名的英文写法（'CDR' / 'Location'，
+     2026-12-01 由 'CDR DeepDive' / 'User Location' 改名），
      中文界面也保持英文 —— 与地图栏的 Alarm / Location / Person 同一处理，
      两本字典同值（见 olbr-data.js 的 cch.tabCdr / cch.tabLocation 注释）。
      数组顺序即页签条顺序，第一项也是默认项（state.cchTab 的默认值与之对应）。 */
@@ -5187,8 +5419,7 @@
     var id = k === CCH_TAB_LOCATION ? 'cchLocFrame' : 'cchFrame';
     return '<div class="cch-pane" id="cchPane-' + k + '" role="tabpanel" aria-labelledby="cchTab-' + k + '"' +
       (active ? '' : ' hidden') + '>' +
-      '<iframe id="' + id + '" title="' + esc(cchTabLabel(k)) + '"' +
-      (active ? ' src="' + esc(src) + '"' : ' data-src="' + esc(src) + '"') + '></iframe></div>';
+      '<iframe id="' + id + '" title="' + esc(cchTabLabel(k)) + '" data-src="' + esc(src) + '"></iframe></div>';
   }
   /* 「打开」按钮给该页签对应的**完整页**（不带 embed=1 / maponly=1）。
      与 QA 页签的 qaOpen 口径略不同：那里直接给目录 url，这里统一走同源相对路径，
@@ -5220,9 +5451,10 @@
        data-src；若这里只补位置帧，切回 CDR 就会得到一个没有 src 的空白 iframe。
        两个页签走同一条规则，增删页签时也不用再改这里。 */
     var activeEl = el.querySelector('#cchPane-' + state.cchTab + ' iframe');
-    if (activeEl && !activeEl.getAttribute('src')) {
-      activeEl.setAttribute('src', activeEl.getAttribute('data-src') ||
-        (state.cchTab === CCH_TAB_LOCATION ? cchLocSrc() : cchSrc()));
+    /* about:blank 是闸门卸掉之后的占位，必须当成「还没装」。用户点的是页签，强制装回。 */
+    if (activeEl && embedIsBlank(activeEl)) {
+      armEmbed(activeEl, activeEl.getAttribute('data-src') ||
+        (state.cchTab === CCH_TAB_LOCATION ? cchLocSrc() : cchSrc()), true);
     }
     var open = el.querySelector('#cchOpen');
     if (open) open.href = cchOpenHref();
@@ -5261,26 +5493,31 @@
     /* 只在「首次 / 切语言 / 骨架被清空」时重建 —— 重建 iframe 等于重下整页。
        其余情况（尤其切主题）只把 iframe 的 src 与「打开」链接就地校正，
        因为 qaSrc() 的 my_app 分支在 dark 时会多带一个 &theme=dark。
-       ⚠️ 2026-11-30：CCH 变成「CDR DeepDive / User Location」两个页签后，
+       ⚠️ 2026-11-30：CCH 变成两个页签后（2026-12-01 起显示名为 CDR / Location），
        重建判据里的 #cchFrame 只是**第一页**的帧；两帧都由 cchSectionHtml()
        生成，所以骨架缺失时重建后的活动页签仍由 state.cchTab 决定，不丢选择。 */
     if (cchLang !== state.lang || !el.querySelector('#cchFrame')) {
       el.innerHTML = cchSectionHtml();
       cchLang = state.lang;
+      syncEmbedMemory();
       return;
     }
     var f = $('#cchFrame');
-    if (f && f.getAttribute('src') !== cchSrc()) f.setAttribute('src', cchSrc());
-    /* 位置帧同理跟着主题走；还没加载过（无 src）时只更新 data-src，
+    if (f) {
+      var cdrSrc = cchSrc();
+      f.setAttribute('data-src', cdrSrc);
+      /* 活动页或已经装过的才交给闸门：没点开过的那一帧不能因为主题校正被拉起来。 */
+      if (state.cchTab === CCH_TAB_CDR || f.dataset.embedStarted === '1' || !embedIsBlank(f))
+        armEmbed(f, cdrSrc, false);
+    }
+    /* 位置帧同理跟着主题走；还没加载过时只更新 data-src，
        等用户第一次点开该页签再真正加载。 */
     var lf = $('#cchLocFrame');
     if (lf) {
       var locSrc = cchLocSrc();
-      if (lf.getAttribute('src')) {
-        if (lf.getAttribute('src') !== locSrc) lf.setAttribute('src', locSrc);
-      } else {
-        lf.setAttribute('data-src', locSrc);
-      }
+      lf.setAttribute('data-src', locSrc);
+      if (state.cchTab === CCH_TAB_LOCATION || lf.dataset.embedStarted === '1' || !embedIsBlank(lf))
+        armEmbed(lf, locSrc, false);
     }
     syncCchTabDom();
   }
@@ -5375,12 +5612,13 @@
     /* 语言也进重建判据：my_app 只在启动时读一次 URL 的 lang（见 i18n.tsx detectLocale），
        换语言若不重设 src，这块会停在旧语言 —— 与上面 theme 那条同一个理由。 */
     var wantLang = langVal();
-    if (!f.getAttribute('src') || f.dataset.theme !== want || f.dataset.lang !== wantLang) {
+    /* about:blank 是内存闸门卸掉后的占位，要能再装回来。视口外只更新 data-src。 */
+    if (embedIsBlank(f) || f.dataset.theme !== want || f.dataset.lang !== wantLang) {
       if (ls('myapp-theme', '') !== want) ss('myapp-theme', want);   // ⚠️ 必须在设 src 之前
       f.dataset.theme = want;
       f.dataset.lang = wantLang;
       delete f.dataset.loaded;
-      f.setAttribute('src', emailSrc());
+      armEmbed(f, emailSrc(), false);
     }
     var open = $('#emailOpen'); if (open) open.href = emailSrc();
     syncEmailBoot();
@@ -5732,7 +5970,7 @@
           '<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' + esc(t('map.open')) + '</span></a>' : '') +
       '</div></div>' +
       '<div class="canvas">' +
-        (cur ? '<iframe id="qaFrame" title="' + esc(qaTabTitle(cur)) + '" src="' + esc(qaSrc(cur)) + '"></iframe>'
+        (cur ? '<iframe id="qaFrame" title="' + esc(qaTabTitle(cur)) + '" data-src="' + esc(qaSrc(cur)) + '"></iframe>'
              : '<div class="canvas-note"><span>' + esc(t('v.empty')) + '</span></div>') +
       '</div>';
   }
@@ -5747,6 +5985,8 @@
     if (qaLang !== state.lang || !el.querySelector('#qaFrame')) {
       el.innerHTML = qaSectionHtml();
       qaLang = state.lang;
+      var qf = $('#qaFrame');
+      if (qf) armEmbed(qf, qf.getAttribute('data-src'), false);
     }
   }
 
@@ -6121,17 +6361,18 @@
   }
 
   /* 地图行高度按实测适配（2026-11-30 GIS 1080p 自适应，见 olbr.css 的 --maprow-h 说明）：
-     --maprow-h 的 860px 默认值只在好屏（1560×1440）上成立；1920×1080 下
-     顶栏 + 三条 band 占去约 470px，860px 的地图行底边会落到视口折叠线之下，
-     左下图例因此被截断。band 的高度由数据渲染、CSS 里没有定值，
+     2026-11-30 起好屏默认 860px；1920×1080 下顶栏 + 三条 band 占去约 470px，
+     860px 的地图行底边会落到视口折叠线之下，左下图例因此被截断。
+     2026-12-01 用户要求这一行（GIS Map 与 Knowledge Q&A）再加高 20%，
+     上限改为 1032、下限改为 744，见下面的现式。band 的高度由数据渲染、CSS 里没有定值，
      所以偏移量不能写死成 calc(100dvh - Npx) —— 实测 .maprow 的文档顶边，
      再算「视口内能给地图的高度」：
        avail = innerHeight − maprow 文档顶 − 24（底边留白）
-       --maprow-h = clamp(620, avail, 860)
-     上限 860 保证好屏与改动前完全一致；下限 620 对应画布约 482–522（C 档，
+       --maprow-h = clamp(744, round(avail * 1.2), 1032)
+     旧上限 860 是当时好屏的定值；旧下限 620 对应画布约 482–522（C 档，
      1560 宽 482 / 1920 宽 522，Muse 1 实测），再矮就由内层降 zoom + 收图例
-     兜底（见 my_app useGISAdaptiveLayout）。
-     窄屏（≤640px）不参与：那档的 420px 是「能滚就行」的取舍，见 olbr.css，
+     兜底（见 my_app useGISAdaptiveLayout）。现下限 744 = 620×1.2。
+     窄屏（≤640px）不参与：那档的 504px（420×1.2）是「能滚就行」的取舍，见 olbr.css，
      本函数在该宽度下把行内变量清掉、交还给媒体查询。
      ⚠️ 触发点刻意**不挂在 render() 那一行**：patch_team_portal.py 的
      render-complaint 钩子按原文精确匹配 render() 的单行写法，往里加调用会
@@ -6147,7 +6388,7 @@
     if (window.innerWidth <= 640) {
       row.style.removeProperty('--maprow-h')
       /* 窄屏退出时把 seen 一起清掉（PR #338 审核第 7 条）：否则宽度恢复后
-         top/innerHeight 没变会在下面早退，行内变量再也不写回（行回到 CSS 的 860）。 */
+         top/innerHeight 没变会在下面早退，行内变量再也不写回（行回到 CSS 的 1032）。 */
       mapRowFitSeen = { top: -1, vh: -1 }
       return
     }
@@ -6156,12 +6397,17 @@
     if (top === mapRowFitSeen.top && vh === mapRowFitSeen.vh) return
     mapRowFitSeen = { top: top, vh: vh }
     var avail = Math.round(vh - top - 24)
-    var h = Math.max(620, Math.min(860, avail))
+    /* 旧 clamp(620, avail, 860) × 1.2。见函数头注释。 */
+    var h = Math.max(744, Math.min(1032, Math.round(avail * 1.2)))
     row.style.setProperty('--maprow-h', h + 'px')
   }
   function onMapRowResize() {
     if (mapRowFitRaf) cancelAnimationFrame(mapRowFitRaf)
-    mapRowFitRaf = requestAnimationFrame(fitMapRowHeight)
+    mapRowFitRaf = requestAnimationFrame(function () {
+      fitMapRowHeight();
+      /* 行高变了，原先在视口外的内嵌区可能进了预加载边距。 */
+      queueEmbedSync();
+    })
   }
   /* ⚠️ renderComplaintSection() 是**团队门户专有**的（上游页面没有 #complaintSlot，
      那个函数找不到节点就直接返回）。放在 renderAux 之前，与 DOM 顺序一致。 */
@@ -6400,6 +6646,8 @@
        只调 mainLocked(false)、不调 render() —— 否则取消登录后这一行要等下一次
        数据刷新（最多 15 分钟）才回来。 */
     if (!on) renderKeybiz();
+    /* 解锁后槽位才有尺寸。首屏 render() 发生在锁定期间，那时闸门不会赋 src。 */
+    if (!on) queueEmbedSync();
   }
   function login(u, p) {
     return fetch('/uniplam/api/auth/login', {
@@ -7611,6 +7859,7 @@
         kbCnBusy = false;
         state.keybiz.cnLoading = false;
         renderKeybiz();
+        startHeavy();
       }
     }
     function ok(board) {
@@ -7624,7 +7873,42 @@
     api('/api/cn-kpi-15mins/cs/overview').then(ok('cs')).catch(fail).then(done);
     api('/api/cn-kpi-15mins/ps/overview').then(ok('ps')).catch(fail).then(done);
   }
-  function loadKeybiz() { loadKeybizVip(); loadKeybizCn(); }
+  /* Key Link 跟 VIP 告警同一档（5 分钟），不进 15 分钟那档，也不进首屏的
+     CN 查询：它要打 PRTG，冷加载时跟 15 分钟查询并行会把 LCP 拖长。
+     失败不清空上一次的 link：保留旧数字 + 行内红字，不把「没刷新」伪装成 0。
+     没有 swing 字段时直接失败，不在前端补一个 20% 的数。 */
+  var kbLinkBusy = false;
+  function loadKeybizLink() {
+    if (kbLinkBusy) return;
+    if (!kbWantRow()) return;
+    kbLinkBusy = true;
+    state.keybiz.linkLoading = true;
+    api('/api/prtg/key-link').then(function (d) {
+      var swing = d && d.swing;
+      if (!d || d.count == null) throw new Error('key-link count missing');
+      /* swing 是这次加上的字段。旧进程没有它时只展示链路数，
+         波动格保持 —，并在行内报错，不能显示成「未超过 20%」。 */
+      var swingOk = swing && swing.sustained_count != null;
+      state.keybiz.link = {
+        links: Number(d.count),
+        sustained: swingOk ? Number(swing.sustained_count) : null,
+        latest: swingOk && swing.latest_count != null ? Number(swing.latest_count) : null,
+        uncompared: swingOk && swing.uncompared != null ? Number(swing.uncompared) : null,
+        threshold: swingOk ? swing.threshold_pct : null,
+        steps: swingOk ? swing.sustained_steps : null,
+        grain: swingOk ? swing.grain_seconds : null,
+        at: swingOk && swing.latest_at ? kbPrtgClock(swing.latest_at) : ''
+      };
+      state.keybiz.linkErr = swingOk ? '' : 'key-link swing missing';
+    }).catch(function (e) {
+      state.keybiz.linkErr = (e && e.message) || String(e);
+    }).then(function () {
+      kbLinkBusy = false;
+      state.keybiz.linkLoading = false;
+      renderKeybiz();
+    });
+  }
+  function loadKeybiz() { loadKeybizVip(); loadKeybizCn(); loadKeybizLink(); }
 
   /* Benchmark 行的取数：先探两个源的 data_max_date，据此定窗口，再各取一次 overview。
    *
@@ -9180,7 +9464,7 @@
     applyI18n();
     /* 地图是内嵌 iframe：my_app 只在启动时读一次主题（且这页不收 postMessage），
        所以换主题必须重设 src 才能让地图跟着变深浅色。 */
-    var f = $('#mapFrame'); if (f) { f.src = mapSrc(); }
+    var f = $('#mapFrame'); if (f) { armEmbed(f, mapSrc(), embedSlotNear(embedSlotOf(f))); }
     /* ⚠️ 2026-11-17：「Open Link」的 href 是**渲染时**拼出来的（mapOpenSrc 读 state.theme），
        而上面只重设了 iframe 的 src —— 不补这一行，深色门户点开的新窗口仍是浅色。
        实测（无头浏览器）：light 时 href 无 theme、点 #themeBtn 切到 dark 后 href 依旧无 theme，
@@ -9395,7 +9679,7 @@
         return;
       }
       if (e.target.closest('[data-act="map-reload"]')) {
-        var f = $('#mapFrame'); if (f) f.src = mapSrc();
+        var f = $('#mapFrame'); if (f) armEmbed(f, mapSrc(), true);
         /* 重载后的内层 document 是新的，锁要重新施加 —— 由 wireMap 的 load 钩子
            里的 stripFrame → applyMapWheelLock 负责，这里不用再调一次。 */
         return;
@@ -9412,7 +9696,8 @@
       /* 「刷新」不能等 data-act 让路规则：它不属于编辑态那套动作 */
       if (e.target.closest('[data-act="email-reload"]')) {
         var ef = $('#emailFrame');
-        if (ef && ef.getAttribute('src')) { delete ef.dataset.loaded; syncEmailBoot(); ef.src = emailSrc(); }
+        /* 用户点了刷新：视口内强制重载。about:blank 是闸门卸掉后的占位，不能当成已有地址。 */
+        if (ef) { delete ef.dataset.loaded; syncEmailBoot(); armEmbed(ef, emailSrc(), true); }
         else renderEmailSection();
       }
     });
@@ -9437,8 +9722,10 @@
       if (e.target.closest('[data-act="cch-reload"]')) {
         var cf = cchActiveFrame();
         if (cf) {
-          var src = cf.getAttribute('src') || cf.getAttribute('data-src') || '';
-          if (!src) { renderCchSection(); return; }
+          var live = cf.getAttribute('src') || '';
+          var src = (live && live !== 'about:blank') ? live : (cf.getAttribute('data-src') || '');
+          if (!src || src === 'about:blank') { renderCchSection(); return; }
+          cf.setAttribute('data-src', src);
           cf.setAttribute('src', 'about:blank');
           cf.setAttribute('src', src);
         } else renderCchSection();
@@ -9451,6 +9738,13 @@
           让同一个内嵌页连开两份（第一份随即被 innerHTML 冲掉 → net::ERR_ABORTED），
           门户同屏已有多路 my_app iframe，多打一份请求只会加重后端排队。
        与地图页签同一取舍：不同 page 是不同的内层页，必须换 src。 */
+    $('#qaSlot').addEventListener('pointerdown', function (e) {
+      if (e.target.closest('[data-qa], [data-act="qa-reload"]')) return;
+      var qf = $('#qaFrame');
+      if (!qf || !embedIsBlank(qf)) return;
+      qf.dataset.embedWant = '1';
+      armEmbed(qf, qf.getAttribute('data-src') || qaSrc(curQa()), true);
+    });
     $('#qaSlot').addEventListener('click', function (e) {
       /* 刷新按钮（2026-10-12 加）：重载当前页签的 iframe。
          必须在下面判页签之前处理 —— 刷新按钮没有 data-qa，先判页签会直接 return。
@@ -9473,7 +9767,11 @@
             var href = cf.contentWindow && cf.contentWindow.location && cf.contentWindow.location.href;
             if (href && href.indexOf('about:blank') === -1) src = href;
           } catch (e) { src = ''; }
-          if (!src) src = cf.getAttribute('src') || qaSrc(c2);
+          if (!src) {
+            var attr = cf.getAttribute('src') || '';
+            src = (attr && attr !== 'about:blank') ? attr : (cf.getAttribute('data-src') || qaSrc(c2));
+          }
+          cf.setAttribute('data-src', src);
           cf.setAttribute('src', 'about:blank');
           cf.setAttribute('src', src);
         } else {
@@ -9492,7 +9790,12 @@
          新 iframe 的 src 由 qaSectionHtml() → qaSrc(curQa()) 直接算出，
          不需要（也不应该）先给将被丢弃的旧 iframe 单独赋一次 src。 */
       var el = $('#qaSlot');
-      if (el) el.innerHTML = qaSectionHtml();
+      if (el) {
+        el.innerHTML = qaSectionHtml();
+        /* 页签是用户点的，强制装上。骨架里只有 data-src，不经过闸门会一直空白。 */
+        var nq = $('#qaFrame');
+        if (nq) armEmbed(nq, nq.getAttribute('data-src') || qaSrc(curQa()), true);
+      }
     });
     $('#esc').addEventListener('click', function (e) {
       /* v1：档位按钮（data-lv）的点击分支已删除 —— 那排按钮 2026-09-25 整排去掉了。
@@ -9681,10 +9984,13 @@
       /* 开页时先补一发 ?only=alarm：首屏那三个告警数字是从全量借来的、时间戳走全量
          的时间轴（:06:30），而这一档的刻度是 :00:30。不补的话刚进来时「告警最近」
          可能是一小时前的旧时间，要等下一个 5 分钟刻度才被刷新。 */
-      window.setTimeout(loadQcAlarm, 0);
+      /* 开页那一发告警改由 startHeavy() 在关键业务查询让路结束之后补，
+         不再 setTimeout(0) 跟 15 分钟查询抢同一时刻。 */
       /* 关键业务行的 VIP 告警跟这一档（2026-11-23 加）：它与 QC 的告警
          同源（同一个 realtime_alarm 快照），5 分钟一刷刚好对齐上游整表替换。 */
-      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); qcLoopAlarm(); },
+      /* VIP 链路跟这一档（2026-12-01）：粒度是 1 分钟，但取数打 PRTG，
+         5 分钟一刷，服务端还有 60 秒缓存。 */
+      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybizLink(); qcLoopAlarm(); },
         qcNextDelay(DATA.QC_ALARM_MIN, DATA.QC_ALARM_OFFSET));
     })();
     (function kbLoopCn() {
@@ -9700,19 +10006,28 @@
       if (!document.hidden) { loadQc(); loadQcAlarm(); loadKpi(); loadCxort(); loadKeybiz(); }
     });
   }
-  function start() {
+  /* 90 天数仓（olib overview?days=90）、30 天聚合（loadBenchRow）
+     和视口内 iframe 先别跟关键业务的 15 分钟查询一起打。
+     冷加载时这几路并行，LCP 会从热缓存的约 2s 拖到 14s。
+     15 分钟那一路 settle 后立刻放行；12s 兜底，避免那一路挂死时整页停在骨架。 */
+  var heavyStarted = false;
+  function startHeavy() {
+    if (heavyStarted) return;
+    heavyStarted = true;
+    state.lcpGate = false;
     loadQc();
-    /* v1：CXO 指标带与 QC 并行发，不串在 loadQc 后面 ——
-       两个上游互不相干，串起来只会让下面那三张卡晚一拍上屏。
-       它自己跟着全量 QC 那一档（每小时）刷新，见 DATA.QC_FULL_MIN。 */
     loadKpi();
-    /* 关键业务行与 KPI 并行发（2026-11-23 加）：三条数据源互不相干，
-       串在后面只会让 #keybiz 晚一拍上屏；它自己带骨架屏，先到先填。 */
-    loadKeybiz();
+    loadQcAlarm();
+    loadKeybizVip();
+    loadKeybizLink();
+    loadEscOrg();
+    queueEmbedSync();
+  }
+  function start() {
+    loadKeybizCn();
     startQcLoops();
     loadCatalog();
-    /* 组织名单与 QC/KPI 并行发，不串在后面 —— 互不相干，串起来只会让表格晚一拍上屏。 */
-    loadEscOrg();
+    window.setTimeout(startHeavy, 12000);
   }
   function loadCatalog() {
     api('/api/portal-catalog').then(function (d) {
@@ -9797,15 +10112,14 @@
       renderGate(); mainLocked(false); start();
     });
     render();
+    watchEmbedMemory();
     /* 地图行高度按实测适配（2026-11-30）：初调一次 + 字体/图片落定与窗口变化后复核
        + main 尺寸变化时跟调（band 重渲染改高度会改 .maprow 顶边），见 fitMapRowHeight。 */
+    /* 只在首屏和用户缩放窗口时改 --maprow-h。
+       以前 main 上的 ResizeObserver 会在卡片数据撑高之后重算地图高度，
+       地图行跟着缩一截，下面整页上跳（CLS 从 0.43 被放大到 1 以上）。 */
     fitMapRowHeight();
-    window.addEventListener('load', fitMapRowHeight);
     window.addEventListener('resize', onMapRowResize);
-    if (typeof ResizeObserver !== 'undefined') {
-      var mainEl = $('main');
-      if (mainEl) new ResizeObserver(onMapRowResize).observe(mainEl);
-    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

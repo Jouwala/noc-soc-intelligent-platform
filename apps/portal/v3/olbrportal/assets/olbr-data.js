@@ -146,7 +146,7 @@ window.OLBR_DATA = (function () {
          不动键名与 page，历史上存过的 catalog.tabLabels 记录就不会失配。
          map.alarm / map.loss 是**已下线**页签（2026-09-25 删）留下的键，
          保留是为了将来恢复时不用重写文案，与后端 TAB_PAGES 白名单同口径。 */
-      'map.gis': 'Alarm', 'map.location': 'Location', 'map.mw': 'MW', 'map.alarm': '实时告警', 'map.loss': '传输丢包',
+      'map.gis': 'Alarm', 'map.location': 'Location', 'map.coverage': 'Coverage&User', 'map.mw': 'MW', 'map.alarm': '实时告警', 'map.loss': '传输丢包',
       /* 2026-10-19 加：内嵌 my_app 的 ?page=person（人员位置地图）。
          用户给的页签名就是英文 "Person"，中英两份**照写同一串**（同 map.gis 的约定）。 */
       'map.person': 'Person',
@@ -330,14 +330,15 @@ window.OLBR_DATA = (function () {
             「今天这个时段比昨天这个时段如何」，也正好是 my_app 那两页
             把 D0/D1/D7 叠在同一根时刻轴上的读法。 */
       'keybiz.title': '关键业务',
-      'keybiz.sub': 'VIP 站点告警为实时；VLR / Voice / Data Subscribers 取 CS/PS CN KPI 15 分钟看板最新点，波动对比昨日同一时刻，超过 ±5% 标红',
+      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，最近连续多个 1 分钟粒度的 Traffic In 相对上一分钟都超过 ±20% 标红；VLR / Voice / Data Subscribers 取 CS/PS CN KPI 15 分钟看板最新点，波动对比昨日同一时刻，超过 ±5% 标红',
       'keybiz.vip': 'VIP 站点的告警',
-      'keybiz.vipLink': 'VIP 链路的容量利用率',
+      'keybiz.vipLink': 'VIP 链路状态',
       'keybiz.vipFtth': 'VIP FTTH 的状态',
       'keybiz.vlr': 'VLR Subscribers',
       'keybiz.voice': 'Voice Traffic(Erl)',
       'keybiz.data': 'Data Subscribers · 4G',
       'keybiz.unitAlarm': '条',
+       'keybiz.unitLink': '条',
       'keybiz.unitSubs': '户',
       'keybiz.unitErl': 'Erl',
       'keybiz.unitPct': '%',
@@ -362,6 +363,17 @@ window.OLBR_DATA = (function () {
       'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
       'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
+       'keybiz.linkAsOf': '最新采样 {t} · {g} 秒粒度',
+       'keybiz.linkHot': '{n} 条持续波动 >20%',
+       'keybiz.linkOk': '未持续超过 20%',
+       'keybiz.linkSustained': '持续波动',
+       'keybiz.linkSteps': '连续 {n} 个粒度',
+       'keybiz.linkStep': '最新一跳',
+       'keybiz.linkStepNote': '相对上一分钟',
+       'keybiz.linkPage': '链路页',
+       'keybiz.linkPageName': 'Key Link',
+       'keybiz.linkChipTip': '没有可对比上一粒度的链路 {u} 条（缺桶、上一格为 0 或没有采样），不计入。阈值 {p}%，要连续 {n} 步。',
+       'keybiz.linkTip': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。持续波动 = 最近连续 {n} 个 {g} 秒粒度上，Traffic In 相对上一粒度的变化都超过 {p}%。上一格为 0、缺桶或没有采样的不计入。点击打开 Key Link。',
       'keybiz.cnTip': '来源：{b} 最新点（{t}）；波动 = 今日最新值 vs 昨日同一时刻，|波动| 超过 {s}% 标红。',
       'keybiz.boardCs': 'CS CN KPI 15 分钟看板',
       'keybiz.boardPs': 'PS CN KPI 15 分钟看板',
@@ -719,18 +731,22 @@ window.OLBR_DATA = (function () {
       /* 2026-11-20 加：Knowledge Q&A 第五页签「Fiber Topology」—— 同一页的**逻辑图**
          （?page=olibTopo&view=logical）。名字是用户点名的写法，中英同值。 */
       'qa.tabFiberTopology': 'Fiber Topology',
-      /* 2026-11-08 改：面板显示名由内部缩写 CCH 换成业务名「客户投诉查询」
-         （英文 Customer Complaint Query）。⚠️ 只换显示名 —— 字典键 cch.title、
-         矩阵域键 cch、槽位 #cchSlot、函数 cchItem() 等内部标识一律不动。
+      /* 2026-11-08 改：面板显示名由内部缩写 CCH 换成业务名。
+         2026-12-01 再改：由「客户投诉查询 / Customer Complaint Query」
+         改为「客户投诉处理 / Customer Complaint Handling」。
+         ⚠️ 只换显示名 —— 字典键 cch.title、矩阵域键 cch、槽位 #cchSlot、
+         函数 cchItem() 等内部标识一律不动。
          历史：2026-11-04 从 Knowledge Q&A 第三页签（qa.tabVmaxUser = 'CCH'）
          拆成独立面板时搬到这里，当时中英同值 'CCH'。 */
-      'cch.title': '客户投诉查询',
-      /* 2026-11-30 加：CCH 面板改为两个页签（用户要求「加一个页签 User Location，
-         当前页签名字为 CDR DeepDive」）。页签名是用户点名的英文写法，中文界面
-         也保持英文 —— 与地图栏 Alarm / Location / Person 同一处理，两本字典同值，
-         不是漏翻译。⚠️ 只加显示名：槽位 #cchSlot、函数 cch* 与键前缀 cch. 不动。 */
-      'cch.tabCdr': 'CDR DeepDive',
-      'cch.tabLocation': 'User Location',
+      'cch.title': '客户投诉处理',
+      /* 2026-11-30 加：CCH 面板改为两个页签。
+         2026-12-01 改页签名（用户要求「页签改成 CDR 和 Location」）：
+         'CDR DeepDive' → 'CDR'，'User Location' → 'Location'。
+         页签名是用户点名的英文写法，中文界面也保持英文 —— 与地图栏
+         Alarm / Location / Person 同一处理，两本字典同值，不是漏翻译。
+         ⚠️ 只改显示名：槽位 #cchSlot、函数 cch* 与键前缀 cch. 不动。 */
+      'cch.tabCdr': 'CDR',
+      'cch.tabLocation': 'Location',
       'aux.reports': 'Task report files', 'aux.tools': '本页相关',
       'aux.ms': '在 MsPortal 维护分组 / 看板 / 账号', 'aux.uni': '统一门户看板门户',
       'aux.more': '展开其余 {n} 项', 'aux.less': '收起',
@@ -991,7 +1007,7 @@ window.OLBR_DATA = (function () {
                      + 'latest {f}). Coming back to this tab or clicking Refresh re-pulls the full set immediately.',
       'cxo.title': 'CXO View', 'cxo.sub': 'Executive strategy & operation window',
       'map.title': 'GIS Map', 'map.sub': 'GIS Map',
-      'map.gis': 'Alarm', 'map.location': 'Location', 'map.mw': 'MW', 'map.alarm': 'Live alarms', 'map.loss': 'Packet loss',
+      'map.gis': 'Alarm', 'map.location': 'Location', 'map.coverage': 'Coverage&User', 'map.mw': 'MW', 'map.alarm': 'Live alarms', 'map.loss': 'Packet loss',
       /* 2026-10-19 加，与中文那份同值（用户点名的英文串，不翻译）。 */
       'map.person': 'Person',
       /* 2026-11-06 加，与中文那份同值（原 "IPT Power"）。
@@ -1140,14 +1156,15 @@ window.OLBR_DATA = (function () {
          ⚠️ Comparing with "the same time yesterday" (not the previous 15-minute
             point) mirrors how the my_app boards overlay D0/D1/D7 on one time axis. */
       'keybiz.title': 'Key Business',
-      'keybiz.sub': 'VIP alarms are real-time; VLR / Voice / Data Subscribers use the latest point of the CS/PS CN KPI 15-minute boards, compared with the same time yesterday — changes beyond ±5% are shown in red',
+      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count, and turns red when Traffic In stays beyond ±20% versus the previous 1-minute grain for several grains in a row; VLR / Voice / Data Subscribers use the latest point of the CS/PS CN KPI 15-minute boards, compared with the same time yesterday — changes beyond ±5% are shown in red',
       'keybiz.vip': 'VIP Site Alarms',
-      'keybiz.vipLink': 'VIP Link Capacity Utilization',
+      'keybiz.vipLink': 'VIP Link Status',
       'keybiz.vipFtth': 'VIP FTTH Status',
       'keybiz.vlr': 'VLR Subscribers',
       'keybiz.voice': 'Voice Traffic(Erl)',
       'keybiz.data': 'Data Subscribers · 4G',
       'keybiz.unitAlarm': 'alarms',
+       'keybiz.unitLink': 'links',
       'keybiz.unitSubs': 'subs',
       'keybiz.unitErl': 'Erl',
       'keybiz.unitPct': '%',
@@ -1172,6 +1189,17 @@ window.OLBR_DATA = (function () {
       'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
       'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the VIP site map (VIP sites only).',
+       'keybiz.linkAsOf': 'Latest sample {t} · {g}s grain',
+       'keybiz.linkHot': '{n} sustained >20%',
+       'keybiz.linkOk': 'No sustained >20%',
+       'keybiz.linkSustained': 'Sustained',
+       'keybiz.linkSteps': '{n} grains in a row',
+       'keybiz.linkStep': 'Latest step',
+       'keybiz.linkStepNote': 'vs previous minute',
+       'keybiz.linkPage': 'Key Link',
+       'keybiz.linkPageName': 'Key Link',
+       'keybiz.linkChipTip': '{u} link(s) have no previous grain to compare (gap, previous value 0, or no sample) and are excluded. Threshold {p}%, for {n} steps in a row.',
+       'keybiz.linkTip': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. Sustained means Traffic In moved by more than {p}% versus the previous {g}s grain on each of the last {n} grains. A previous value of 0, a missing bucket, or no sample is excluded. Click to open Key Link.',
       'keybiz.cnTip': 'Source: {b}, latest point ({t}); change = today\'s latest vs the same time yesterday, |change| above {s}% is shown in red.',
       'keybiz.boardCs': 'CS CN KPI 15-minute board',
       'keybiz.boardPs': 'PS CN KPI 15-minute board',
@@ -1460,13 +1488,13 @@ window.OLBR_DATA = (function () {
       'qa.tabMwTopology': 'MW Topology',
       /* 2026-11-20 加：与 zh 字典同步。用户点名的写法 'Fiber Topology'，中英同值。 */
       'qa.tabFiberTopology': 'Fiber Topology',
-      /* 2026-11-08 改：与 zh 字典同步换成业务名（说明见中文那份），
-         英文界面不得回落中文；内部标识 cch 保持不变。 */
-      'cch.title': 'Customer Complaint Query',
-      /* 2026-11-30 加：与 zh 字典同步（说明见中文那份）。用户点名的页签名就是
-         'CDR DeepDive' 与 'User Location'，英文界面保持原样、不另行翻译。 */
-      'cch.tabCdr': 'CDR DeepDive',
-      'cch.tabLocation': 'User Location',
+      /* 2026-11-08 改 / 2026-12-01 再改：与 zh 字典同步换成业务名
+         （说明见中文那份），英文界面不得回落中文；内部标识 cch 保持不变。 */
+      'cch.title': 'Customer Complaint Handling',
+      /* 2026-12-01 改：与 zh 字典同步（说明见中文那份）。用户点名的页签名就是
+         'CDR' 与 'Location'，英文界面保持原样、不另行翻译。 */
+      'cch.tabCdr': 'CDR',
+      'cch.tabLocation': 'Location',
       'aux.reports': 'Task report files', 'aux.tools': 'About this page',
       'aux.ms': 'Manage groups / dashboards / accounts in MsPortal', 'aux.uni': 'Unified dashboard portal',
       'aux.more': 'Show {n} more', 'aux.less': 'Show less',
@@ -1748,7 +1776,10 @@ window.OLBR_DATA = (function () {
           旧注释写的"含手机号/经纬度两个搜索窗"已过时：坐标搜索窗 2026-11-25 撤掉、
           手机号搜索窗 2026-11-30 撤掉；完整页 /myapp/?page=location 仍两样都在（坐标窗除外）。
        page 值必须与 my_app PageKey 一致。 */
-    { page: 'location', key: 'map.location', icon: 'map', qs: 'maponly=1' },
+    /* 2026-12-01：页签改名 Coverage&User，改嵌 ?page=coverage。
+       该页自己就是只留地图（只要 LAYER，没有 legend / Find subscriber），不再带 maponly。
+       完整分析仍是 ?page=location。map.location 词条保留，本页签用 map.coverage。 */
+    { page: 'coverage', key: 'map.coverage', icon: 'map' },
     { page: 'person', key: 'map.person', icon: 'users' },
     { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast' },
     { page: 'ipt_power', key: 'map.iptPower', icon: 'battery' },
@@ -2017,6 +2048,9 @@ window.OLBR_DATA = (function () {
 
   /** page → 该页 iframe 应注入的完整 CSS。缺省（未登记）用 MAP_STRIP_CSS。 */
   var MAP_TAB_CSS = {
+    /* coverage 页自己就是 100vh 地图。注入 MAP_STRIP_CSS 会套上 Alarm 页的
+       位移和浮层规则。空串 = 不注入。 */
+    'coverage': '',
     'ipt_power': MAP_STRIP_CSS + IPT_MAP_ONLY_EXTRA_CSS,
      /* 空串 = 不注入剥离样式。olibTopo 物理图是 SVG/IMG，没有 Leaflet；
         套默认 MAP_STRIP_CSS 会藏掉所有不含 .leaflet-container 的节点，iframe 变空白。 */
@@ -2201,10 +2235,11 @@ window.OLBR_DATA = (function () {
   ];
   /* ---- 关键业务行（#keybiz，2026-11-23 加）--------------------------------
      位置：Network Status 之上的一行六卡（用户 2026-11-23 要求）。
-     六项里 ②③ 是**明确要求的占位**（用户原话「占位，下钻还没有数据，可以」），
-     其余四项各有一个真实数据源：
+     ③ VIP FTTH 仍是占位（用户原话「占位，下钻还没有数据，可以」）。
+     ② VIP 链路已于 2026-12-01 接入 Key Link，不再占位。
 
        kind='vip'         /api/gis/realtime/sites 里 vip_site 为真的站点告警
+       kind='link'        /api/prtg/key-link 的 count 与 swing（Key Link 页同一份）
        kind='cn'          /api/cn-kpi-15mins/{board}/overview 的 widget 最新 D0 点
        kind='placeholder' 只有卡面，没有取数、没有下钻
 
@@ -2223,7 +2258,10 @@ window.OLBR_DATA = (function () {
     /* 2026-11-30 用户要求：VIP 告警卡不再进 ?page=gis（全网地图），
        改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。 */
     { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'vip_gis' },
-    { id: 'vipLink', kind: 'placeholder', name: 'keybiz.vipLink', unit: 'keybiz.unitPct',   page: '' },
+    /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
+        数字只读 /api/prtg/key-link 的 count 与 swing，前端不重算 20%。 */
+     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
+       page: 'prtg_links', view: 'key' },
     { id: 'vipFtth', kind: 'placeholder', name: 'keybiz.vipFtth', unit: '',                 page: '' },
     { id: 'vlr',    kind: 'cn', name: 'keybiz.vlr',   unit: 'keybiz.unitSubs', page: 'cs_cn_kpi_15mins',
       board: 'cs', widget: 'cs_15m_vlr',           digits: 0, boardName: 'keybiz.boardCs' },
