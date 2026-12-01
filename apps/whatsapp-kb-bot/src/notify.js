@@ -42,7 +42,6 @@
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion,
   isJidGroup,
 } from 'baileys';
 import P from 'pino';
@@ -52,6 +51,7 @@ import { join, dirname, extname, basename } from 'node:path';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CONFIG, ROOT } from './config.js';
+import { resolveWaVersion } from './waVersion.js';
 import { createQrWatcher, QR_STATE } from './qrLogin.js';
 
 const logger = P({ level: 'silent' });
@@ -901,7 +901,9 @@ async function start() {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  // 必须用网页实时版本。Baileys 仓库里的号经常过期，过期就 405、永远不出二维码。
+  // 见 src/waVersion.js（2026-12-01）。
+  const version = await resolveWaVersion(log);
 
   const sock = makeWASocket({
     version,
@@ -939,10 +941,14 @@ async function start() {
       // 判据用 stderr 是否为 TTY：前台跑 → TTY，可以扫码；
       // 计划任务/重定向 → 非 TTY，打出来只会污染日志，此时才拒绝并说明怎么办。
       //
-      // ⚠️ 例外（2026-10-12）：若本次出码是**网页扫码登录**请求触发的
-      // （qrWatcher.isLoginRequested()），即使隐藏运行也**不 exit(1)** ——
-      // 因为二维码已经通过状态文件给了前端，用户正在浏览器里扫，不需要终端。
-      // 否则隐藏窗口场景下从网页发起的扫码永远走不通。
+      // ⚠️ 例外（2026-10-12，2026-12-01 收紧）：隐藏运行时，只要这次确实在等扫码，
+      // 就不 exit(1)。判据有两个，满足任一即可：
+      //   1) qrWatcher.isLoginRequested() —— 本进程刚吃到网页出码请求；
+      //   2) 凭据目录里没有 creds.json —— 网页请求已经把旧凭据备份走了，
+      //      或者这是首次登录。这个标志在磁盘上，进程重启后还在。
+      // 只看 1) 不够：isLoginRequested 在内存里，重启即丢，看门狗拉起后会
+      // 「出码 → exit(1) → 再拉起」空转，设置页的二维码永远扫不成。
+      const awaitingScan = qrWatcher?.isLoginRequested() || !existsSync(join(AUTH_DIR, 'creds.json'));
       if (process.stderr.isTTY) {
         console.log('\n=== 请用 WhatsApp 扫码登录（P1 告警推送通道）===');
         console.log('手机 WhatsApp → 设置 → 已关联的设备 → 关联设备\n');
@@ -951,7 +957,7 @@ async function start() {
         console.log('（这是与知识库机器人**相互独立**的一个设备，两边各扫各的）\n');
         return; // 继续等下一次 connection.update，扫完就会 open
       }
-      if (qrWatcher?.isLoginRequested()) {
+      if (awaitingScan) {
         log('二维码已写入状态文件，请在 my_app 设置页扫码（隐藏运行，不在此终止进程）。');
         return; // 继续等扫码后的 connection.update
       }
@@ -1027,6 +1033,9 @@ async function start() {
       reconnectAttempts++;
       const delay = reconnectDelay(reconnectAttempts);
       log(`! 连接断开（code=${code}），${(delay / 1000).toFixed(0)}s 后第 ${reconnectAttempts} 次重连…`);
+      if (code === 405) {
+        log('  code=405：服务端拒绝了客户端版本，这种断开不会带二维码。看上面的 [版本] 是不是 WhatsApp Web 实时号。');
+      }
       setTimeout(() => {
         if (!shuttingDown) start().catch((e) => log(`重连失败：${e.message}`));
       }, delay);
