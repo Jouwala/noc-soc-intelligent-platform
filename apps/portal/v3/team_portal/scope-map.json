@@ -97,9 +97,10 @@
       "en": "GIS MAP",
       "excelDomain": "GIS MAP",
       "portalAnchor": "l0Map",
-      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这两行，excel 留空、不参与 --check-excel 对账；只勾 fo/bo/flm，smc/cxo 不开放。",
+      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。2026-12-01 加 coverage（Coverage&User，即位置页的只留地图形态）：用户要求团队门户也显示，五个团队全开。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这些行，excel 留空、不参与 --check-excel 对账；olibTopo/packet_loss 只勾 fo/bo/flm，smc/cxo 不开放。",
       "items": [
         { "key": "gis",        "zh": "告警地图", "en": "Alarm Map",   "excel": "Alarm MAP" },
+        { "key": "coverage",   "zh": "覆盖与用户", "en": "Coverage&User", "excel": "" },
         { "key": "person",     "zh": "人员地图", "en": "Person Map",  "excel": "Person MAP" },
         { "key": "mwRealTime", "zh": "微波实时", "en": "MW Map",      "excel": "MW MAP" },
         { "key": "ipt_power",  "zh": "IPT 电源", "en": "IPT Power",   "excel": "IPT Power" },
@@ -240,6 +241,7 @@
     },
     "map": {
       "gis":        ["fo", "flm", "smc", "cxo"],
+      "coverage":   ["fo", "bo", "flm", "smc", "cxo"],
       "person":     ["fo", "flm", "smc", "cxo"],
       "mwRealTime": ["fo", "bo", "flm", "smc", "cxo"],
       "ipt_power":  ["fo", "flm", "smc", "cxo"],
