@@ -119,7 +119,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 
 ## 六、分支与冲突规则
 
-- 一任务一分支：`agent/<任务>`（如 `agent/task-12-data-access`）；一任务一 Worktree：`.agent-worktrees/<任务>`。
+- 一任务一分支：`agent/<agent-slug>-<任务>`（如 `agent/muse-1-task-12-data-access`）；一任务一 Worktree：`.agent-worktrees/<任务>`。
 - Muse 1 拆分时做文件范围查重：重叠文件范围的任务串行化，高冲突文件强制串行，不并行。
 - 禁直接推 `main`：所有代码走分支 + PR + CI + QA，`auto-merge.yml` 只在 `smoke-passed` + CI 全绿时合并。
 - 提交只加自己任务范围内的文件，**禁止 `git add .` / `git add -A`**：提交前必须用 `git status` 核对改动文件列表。如果 `git status` 里出现 `apps/my_app/monitor_fixes/nginx_monitor.ps1`、`.env` 或其他运行时配置文件，且你没有主动改过它，这是 post-checkout 钩子的本机噪音（钩子按本机 `.env` 改写端口，生产树上是 80，worktree/便携副本里会被改成 8080），不要提交——用 `git checkout -- <文件>` 还原。CI 另有 `no-local-port-drift` 作业拦截该端口被改成非 80（见 #329）。
