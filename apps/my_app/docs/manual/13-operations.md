@@ -467,8 +467,10 @@ Node 侧 watcher（`src/qrLogin.js`）读到后**把旧凭据整体改名备份*
 - 接口：`GET /api/whatsapp/login/status?device=notify|bot`、`POST /api/whatsapp/login/qr`（服务见
   `backend/services/whatsapp/whatsapp_login_service.py`、路由 `backend/routers/whatsapp_login.py`）。
 - 出码通道文件与 `notify_job.json` 同目录、同条约定；`qr_status.json` 里两个设备各占一个键，互不覆盖。
-- `notify.js` 原先把「隐藏运行时出码」直接 `exit(1)`，现**当本次出码由网页请求触发时不退出**，
-  否则计划任务隐藏窗口场景下网页扫码永远走不通。
+- `notify.js` 原先把「隐藏运行时出码」直接 `exit(1)`，现**当本次出码由网页请求触发、或凭据目录里已经没有 `creds.json` 时不退出**，
+  否则计划任务隐藏窗口场景下网页扫码永远走不通（进程重启后内存里的「正在扫码」标志会丢，只剩空目录）。
+- 出码用的客户端版本取 **web.whatsapp.com 的 client_revision**（`src/waVersion.js`），不用 Baileys 仓库里可能过期的 `baileys-version.json`。
+  版本过旧时握手直接被拒（断开码 **405**），日志里没有二维码，设置页会一直停在「正在生成二维码」。
 - 换号失败想改回原号码：把 `data/auth.bak-*` 改名回原目录即可（先停对应进程）。
 
 ### 扩展在线检查（2026-10-01 新增，仅发图通道仍适用）

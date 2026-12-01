@@ -24,7 +24,6 @@
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion,
   isJidGroup,
   Browsers,
 } from 'baileys';
@@ -34,6 +33,7 @@ import { existsSync, mkdirSync, appendFileSync, writeFileSync, renameSync, readd
 import { join, dirname } from 'node:path';
 import { CONFIG, ROOT } from './config.js';
 import { createQrWatcher, QR_STATE } from './qrLogin.js';
+import { resolveWaVersion } from './waVersion.js';
 import { detectLang, pickText } from './lang.js';
 import { selfIdentifiers, extractText, detectTrigger, stripMentions, isAllowedChat } from './mentions.js';
 import { openQaLog, recordQa, closeQaLog } from './qalog.js';
@@ -503,7 +503,9 @@ export async function startWhatsApp({ onQuestion, builtins = null }) {
   }
 
   const { state, saveCreds } = await useMultiFileAuthState(CONFIG.authDirAbs);
-  let { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  // 必须用网页实时版本。Baileys 仓库里的号经常过期，过期就 405、永远不出二维码。
+  // 见 src/waVersion.js（2026-12-01）。
+  const version = await resolveWaVersion(log);
 
   // 这些状态**刻意放在模块级**，必须活过重连。
   //
@@ -706,6 +708,9 @@ export async function startWhatsApp({ onQuestion, builtins = null }) {
       reconnectAttempts++;
       const delay = reconnectDelay(reconnectAttempts);
       log(`! 连接断开（code=${code}），${(delay / 1000).toFixed(0)}s 后第 ${reconnectAttempts} 次重连…`);
+      if (code === 405) {
+        log('  code=405：服务端拒绝了客户端版本，这种断开不会带二维码。看上面的 [版本] 是不是 WhatsApp Web 实时号。');
+      }
       setTimeout(() => {
         if (shuttingDown) return;
         startWhatsApp({ onQuestion, builtins }).catch((e) => log(`重连失败：${e.message}`));
