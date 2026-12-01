@@ -63,6 +63,8 @@ _cache_lock = threading.Lock()
 _cache: dict[str, Any] = {}
 _name_lock = threading.Lock()
 _name_cache: dict[int, dict[str, Any]] = {}
+# single-flight 锁：只保护「整轮取数」，不是缓存锁。见 fetch_key_link 的注释。
+_fetch_lock = threading.Lock()
 
 
 def parse_map_graphs(html: str) -> list[dict[str, Any]]:
@@ -489,25 +491,18 @@ def assemble_key_link(
     }
 
 
-def fetch_key_link(
+def _build_key_link(
     *,
     client: Any | None = None,
     config: PrtgConfig | None = None,
     now: datetime | None = None,
-    use_cache: bool = True,
     local_labels: Callable[[list[int]], dict[int, dict[str, str | None]]] | None = None,
     point_fetcher: Callable[[PrtgConfig, int, datetime, datetime], list[dict[str, Any]]] | None = None,
     chart_name_fetcher: (
         Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, str | None]]] | None
     ) = None,
 ) -> dict[str, Any]:
-    """拉地图和 2 小时历史。client 只用于地图 HTML 与对象名；历史各开自己的连接。"""
-    if use_cache:
-        with _cache_lock:
-            hit = _cache.get("payload")
-            if hit and time.monotonic() - hit["at"] < CACHE_SECONDS:
-                return hit["data"]
-
+    """真正取数：地图 HTML、每张图的对象名、2 小时历史。**不碰缓存**，由调用方决定。"""
     owns_client = client is None
     if client is None or (config is None and point_fetcher is None):
         settings = load_settings()
@@ -561,7 +556,75 @@ def fetch_key_link(
         if owns_client and client is not None:
             client.close()
 
-    if use_cache:
-        with _cache_lock:
-            _cache["payload"] = {"at": time.monotonic(), "data": payload}
     return payload
+
+
+def _read_cached_payload() -> dict[str, Any] | None:
+    """命中未过期的缓存则返回 payload，否则 None。"""
+    with _cache_lock:
+        hit = _cache.get("payload")
+        if hit and time.monotonic() - hit["at"] < CACHE_SECONDS:
+            return hit["data"]
+    return None
+
+
+def _store_cached_payload(payload: dict[str, Any]) -> None:
+    with _cache_lock:
+        _cache["payload"] = {"at": time.monotonic(), "data": payload}
+
+
+def fetch_key_link(
+    *,
+    client: Any | None = None,
+    config: PrtgConfig | None = None,
+    now: datetime | None = None,
+    use_cache: bool = True,
+    local_labels: Callable[[list[int]], dict[int, dict[str, str | None]]] | None = None,
+    point_fetcher: Callable[[PrtgConfig, int, datetime, datetime], list[dict[str, Any]]] | None = None,
+    chart_name_fetcher: (
+        Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, str | None]]] | None
+    ) = None,
+) -> dict[str, Any]:
+    """拉地图和 2 小时历史。client 只用于地图 HTML 与对象名；历史各开自己的连接。
+
+    冷缓存时做 single-flight：并发请求只让一个线程真正打 PRTG（一轮是 1 次
+    mapview + 24 次 historicdata + 至多 24 次 chart.svg，实测约 10 秒），其余
+    线程在这把锁上等，醒来直接复用刚写回的缓存，避免门户多用户同时打开时并发
+    放大。传了测试替身（client / point_fetcher / 固定 now 等）的调用不走这把锁：
+    那些调用各自独立，串行化没有意义，还可能串数据。
+    """
+    if use_cache:
+        cached = _read_cached_payload()
+        if cached is not None:
+            return cached
+
+    production = (
+        client is None
+        and config is None
+        and now is None
+        and local_labels is None
+        and point_fetcher is None
+        and chart_name_fetcher is None
+    )
+    if not production:
+        payload = _build_key_link(
+            client=client,
+            config=config,
+            now=now,
+            local_labels=local_labels,
+            point_fetcher=point_fetcher,
+            chart_name_fetcher=chart_name_fetcher,
+        )
+        if use_cache:
+            _store_cached_payload(payload)
+        return payload
+
+    with _fetch_lock:
+        if use_cache:
+            cached = _read_cached_payload()
+            if cached is not None:
+                return cached
+        payload = _build_key_link()
+        if use_cache:
+            _store_cached_payload(payload)
+        return payload

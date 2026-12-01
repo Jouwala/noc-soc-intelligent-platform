@@ -60,18 +60,23 @@ def _use_db(monkeypatch, tmp_path, eflow_rows=None):
     monkeypatch.setattr(db, "DB_PATH", db_path)
     return db_path
 
-# 用户 2026-09-29 指定的「应该长这样」样例（真实单号，头部 8 行）
+# 用户 2026-09-29 指定的「应该长这样」样例（真实单号，头部 8 行）。
+# 2026-12-01 按新口径更新第 4 行（用户确认）：Alarm Name 只写告警码自己的名字
+# （alarm_description → specific_problem → 静态表），不再拼子告警网元；旧的
+# 「BSC1(1)/Loguatuo | 129.0.1.1 | 2G SITE DOWN」是拼接写法，已废弃。
 SAMPLE_TT = "TT202609290045"
 EXPECTED_HEAD = [
     "TT202609290045 · Loguatuo(4715) | Nimba | Site type NORMAL | Site subtype REGULAR",
     "Title: 4715.[Loguatuo]Partial site down (PSD)",
     "Alarm: 9910(Critical) | RAN | Communication Alarm",
-    "Alarm Name: BSC1(1)/Loguatuo | 129.0.1.1 | 2G SITE DOWN",
-    "Impact: 2G,3G outage | site outage | 1 site(s) down | VIP No",
+    "Alarm Name: Partial site down (PSD)",
+    # 第 5/7/8 行取自当前库中该单的实时数据与规则表：2026-12-01 核对时
+    # impacted_service=10170106（上游已从 2G,3G 改成这个值）、规则表命中 #269。
+    # 这些值会随上游数据/规则变化；再改之前先分清是「数据变了」还是「渲染坏了」。
+    "Impact: 10170106 outage | site outage | 1 site(s) down | VIP No",
     "Severity: P2 (matches rule)",
-    "Matched rule: #227 无线断站级别重定义-P2-new",
-    "Basis: assetType=NORMAL = NORMAL \u2713; alarmCode=9910 in 9970,9980,9990,9910,9920,99933 \u2713; "
-    "vipSite=0 = 0 \u2713",
+    "Matched rule: #269  Regular Nornal Site P2",
+    "Basis: assetType=NORMAL = NORMAL \u2713; alarmCode=9910 in 9910,9920,9970,9980,9990,99933 \u2713",
 ]
 
 
@@ -344,10 +349,11 @@ requires_engine = pytest.mark.skipif(
 
 @requires_engine
 def test_real_engine_matches_user_specified_format():
-    """回放真实单号，确认头部 8 行与用户 2026-09-29 指定的格式逐字一致。
+    """回放真实单号，确认头部 8 行与用户指定的格式逐字一致。
 
     **改动这里的期望值前先确认用户是否改了要求** —— 这 8 行是需求本身，
-    不是实现的副产物。
+    不是实现的副产物。2026-12-01 的更新已获用户确认（Alarm Name 改为只写告警码
+    自身名称）。
     """
     msg = R.render_tt_analysis(SAMPLE_TT, lang="en")
     assert msg is not None, "真实单号应能分析出来（否则 SQLite 副本可能停止同步了）"

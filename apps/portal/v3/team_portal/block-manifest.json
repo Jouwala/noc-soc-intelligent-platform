@@ -57,7 +57,7 @@
       "sub": null,
       "probe": "SCOPE.mapPages()",
       "title": "GIS MAP 地图",
-      "note": "按 MAP_TABS 的 page 过滤（gis / person / mwRealTime / ipt_power / olibTopo / packet_loss）。olibTopo 是 IP 页签（2026-11-16 起为物理图），与 packet_loss 只勾 fo / bo / flm。"
+      "note": "按 MAP_TABS 的 page 过滤（gis / coverage / person / mwRealTime / ipt_power / olibTopo / packet_loss）。olibTopo 是 IP 页签（2026-11-16 起为物理图），与 packet_loss 只勾 fo / bo / flm；coverage（Coverage&User）2026-12-01 起五个团队全开。"
     },
     {
       "id": "qaSlot",

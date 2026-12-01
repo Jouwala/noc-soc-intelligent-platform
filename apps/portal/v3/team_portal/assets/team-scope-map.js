@@ -39,6 +39,7 @@
     "rich": {}
   },
   "map": {
+    "coverage": {},
     "gis": {},
     "ipt_power": {},
     "mwRealTime": {},

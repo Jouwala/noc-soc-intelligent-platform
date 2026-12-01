@@ -66,6 +66,13 @@
     ]
   },
   "map": {
+    "coverage": [
+      "fo",
+      "bo",
+      "flm",
+      "smc",
+      "cxo"
+    ],
     "gis": [
       "fo",
       "flm",

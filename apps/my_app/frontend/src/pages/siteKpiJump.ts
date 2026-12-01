@@ -17,6 +17,13 @@ export type SectorTarget = {
 export function siteKpiPageUrl(opts: { name: string; id: string; tech: '4G' | '5G' }): string {
   const url = new URL(window.location.href)
   url.searchParams.set('page', 'site_kpi_rt')
+  // 门户 / 位置页会把「嵌入形态」参数一起带在 URL 上（Coverage&User 页签是
+  // embed=1&mwembed=1，CCH 是 maponly=1，拓扑页是 view=...）。完整站点 KPI 页
+  // 若继承这些参数，App 的 shellHidden 会把 Header 与侧栏一起藏掉，看起来像
+  // 「打开完整页面」其实仍是内嵌壳。跳转前统一清掉（2026-12-01 审核发现）。
+  for (const key of ['embed', 'mwembed', 'maponly', 'view']) {
+    url.searchParams.delete(key)
+  }
   const name = opts.name.trim()
   const id = opts.id.trim()
   if (name) url.searchParams.set('site', name)
