@@ -162,10 +162,10 @@ dispatch，GITHUB_TOKEN 合并不会触发 pull_request closed 事件）。
 `.agent-work/tasks/active/task-<编号>.md` 进度文件（根 AGENTS.md 第五
 节第 3 条要求的进度文件）。业务提交仍由开发 Agent 在自己的 VM 上做，
 工作流不替 Agent 写代码。
-2. **分支名从哪来**：优先 Issue 正文「所属分支」里的 `agent/<任务>`
+2. **分支名从哪来**：优先 Issue 正文「所属分支」里的 `agent/<agent-slug>-<任务>`
 （解析前先剥掉 HTML 注释——模板注释里有示例分支名，不剥会被误抓）；
 没有时用 `agent/task-<编号>-<标题 ASCII slug>` 生成，标题无 ASCII
-字符时退化为 `agent/task-<编号>`。
+字符时退化为 `agent/task-<编号>`（生成侧尚未带 slug，跟踪见 Issue #346）。
 3. **PR_MERGED 评论的 from 是 `github-actions`**：协议第二节第 12 类消息
 原写「由 Muse 1 发」，TASK-07 把这步机械回写自动化后，执行者如实记
 为 `github-actions`；Muse 1 的职责收敛为最终汇总（dispatch-rules.md
@@ -453,7 +453,7 @@ ref 本身很便宜，误删的代价（重复分派/重复认领）远高于多
 | `agent-dispatch/...` | 调度器分派登记（CAS） | 无自动清理 | 对应 issue 关闭后保留 30 天，再按下方人工命令清理；未关闭 issue 的一条不删 |
 | `agent-reap/issue-<N>/<token>` | Reaper 抢回收权时创建 | 无自动清理 | 回收审计记录，保留 90 天后可人工清理 |
 | `dispatch/pr-merged/...`、`dispatch/qa-trigger/...` | TASK-07 分派/QA 登记 | 无自动清理 | 按第九节口径：对应 PR 已合并、issue 已关闭且保留满 30 天才可删；qa-trigger 在 PR 未合并前绝不删 |
-| `agent/task-*`（任务分支） | issue-to-pr 建分支 | PR 合并后由仓库设置/人工删分支 | 不是调度 ref，不参与配额告警；合并后及时删分支即可 |
+| `agent/<agent-slug>-task-*`（任务分支；旧格式 `agent/task-*` 解析侧仍认） | issue-to-pr 建分支 | PR 合并后由仓库设置/人工删分支 | 不是调度 ref，不参与配额告警；合并后及时删分支即可 |
 
 **监控**：`refs-census.yml` 每周一 03:17 UTC 跑 `refs_census.py` 只读普查
 （也可手动 dispatch 立即跑一次），结果写 Step Summary；预警线（默认值，

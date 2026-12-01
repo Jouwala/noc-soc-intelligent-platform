@@ -61,7 +61,7 @@ assignees: []
 
 ## 所属分支
 
-<!-- 一任务一分支，命名 agent/<任务>，如 agent/task-12-data-access -->
+<!-- 一任务一分支，命名 agent/<agent-slug>-<任务>，如 agent/muse-2-task-12-data-access -->
 <!-- 分支由认领的 Worker 创建，不在 Issue 里先建 -->
 
 分支：`agent/<!-- 任务简称 -->`

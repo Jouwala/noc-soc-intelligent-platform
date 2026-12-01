@@ -338,7 +338,7 @@ function Resolve-IssueNumber {
     param([object]$Pr)
     if ($Pr.body -match '(closes|fixes|resolves)\s+#(\d+)') { return [int]$Matches[2] }
     if ($Pr.body -match 'task:\s*#(\d+)') { return [int]$Matches[1] }
-    if ($Pr.head.ref -match '^agent/task-(\d+)') { return [int]$Matches[1] }
+    if ($Pr.head.ref -match '^agent/(?:muse-[2-5]-|msnoc1-claude-)?task-(\d+)') { return [int]$Matches[1] }
     return 0
 }
 

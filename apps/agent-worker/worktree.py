@@ -1,6 +1,6 @@
 """Worktree 分配器 + 钩子校验（TASK-03）。
 
-协议约定（agent-protocol.md 第六节）：一任务一分支 `agent/<任务>`，
+协议约定（agent-protocol.md 第六节）：一任务一分支 `agent/<agent-slug>-<任务>`，
 一任务一 Worktree `.agent-worktrees/<任务>`。
 
 钩子校验针对 AGENTS.md 第四节第 9 条记录的真实坑：core.hooksPath 是相对

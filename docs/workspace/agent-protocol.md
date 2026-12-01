@@ -137,6 +137,8 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 2. **各 Agent 在自己工作区设不同的 git 用户名。** 提交作者（`git config user.name`）写自己的 Agent 名（如 `Muse 1`、`msnoc1-claude`），邮箱可仍用本机配置；同一 GitHub 账号下推分支时，`git log` 仍能按作者名区分是谁的提交。
 3. **PR 正文「执行者标识」与提交 trailer 写具体 Agent 名，不写笼统的 `Muse`。** 如「执行者标识：Muse 1」「执行者标识：msnoc1-claude」、提交末尾 `Agent: Muse 1`；Issue 认领时挂对应的 `agent:` 标签（如 `agent:msnoc1-claude`）。没带具体标识的工作不要算到任何 Agent 头上（AGENTS.md 第五节 6 同款口径）。
 
+> 注：自动化生成分支（issue-to-pr）与 worker 的分支推导尚未同步到本节格式，跟踪见 Issue #346；落地前自动建的分支仍是旧格式 `agent/task-<编号>-<标题 slug>`，解析侧（写回、通知、冒烟、普查）已在 #345 改为新旧格式都认。
+
 ## 七、自动化实现（TASK-07，2026-11-14）
 
 本协议里以下机械动作已由 GitHub Actions 自动执行，实现细节与安全阀见

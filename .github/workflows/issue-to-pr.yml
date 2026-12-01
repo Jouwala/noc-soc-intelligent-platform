@@ -3,7 +3,7 @@
 #
 # 做什么：
 #   1. 解析分支名：优先用 Issue 正文「所属分支」行里的任务指定分支名
-#      （agent/<任务> 或 refactor/<任务> 等，见安全阀的允许前缀）；
+#      （agent/<agent-slug>-<任务> 或 refactor/<任务> 等，见安全阀的允许前缀）；
 #      该行没有时取正文里第一个允许前缀的分支名；都没有时按
 #      agent/task-<编号>-<标题 ASCII slug> 生成（标题无 ASCII 时
 #      退化为 agent/task-<编号>）。
@@ -66,7 +66,7 @@ jobs:
           LABELS="$(echo "$ISSUE_JSON" | jq -r '.labels[].name')"
           echo "$ISSUE_JSON" | jq -r '.body // ""' > /tmp/issue-body.md
           # 去掉 HTML 注释再解析/摘录：Issue 模板的注释里有示例分支名
-          # （agent/task-12-data-access），不去掉会被当成真分支名抓走，
+          # （agent/muse-2-task-12-data-access），不去掉会被当成真分支名抓走，
           # 摘录进 PR 描述也同样不该带模板注释。
           python3 -c "import re,sys; sys.stdout.write(re.sub(r'<!--.*?-->', '', open('/tmp/issue-body.md', encoding='utf-8').read(), flags=re.S))" > /tmp/issue-body-clean.md
           mv /tmp/issue-body-clean.md /tmp/issue-body.md
