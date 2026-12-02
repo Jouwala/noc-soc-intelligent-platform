@@ -36,6 +36,9 @@ ARCHIVE_AVG_SECONDS = 300
 KEEP_HOURS = 54
 FILL_OK_SECONDS = 600
 FILL_RETRY_SECONDS = 90
+# 最近一条样本的最大年龄。停止上报的传感器不能因为「历史跨度够 48 小时」
+# 就算已覆盖：那样页面会一直显示停更前的数据，还不会触发补数。
+MAX_SAMPLE_AGE_SECONDS = 30 * 60
 
 _state_lock = threading.Lock()
 _fill_thread: threading.Thread | None = None
@@ -300,12 +303,17 @@ def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> flo
 
     不能拿全表最早时间当覆盖度：只要一条链路写满 48 小时，其它还没补齐的
     传感器就会被误判为已覆盖，填充提前停止、2 天曲线缺一段。
-    任一传感器没有任何行时返回 0（视为未覆盖）。
+    任一传感器没有任何行、或最近一条样本超过 `MAX_SAMPLE_AGE_SECONDS`
+    （上游停更）时返回 0，让下一次补数重新尝试。
+
+    中间空洞**不在这里重试**：PRTG 的 historicdata 缺桶时重试也补不出来，
+    曲线应如实断在那里；这里只保证每条链路都覆盖到最近。
     """
     wanted = {int(sid) for sid in sensor_ids}
     if not wanted:
         return 0.0
     oldest: dict[int, datetime] = {}
+    newest: dict[int, datetime] = {}
     for row in rows:
         try:
             sensor_id = int(row[0])
@@ -316,12 +324,17 @@ def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> flo
         moment = row[1]
         if sensor_id not in oldest or moment < oldest[sensor_id]:
             oldest[sensor_id] = moment
+        if sensor_id not in newest or moment > newest[sensor_id]:
+            newest[sensor_id] = moment
     spans: list[float] = []
     for sensor_id in wanted:
-        moment = oldest.get(sensor_id)
-        if moment is None:
+        start = oldest.get(sensor_id)
+        end = newest.get(sensor_id)
+        if start is None or end is None:
             return 0.0
-        spans.append(max(0.0, (now - moment).total_seconds() / 3600))
+        if (now - end).total_seconds() > MAX_SAMPLE_AGE_SECONDS:
+            return 0.0
+        spans.append(max(0.0, (now - start).total_seconds() / 3600))
     return min(spans)
 
 

@@ -278,6 +278,16 @@ export default function PrtgKeyLinkView() {
   // 2 天轮询（每 5 秒一次）与切回 2 小时可能同时在途；旧响应晚到若直接
   // setData，会把用户刚切到的窗口又盖回旧窗口。
   const requestRef = useRef(0)
+  // 卸载后任何响应都不再写 state（含 silent 轮询，它的 cleanup 不一定被调用）。
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      requestRef.current += 1
+    }
+  }, [])
 
   const load = useCallback((silent = false) => {
     const requestId = ++requestRef.current
@@ -286,14 +296,19 @@ export default function PrtgKeyLinkView() {
       setError('')
     }
     getPrtgKeyLink(span)
-      .then(res => { if (requestId === requestRef.current) setData(res.data || null) })
+      .then(res => {
+        if (!mountedRef.current || requestId !== requestRef.current) return
+        setData(res.data || null)
+      })
       .catch((reason: unknown) => {
-        if (requestId === requestRef.current && !silent) {
-          setError(reason instanceof Error ? reason.message : String(reason))
-        }
+        if (!mountedRef.current || requestId !== requestRef.current) return
+        if (!silent) setError(reason instanceof Error ? reason.message : String(reason))
       })
       .finally(() => {
-        if (requestId === requestRef.current && !silent) setLoading(false)
+        if (!mountedRef.current || requestId !== requestRef.current) return
+        // 最新一次响应无论是否 silent 都要收掉 loading：silent 轮询可能
+        // 顶掉一个还没回来的非 silent 请求，否则 loading 会一直挂着。
+        setLoading(false)
       })
     return () => {
       // 组件卸载 / span 变化时让在途响应失效
