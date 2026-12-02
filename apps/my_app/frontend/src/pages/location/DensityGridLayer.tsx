@@ -1,16 +1,17 @@
 /* ============================================================================
- * location/DensityGridLayer —— 位置页「用户分布」热力云图图层（NGI 200 m 网格）
+ * location/DensityGridLayer —— 位置页「用户分布」200 m 栅格图层（NGI 网格）
  * ============================================================================
  *
  * 数据：`app.ngi_coverage_grid.total_sample_points` 按 200 m 见方聚合（见
  * `location/useDensityGrid.ts`、`backend/services/ngi_data/ngi_coverage_api.py`）。
  *
- * 画法（2026-11-30 用户要求「不要 grid 的边框」）：
- *   · 不画方块、不描边：每格画一团柔和径向圆斑（`drawDensityTile`，半径 ≈ 1.6 格），
- *     相邻圆斑互相叠压成连续的云；这样既保留 200 m 的空间尺度，又没有棋盘格边。
- *   · 圆斑用「预制精灵 + drawImage」：一个瓦片上几千格，逐格建渐变会卡主线程。
- *   · 放在 locBizPane（zIndex 4）：压在州界之上、「覆盖 RSRP」(5)、
- *     小区扇面 (6/7) 与站点 / 链路之下，两层同时打开时互不遮挡图例。
+ * 画法（2026-12-02 用户澄清：「user 密度本来就是 200×200 的栅格，不要显示成点」）：
+ *   · 每格一个**填色方块**（`drawDensityTile`），只填色、不描边；方块边界对齐全像素，
+ *     相邻格公共边共用一个整数，没有发丝缝，也不叠色。
+ *   · 2026-11-30 那版把「不要 grid 的边框」误解成径向圆斑云图 —— 数据是栅格，
+ *     画成点就看不出 200 m 的空间尺度，已删除精灵缓存与 drawImage 路径。
+ *   · 放在 locBizPane（zIndex 2）：压在州界之上、「覆盖 RSRP」(3)、
+ *     2G/3G (4/5)、LTE/NR 小区扇面 (6/7) 与站点 / 链路之下，两层同时打开时互不遮挡图例。
  *
  * 图例（右下角停靠区，与「覆盖 RSRP」同一套 `mapDock`）：色带 + P99 上界 +
  * 网格数 / 采样点总数 / 同步日期 +「定位到覆盖区」。
@@ -25,46 +26,9 @@ import { isMapAlive, useMap } from '../../components/LeafletMap'
 import { useI18n } from '../../i18n'
 import { WH } from '../../theme'
 import { bboxToBounds } from './coverageGrid'
-import {
-  densityAlpha, densityColor, drawDensityTile, rampCss, rgba, type Splat,
-} from './densityGrid'
+import { drawDensityTile, rampCss } from './densityGrid'
 import { ensureLocBizPane, LOC_BIZ_PANE, useRightDock } from './mapDock'
 import type { DensityState } from './useDensityGrid'
-
-/** 精灵缓存：色阶 0~24 档 × 半径（0.5 px 一档）× dpr；上限约 2000 个，够用且不会无限长 */
-const spriteCache = new Map<string, Splat>()
-
-function spriteFor(level: number, radius: number): Splat {
-  const bucket = Math.min(24, Math.max(0, Math.round(level * 24)))
-  const r = Math.max(2, Math.round(radius * 2) / 2)
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  const key = `${bucket}:${r}:${dpr}`
-  const hit = spriteCache.get(key)
-  if (hit) return hit
-
-  const size = Math.ceil(r * 2 + 2)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.ceil(size * dpr))
-  canvas.height = Math.max(1, Math.ceil(size * dpr))
-  const g = canvas.getContext('2d')
-  if (g) {
-    g.scale(dpr, dpr)
-    const c = size / 2
-    const color = densityColor(bucket / 24)
-    const alpha = densityAlpha(bucket / 24)
-    const grad = g.createRadialGradient(c, c, 0, c, c, r)
-    grad.addColorStop(0, rgba(color, alpha))
-    grad.addColorStop(0.6, rgba(color, alpha * 0.55))
-    grad.addColorStop(1, rgba(color, 0))
-    g.fillStyle = grad
-    g.beginPath()
-    g.arc(c, c, r, 0, Math.PI * 2)
-    g.fill()
-  }
-  const sprite = { img: canvas, size }
-  spriteCache.set(key, sprite)
-  return sprite
-}
 
 export function DensityGridLayer({ state, opacity = 0.9 }: { state: DensityState; opacity?: number }) {
   const map = useMap()
@@ -84,7 +48,7 @@ export function DensityGridLayer({ state, opacity = 0.9 }: { state: DensityState
         const ctx = tile.getContext('2d')
         if (ctx) {
           ctx.scale(dpr, dpr)
-          drawDensityTile(ctx, index, scale, coords.z, coords.x, coords.y, size.x, cellM, spriteFor)
+          drawDensityTile(ctx, index, scale, coords.z, coords.x, coords.y, size.x, cellM)
         }
         return tile
       },
@@ -93,7 +57,7 @@ export function DensityGridLayer({ state, opacity = 0.9 }: { state: DensityState
     const layer = new (CanvasLayer as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({
       pane: LOC_BIZ_PANE,
       opacity,
-      zIndex: 4,
+      zIndex: 2,
       // 缩放动画中不重画（每帧重排几万格没有意义），落定后再画
       updateWhenZooming: false,
       keepBuffer: 2,

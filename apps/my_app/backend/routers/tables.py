@@ -201,10 +201,41 @@ def _like_lhs(col_name: str, type_str: str) -> str:
     return f"LOWER(CAST({qi} AS TEXT))"
 
 
-def _build_search_clause(conn, table_name, search):
-    """构建全列关键字搜索的**条件表达式**（不含 WHERE，带括号）与参数。
+# 搜索框默认扫全列（最多 _SEARCH_MAX_COLS）。个别宽表用户只按身份找：
+# master_site_db 的电话 / 地址 / 备注被全列 LIKE 命中后，站点库页会带出无关行。
+# 值必须是真实列名；缺列就跳过该列。白名单一列都不在时返回恒假，
+# **禁止**退回全列搜索（那正是这条白名单要挡住的行为）。
+_SEARCH_COLUMNS = {
+    "master_site_db": ("site_id", "site_name"),
+}
+_SEARCH_MAX_COLS = 200
 
-    带括号是必须的：列头筛选会以 AND 叠加，若写成
+
+def _columns_for_search(col_info, table_name):
+    """返回参与搜索框 LIKE 的列元数据。
+
+    None 表示该表配了白名单但一列都不存在：调用方必须当成「无匹配」，
+    不能改扫全表。
+    """
+    allow = _SEARCH_COLUMNS.get(table_name)
+    if not allow:
+        return col_info[:_SEARCH_MAX_COLS]
+    by_name = {c["name"]: c for c in col_info}
+    picked = [by_name[name] for name in allow if name in by_name]
+    missing = [name for name in allow if name not in by_name]
+    if missing:
+        logger.warning("[TABLES] %s 搜索白名单缺列: %s", table_name, ",".join(missing))
+    if not picked:
+        logger.warning("[TABLES] %s 搜索白名单列都不存在，拒绝退回全列搜索", table_name)
+        return None
+    return picked
+
+
+def _build_search_clause(conn, table_name, search):
+    """构建关键字搜索的**条件表达式**（不含 WHERE，带括号）与参数。
+
+    默认扫全列。`_SEARCH_COLUMNS` 里的表只扫列出的列（站点库只搜
+    site_id / site_name）。带括号是必须的：列头筛选会以 AND 叠加，若写成
     `WHERE a LIKE ? OR b LIKE ? AND c = ?`，OR/AND 优先级会让全局搜索
     绕过列筛选。上限 200 列防止极端宽表导致 OR 链过长。
     返回 (condition_sql, params)；无搜索时 ('', [])。
@@ -215,10 +246,12 @@ def _build_search_clause(conn, table_name, search):
     if not col_info:
         return "", []
 
-    MAX_COLS = 200
+    picked = _columns_for_search(col_info, table_name)
+    if picked is None:
+        return "(1 = 0)", []
     conditions = [
         f"{_like_lhs(c['name'], c['type'])} LIKE ? {_LIKE_ESCAPE_SQL}"
-        for c in col_info[:MAX_COLS]
+        for c in picked
     ]
     if not conditions:
         return "", []
@@ -290,7 +323,7 @@ def _build_column_filter_clause(conn, table_name, col_filters):
 
 
 def _build_where(conn, table_name, search, col_filters_raw):
-    """组装完整 WHERE：全局关键字搜索 OR 全列，AND 叠加各列筛选。"""
+    """组装完整 WHERE：搜索框条件（默认全列，白名单表只搜指定列），AND 叠加各列筛选。"""
     parts, params = [], []
     cond, ps = _build_search_clause(conn, table_name, search)
     if cond:

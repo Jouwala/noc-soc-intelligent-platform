@@ -18,7 +18,8 @@
    ⚠️ 三条不能碰的红线：
      1  绝不写 `msportal.*` 那几个 localStorage 键（那是 MsPortal 的**个人层**：
         order / assign / groups / renames，跟着写会把别人的界面悄悄改掉）；
-        本页自己的持久化只有 `olbr.*`，且只有主题 / 语言 / 页签 / 地图缩放锁，不含目录。
+        本页自己的持久化只有 `olbr.*`，且只有主题 / 语言 / 页签 / 地图缩放锁
+        （GIS Map 与 Knowledge Q&A 各一把，见 state 里的 mapWheelLock / qaWheelLock），不含目录。
         唯一的例外是 `myapp-theme`：my_app 只认这一个键（theme.ts 的 detectMode 在启动时
         读一次），要把内嵌的报告文件中心染成同一个主题就必须先写它再重设 src —— 与
         MsPortal 的同名内嵌卡是同一件事，副作用也一样（之后直接打开 /myapp/ 也是这个主题）。
@@ -262,6 +263,15 @@
        ⚠️ 存的是布尔不是字符串：ls() 只在**键不存在**时给默认值，一旦有人写入
        'false' 这个字符串，'false' 是 truthy —— 故读的时候显式比 '1'。 */
     mapWheelLock: ls('olbr.mapwheellock', '1') === '1',
+    /* Knowledge Q&A 地图页签的滚轮缩放锁（2026-12-02 加）。
+       需求：用户要求「Knowledge Q&A 里面有地图页签也添加个锁，参考 GIS Map 的锁」。
+       本栏只有 MW Topology / Fiber Topology 两个页签是地图（都是 my_app 的
+       ?page=olibTopo，TopologyViewer 把滚轮当缩放用）；给它们一颗与 GIS Map
+       同款、同口径的锁：默认锁定、只拦纯滚轮、状态写 localStorage。
+       ⚠️ 独立成 state.qaWheelLock，**不复用** mapWheelLock：两栏看的是两类图
+          （GIS 地理图 / OLIB 拓扑图），用户完全可能只想锁其中一栏；共用一项会
+          "锁地图顺手把拓扑也锁了"。键 olbr.qawheellock，读法同上（显式比 '1'）。 */
+    qaWheelLock: ls('olbr.qawheellock', '1') === '1',
     /* 默认落在 BO View：16 张卡、五个子分组，是这块最能说明「门户里到底有什么」的一组 */
     viewTab: ls('olbr.viewtab', 'BO View'),
     viewSub: '',                          /* 当前分组下的二级子页签，不跨分组记 */
@@ -3523,7 +3533,9 @@
      本栏**内嵌** my_app 的地图页（iframe），当前**五个页签**
      （2026-11-17 IP 页签移出本栏、去 Knowledge Q&A 当第四页签（2026-11-20 改名「MW Topology」并新增「Fiber Topology」）；
       2026-11-16 IP 页签改为 olibTopo 物理图，2026-11-11 多一个 PL / packet_loss）：
-       · gis         —— 「Alarm」（GIS 页）
+       · gis         —— 「Alarm」：页签 id 仍是 gis；iframe 自 2026-12-02 起改嵌
+                         ?page=realtime_alarm 的地图（embedPage，见 olbr-data.js）。
+                         直开 ?page=gis 不变。
        · person      —— 「Person」（人员位置地图，2026-10-19 按用户要求加在 Alarm 之后）
        · mwRealTime  —— 「MW」（微波实时）
        · ipt_power   —— 「Power」（2026-11-06 加，原名 IPT Power，2026-11-11 改名）：
@@ -3625,7 +3637,10 @@
            只显示地图」—— 该页默认是完整看板（筛选条/KPI/图表/人员表），
            由 my_app 侧按这个参数切成"只有 Leaflet 画布"的形态（见 PersonMap.tsx
            的 readMapOnlyMode 注释：为什么不让门户用 MAP_STRIP_CSS 去剥）。 */
-        src: '/myapp/?page=' + m.page + '&mwembed=1&embed=1' + (m.qs ? '&' + m.qs : '')
+        /* embedPage：页签 id（m.page，矩阵 / 改名 / maptab）与 iframe 实际页面可以不同。
+           2026-12-02 Alarm 页签 id 仍是 gis，地图换成 realtime_alarm。
+           没有 embedPage 的页签 ?page= 仍等于 m.page。 */
+        src: '/myapp/?page=' + (m.embedPage || m.page) + '&mwembed=1&embed=1' + (m.qs ? '&' + m.qs : '')
           + (m.page === 'gis' ? '&gisShift=1' : '')
           + (m.page === 'person' || m.page === 'olibTopo' ? '&maponly=1' : '')
           + (state.theme === 'dark' ? '&theme=dark' : '') + langQs()
@@ -5741,7 +5756,10 @@
       descZh: 'OLIB 物理拓扑原图（原 GIS Map 的 IP 页签），可模糊搜索站点。',
       descEn: 'OLIB physical topology drawing (formerly the GIS Map IP tab); fuzzy site search supported.',
       platform: 'myapp', url: '/myapp/?page=olibTopo&view=physical',
-      status: 'online', freq: '', clicks: 0, icon: 'share-network'
+      status: 'online', freq: '', clicks: 0, icon: 'share-network',
+      /* 地图页签标记（2026-12-02 加）：QA 栏的缩放锁只对地图类页签出现，
+         见 qaIsMapTab / qaToolsHtml。谁以后加地图页签，记得把这一项带上。 */
+      mapTab: true
     };
   }
   /* 2026-11-20 新增：Fiber Topology = 同一页的**逻辑图**（PDF 第 2 页，OLIB FO logical）。
@@ -5754,7 +5772,9 @@
       descZh: 'OLIB 光纤逻辑拓扑原图（同一 PDF 的第 2 页），可模糊搜索站点。',
       descEn: 'OLIB fiber logical topology drawing (page 2 of the same PDF); fuzzy site search supported.',
       platform: 'myapp', url: '/myapp/?page=olibTopo&view=logical',
-      status: 'online', freq: '', clicks: 0, icon: 'share-network'
+      status: 'online', freq: '', clicks: 0, icon: 'share-network',
+      /* 同 MW Topology：地图页签，带缩放锁（2026-12-02）。 */
+      mapTab: true
     };
   }
   function qaItems() {
@@ -5935,6 +5955,38 @@
      olbr.css 的 .qa-cred 系列、globals.d.ts 的 __RAG_CRED 声明、
      olbr-data.js 的 qa.credTip 词条（zh/en），以及磁盘上的
      assets/_local-credentials.js（该文件本就被 `_*` 规则忽略、从未入库）。 */
+  /* 地图页签判定（2026-12-02）：Knowledge Q&A 栏里只有 MW Topology / Fiber
+     Topology 两页是地图。判据取条目上的 mapTab 标记，而不是在这里列页签 key ——
+     以后再加地图页签只改条目本身，不用回来改这里（漏改的表现是"新地图页签
+     没有锁"，界面上很难被注意到）。 */
+  function qaIsMapTab(tab) {
+    return !!(tab && tab.item && tab.item.mapTab);
+  }
+  /* QA 工具条（2026-12-02 抽出）：切页签会整块重画，缩放锁切换要就地替换这一小段。
+     锁按钮与 GIS Map 的 mapToolsHtml() 保持同一份 DOM 结构（同一颗图标、同一组
+     i18n 键、同样只用 title/aria-label 讲状态），两栏看起来才像同一个功能。 */
+  function qaToolsHtml(cur) {
+    if (!cur) return '';
+    /* 缩放锁只给地图页签：O&A（跨域 RAG）与 Master Site（表格）上没有可作用的对象，
+       放一颗"锁滚轮"按钮会变成点了没反应的死按钮。 */
+    var lock = qaIsMapTab(cur)
+      ? '<button type="button" class="gb gb--t' + (state.qaWheelLock ? '' : ' unlocked') +
+        '" data-act="qa-zoomlock" aria-pressed="' + (state.qaWheelLock ? 'true' : 'false') +
+        '" aria-label="' + esc(t('map.zoomlock')) + '" title="' +
+        esc(t(state.qaWheelLock ? 'map.zoomlockOn' : 'map.zoomlockOff')) + '"><i class="ph ' +
+        (state.qaWheelLock ? DATA.PH.lock : DATA.PH['lock-open']) + '" aria-hidden="true"></i></button>'
+      : '';
+    /* 刷新按钮（2026-10-12 加，用户要求「Knowledge Q&A 组件也要个刷新按钮」）：
+       与 GIS Map 的 map-reload、Auto Report Files 的 email-reload 同一套
+       （同一颗箭头图标 + map.reload 文案）。点了重载当前页签的 iframe。 */
+    return lock +
+      '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" title="' +
+        esc(t('map.reload')) + '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' +
+        esc(t('map.reload')) + '</span></button>' +
+      '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
+        '" target="_blank" rel="noopener noreferrer" title="' + esc(t('map.open')) + '">' +
+        '<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' + esc(t('map.open')) + '</span></a>';
+  }
   function qaSectionHtml() {
     var list = qaItems();
     if (!list.length) return '';
@@ -5958,17 +6010,7 @@
     return '<div class="p-head"><span class="p-hd"><span class="p-t t-orange">' +
         esc(t('aux.qa')) + '</span></span>' +
       '<div class="map-tabs">' + tabs + '</div>' +
-      '<div class="map-tools">' +
-        /* 刷新按钮（2026-10-12 加，用户要求「Knowledge Q&A 组件也要个刷新按钮」）：
-           与 GIS Map 的 map-reload、Auto Report Files 的 email-reload 同一套
-           （同一颗箭头图标 + map.reload 文案）。点了重载当前页签的 iframe。 */
-        (cur ? '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" title="' +
-          esc(t('map.reload')) + '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' +
-          esc(t('map.reload')) + '</span></button>' : '') +
-        (cur ? '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
-          '" target="_blank" rel="noopener noreferrer" title="' + esc(t('map.open')) + '">' +
-          '<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' + esc(t('map.open')) + '</span></a>' : '') +
-      '</div></div>' +
+      '<div class="map-tools">' + qaToolsHtml(cur) + '</div></div>' +
       '<div class="canvas">' +
         (cur ? '<iframe id="qaFrame" title="' + esc(qaTabTitle(cur)) + '" data-src="' + esc(qaSrc(cur)) + '"></iframe>'
              : '<div class="canvas-note"><span>' + esc(t('v.empty')) + '</span></div>') +
@@ -5986,7 +6028,7 @@
       el.innerHTML = qaSectionHtml();
       qaLang = state.lang;
       var qf = $('#qaFrame');
-      if (qf) armEmbed(qf, qf.getAttribute('data-src'), false);
+      if (qf) { armEmbed(qf, qf.getAttribute('data-src'), false); armQaWheelLock(qf); }
     }
   }
 
@@ -9170,13 +9212,19 @@
     }
     return w;
   }
-  /** 锁定（true）/ 解锁（false）地图滚轮缩放。lock 省略时以 state.mapWheelLock 为准。 */
+  /** 锁定（true）/ 解锁（false）地图滚轮缩放。lock 省略时以 state.mapWheelLock 为准。
+      ⚠️ 2026-12-02：Knowledge Q&A 的拓扑页签也要用同一套拦截（lock 由调用方显式
+      传入 state.qaWheelLock），所以监听器**不能**再直接读 state.mapWheelLock ——
+      那会把两栏的锁串成一个。改为把本次施加的态记在 document 上，处理器每次
+      读自己那份（d.__olbrWheelLocked），两栏各锁各的。 */
   function applyMapWheelLock(f, lock) {
     
      var on = lock == null ? state.mapWheelLock : !!lock;
     var d = null;
     try { d = f && f.contentDocument; } catch (e) { /* 跨域静默 */ }
     if (!d || !d.documentElement) return;
+    /* 记下这一份 document 当前该按哪一态放行（见上面 2026-12-02 那条）。 */
+    try { d.__olbrWheelLocked = on; } catch (e) { /* ignore */ }
     var map = findLeafletMap(d);
     if (map && map.scrollWheelZoom) {
       try {
@@ -9190,7 +9238,7 @@
       var h = function (ev) {
         /* 每次都读最新状态：解锁后不移除监听器，只是放行 —— 省掉"移除/重挂"这对
            容易漏掉一半的操作（漏掉移除 = 解锁了仍被拦）。 */
-        if (!state.mapWheelLock) return;
+        if (!d.__olbrWheelLocked) return;
         /* 只拦**纯滚轮**。按住 Ctrl/⌘ 的滚轮是浏览器/触控板的"缩放页面"手势，
            拦下来会让手势失效且没有任何替代，故放行（交给内层页自己的行为）。 */
         if (ev.ctrlKey || ev.metaKey) return;
@@ -9244,6 +9292,48 @@
   function startMapWheelLockTimer() {
     if (mapLockTimer) return;
     mapLockTimer = window.setInterval(sweepMapWheelLock, 2000);
+  }
+
+  /* ------------------------------ Knowledge Q&A 地图页签的滚轮缩放锁（2026-12-02）--
+     需求（用户原话）：「Knowledge Q&A 里面有地图页签也添加个锁吧，参考 GIS Map 的锁」。
+     与 GIS Map 共用 applyMapWheelLock 的拦截实现，差别只有三点：
+       · 作用对象是 #qaFrame，且只在当前页签是地图（item.mapTab）时施加；
+       · 锁态是 state.qaWheelLock（独立持久化，见 state 那段）；
+       · QA 栏不跑 stripFrame（没有 0 / 1.4 / 3.4s 的重放时机），改为在
+         「骨架渲染」与「iframe load」两个时刻各施加一次，见 armQaWheelLock。
+     为什么在门户侧拦而不是改 my_app：拓扑页的滚轮监听在 TopologyViewer 的
+     React 里，门户改不到；在同源 iframe 的 document 上 capture 拦截是既有 GIS Map
+     缩放锁已经验证过的路子，不用动 my_app，也不用等它重新构建。
+     ⚠️ 只拦纯滚轮（Ctrl/⌘ + 滚轮放行），双击缩放 / +/- / 拖拽平移一律不动 ——
+        与 GIS Map 同一条口径，见 applyMapWheelLock 上方说明。 */
+  function qaMapTabActive() {
+    return qaIsMapTab(curQa());
+  }
+  /** 把当前锁态施加到 #qaFrame（或传入的 frame）；非地图页签直接跳过。 */
+  function applyQaWheelLock(f) {
+    f = f || $('#qaFrame');
+    if (!f || !qaMapTabActive()) return;
+    applyMapWheelLock(f, state.qaWheelLock);
+  }
+  /** 挂 load 兜底：iframe 每次加载 / 重载 / 切页签都是新 document，之前挂的
+      监听器随旧 document 一起消失，必须在新 document 上重放一次。
+      `data-qa-wheel-armed` 保证同一个 frame 元素只绑一次 load（元素本身在
+      切页签时会被 innerHTML 换掉，新元素自然会重新绑）。 */
+  function armQaWheelLock(f) {
+    if (!f) return;
+    applyQaWheelLock(f);
+    if (f.dataset.qaWheelArmed === '1') return;
+    f.dataset.qaWheelArmed = '1';
+    f.addEventListener('load', function () { applyQaWheelLock(f); });
+  }
+  /* 切换开关：写盘 → 施加到当前 iframe → 就地重画工具条（图标与 title 要跟着变）。
+     与 toggleMapWheelLock 同一取舍：不重建 iframe（拓扑页重载要重新取站点数据）。 */
+  function toggleQaWheelLock() {
+    state.qaWheelLock = !state.qaWheelLock;
+    ss('olbr.qawheellock', state.qaWheelLock ? '1' : '0');
+    applyQaWheelLock();
+    var box = $('#qaSlot .map-tools');
+    if (box) box.innerHTML = qaToolsHtml(curQa());
   }
 
   /* ---------------------------------------------- Q&A 滚轮转发：已否决，留档（2026-10-22）--
@@ -9739,13 +9829,21 @@
           门户同屏已有多路 my_app iframe，多打一份请求只会加重后端排队。
        与地图页签同一取舍：不同 page 是不同的内层页，必须换 src。 */
     $('#qaSlot').addEventListener('pointerdown', function (e) {
-      if (e.target.closest('[data-qa], [data-act="qa-reload"]')) return;
+      if (e.target.closest('[data-qa], [data-act="qa-reload"], [data-act="qa-zoomlock"]')) return;
       var qf = $('#qaFrame');
       if (!qf || !embedIsBlank(qf)) return;
       qf.dataset.embedWant = '1';
       armEmbed(qf, qf.getAttribute('data-src') || qaSrc(curQa()), true);
     });
     $('#qaSlot').addEventListener('click', function (e) {
+      /* 地图页签的缩放锁（2026-12-02）：只翻转状态并重画这一小段工具条，
+         不重建 iframe（拓扑页重载要重新取站点数据）。必须放在判页签之前 ——
+         锁按钮没有 data-qa，先判页签会直接 return。 */
+      if (e.target.closest('[data-act="qa-zoomlock"]')) {
+        e.preventDefault();
+        toggleQaWheelLock();
+        return;
+      }
       /* 刷新按钮（2026-10-12 加）：重载当前页签的 iframe。
          必须在下面判页签之前处理 —— 刷新按钮没有 data-qa，先判页签会直接 return。
          做法与 email-reload 一致：重设 src 即触发重载（iframe 的 src 相同也会重载）。 */
@@ -9774,6 +9872,9 @@
           cf.setAttribute('data-src', src);
           cf.setAttribute('src', 'about:blank');
           cf.setAttribute('src', src);
+          /* 重载后是新 document：load 兜底会重放锁态（见 armQaWheelLock）；
+             这里再显式施加一次，让"点完刷新马上就是锁定态"没有空窗。 */
+          applyQaWheelLock(cf);
         } else {
           renderQaSection();
         }
@@ -9794,7 +9895,7 @@
         el.innerHTML = qaSectionHtml();
         /* 页签是用户点的，强制装上。骨架里只有 data-src，不经过闸门会一直空白。 */
         var nq = $('#qaFrame');
-        if (nq) armEmbed(nq, nq.getAttribute('data-src') || qaSrc(curQa()), true);
+        if (nq) { armEmbed(nq, nq.getAttribute('data-src') || qaSrc(curQa()), true); armQaWheelLock(nq); }
       }
     });
     $('#esc').addEventListener('click', function (e) {

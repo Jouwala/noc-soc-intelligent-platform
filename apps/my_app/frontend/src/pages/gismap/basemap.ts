@@ -13,9 +13,10 @@
  *   3. 矢量瓦片可以**按主题给两套配色**，深色是真配色而非滤镜，问题 2 自然消失。
  *
  * 关键约束（改动本文件前必读）：
- *   - **URL 必须走 https://**。nginx 的 80 口 default_server 会 301 跳到 https
- *     （nginx.conf:109-114），用 http 会让每个瓦片多一次往返 —— 而 PMTiles 的
- *     瓦片是按 Range 分片取的，往返次数远多于栅格瓦片，代价被放大。
+ *   - **URL 走同源相对地址**（2026-12-02 起，见下方 BASEMAP_PMTILES_URL 注释）。
+ *     不要改回写死的 `https://192.168.100.20/...`：http 页面拉自签名 https 瓦片
+ *     时，证书不被信任的电脑会整层底图失败（地名/道路全没有），且每个 Range
+ *     请求都要多一次 TLS 握手。nginx 在 80/443 都挂了 `/tiles/`。
  *   - **不能用 protomaps 内置 flavor**（`flavor: 'light'` / `namedFlavor('dark')`）。
  *     内置 flavor 是按 OpenMapTiles/Protomaps schema 写的，引用 earth / roads_major /
  *     places_locality 等源图层名；而本项目 config-basic.json 产出的图层是
@@ -32,8 +33,29 @@
  *   注：z14 占 13786/19802 瓦片，故 MAX_ZOOM 取 14（不是 13）。
  */
 
-/** PMTiles 归档地址。**必须 https**（理由见文件头「关键约束」）。 */
-export const BASEMAP_PMTILES_URL = 'https://192.168.100.20/tiles/liberia.pmtiles'
+/* PMTiles 归档地址：**同源相对地址**（2026-12-02 改）。
+ *
+ * 之前写死 `https://192.168.100.20/tiles/liberia.pmtiles`。用 http://192.168.100.20
+ * 打开页面时，浏览器要先去拉自签名证书的 https 瓦片；证书没被这台电脑信任时，
+ * 每一次 Range 请求都失败，整层矢量瓦片画不出来 —— 表现就是「地图还在（县界/站点
+ * 是 Leaflet 矢量），但地名、道路、水系全没有」，而 https 页面或信任证书的机器
+ * （例如本机 localhost）一切正常。同源相对地址跟随页面协议即可两边都对。
+ *
+ * nginx 在 80 与 443 都挂了 /tiles/，所以 http 页面取 http 瓦片不会再被 301。
+ * 例外：vite preview（7090）这类不走 nginx 的地址没有 /tiles/，保留原来的
+ * 绝对 https 地址兜底，避免本地预览整张地图空白。 */
+const TILE_PATH = '/tiles/liberia.pmtiles'
+const FALLBACK_TILE_ORIGIN = 'https://192.168.100.20'
+
+function basemapUrl(): string {
+  if (typeof window === 'undefined' || !window.location) return FALLBACK_TILE_ORIGIN + TILE_PATH
+  const { protocol, host, port } = window.location
+  // 带非标准端口的地址（vite preview 7090 / dev 5173）没有 /tiles/ 反代
+  if (port && port !== '80' && port !== '443') return FALLBACK_TILE_ORIGIN + TILE_PATH
+  return `${protocol}//${host}${TILE_PATH}`
+}
+
+export const BASEMAP_PMTILES_URL = basemapUrl()
 
 /** 瓦片数据来源署名。数据是 OpenStreetMap 的，tilemaker 只做转换，署名义务不变。 */
 export const BASEMAP_ATTRIBUTION =
@@ -86,10 +108,13 @@ export const LIGHT_THEME: BasemapTheme = {
   park: '#d6e8cf',
   building: '#ddd6cc',
   buildingOutline: '#cfc6ba',
+  /* 道路：底色是 #f2fbfd（冷白），2026-12-02 之前路面用纯白、描边 #e2dcd2，
+     在白底上几乎看不见 —— 用户的原话是「道路没出现」。这里改成暖米色路面 +
+     明显深一档的描边，道路网才在冷白底上「立」起来。 */
   roadMajor: '#ffffff',
-  roadMajorCasing: '#d9d2c8',
-  roadMinor: '#ffffff',
-  roadMinorCasing: '#e2dcd2',
+  roadMajorCasing: '#b9ae9f',
+  roadMinor: '#f7f1e6',
+  roadMinorCasing: '#c6bcac',
   rail: '#b8b0a4',
   text: '#333333',
   textHalo: '#ffffff',

@@ -256,16 +256,25 @@ def fill_missing_sector_ids(rows: list[dict], rat: str = "LTE") -> dict:
 
 
 def normalize_uid(rat: str, row: dict) -> str:
-    """小区唯一键：`LTE:<eNodeB ID>:<Cell ID>` / `NR:<gNodeBID>:<CellID>`。
+    """小区唯一键：`LTE:<eNodeB ID>:<Cell ID>` / `NR:<gNodeBID>:<CellID>` /
+    `2G:<SiteID>:<CellID>` / `3G:<NodeBID>:<CellID>`。
 
     缺 ID 时退回用小区名（并记录到 raw_json），保证主键非空。
     """
     if rat == "LTE":
         site, cell = _s(row.get("eNodeB ID")), _s(row.get("Cell ID"))
         name = _s(row.get("Cell Name"))
-    else:
+    elif rat == "NR":
         site, cell = _s(row.get("gNodeBID")), _s(row.get("CellID"))
         name = _s(row.get("CellName"))
+    elif rat == "2G":
+        site, cell = _s(row.get("SiteID")), _s(row.get("CellID"))
+        name = _s(row.get("CellName"))
+    elif rat == "3G":
+        site, cell = _s(row.get("NodeBID")), _s(row.get("CellID"))
+        name = _s(row.get("CellName"))
+    else:
+        raise ValueError(f"不支持的制式: {rat}")
     if site and cell:
         return f"{rat}:{site}:{cell}"
     return f"{rat}:name:{name or 'unknown'}"
@@ -275,7 +284,11 @@ def compact_name(rat: str, row: dict) -> str:
     """排障日志用的小区标识（不含全行）。"""
     if rat == "LTE":
         return f"{_s(row.get('eNodeB Name')) or '?'}/{_s(row.get('Cell Name')) or '?'}"
-    return f"{_s(row.get('gNodeBName')) or '?'}/{_s(row.get('CellName')) or '?'}"
+    if rat == "NR":
+        return f"{_s(row.get('gNodeBName')) or '?'}/{_s(row.get('CellName')) or '?'}"
+    if rat == "2G":
+        return f"{_s(row.get('SiteName')) or '?'}/{_s(row.get('CellName')) or '?'}"
+    return f"{_s(row.get('NodeBNAME')) or '?'}/{_s(row.get('CellName')) or '?'}"
 
 
 __all__ = [

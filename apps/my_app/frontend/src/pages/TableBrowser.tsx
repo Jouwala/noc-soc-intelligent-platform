@@ -646,7 +646,9 @@ export default function TableBrowser() {
   /* 搜索栏：独立页与门户内嵌版共用同一份 JSX（占位符、防抖、可访问名只有一处）。 */
   const searchBar = (
     <Input.Search
-      placeholder={t('table.searchPlaceholder')}
+      placeholder={selectedTable === 'master_site_db'
+        ? t('table.searchPlaceholderSite')
+        : t('table.searchPlaceholder')}
       value={searchText}
       onSearch={handleSearch}
       onChange={(e) => {
@@ -775,7 +777,10 @@ export default function TableBrowser() {
             showSizeChanger: true,
             pageSizeOptions: [20, 50, 100],
             showTotal: (total) => (
-              <ExplainPopover text={t('table.explain.pageTotal', { n: total })}>
+              <ExplainPopover text={t(
+                selectedTable === 'master_site_db' ? 'table.explain.pageTotalSite' : 'table.explain.pageTotal',
+                { n: total },
+              )}>
                 <span>{t('table.totalRecords', { n: total })}</span>
               </ExplainPopover>
             ),

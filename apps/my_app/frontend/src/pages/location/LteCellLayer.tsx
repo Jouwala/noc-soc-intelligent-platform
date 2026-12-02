@@ -1,16 +1,17 @@
 /* ============================================================================
- * location/LteCellLayer —— 位置页「LTE 小区」/「5G NR 小区」扇区图层（NGI 工参）
+ * location/LteCellLayer —— 位置页「2G / 3G / LTE / 5G NR 小区」扇区图层（NGI 工参）
  * ============================================================================
  *
- * 一个组件两层共用：`kind="lte"`（app.ngi_lte_cell_param）/ `kind="nr"`（app.ngi_nr_cell_param）。
- * 只在 LAYERS 浮层里打开对应开关后才挂载。四块：
+ * 一个组件四层共用：`kind="2g"`（app.ngi_2g_cells）/ `kind="3g"`（app.ngi_3g_cells）/
+ * `kind="lte"`（app.ngi_lte_cell_param）/ `kind="nr"`（app.ngi_nr_cell_param）。
+ * 只在「工参」浮层里打开对应开关后才挂载。四块：
  *   1. Canvas GridLayer：按瓦片画 65° 扇面（lteCells.drawCellsTile），频点决定颜色与半径，
- *      半径按站间距自适应。放在 locBizPane：覆盖 RSRP 5 < LTE 6 < NR 7，都在州界之上、
- *      站点 / 链路（overlayPane）之下。NR 用另一组颜色 + 虚线描边，两层同时打开也分得清。
+ *      半径按站间距自适应。放在 locBizPane：2G 4 < 3G 5 < LTE 6 < NR 7，都在州界之上、
+ *      站点 / 链路（overlayPane）之下。四层各用一组颜色；NR 另加虚线描边。
  *   2. 点选：在 Leaflet 的 `preclick` 里做命中判断，把 `CellHit` 挂到原生事件上
- *      （见 mapDock.CELL_HIT_KEY）；两层都命中时 prio 高的（NR）留下，`click` 里只有它开弹窗。
- *      「覆盖 RSRP」看到这个标记就让路 —— 与监听器注册顺序无关。
- *   3. 悬浮提示：站点名 / 站点 ID / 扇区 / 本扇区全部载波；两层重叠时同样只出 prio 高的那个。
+ *      （见 mapDock.CELL_HIT_KEY）；多层都命中时 prio 高的留下。LTE / NR 点中后打开
+ *      右侧站点 PRB 抽屉；2G / 3G 没有对应 PRB 数据源，只弹详情气泡（不跳页）。
+ *   3. 悬浮提示：站点名 / 站点 ID / 扇区 / 本扇区全部载波；多层重叠时只出 prio 高的那个。
  *   4. 图例（右下停靠区）：每个频点一行（色块 / 频点 / Band / 小区数），可逐个勾选显隐。
  * ========================================================================== */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -38,9 +39,19 @@ const dash = (v: unknown) => (v == null || v === '' ? '—' : esc(v))
 const BLOCK_SELECTOR = '.leaflet-interactive, .leaflet-popup, .loc-right-dock, #gis-layers-panel, .leaflet-control'
 
 const LAYER = {
-  lte: { prio: 1, zIndex: 6, dashed: false, arfcn: 'EARFCN', showTac: true },
-  nr: { prio: 2, zIndex: 7, dashed: true, arfcn: 'SSB-ARFCN', showTac: false },
+  '2g': { prio: 1, zIndex: 4, dashed: false, arfcn: 'BCCH', showTac: true },
+  '3g': { prio: 2, zIndex: 5, dashed: false, arfcn: 'UARFCN', showTac: true },
+  lte: { prio: 3, zIndex: 6, dashed: false, arfcn: 'EARFCN', showTac: true },
+  nr: { prio: 4, zIndex: 7, dashed: true, arfcn: 'SSB-ARFCN', showTac: false },
 } as const
+
+/** 点扇面后跳到站点 KPI 页的制式；2G/3G 没有对应 PRB 数据源，只弹详情 */
+const TECH_OF: Record<CellKind, '4G' | '5G' | null> = {
+  '2g': null, '3g': null, lte: '4G', nr: '5G',
+}
+
+/** 悬浮提示前缀 */
+const TECH_LABEL: Record<CellKind, string> = { '2g': '2G', '3g': '3G', lte: '', nr: '5G' }
 
 export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kind?: CellKind }) {
   const map = useMap()
@@ -106,6 +117,7 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
     let highlight: L.Polygon | null = null
     let hlCell: LteCell | null = null
     let current: L.Popup | null = null
+    const tech = TECH_OF[kind]
     const clearHighlight = () => { highlight?.remove(); highlight = null; hlCell = null }
     const drawHighlight = () => {
       if (!hlCell) return
@@ -141,12 +153,12 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
         : hitCell(data.index, data.styleMap, visibleRef.current, e.latlng.lat, e.latlng.lng, map.getZoom())
       if (i < 0) return
       const c = data.index.cells[i]
-      if ((c.enbName || '').trim() || (c.enbId || '').trim()) {
+      if (tech && ((c.enbName || '').trim() || (c.enbId || '').trim())) {
         claimSectorClick({
           prio: cfg.prio,
           name: c.enbName || '',
           id: c.enbId || '',
-          tech: kind === 'nr' ? '5G' : '4G',
+          tech,
           sector: c.sector,
         })
         return
@@ -237,11 +249,12 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
       if (c.omni && c.az == null) sectorTxt = esc(tt('loc.cell.popup.omni'))
       else if (c.sector == null) sectorTxt = `${esc(tt('loc.cell.popup.azimuth'))} ${dash(c.az)}°`
       else sectorTxt = `${esc(tt('loc.cell.popup.sector'))} ${dash(c.sector)} · ${dash(c.az)}°`
+      const tech = TECH_OF[kind]
       return `<div style="font-size:12px;line-height:1.5">`
-        + `<div style="font-weight:600">${kind === 'nr' ? '5G · ' : ''}${dash(c.enbName)} <span style="opacity:.7">(${esc(tt('loc.cell.tip.siteId'))} ${dash(c.enbId)})</span></div>`
+        + `<div style="font-weight:600">${TECH_LABEL[kind] ? `${TECH_LABEL[kind]} · ` : ''}${dash(c.enbName)} <span style="opacity:.7">(${esc(tt('loc.cell.tip.siteId'))} ${dash(c.enbId)})</span></div>`
         + `<div style="opacity:.8;margin-bottom:2px">${sectorTxt} · ${esc(tt('loc.cell.tip.carriers', { n: ids.length }))}</div>`
         + `<table style="border-collapse:collapse">${ids.map(carrier).join('')}</table>`
-        + `<div style="opacity:.55;margin-top:2px">${esc(tt('loc.cell.tip.click'))}</div>`
+        + `<div style="opacity:.55;margin-top:2px">${esc(tech ? tt('loc.cell.tip.click') : tt('loc.cell.tip.details'))}</div>`
         + `</div>`
     }
 
@@ -313,14 +326,30 @@ export function LteCellLayer({ state, kind = 'lte' }: { state: LteCellState; kin
   }
 
   // 文案键写成字面量（不拼接），i18n 漏键守卫才能看见
-  const title = kind === 'nr' ? t('loc.nr.title') : t('loc.cell.title')
+  const title = kind === '2g' ? t('loc.g2.title')
+    : kind === '3g' ? t('loc.g3.title')
+      : kind === 'nr' ? t('loc.nr.title') : t('loc.cell.title')
+  const noDataText = kind === '2g' ? t('loc.g2.unavailable', { msg: state.unavailable })
+    : kind === '3g' ? t('loc.g3.unavailable', { msg: state.unavailable })
+      : kind === 'nr' ? t('loc.nr.unavailable', { msg: state.unavailable })
+        : t('loc.cell.unavailable', { msg: state.unavailable })
   let body: ReactNode
   if (state.error) {
-    body = <div style={{ color: '#d7191c' }}>{kind === 'nr' ? t('loc.nr.error', { msg: state.error }) : t('loc.cell.error', { msg: state.error })}</div>
+    const msg = kind === '2g' ? t('loc.g2.error', { msg: state.error })
+      : kind === '3g' ? t('loc.g3.error', { msg: state.error })
+        : kind === 'nr' ? t('loc.nr.error', { msg: state.error })
+          : t('loc.cell.error', { msg: state.error })
+    body = <div style={{ color: '#d7191c' }}>{msg}</div>
   } else if (state.unavailable) {
-    body = <div style={dim}>{kind === 'nr' ? t('loc.nr.unavailable', { msg: state.unavailable }) : t('loc.cell.unavailable', { msg: state.unavailable })}</div>
+    body = <div style={dim}>{noDataText}</div>
   } else if (!data) {
-    body = <div style={dim}>{kind === 'nr' ? t('loc.nr.loading') : t('loc.cell.loading')}</div>
+    body = (
+      <div style={dim}>
+        {kind === '2g' ? t('loc.g2.loading')
+          : kind === '3g' ? t('loc.g3.loading')
+            : kind === 'nr' ? t('loc.nr.loading') : t('loc.cell.loading')}
+      </div>
+    )
   } else {
     const total = data.index.cells.length
     body = (

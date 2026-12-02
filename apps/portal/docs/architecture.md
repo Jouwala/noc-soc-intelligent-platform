@@ -2838,6 +2838,66 @@ my_app：`frontend/src/{App.tsx,i18n.tsx}`、`frontend/src/pages/{GISMap.tsx,pag
 `v3/team_portal/assets/*` 由 `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改。
 VIP FTTH 仍是占位。
 
+## 九之二十七、2026-12-02 GIS Map 的 Alarm 页签改用实时告警地图
+
+**需求。** `/v3/olbrportal/` 的 GIS Map 使用 `/myapp/?page=realtime_alarm` 的地图，
+而不是原来的 `/myapp/?page=gis`（同一组件的 `mode='all'`）。
+
+**做法。** 页签 id 仍是 `gis`（团队矩阵子键、改名记录、`olbr.maptab` 都认它）。
+`MAP_TABS` 增加 `embedPage: 'realtime_alarm'`，`mapItems()` 的 iframe `?page=` 取它。
+Open Link 剥掉 `mwembed` / `embed` / `gisShift` 后打开的就是实时告警完整页。
+直开 `?page=gis` 不变。
+
+实时告警页在 my_app 里是「左统计列 + 右地图」。门户只要地图：`MAP_TAB_CSS.realtime_alarm`
+在共用剥离样式上再藏掉不含 Leaflet 的那一列。这份 CSS 只注入门户 iframe。
+
+**改动文件。** `v3/olbrportal/assets/olbr-data.js`、`v3/olbrportal/assets/olbr.js`；
+`v3/team_portal/assets/*` 由 `sync_team_assets.py` 重新生成，不手改。
+
+## 九之二十八、2026-12-02 Knowledge Q&A 地图页签增加「滚轮缩放锁」
+
+**需求（用户原话）。** 「Knowledge Q&A 里面有地图页签也添加个锁吧，参考 GIS Map 的锁」。
+
+**范围。** 本栏五个页签里只有 **MW Topology / Fiber Topology** 是地图：两者都内嵌
+`/myapp/?page=olibTopo`（物理图 / 逻辑图，`TopologyViewer` 把滚轮当缩放用）。
+锁按钮只在这两个页签出现 —— O&A（跨域 RAG）与 Master Site（表格）上没有可作用的
+对象，放上去就是一颗点了没反应的死按钮。
+
+**做法。** 复用九之十二那套 `applyMapWheelLock` 拦截实现，新增的只有接线与锁态：
+- 锁态 `state.qaWheelLock`，持久化到 `olbr.qawheellock`，**默认锁定**；
+  **不**复用 `state.mapWheelLock` —— 两栏看的是两类图，共用一项会"锁地图顺手把拓扑也锁了"。
+- 工具条抽出 `qaToolsHtml(cur)`（切页签整块重画、切锁只换这一小段，与 `mapToolsHtml()` 同构）。
+- 施加时机：骨架渲染 + iframe `load`（`armQaWheelLock`），QA 栏不跑 `stripFrame`，
+  所以没有 0/1.4/3.4s 那三拍；`load` 覆盖切页签 / 刷新 / 主题重设 src 三种重建。
+- **监听器改为读 document 上的 `__olbrWheelLocked`**（每次 `applyMapWheelLock` 写入），
+  不再直接读 `state.mapWheelLock` —— 否则两栏的锁会串成一个。
+- my_app 侧零改动：滚轮监听在 `TopologyViewer` 的 React 里，门户改不到；
+  在同源 iframe 的 document 上 capture 拦截是既有 GIS Map 锁验证过的路子。
+
+**验证（`TMP/_probe_qa_lock*.py`，真浏览器 + 真实滚轮，2026-12-02）。** ① 默认页签
+无锁按钮；② 切到 MW Topology 后锁按钮出现、`aria-pressed=true`、内层
+`data-olbr-wheel-lock=1`；③ 锁定态滚轮：外层 `scrollY 1939→2339`（页面照常下滑）；
+④ 解锁后同一位置滚轮：外层不动（内层消费，缩放生效）；⑤ 点锁两态图标 / title /
+aria 同步切换；⑥ 切回 O&A 按钮消失；⑦ 刷新后仍保持锁定。
+
+**团队门户。** `v3/team_portal/assets/*` 由 `patch_team_portal.py` / `sync_team_assets.py`
+重新生成，`npm run check:team-scope` 已通过；不手改。
+
+## 九之二十九、2026-12-02 「关键业务」VIP 告警卡无告警时徽章改为「无告警 / No Alarm」
+
+**需求（用户原话）。** 「/v3/olbrportal/ 里面的 Key Business 的 VIP site alarm 如果没有告警就是
+'No Alarm'，不用显示 'No VIP Alarm'」。
+
+**改动。** 只动文案，不动取数与判定：`kbVipCard()` 在 `alarms === 0` 时仍走
+`keybiz.vipClear` 那枚 `is-ok` 徽章，只是字典值
+中「无 VIP 告警」→「无告警」、英「No VIP alarms」→「No Alarm」——
+卡片标题本身已经是 VIP Site Alarms，徽章不必再重复 VIP。`alarms > 0` 时的
+「{n} 个告警站点」不受影响。
+
+**波及副本。** `v3/olbrportal/assets/olbr-data.js` 为唯一手改处；
+`v3/team_portal/assets/*` 由 `scripts/sync_team_assets.py` 重新生成（不手改），
+`node scripts/check-team-scope.mjs` 通过。v4 是切换前旧线，本次未动。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

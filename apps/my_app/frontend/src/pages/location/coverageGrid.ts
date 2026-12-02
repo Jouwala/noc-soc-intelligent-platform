@@ -32,7 +32,7 @@ export type CoverageGrid = {
   bin: Uint8Array
 }
 
-/** 只要「中心点」的格点集合：覆盖网格（带 bin）与用户分布云图（带 weight）共用索引 */
+/** 只要「中心点」的格点集合：覆盖网格（带 bin）与用户分布栅格（带 weight）共用索引 */
 export type GeoPoints = { count: number; lon: Float32Array; lat: Float32Array }
 
 export type GridIndex<G extends GeoPoints = CoverageGrid> = {

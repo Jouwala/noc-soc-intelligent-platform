@@ -33,6 +33,7 @@ from backend.models.prtg_collector import (  # noqa: F401
     PrtgSyncState,
 )
 from backend.models.prtg_logs import PrtgIncident, PrtgLogMessage  # noqa: F401（P0：日志 / 设备事件）
+from backend.models.prtg_keylink import PrtgKeylinkPoint  # noqa: F401（Key Link 两天曲线）
 
 # 独立库（各自 Base，不参与主库 Alembic）：
 #   models.packet_loss  -> lte_pl.sqlite3      (PlBase)

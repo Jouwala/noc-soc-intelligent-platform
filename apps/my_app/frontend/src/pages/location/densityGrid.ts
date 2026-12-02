@@ -1,5 +1,5 @@
 /* ============================================================================
- * location/densityGrid.ts —— 「用户分布」热力云图的解包、色阶与瓦片绘制（纯函数）
+ * location/densityGrid.ts —— 「用户分布」200 m 栅格的解包、色阶与瓦片绘制（纯函数）
  * ============================================================================
  *
  * 数据：`app.ngi_coverage_grid.total_sample_points`（50 m 格点的采样点总数），
@@ -11,13 +11,11 @@
  *   [8+4n,8+8n)  float32 格中心纬度
  *   [8+8n,8+12n) float32 采样点总数（该 200 m 格内 total_sample_points 之和）
  *
- * 为什么不用方块画（2026-11-30 用户要求「不要 grid 的边框」）：
- *   200 m 格在 z11~z13 只有 2~12 px，画成 fillRect 就是一张带发丝缝的棋盘格，
- *   一眼能看出「一格一格」；而用户要的是分布云图。所以每格画成一团柔和的
- *   径向圆斑（半径 ≈ 1.6 格），相邻圆斑互相叠压 —— 没有直线边、没有格缝，
- *   远看是连续的云，放大后仍能看出 200 m 的空间尺度。
- *   圆斑用「预制精灵 + drawImage」而不是每格 createRadialGradient：
- *   一个瓦片上千格，逐格建渐变会卡主线程（17.8 万 50 m 格点的教训见 coverageGrid.ts）。
+ * 画法（2026-12-02 用户澄清：「user 密度本来就是 200×200 的栅格，不要显示成点」）：
+ *   每格画一个**填色方块**，只填色、不描边 —— 让人一眼看到 200 m 的格子，
+ *   又不是一张带发丝缝的棋盘格（方块边界对齐全像素，相邻格公共边共用一个整数）。
+ *   2026-11-30 那版曾按「不要 grid 的边框」误解成径向圆斑云图，是把栅格画成了点；
+ *   用户要的是栅格本身。逐格 createRadialGradient / 精灵缓存都已删除。
  *
  * 色阶：采样点分布极度长尾（200 m 格中位数 26、p99 约 8.6 千、最大值 7.6 万），
  * 线性拉伸会让除少数热点外全图看不见，所以按 log(1+n) 归一化到 p99。
@@ -129,7 +127,7 @@ export function densityColor(level: number): string {
   return `#${mix.map((v) => v.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** 稀疏处的圆斑更淡，密集处更实 —— 云图才有「浓度」的层次 */
+/** 稀疏处的色块更淡，密集处更实 —— 栅格才看得出「浓度」的层次 */
 export function densityAlpha(level: number): number {
   const t = Math.min(1, Math.max(0, level))
   return 0.22 + 0.5 * t
@@ -147,46 +145,104 @@ export function rampCss(): string {
 
 /* -------------------------------------------------------------- 绘制 */
 
-export type Splat = { img: CanvasImageSource; size: number }
-export type SplatFactory = (level: number, radius: number) => Splat
-
-export type DensityCtx = {
-  globalAlpha: number
-  drawImage: (img: CanvasImageSource, dx: number, dy: number, dw: number, dh: number) => void
+export type DensityFillCtx = {
+  fillStyle: string | CanvasGradient | CanvasPattern
+  fillRect: (x: number, y: number, w: number, h: number) => void
+  beginPath: () => void
+  rect: (x: number, y: number, w: number, h: number) => void
+  fill: () => void
 }
 
-/** 圆斑半径（CSS px）：1.25 格（相邻格仍叠压，看不出格缝；又不至于把底图糊死） */
-export function splatRadius(cellPx: number): number {
-  return Math.max(2.2, Math.min(28, cellPx * 1.25))
+/** 色阶量化档数：绘制时按档分组，fillStyle 只切 ~25 次 */
+export const DENSITY_STEPS = 24
+
+/** 色阶位置 → 0~24 的整档（同档共用一个 rgba 串，避免逐格拼字符串） */
+export function densityStep(level: number): number {
+  return Math.min(DENSITY_STEPS, Math.max(0, Math.round(level * DENSITY_STEPS)))
+}
+
+const fillCache = new Map<number, string>()
+
+function fillOf(step: number): string {
+  let fill = fillCache.get(step)
+  if (!fill) {
+    const level = step / DENSITY_STEPS
+    fill = rgba(densityColor(level), densityAlpha(level))
+    fillCache.set(step, fill)
+  }
+  return fill
 }
 
 /**
- * 在一张瓦片上画一片云；返回画了多少格。ctx 是 CSS 像素坐标系（调用方负责 dpr 缩放）。
- * 按色阶升序画（稀疏先画、热点压在上面），这样热点不会被周围的冷色盖住。
+ * 在一张瓦片上画 200 m 格网；返回画了多少格。ctx 是 CSS 像素坐标系（调用方负责 dpr 缩放）。
+ *
+ * 每格一个填色方块（2026-12-02 用户澄清：数据本来就是 200×200 的栅格，不要画成点）。
+ * 两个细节决定「看起来是栅格」还是「看起来是棋盘格」：
+ *   · 方块边界对齐到整数像素：相邻格的公共边落到同一个整数，抗锯齿不会抠出发丝缝；
+ *   · 一格不足 1 px 时（约 z ≤ 9）多格落进同一像素，那里只画色阶最高的一格 ——
+ *     否则半透明色块反复叠画，稀疏区会被叠成实色，颜色也不再是那一格的值。
+ * 方块层按色阶升序画（稀疏先画、热点压在上面），高亮处的亚像素重叠不会被冷色盖住。
  */
 export function drawDensityTile(
-  ctx: DensityCtx, index: GridIndex<DensityGrid>, scale: DensityScale,
+  ctx: DensityFillCtx, index: GridIndex<DensityGrid>, scale: DensityScale,
   z: number, tx: number, ty: number, tileSize: number, cellM: number,
-  splat: SplatFactory,
 ): number {
   const worldPx = tileSize * 2 ** z
   const latC = latOfMercY((ty + 0.5) / 2 ** z)
-  const radius = splatRadius(cellM / metersPerPixel(latC, z, tileSize))
-  // 圆斑会压进相邻瓦片，取点要带上半径的外扩，否则瓦片边界处会出现水平/垂直断带
-  const ids = collectTile(index, z, tx, ty, tileSize, radius + 2)
+  const cellPx = cellM / metersPerPixel(latC, z, tileSize)
+  const size = Math.max(1, cellPx)
+  const padHalf = size / 2
+  // 方块会压进相邻瓦片，取点要带上半个方块的外扩，否则瓦片边界处会出现断带
+  const ids = collectTile(index, z, tx, ty, tileSize, padHalf + 2)
   if (!ids.length) return 0
-
-  const cells = ids.map((i) => ({ i, level: levelOf(index.grid.weight[i], scale.p99) }))
-  cells.sort((a, b) => a.level - b.level)
 
   const ox = tx * tileSize
   const oy = ty * tileSize
-  ctx.globalAlpha = 1
-  for (const c of cells) {
-    const sp = splat(c.level, radius)
-    const half = sp.size / 2
-    ctx.drawImage(sp.img, index.mx[c.i] * worldPx - ox - half,
-      index.my[c.i] * worldPx - oy - half, sp.size, sp.size)
+  const groups = new Map<number, number[]>()
+  for (const i of ids) {
+    const step = densityStep(levelOf(index.grid.weight[i], scale.p99))
+    let g = groups.get(step)
+    if (!g) { g = []; groups.set(step, g) }
+    g.push(i)
   }
-  return cells.length
+
+  if (cellPx < 1) {
+    // 低层级：一个 200 m 格不到 1 px。从密到疏画、每个像素只落一次，
+    // 保证该像素显示的是覆盖它的最高色阶，而不是几格半透明色的叠加。
+    const drawn = new Set<number>()
+    const steps = Array.from(groups.keys()).sort((a, b) => b - a)
+    for (const step of steps) {
+      ctx.fillStyle = fillOf(step)
+      for (const i of groups.get(step)!) {
+        const px = Math.round(index.mx[i] * worldPx - ox)
+        const py = Math.round(index.my[i] * worldPx - oy)
+        const key = (px + 8) * 1024 + (py + 8)
+        if (drawn.has(key)) continue
+        drawn.add(key)
+        ctx.fillRect(px, py, 1, 1)
+      }
+    }
+    return ids.length
+  }
+
+  const steps = Array.from(groups.keys()).sort((a, b) => a - b)
+  // 外扩半像素：部分 4×4 块的格中心取的是块内子格均值（缺格时中心会偏），
+  // 相邻方块之间实测会漏出 1 px 底色细缝。外扩后同一档的格子并成一条路径一次填充
+  // （重叠区只算一次，不会叠色），跨档的接缝只重叠 1 px，看不出深色格线。
+  const half = size / 2 + 0.5
+  for (const step of steps) {
+    ctx.fillStyle = fillOf(step)
+    ctx.beginPath()
+    for (const i of groups.get(step)!) {
+      const x = index.mx[i] * worldPx - ox
+      const y = index.my[i] * worldPx - oy
+      const x0 = Math.round(x - half)
+      const y0 = Math.round(y - half)
+      const x1 = Math.round(x + half)
+      const y1 = Math.round(y + half)
+      ctx.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0))
+    }
+    ctx.fill()
+  }
+  return ids.length
 }

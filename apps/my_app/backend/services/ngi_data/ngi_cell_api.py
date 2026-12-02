@@ -6,13 +6,14 @@
 - LTE 工参约 8 227 个小区、NR 约 101 个，一次全量下发：列式
   `{"columns": [...], "rows": [[...], ...]}`，比逐行 dict 少一半以上体积。
   弹窗要的字段（站名、PCI、下倾…）一并带上，点击扇区**不再回查后端**。
-- **两张表输出同一套列名**（`COLUMNS`）：NR 表的 `gnb_id / gnb_name / gnb_lat / gnb_lon /
+- **四种制式输出同一套列名**（`COLUMNS`）：NR 表的 `gnb_id / gnb_name / gnb_lat / gnb_lon /
   ssb_arfcn / freq_band_index / dl_bandwidth` 在 SQL 里别名成 LTE 的列名，没有的列
-  （`sector_id` / `tac` / `active`）给 NULL。这样前端 `pages/location/lteCells.ts`
-  的解包、画法、点选**一份代码两层共用**。
+  （`sector_id` / `tac` / `active`）给 NULL；2G/3G 表本身就用这套列名（导入时已归一，
+  见 `ngi_legacy_import.py`）。这样前端 `pages/location/lteCells.ts` 的解包、画法、
+  点选**一份代码四种制式共用**。
 - 工参每周日才全量替换一次（`ngi_param_coverage_sync`），所以和覆盖网格一样：
   进程内按「行数 + max(fetched_at)」判断是否要重新打包，浏览器靠弱 ETag 做 304 协商。
-  两个制式各自缓存、各自 ETag（前缀 `ngl` / `ngn`）。
+  四种制式各自缓存、各自 ETag（前缀 `ngl` / `ngn` / `ng2` / `ng3`）。
 
 坐标优先用 `cell_lat/cell_lon`，缺失时退回站点坐标（由前端处理，这里原样给）。
 """
@@ -27,7 +28,9 @@ import threading
 import time
 from datetime import date, datetime
 
-from backend.services.ngi_data.ngi_store import LTE_TABLE, NR_TABLE, NotPgError
+from backend.services.ngi_data.ngi_store import (
+    G2_TABLE, G3_TABLE, LTE_TABLE, NR_TABLE, NotPgError,
+)
 
 logger = logging.getLogger("ngi_cell_api")
 
@@ -73,6 +76,13 @@ SPECS: dict[str, dict] = {
             "order": "enodeb_id, sector_id, dl_center_freq, cell_id"},
     "NR": {"table": NR_TABLE, "select": NR_SELECT, "etag": "ngn",
            "order": "gnb_id, azimuth, dl_center_freq, cell_id"},
+    # 2G / 3G 由 ngi_legacy_import 人工导入，列名在入库时已归一成 COLUMNS
+    "2G": {"table": G2_TABLE, "select": LTE_SELECT, "etag": "ng2",
+           "order": "enodeb_id, sector_id, cell_id",
+           "hint": f"{G2_TABLE} 还不存在：请先运行 ngi_legacy_import 导入 2G 工参 Excel"},
+    "3G": {"table": G3_TABLE, "select": LTE_SELECT, "etag": "ng3",
+           "order": "enodeb_id, sector_id, cell_id",
+           "hint": f"{G3_TABLE} 还不存在：请先运行 ngi_legacy_import 导入 3G 工参 Excel"},
 }
 
 CHECK_TTL_S = 60.0
@@ -175,7 +185,11 @@ def cells(rat: str = "LTE", force: bool = False) -> dict:
         cur.execute("SELECT to_regclass(?) AS t", (table,))
         row = cur.fetchone()
         if not (row and row["t"]):
-            entry = _unavailable(rat, f"{table} 还不存在：NGI 工参同步任务（ngi_param_coverage_sync）尚未成功跑过")
+            entry = _unavailable(
+                rat,
+                spec.get("hint") or
+                f"{table} 还不存在：NGI 工参同步任务（ngi_param_coverage_sync）尚未成功跑过",
+            )
             sig = None
         else:
             cur.execute(f"SELECT count(*) AS n, max(fetched_at) AS f, max(snapshot_date) AS d FROM {table}")
@@ -210,6 +224,14 @@ def lte_cells(force: bool = False) -> dict:
 
 def nr_cells(force: bool = False) -> dict:
     return cells("NR", force)
+
+
+def g2_cells(force: bool = False) -> dict:
+    return cells("2G", force)
+
+
+def g3_cells(force: bool = False) -> dict:
+    return cells("3G", force)
 
 
 def clear_cache() -> None:

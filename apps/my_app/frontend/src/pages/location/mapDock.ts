@@ -22,7 +22,7 @@ const DOCK_CLASS = 'loc-right-dock'
  *  tilePane 200 = PMTiles 底图；
  *  locCountyPane 250 = 州界填充与描边（只托国土轮廓，不盖业务）；
  *  locCountyLabelPane 260 = 县名（紧贴州界，仍在业务图层之下）；
- *  locBizPane 320 = 用户分布 / 覆盖 RSRP / LTE / NR（pane 内仍用 zIndex 4/5/6/7）；
+ *  locBizPane 320 = 用户分布 / 覆盖 RSRP / 2G / 3G / LTE / NR（pane 内仍用 zIndex 2/3/4/5/6/7）；
  *  overlayPane 400 = 站点、链路、半径圈、位置点；markerPane 600 = 轨迹人形。 */
 export const LOC_COUNTY_PANE = 'locCountyPane'
 export const LOC_COUNTY_PANE_Z = 250

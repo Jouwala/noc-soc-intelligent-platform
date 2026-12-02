@@ -3,7 +3,7 @@
  * ============================================================================
  *
  * 图层（由下到上）：
- *   1. PMTiles 矢量底图（与 GIS 页同一份自托管瓦片，道路关、地名关）
+ *   1. PMTiles 矢量底图（与 GIS 页同一份自托管瓦片；地名与道路按缩放自动出现）
  *   2. 半径虚线圈（用户选的搜索半径）
  *   3. 光纤链路（OLIB PDF 站点对；最近一条加粗）
  *   4. MW 链路（GIS 拓扑 + 15 分钟利用率；最近一条加粗，颜色与 GIS 同一色阶）
@@ -21,8 +21,9 @@ import {
 import { useI18n } from '../../i18n'
 import { useIsMobile, useTheme } from '../../theme'
 import { PmtilesLayer } from '../gismap/PmtilesLayer'
-import { LayerToggleControl } from '../gismap/LayerToggleControl'
+import { LocationMapLayers } from './LocationMapLayers'
 import { BASEMAP_MAX_ZOOM, BASEMAP_PMTILES_URL } from '../gismap/basemap'
+import { AUTO_BASEMAP_DETAIL } from '../gismap/pmtilesPaint'
 import type { Site, TopologyLink } from '../gismap/types'
 import { UTIL_LEVEL_COLORS, colorFor, utilLevelOf } from '../gismap/types'
 import { LIBERIA_BOUNDS, LIBERIA_CENTER, circlePolygon, fmtKm, type LatLon } from './geo'
@@ -32,9 +33,10 @@ import { siteColor } from './siteColors'
 import { CoverageGridLayer } from './CoverageGridLayer'
 import { useCoverageGrid } from './useCoverageGrid'
 import { DensityGridLayer } from './DensityGridLayer'
+import { LiberiaPopDensityLayer } from './LiberiaPopDensityLayer'
 import { useDensityGrid } from './useDensityGrid'
 import { LteCellLayer } from './LteCellLayer'
-import { useLteCells, useNrCells } from './useLteCells'
+import { useG2Cells, useG3Cells, useLteCells, useNrCells } from './useLteCells'
 import { CountyBoundaryLayer } from './CountyBoundaryLayer'
 import { MapCanvasBackground } from './MapCanvasBackground'
 
@@ -166,22 +168,28 @@ export function LocationMapView({
   const { t } = useI18n()
   const { isDark } = useTheme()
   const isMobile = useIsMobile()
-  /* 底图开关与 ?page=gis 一致：**默认全关**。瓦片自带 1.7 万个地名，全开会糊住
-     站点；道路全开也会让离线矢量图看起来像「在线 OSM」。需要时由用户在这里开。
-     2026-11-23 用户问「为什么没用项目的离线地图」：底图本来就是本机 PMTiles，
-     只是此前固定开了道路、视觉上像在线底图；现改回与 GIS 同档并给出开关。 */
-  const [showLabels, setShowLabels] = useState(false)
-  const [showRoads, setShowRoads] = useState(false)
   /* 覆盖 RSRP（NGI 50 m 网格，2026-11-24）：**默认关闭、打开才取数**。
      17.8 万格点走 NGC1 紧凑二进制 + Canvas 瓦片绘制，不进首屏、不建 Leaflet 对象；
      评估与方案见 location/coverageGrid.ts 文件头。 */
   const [showCoverage, setShowCoverage] = useState(false)
   const coverage = useCoverageGrid(showCoverage)
-  /* 用户分布热力云图（2026-11-30）：把同一张表里的 total_sample_points 按 200 m 见方
-     聚合（源格点是 50 m → 4×4 合并），画成没有格点边框的云。与覆盖 RSRP 一样
-     默认关闭、打开才取数；画法与配色见 location/densityGrid.ts 文件头。 */
+  /* 用户分布栅格（2026-11-30；2026-12-02 改为 200 m 填色方块）：把同一张表里的
+     total_sample_points 按 200 m 见方聚合（源格点是 50 m → 4×4 合并），
+     画成 200×200 的栅格图（只填色、不描边）。与覆盖 RSRP 一样默认关闭、打开才取数；
+     画法与配色见 location/densityGrid.ts 文件头。 */
   const [showDensity, setShowDensity] = useState(false)
   const density = useDensityGrid(showDensity)
+  /* 利比里亚人口密度（WorldPop 2020，1 km，CC BY 4.0；2026-12-02）：静态 PNG 叠加层，默认关闭、打开才加载。 */
+  const [showLbrPd, setShowLbrPd] = useState(false)
+  /* 同上，Meta HRSL ~185 m 版本（2026-12-02），用来和 1 km 版对比。 */
+  const [showLbrPdHi, setShowLbrPdHi] = useState(false)
+  /* 2G GSM 小区（app.ngi_2g_cells，2026-12-02 导入）：默认关闭、打开才取数；
+     与 LTE 同一套 65° 扇面画法，颜色另用一组，画在 LTE 之下。 */
+  const [showG2, setShowG2] = useState(false)
+  const g2Cells = useG2Cells(showG2)
+  /* 3G WCDMA 小区（app.ngi_3g_cells，2026-12-02 导入）：同上，画在 2G 之上、LTE 之下。 */
+  const [showG3, setShowG3] = useState(false)
+  const g3Cells = useG3Cells(showG3)
   /* LTE 小区扇区（NGI 工参 app.ngi_lte_cell_param，2026-11-25）：默认关闭、打开才取数；
      65° 扇面，频点决定颜色与半径，画法见 location/lteCells.ts 文件头。 */
   const [showCells, setShowCells] = useState(false)
@@ -215,66 +223,43 @@ export function LocationMapView({
           url={BASEMAP_PMTILES_URL}
           isDark={isDark}
           maxZoom={BASEMAP_MAX_ZOOM}
-          showLabels={showLabels}
-          showRoads={showRoads}
+          showLabels
+          showRoads
+          /* 地名 / 道路不进开关：规则自带缩放下限，放大才画，不必在 zoomend 拆建图层。 */
+          detailFloors={AUTO_BASEMAP_DETAIL}
           /* 本页的站点本身就是圆点；底图 z0~z7 的城市点默认不画，否则全国视图里
              那几十个灰点会被读成「这里有站点」，而列表其实还是 0 个（2026-11-30）。 */
           showPlaces={false}
         />
         {/* 县（州）界底衬：只托国土轮廓，pane 在业务图层之下（见 CountyBoundaryLayer）。 */}
         <CountyBoundaryLayer isDark={isDark} />
-        {/* 底图注记 / 道路开关：复用 GIS 页同一个 LAYERS 浮层，文案也复用 gis.layer* 键。
-            必须放在 <MapContainer> 内（组件内部 useMap() 取容器做 portal 挂载点）。 */}
-        <LayerToggleControl
-          title={t('gis.layerTitle')}
-          items={[
-            {
-              key: 'labels',
-              label: t('gis.layerLabels'),
-              hint: t('gis.layerLabelsHint'),
-              checked: showLabels,
-              onChange: setShowLabels,
-            },
-            {
-              key: 'roads',
-              label: t('gis.layerRoads'),
-              hint: t('gis.layerRoadsHint'),
-              checked: showRoads,
-              onChange: setShowRoads,
-            },
-            {
-              key: 'coverage',
-              label: t('loc.cov.layer'),
-              hint: t('loc.cov.layerHint'),
-              checked: showCoverage,
-              onChange: setShowCoverage,
-            },
-            {
-              key: 'density',
-              label: t('loc.den.layer'),
-              hint: t('loc.den.layerHint'),
-              checked: showDensity,
-              onChange: setShowDensity,
-            },
-            {
-              key: 'lteCells',
-              label: t('loc.cell.layer'),
-              hint: t('loc.cell.layerHint'),
-              checked: showCells,
-              onChange: setShowCells,
-            },
-            {
-              key: 'nrCells',
-              label: t('loc.nr.layer'),
-              hint: t('loc.nr.layerHint'),
-              checked: showNr,
-              onChange: setShowNr,
-            },
-          ]}
+        {/* 左上 LAYERS（RSRP / 用户）与右上工参（LTE / NR）。必须放在 MapContainer
+            内：内部 useMap() 把浮层 portal 到地图容器上。 */}
+        <LocationMapLayers
+          showCoverage={showCoverage}
+          onCoverage={setShowCoverage}
+          showDensity={showDensity}
+          onDensity={setShowDensity}
+          showLbrPd={showLbrPd}
+          onLbrPd={setShowLbrPd}
+          showLbrPdHi={showLbrPdHi}
+          onLbrPdHi={setShowLbrPdHi}
+          showG2={showG2}
+          onG2={setShowG2}
+          showG3={showG3}
+          onG3={setShowG3}
+          showCells={showCells}
+          onCells={setShowCells}
+          showNr={showNr}
+          onNr={setShowNr}
         />
         <CenterController center={center} fitToken={fitToken} bounds={bounds} trackCells={trackCells} />
+        {showLbrPd && <LiberiaPopDensityLayer variant="km1" />}
+        {showLbrPdHi && <LiberiaPopDensityLayer variant="hrsl" />}
         {showDensity && <DensityGridLayer state={density} />}
         {showCoverage && <CoverageGridLayer state={coverage} />}
+        {showG2 && <LteCellLayer kind="2g" state={g2Cells} />}
+        {showG3 && <LteCellLayer kind="3g" state={g3Cells} />}
         {showCells && <LteCellLayer state={lteCells} />}
         {showNr && <LteCellLayer kind="nr" state={nrCells} />}
 

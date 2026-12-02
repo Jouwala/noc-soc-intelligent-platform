@@ -341,13 +341,14 @@ describe('analyzeRadio 无线分型（P0-3）', () => {
  * 8. 终端画像 + 限速推断（2026-11-08）
  * ------------------------------------------------------------------------ */
 describe('analyzeTerminal / analyzeRateCeiling（2026-11-08）', () => {
-  it('终端画像取 imei/机型/制式/APN 与主 QCI', () => {
+  it('终端画像取 imsi/imei/机型/制式/APN 与主 QCI', () => {
     const sources = emptySources()
     sources.find((s) => s.key === '1300')!.rows = [
-      { imei: '861234567890123', ue_model: 'XIAOMI 25019PNF3C', rat_name: '(4G)EUTRAN', apn: 'orangelbr', qci: '9' },
-      { imei: '861234567890123', ue_model: 'XIAOMI 25019PNF3C', rat_name: '(4G)EUTRAN', apn: 'orangelbr', qci: '9' },
+      { imsi: '310150123456789', imei: '861234567890123', ue_model: 'XIAOMI 25019PNF3C', rat_name: '(4G)EUTRAN', apn: 'orangelbr', qci: '9' },
+      { imsi: '310150123456789', imei: '861234567890123', ue_model: 'XIAOMI 25019PNF3C', rat_name: '(4G)EUTRAN', apn: 'orangelbr', qci: '9' },
     ] as XdrRow[]
     const p = analyzeTerminal(sources)
+    expect(p.imsi).toBe('310150123456789')
     expect(p.imei).toBe('861234567890123')
     expect(p.model).toContain('XIAOMI')
     expect(p.rat).toContain('EUTRAN')

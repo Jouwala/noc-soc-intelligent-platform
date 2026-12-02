@@ -68,6 +68,61 @@ const isMajor = (_z: number, f: unknown) => MAJOR_ROADS.includes(readProp(f, 'cl
 const isMedium = (_z: number, f: unknown) => MEDIUM_ROADS.includes(readProp(f, 'class'))
 const isBigPlace = (_z: number, f: unknown) => BIG_PLACES.includes(readProp(f, 'class'))
 
+/* 小地名。z9–z11 的乡间瓦片里 hamlet 仍是大头（实测 z9 乡间一块 490/670），
+ * 和城镇名一起开还会糊。单独推迟。`yes` 是瓦片里的垃圾 class，不标。 */
+const SMALL_PLACES = ['hamlet', 'isolated_dwelling', 'farm', 'yes']
+const isSmallPlace = (_z: number, f: unknown) => SMALL_PLACES.includes(readProp(f, 'class'))
+const isSettlement = (z: number, f: unknown) => {
+  const cls = readProp(f, 'class')
+  return cls !== '' && !isSmallPlace(z, f)
+}
+
+/**
+ * 底图细节的缩放下限（2026-12-02，实时告警页）。
+ *
+ * 不传时与改动前逐条一致。传入后只**抬高**已有 minzoom / 收窄地名区间，
+ * 不新增图层。protomaps 的比较是含端点的：`z < minzoom` 或 `z > maxzoom` 才跳过
+ * （见 protomaps-leaflet 的 paint / Labeler.layout）。
+ *
+ * 实时告警页用它代替 LAYERS 开关：全国默认视野约 8 级时不画路、不写地名，
+ * 用户放大到下面这些级别才自动出现。规则在构造时固化，缩放本身不重建图层。
+ */
+export interface BasemapDetailFloors {
+  /** 道路/铁路最早出现的缩放（含）。各条规则取 max(自带 minzoom, 此值) */
+  roadsMinZoom?: number
+  /** 大地名（country/state/region/city/town）最早缩放（含） */
+  bigPlaceMinZoom?: number
+  /** 大地名最晚缩放（含）。超过后交给全量地名，避免同一名字画两遍 */
+  bigPlaceMaxZoom?: number
+  /** 村镇以上地名（不含 hamlet / 孤立居住点）最早缩放。设置后走实时页的分级注记，
+   *  不再用上面那条「只标 city/town」—— 那些 class 在 z10 的瓦片里基本不存在。 */
+  settlementMinZoom?: number
+  /** 全量地名或小地名最早缩放（含）。未设 settlementMinZoom 时这是「全部地名」的下限（默认 8）；
+   *  设了 settlementMinZoom 时这是 hamlet 等小地名的下限。 */
+  placeMinZoom?: number
+  /** 不画 POI 点与 POI 名。实时页只要地名和路，不要兴趣点 */
+  hidePoi?: boolean
+}
+
+/** GIS / 实时告警 / 位置 / Coverage 共用的自动细节（2026-12-02）。
+ *
+ *  地名和道路不进 LAYERS：规则在构造时就带上下限，缩放时由 protomaps 自己判断。
+ *  不要改成 zoomend 里拆建图层 —— 拆建会赶在当前画面重绘之前，放大后仍然空白。
+ *
+ *  门槛按 liberia.pmtiles 实测，不是按 city/town 这两个 class：
+ *  · 默认 zoom 8 → 瓦片 z8。蒙罗维亚一块仍有约 7000 个地名、3.5 万条路，不能开。
+ *  · city/town 几乎只活在 z4–z8 的大瓦片里。放到 z9 以上，瓦片里实际是
+ *    neighbourhood / suburb / village / hamlet。只滤 city/town 会放大后一个名字都没有。
+ *  · 全国视图（门户里约 7.5–8.5 级）保持干净：道路与村镇名从 10 级起，
+ *    hamlet 等小地名从 12 级起。8 级时开出来全国会糊成一片。
+ *  Leaflet zoomSnap=0.5，瓦片级别是 Math.round(地图 zoom)。 */
+export const AUTO_BASEMAP_DETAIL: BasemapDetailFloors = {
+  roadsMinZoom: 10,
+  settlementMinZoom: 10,
+  placeMinZoom: 12,
+  hidePoi: true,
+}
+
 /**
  * 生成某个主题的绘制规则。数组顺序即绘制顺序（先描边后路面）。
  * @param t 主题配色（basemap.ts 的 LIGHT_THEME / DARK_THEME）
@@ -78,8 +133,14 @@ const isBigPlace = (_z: number, f: unknown) => BIG_PLACES.includes(readProp(f, '
  * @param showPlaces 是否绘制 z0~z7 的城市点（place 图层的圆形符号）。
  *   默认 true（GIS 等页需要它撑住低缩放画面）。位置页传 false：那里的
  *   「站点」本身就是圆点，底图再撒一层灰点会被读成「这里有站点」。
+ * @param floors 可选的缩放下限。不传 = 与历史规则一致。
  */
-export function buildPaintRules(t: BasemapTheme, showRoads = true, showPlaces = true): PaintRule[] {
+export function buildPaintRules(
+  t: BasemapTheme,
+  showRoads = true,
+  showPlaces = true,
+  floors?: BasemapDetailFloors,
+): PaintRule[] {
   return [
     /* ---- 低缩放的城市点：z0~z7 ----
      * 这段区间 transportation 还不存在（minzoom=4）或很稀疏，画面主要靠城市点撑着。
@@ -123,60 +184,65 @@ export function buildPaintRules(t: BasemapTheme, showRoads = true, showPlaces = 
     /* ---- 道路/铁路：由 showRoads 开关控制（见 buildRoadRules）----
      * 展开成独立函数是为了让「关闭道路」只有一个删点，而不是在这里散落 6 处判断。
      * 数组顺序即绘制顺序：道路必须在建筑之后（后画的压在上面）。 */
-    ...(showRoads ? buildRoadRules(t) : []),
+    ...(showRoads ? buildRoadRules(t, floors?.roadsMinZoom) : []),
   ]
+}
+
+/** 抬高道路的 minzoom，但不把已经更晚才出现的等级提前。 */
+function floorZoom(own: number, floor?: number): number {
+  return floor == null ? own : Math.max(own, floor)
 }
 
 /**
  * 道路/铁路绘制规则（transportation 图层）。先描边（casing）后路面，形成立体感。
  * 单独抽出，供 buildPaintRules 按 showRoads 开关决定是否展开。
  */
-function buildRoadRules(t: BasemapTheme): PaintRule[] {
+function buildRoadRules(t: BasemapTheme, roadsMinZoom?: number): PaintRule[] {
   return [
-    // 次级路（z4 起）
+    // 次级路（z4 起；实时页会被 floors 抬到 11）
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMinorCasing, width: 3 }),
-      minzoom: 4,
+      minzoom: floorZoom(4, roadsMinZoom),
       filter: isNotRail,
     },
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMinor, width: 1.8 }),
-      minzoom: 4,
+      minzoom: floorZoom(4, roadsMinZoom),
       filter: isNotRail,
     },
     // 中等道路（z8 起加粗）
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMajorCasing, width: 4.5 }),
-      minzoom: 8,
+      minzoom: floorZoom(8, roadsMinZoom),
       filter: isMedium,
     },
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMajor, width: 3 }),
-      minzoom: 8,
+      minzoom: floorZoom(8, roadsMinZoom),
       filter: isMedium,
     },
     // 主干道（z6 起）
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMajorCasing, width: 6 }),
-      minzoom: 6,
+      minzoom: floorZoom(6, roadsMinZoom),
       filter: isMajor,
     },
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMajor, width: 4.2 }),
-      minzoom: 6,
+      minzoom: floorZoom(6, roadsMinZoom),
       filter: isMajor,
     },
     // 铁路（虚线）
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.rail, width: 1.4, dash: [4, 3] }),
-      minzoom: 8,
+      minzoom: floorZoom(8, roadsMinZoom),
       filter: isRail,
     },
   ]
@@ -189,64 +255,24 @@ function buildRoadRules(t: BasemapTheme): PaintRule[] {
  * @param t 主题配色
  * @param showRoads 是否绘制道路名。与 buildPaintRules 的 showRoads 保持一致：
  *   道路被隐藏时若仍画路名，会出现「名字浮在空白上」的怪象。默认 true。
+ * @param floors 可选的缩放下限。不传 = 与历史规则一致（GIS 页的 LAYERS 开关）。
  * @returns 标注规则数组；**调用方可用空数组表示「关闭注记」**（见 PmtilesLayer 的 showLabels）
  *
  * ⚠️ 2026-10-02 用户反馈「打开显示密密麻麻的地理名字，什么都看不清」。
  *    根因：下面 place 的规则**没有任何过滤**，把瓦片里 1.7 万个地名全标了出来
  *    （其中 hamlet 小村落 12607 个、isolated_dwelling 2590 个）—— 必然糊成一片。
  *    处置：默认**整个注记层关闭**（PmtilesLayer 的 showLabels 默认 false），
- *    由用户在右上角「图层」按钮里按需打开。这里保留全部规则，
- *    打开时即可用，不做删减。
+ *    GIS / 实时告警 / 位置 / Coverage 传入 AUTO_BASEMAP_DETAIL：
+ *    9 级起标村镇名（不是 city/town，那些 class 在放大后的瓦片里没有），
+ *    12 级起才标 hamlet。
  */
-export function buildLabelRules(t: BasemapTheme, showRoads = true): LabelRule[] {
+export function buildLabelRules(
+  t: BasemapTheme,
+  showRoads = true,
+  floors?: BasemapDetailFloors,
+): LabelRule[] {
   const NAME_PROP = { labelProps: ['name'] }
-  return [
-    /* 地名：**z0 起**。
-     * 2026-10-02 实测修正：原先写 minzoom:5，导致 z0~z4 完全没有文字 ——
-     * 而这几级里 place 是唯一的图层，于是整屏空白（z1/z3 曾 0 个非背景像素）。
-     * 低缩放只标大地方（isBigPlace），否则 1.7 万个 hamlet 会糊成一片。 */
-    {
-      dataLayer: 'place',
-      symbolizer: new CenteredTextSymbolizer({
-        ...NAME_PROP,
-        fill: t.text,
-        stroke: t.textHalo,
-        width: 2,
-        font: '500 12px sans-serif',
-      }),
-      maxzoom: 7,
-      filter: isBigPlace,
-    },
-    /* 中小地名：z8 起。
-     * ⚠️ 这条**没有过滤**，会把 place 图层全部要素都标出来（z8 有 1.4 万个，
-     *    其中 hamlet 1.1 万）。这正是「密密麻麻什么都看不清」的直接来源。
-     *    处置不在本文件 —— 见 PmtilesLayer 的 showLabels：**整层默认关闭**，
-     *    用户从右上角「图层」按钮打开。若将来想让"打开时也不那么密"，
-     *    应在这里补 filter（按 class 分级），而不是再去动默认开关。 */
-    {
-      dataLayer: 'place',
-      symbolizer: new CenteredTextSymbolizer({
-        ...NAME_PROP,
-        fill: t.text,
-        stroke: t.textHalo,
-        width: 2,
-        font: '500 11px sans-serif',
-      }),
-      minzoom: 8,
-    },
-    // 道路名：z12 起才显示，否则低层级下文字糊成一片。
-    // showRoads=false 时一并隐藏：道路都不画了，路名浮在空白上会显得莫名。
-    ...(showRoads ? [{
-      dataLayer: 'transportation',
-      symbolizer: new LineLabelSymbolizer({
-        ...NAME_PROP,
-        fill: t.text,
-        stroke: t.textHalo,
-        width: 2,
-        font: '400 11px sans-serif',
-      }),
-      minzoom: 12,
-    } as LabelRule] : []),
+  const poiRules: LabelRule[] = floors?.hidePoi ? [] : [
     // POI：z12 起画点
     {
       dataLayer: 'poi',
@@ -270,6 +296,84 @@ export function buildLabelRules(t: BasemapTheme, showRoads = true): LabelRule[] 
       }),
       minzoom: 14,
     },
+  ]
+  /* settlementMinZoom 一旦设置，就不再走「只标 city/town」那条。
+   * 放大后的瓦片里没有 city/town，那条滤完是空的，看起来像「放大了也不显示」。 */
+  const placeRules: LabelRule[] = floors?.settlementMinZoom != null
+    ? [
+      {
+        dataLayer: 'place',
+        symbolizer: new CenteredTextSymbolizer({
+          ...NAME_PROP,
+          fill: t.text,
+          stroke: t.textHalo,
+          width: 2,
+          font: '500 12px sans-serif',
+        }),
+        minzoom: floors.settlementMinZoom,
+        filter: isSettlement,
+      },
+      {
+        dataLayer: 'place',
+        symbolizer: new CenteredTextSymbolizer({
+          ...NAME_PROP,
+          fill: t.text,
+          stroke: t.textHalo,
+          width: 2,
+          font: '500 11px sans-serif',
+        }),
+        minzoom: floors.placeMinZoom ?? 12,
+        filter: isSmallPlace,
+      },
+    ]
+    : [
+      /* 地名：**z0 起**（floors 可抬高）。
+       * 2026-10-02 实测修正：原先写 minzoom:5，导致 z0~z4 完全没有文字 ——
+       * 而这几级里 place 是唯一的图层，于是整屏空白（z1/z3 曾 0 个非背景像素）。
+       * 低缩放只标大地方（isBigPlace），否则 1.7 万个 hamlet 会糊成一片。 */
+      {
+        dataLayer: 'place',
+        symbolizer: new CenteredTextSymbolizer({
+          ...NAME_PROP,
+          fill: t.text,
+          stroke: t.textHalo,
+          width: 2,
+          font: '500 12px sans-serif',
+        }),
+        ...(floors?.bigPlaceMinZoom != null ? { minzoom: floors.bigPlaceMinZoom } : {}),
+        maxzoom: floors?.bigPlaceMaxZoom ?? 7,
+        filter: isBigPlace,
+      },
+      /* 中小地名：默认 z8 起。这条没有 class 过滤，z8 会把约 1.4 万个地名都标出来。 */
+      {
+        dataLayer: 'place',
+        symbolizer: new CenteredTextSymbolizer({
+          ...NAME_PROP,
+          fill: t.text,
+          stroke: t.textHalo,
+          width: 2,
+          font: '500 11px sans-serif',
+        }),
+        minzoom: floors?.placeMinZoom ?? 8,
+      },
+    ]
+  return [
+    ...placeRules,
+    // 道路名：z12 起才显示，否则低层级下文字糊成一片。
+    // 若道路线本身被 floors 抬得更晚，路名不能先于路出现。
+    // showRoads=false 时一并隐藏：道路都不画了，路名浮在空白上会显得莫名。
+    ...(showRoads ? [{
+      dataLayer: 'transportation',
+      symbolizer: new LineLabelSymbolizer({
+        ...NAME_PROP,
+        fill: t.text,
+        stroke: t.textHalo,
+        width: 2,
+        font: '400 11px sans-serif',
+      }),
+      minzoom: floorZoom(12, floors?.roadsMinZoom),
+    } as LabelRule] : []),
+    ...poiRules,
   ]
 }
 

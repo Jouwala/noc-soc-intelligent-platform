@@ -1,7 +1,7 @@
 /* ============================================================================
  * VmaxTerminalRateCards —— 终端画像 + 限速推断（CCA 工作台区域 2）
  * ============================================================================
- * 终端画像：IMEI/机型/制式/APN/QCI（只回答「什么终端、在什么网络」，
+ * 终端画像：IMSI/IMEI/机型/制式/APN/QCI（只回答「什么终端、在什么网络」，
  *   不证明载波聚合/MIMO 等终端能力——边界写在卡内）。
  * 限速推断：1300 throughput_max 的观测天花板（间接证据，≠ Gx 授权值）；
  *   样本不足显式说无法推断，不编数字。
@@ -23,6 +23,7 @@ export function VmaxTerminalCard({ profile }: { profile: TerminalProfile | null 
   const { t } = useI18n()
   const dash = '—'
   const items = profile ? [
+    { label: t('vmaxq.term.imsi'), children: profile.imsi || dash },
     { label: t('vmaxq.term.imei'), children: profile.imei || dash },
     { label: t('vmaxq.term.model'), children: profile.model || dash },
     { label: t('vmaxq.term.brand'), children: profile.brand || dash },

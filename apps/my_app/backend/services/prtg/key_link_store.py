@@ -1,0 +1,317 @@
+# -*- coding: utf-8 -*-
+"""Key Link 的两天曲线：后台写入，页面只读库。
+
+两天 × 24 张图如果跟实时图一样在请求里问 PRTG，冷启动会从现在的约 10 秒
+变成几十秒。所以：
+
+- 「跟地图」的实时请求仍然只拉每张图自己的时间窗（2 小时或 24 小时）；
+- 拉完后顺手在后台把 5 分钟粒度的最近 2 天补进 prtg_keylink_points；
+- 「2 天」开关只读这张表，请求路径不再打 historicdata。
+"""
+from __future__ import annotations
+
+import copy
+import logging
+import threading
+import time
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from backend.database import DB_MODE, SessionLocal
+from backend.models.prtg_keylink import PrtgKeylinkPoint
+from backend.services.prtg.key_link import (
+    _build_key_link,
+    assemble_key_link,
+    inbound_swing_flags,
+    series_stats,
+    swing_summary,
+)
+
+logger = logging.getLogger(__name__)
+
+ARCHIVE_HOURS = 48
+ARCHIVE_AVG_SECONDS = 300
+KEEP_HOURS = 54
+FILL_OK_SECONDS = 600
+FILL_RETRY_SECONDS = 90
+
+_state_lock = threading.Lock()
+_fill_thread: threading.Thread | None = None
+_last_attempt = 0.0
+_last_success = 0.0
+_structure_cache: dict[str, Any] = {}
+_STRUCTURE_TTL = 60
+
+
+def bucket_time(moment: datetime) -> datetime:
+    """收到的采样落到最近的 5 分钟整点。同一格后来的覆盖先前的。
+
+    PRTG 的 5 分钟行经常是「整点」和「差 1 微秒满 5 分钟」成对出现
+    （10:30:00 与 10:34:59.999998）。向下取整会把这两行并成一格，
+    两天曲线少掉大约两成点。就近取整才能分开。
+    """
+    floored = moment.replace(second=0, microsecond=0)
+    remainder = floored.minute % 5
+    if remainder >= 3:
+        delta = 5 - remainder
+    else:
+        delta = -remainder
+    return floored + timedelta(minutes=delta)
+
+
+def points_to_rows(sensor_id: int, points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """historic 点 → 可入库的行。同一 5 分钟格只留最后一点。"""
+    kept: dict[datetime, dict[str, Any]] = {}
+    for point in points:
+        moment = _parse_point_time(point.get("t"))
+        if moment is None:
+            continue
+        slot = bucket_time(moment)
+        kept[slot] = {
+            "sensor_objid": int(sensor_id),
+            "sample_time": slot,
+            "in_kbit": _num(point.get("in_kbit_s")),
+            "out_kbit": _num(point.get("out_kbit_s")),
+        }
+    return list(kept.values())
+
+
+def overlay_saved(
+    structure: dict[str, Any],
+    rows: list[Any],
+    *,
+    filling: bool,
+    generated_at: datetime,
+) -> dict[str, Any]:
+    """用库里的 5 分钟点替换结构里的空曲线。纯函数。"""
+    by_sensor: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        sensor_id = int(row[0])
+        moment = row[1]
+        if not isinstance(moment, datetime):
+            continue
+        by_sensor.setdefault(sensor_id, []).append({
+            "t": moment.isoformat() + "Z",
+            "in_kbit_s": _num(row[2]),
+            "out_kbit_s": _num(row[3]),
+        })
+    for points in by_sensor.values():
+        points.sort(key=lambda item: item["t"])
+    graphs = []
+    flags = []
+    for graph in structure.get("graphs") or []:
+        sensor_id = int(graph["sensor_id"])
+        points = by_sensor.get(sensor_id) or []
+        flags.append(inbound_swing_flags(points, grain_seconds=ARCHIVE_AVG_SECONDS))
+        item = dict(graph)
+        item["points"] = points
+        item.update(series_stats(points))
+        item["window_hours"] = ARCHIVE_HOURS
+        item["window_label"] = None
+        graphs.append(item)
+    payload = dict(structure)
+    payload["graphs"] = graphs
+    payload["window"] = "2d"
+    payload["window_hours"] = ARCHIVE_HOURS
+    payload["filling"] = filling
+    payload["generated_at"] = generated_at.isoformat() + "Z"
+    payload["swing"] = swing_summary(flags)
+    payload["count"] = len(graphs)
+    return payload
+
+
+def schedule_refresh(sensor_ids: list[int]) -> None:
+    """后台补最近 2 天。已在跑或刚成功过就不再打 PRTG。"""
+    if not sensor_ids:
+        return
+    _ensure_fill([int(sid) for sid in sensor_ids])
+
+
+def load_two_day() -> dict[str, Any]:
+    """2 天视图：地图结构可缓存，曲线只读库。库还空着就后台补，不让请求等 PRTG。"""
+    structure = _cached_structure()
+    sensor_ids = [int(g["sensor_id"]) for g in structure.get("graphs") or []]
+    now = datetime.now().replace(microsecond=0)
+    rows = _read_rows(now - timedelta(hours=ARCHIVE_HOURS))
+    covered = _covered_hours(rows, now)
+    if covered < ARCHIVE_HOURS - 6:
+        schedule_refresh(sensor_ids)
+    filling = fill_running() or covered < 1
+    return overlay_saved(structure, rows, filling=filling, generated_at=now)
+
+
+def fill_running() -> bool:
+    with _state_lock:
+        thread = _fill_thread
+    return thread is not None and thread.is_alive()
+
+
+def _cached_structure() -> dict[str, Any]:
+    now = time.monotonic()
+    with _state_lock:
+        hit = _structure_cache.get("payload")
+        if hit and now - hit["at"] < _STRUCTURE_TTL:
+            return copy.deepcopy(hit["data"])
+    try:
+        # 只要地图和标题。skip_history 不拉 historicdata，名字仍走图题缓存。
+        payload = _build_key_link(skip_history=True)
+    except Exception:  # noqa: BLE001 — 地图失败时 2 天开关不能 500
+        logger.warning("Key Link 读取地图结构失败", exc_info=True)
+        payload = empty_structure()
+    with _state_lock:
+        _structure_cache["payload"] = {"at": time.monotonic(), "data": payload}
+    return copy.deepcopy(payload)
+
+
+def _ensure_fill(sensor_ids: list[int]) -> None:
+    global _fill_thread
+    with _state_lock:
+        if _fill_thread is not None and _fill_thread.is_alive():
+            return
+        elapsed = time.monotonic() - _last_attempt
+        if _last_success and time.monotonic() - _last_success < FILL_OK_SECONDS:
+            return
+        if _last_attempt and elapsed < FILL_RETRY_SECONDS:
+            return
+        ids = list(dict.fromkeys(sensor_ids))
+        thread = threading.Thread(
+            target=_fill, args=(ids,), name="prtg-keylink-2d", daemon=True,
+        )
+        _fill_thread = thread
+        thread.start()
+
+
+def _fill(sensor_ids: list[int]) -> None:
+    global _last_attempt, _last_success
+    with _state_lock:
+        _last_attempt = time.monotonic()
+    ok = False
+    try:
+        from backend.services.prtg.client import PrtgClient
+        from backend.services.prtg.parsing import parse_historic_csv
+        from backend.services.prtg.key_link import points_from_historic
+        from backend.services.prtg.settings import load_settings
+
+        config = load_settings().config
+        end = datetime.now().replace(microsecond=0)
+        start = end - timedelta(hours=ARCHIVE_HOURS)
+        wrote = False
+        for sensor_id in sensor_ids:
+            try:
+                with PrtgClient(config, max_retries=1, backoff_seconds=0.3, read_timeout=40) as client:
+                    text = client.historicdata_csv(
+                        sensor_id, start, end, avg=ARCHIVE_AVG_SECONDS,
+                    )
+                points = points_from_historic(parse_historic_csv(text))
+            except Exception:  # noqa: BLE001 — 单张失败不影响其它
+                logger.warning("Key Link 2 天补数失败 sensor_id=%s", sensor_id, exc_info=True)
+                continue
+            batch = points_to_rows(sensor_id, points)
+            if not batch:
+                continue
+            _write_rows(batch, end - timedelta(hours=KEEP_HOURS))
+            wrote = True
+        ok = wrote
+    except Exception:  # noqa: BLE001
+        logger.warning("Key Link 2 天补数整体失败", exc_info=True)
+    with _state_lock:
+        if ok:
+            _last_success = time.monotonic()
+
+
+def _read_rows(since: datetime) -> list[Any]:
+    try:
+        db = SessionLocal()
+    except Exception:  # noqa: BLE001
+        logger.warning("Key Link 打开数据库失败", exc_info=True)
+        return []
+    try:
+        return db.query(
+            PrtgKeylinkPoint.sensor_objid,
+            PrtgKeylinkPoint.sample_time,
+            PrtgKeylinkPoint.in_kbit,
+            PrtgKeylinkPoint.out_kbit,
+        ).filter(
+            PrtgKeylinkPoint.sample_time >= since,
+        ).order_by(
+            PrtgKeylinkPoint.sensor_objid,
+            PrtgKeylinkPoint.sample_time,
+        ).all()
+    except SQLAlchemyError:
+        logger.warning("Key Link 读取 2 天曲线失败（表可能还没迁移）", exc_info=True)
+        return []
+    finally:
+        db.close()
+
+
+def _write_rows(rows: list[dict[str, Any]], cutoff: datetime) -> None:
+    if DB_MODE == "pg":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+    deduped = _dedupe(rows)
+    db = SessionLocal()
+    try:
+        table = PrtgKeylinkPoint.__table__
+        for offset in range(0, len(deduped), 400):
+            chunk = deduped[offset:offset + 400]
+            stmt = dialect_insert(table).values(chunk)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["sensor_objid", "sample_time"],
+                set_={
+                    "in_kbit": stmt.excluded.in_kbit,
+                    "out_kbit": stmt.excluded.out_kbit,
+                },
+            )
+            db.execute(stmt)
+        db.query(PrtgKeylinkPoint).filter(PrtgKeylinkPoint.sample_time < cutoff).delete(
+            synchronize_session=False,
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning("Key Link 写入 2 天曲线失败", exc_info=True)
+        raise
+    finally:
+        db.close()
+
+
+def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """同一条 INSERT 不能对同一主键出现两次，否则 PG 直接拒绝。"""
+    by_key: dict[tuple[int, datetime], dict[str, Any]] = {}
+    for row in rows:
+        by_key[(int(row["sensor_objid"]), row["sample_time"])] = row
+    return list(by_key.values())
+
+
+def _covered_hours(rows: list[Any], now: datetime) -> float:
+    times = [row[1] for row in rows if isinstance(row[1], datetime)]
+    if not times:
+        return 0.0
+    return max(0.0, (now - min(times)).total_seconds() / 3600)
+
+
+def _parse_point_time(value: Any) -> datetime | None:
+    text = str(value or "")
+    if text.endswith("Z"):
+        text = text[:-1]
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+# 结构拉取失败时仍给出和实时接口一样的空壳，避免 2 天开关 500。
+def empty_structure(now: datetime | None = None) -> dict[str, Any]:
+    moment = now or datetime.now()
+    return assemble_key_link([], {}, {}, names_checked=False, generated_at=moment)

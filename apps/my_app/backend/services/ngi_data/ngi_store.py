@@ -7,8 +7,10 @@
 | --- | --- | --- |
 | `app.ngi_lte_cell_param` | 一行一个 LTE 小区（主键 `cell_uid`） | 按 `cell_uid` upsert；本轮没出现的行删除（上游删小区） |
 | `app.ngi_nr_cell_param` | 一行一个 NR 小区（主键 `cell_uid`） | 同上 |
+| `app.ngi_2g_cells` | 一行一个 GSM 小区（主键 `cell_uid`） | 同上；由 `ngi_legacy_import` 人工导入（源文件表头 1 行） |
+| `app.ngi_3g_cells` | 一行一个 WCDMA 小区（主键 `cell_uid`） | 同上；由 `ngi_legacy_import` 人工导入（源文件表头 1 行） |
 | `app.ngi_coverage_grid` | 一行一个 50 m 覆盖格点（主键 `kpi + earthid + offsetx + offsety`） | 按 `kpi` 先删后插（每周全量替换），`run_id` 指向本轮日志 |
-| `app.ngi_sync_log` | 一轮一个阶段（`kind=param` / `coverage`） | 成功/失败都写，含行数、耗时、最新任务号、原始错误 |
+| `app.ngi_sync_log` | 一轮一个阶段（`kind=param` / `coverage` / `param_2g` / `param_3g`） | 成功/失败都写，含行数、耗时、最新任务号、原始错误 |
 
 ## 为什么表结构用服务内 DDL 而不是 Alembic
 
@@ -150,7 +152,72 @@ NR_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("mnc", "MNC", "s"),
 )
 
-_FIELD_SETS = {"LTE": (LTE_TABLE, LTE_FIELDS), "NR": (NR_TABLE, NR_FIELDS)}
+# 2G（GSM）/ 3G（WCDMA）工参：来源是规划平台单独导出的 Excel（表头在第 1 行），
+# 不是 `projectParamFiles` 的 3 行模板。字段名统一成与 LTE 相同的列名，
+# 前端 `location/LteCellLayer.tsx` 一份画法四种制式共用（见 `ngi_cell_api`）。
+G2_TABLE = "app.ngi_2g_cells"
+G3_TABLE = "app.ngi_3g_cells"
+
+G2_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("rat", "_rat", "s"),
+    ("enodeb_id", "SiteID", "s"),
+    ("enodeb_name", "SiteName", "s"),
+    ("cell_id", "CellID", "s"),
+    ("cell_name", "CellName", "s"),
+    ("sector_id", "DirectionID", "i"),
+    ("pci", "BSIC", "i"),
+    ("tac", "LAC", "s"),
+    ("dl_center_freq", "_freq", "f"),
+    ("dl_earfcn", "BCCH", "s"),
+    ("band_indicator", "Frequency Band", "s"),
+    ("bandclass", "Frequency Band", "s"),
+    ("dl_system_bw", "_none", "s"),
+    ("azimuth", "Antenna Azimuth", "f"),
+    ("height_m", "Antenna Height", "f"),
+    ("mech_downtilt", "Antenna Downtilt", "f"),
+    ("elec_downtilt", "_none", "f"),
+    ("cell_lat", "_cell_lat", "f"),
+    ("cell_lon", "_cell_lon", "f"),
+    ("site_lat", "Latitude", "f"),
+    ("site_lon", "longitude", "f"),
+    ("cover_type", "Cellula Type", "s"),
+    ("active", "_active", "s"),
+    ("vendor", "Equipment Vender", "s"),
+)
+
+G3_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("rat", "_rat", "s"),
+    ("enodeb_id", "NodeBID", "s"),
+    ("enodeb_name", "NodeBNAME", "s"),
+    ("cell_id", "CellID", "s"),
+    ("cell_name", "CellName", "s"),
+    ("sector_id", "SectorID", "i"),
+    ("pci", "PSC", "i"),
+    ("tac", "LAC", "s"),
+    ("dl_center_freq", "_freq", "f"),
+    ("dl_earfcn", "DUARFCN", "s"),
+    ("band_indicator", "BAND", "s"),
+    ("bandclass", "BAND", "s"),
+    ("dl_system_bw", "_none", "s"),
+    ("azimuth", "Azimuth", "f"),
+    ("height_m", "ANTHeight", "f"),
+    ("mech_downtilt", "MTILT", "f"),
+    ("elec_downtilt", "ETILT", "f"),
+    ("cell_lat", "_cell_lat", "f"),
+    ("cell_lon", "_cell_lon", "f"),
+    ("site_lat", "NodeBLAT", "f"),
+    ("site_lon", "NodeBLON", "f"),
+    ("cover_type", "ScenarioType", "s"),
+    ("active", "STATUS", "s"),
+    ("vendor", "_none", "s"),
+)
+
+_FIELD_SETS = {
+    "LTE": (LTE_TABLE, LTE_FIELDS),
+    "NR": (NR_TABLE, NR_FIELDS),
+    "2G": (G2_TABLE, G2_FIELDS),
+    "3G": (G3_TABLE, G3_FIELDS),
+}
 
 GRID_FIELDS: tuple[tuple[str, str], ...] = (
     ("earthid", "s"),
@@ -242,6 +309,18 @@ CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_gnb ON {NR_TABLE} (gnb_id);
 CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_cell ON {NR_TABLE} (cell_name);
 CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_pci ON {NR_TABLE} (pci);
 CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_sector ON {NR_TABLE} (gnb_id, sector_id);
+
+{_param_ddl(G2_TABLE, G2_FIELDS)}
+CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_site ON {G2_TABLE} (enodeb_id);
+CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_name ON {G2_TABLE} (cell_name);
+CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_freq ON {G2_TABLE} (dl_center_freq);
+CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_sector ON {G2_TABLE} (enodeb_id, sector_id);
+
+{_param_ddl(G3_TABLE, G3_FIELDS)}
+CREATE INDEX IF NOT EXISTS ix_ngi_3g_cell_site ON {G3_TABLE} (enodeb_id);
+CREATE INDEX IF NOT EXISTS ix_ngi_3g_cell_name ON {G3_TABLE} (cell_name);
+CREATE INDEX IF NOT EXISTS ix_ngi_3g_cell_freq ON {G3_TABLE} (dl_center_freq);
+CREATE INDEX IF NOT EXISTS ix_ngi_3g_cell_sector ON {G3_TABLE} (enodeb_id, sector_id);
 
 CREATE TABLE IF NOT EXISTS {GRID_TABLE} (
     kpi                    TEXT NOT NULL,
@@ -495,8 +574,8 @@ def count_table_rows(table: str) -> int:
 
 
 __all__ = [
-    "LTE_TABLE", "NR_TABLE", "GRID_TABLE", "LOG_TABLE",
-    "LTE_FIELDS", "NR_FIELDS", "GRID_FIELDS", "DDL",
+    "LTE_TABLE", "NR_TABLE", "G2_TABLE", "G3_TABLE", "GRID_TABLE", "LOG_TABLE",
+    "LTE_FIELDS", "NR_FIELDS", "G2_FIELDS", "G3_FIELDS", "GRID_FIELDS", "DDL",
     "ensure_schema", "normalize_param_records", "persist_param",
     "normalize_grid_records", "persist_grid", "open_log", "finish_log",
     "count_table_rows", "NotPgError",

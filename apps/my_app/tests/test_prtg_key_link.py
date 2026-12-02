@@ -17,6 +17,7 @@ from backend.services.prtg.key_link import (
     parse_chart_title,
     points_from_historic,
     series_stats,
+    swing_summary,
 )
 from backend.services.prtg.parsing import parse_historic_csv
 
@@ -54,10 +55,31 @@ def test_parse_map_graphs_orders_later():
     assert graphs[1]["left"] == 20
 
 
+def test_parse_map_graphs_ignores_inner_graph_style():
+    """内层 PNGGraph 的 style 只有宽高，不能把外层的 top/left 盖掉。"""
+    html = """
+    <div class="map_object map_graph" objectid="2952" subid="263"
+         style="height:138px;width:428px;top:140px;left:8px;z-index:164">
+      <div class="PNGGraph" data-graphid="1" style="width:428px;height:138px;"></div>
+    </div>
+    <div class="map_object map_graph" objectid="2736" subid="1"
+         style="height:115px;width:425px;top:10px;left:20px;z-index:1">
+      <div class="PNGGraph" data-graphid="0" style="width:425px;height:115px;"></div>
+    </div>
+    """
+    graphs = parse_map_graphs(html)
+    assert [(g["sensor_id"], g["top"], g["left"]) for g in graphs] == [
+        (2952, 140, 8),
+        (2736, 10, 20),
+    ]
+
+
 def test_kbit_prefers_display_and_keeps_zero():
     assert kbit_s_from_channel({"value_display": "4,959,554 kbit/s", "value_num": 1}) == 4959554
     assert kbit_s_from_channel({"value_display": None, "value_num": 125000}) == 1000
     assert kbit_s_from_channel({"value_display": "0 kbit/s", "value_num": 0}) == 0
+    # 不足 10 kbit/s 不能四舍五入成 0，否则低流量图会被画成一条平线
+    assert kbit_s_from_channel({"value_display": "0.35 kbit/s", "value_num": 43}) == 0.35
     assert kbit_s_from_channel({"value_display": None, "value_num": None}) is None
     assert kbit_s_from_channel(None) is None
 
@@ -205,6 +227,47 @@ def test_swing_breaks_when_the_previous_bucket_is_missing():
     assert flags["sustained"] is False
 
 
+def _five_minute_points(values):
+    """从 13:00 起每 300 秒一个 Traffic In（24 小时图 / 2 天归档的粒度）。"""
+    points = []
+    for index, value in enumerate(values):
+        points.append({
+            "t": f"2026-12-01T13:{index * 5:02d}:00Z",
+            "in_kbit_s": value,
+            "out_kbit_s": 1,
+        })
+    return points
+
+
+def test_swing_uses_the_graph_own_grain_for_long_windows():
+    # 24 小时图是 5 分钟平均：不能拿 60 秒的 1.5 倍阈值去判，否则全部不可比较
+    long_labels = {
+        1: {"name": "AAA eth12", "group_name": None, "device_name": None, "window_hours": 24},
+    }
+    payload = assemble_key_link(
+        [{"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0}],
+        {1: _five_minute_points([100, 130, 170, 230])},
+        long_labels,
+        names_checked=True,
+        generated_at=datetime(2026, 12, 1, 15, 0, 0),
+    )
+    assert payload["graphs"][0]["window_hours"] == 24
+    assert payload["swing"]["grain_seconds"] == 300
+    assert payload["swing"]["sustained_count"] == 1
+    assert payload["swing"]["uncompared"] == 0
+
+
+def test_swing_summary_marks_mixed_grain_as_none():
+    hourly = inbound_swing_flags(_minute_points([100, 130, 170, 230]))
+    long_window = inbound_swing_flags(
+        _five_minute_points([100, 130, 170, 230]), grain_seconds=300,
+    )
+    assert hourly["grain_seconds"] == 60
+    assert long_window["grain_seconds"] == 300
+    assert swing_summary([hourly, long_window])["grain_seconds"] is None
+    assert swing_summary([long_window])["grain_seconds"] == 300
+
+
 def test_assemble_counts_links_and_sustained_swings():
     graphs = [
         {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0},
@@ -248,6 +311,8 @@ def test_parse_chart_title_reads_name_and_path():
     assert labels["name"] == "GGC_CACHE E1/19"
     assert labels["group_name"] == "Core Routing"
     assert labels["device_name"] == "NEXUS4"
+    assert labels["window_hours"] == 2
+    assert labels["window_label"] == "Live Graph, 2 hours"
 
 
 def test_parse_chart_title_keeps_parenthesised_name():
@@ -257,7 +322,21 @@ def test_parse_chart_title_keeps_parenthesised_name():
 
 def test_parse_chart_title_returns_empty_on_error_page():
     labels = parse_chart_title("Error creating chart.")
-    assert labels == {"name": None, "group_name": None, "device_name": None}
+    assert labels == {
+        "name": None, "group_name": None, "device_name": None,
+        "window_hours": None, "window_label": None,
+    }
+
+
+def test_parse_chart_title_keeps_24h_window():
+    svg = CHART_SVG.replace(
+        "Sensor: GGC_CACHE E1/19 (Live Graph, 2 hours)",
+        "Sensor: TOTAL TRAFFIC ON AAA eth12 (24 hours)",
+    )
+    labels = parse_chart_title(svg)
+    assert labels["name"] == "TOTAL TRAFFIC ON AAA eth12"
+    assert labels["window_hours"] == 24
+    assert labels["window_label"] == "24 hours"
 
 
 def test_parse_map_graphs_keeps_chart_params_without_credentials():
@@ -345,3 +424,45 @@ def test_fetch_key_link_single_flight(monkeypatch):
     assert len(calls) == 1, f"冷缓存并发应只取数一次，实际 {len(calls)} 次"
     assert len(results) == 4
     assert all(item is results[0] for item in results), "并发请求应复用同一份 payload"
+
+
+def test_two_day_overlay_uses_saved_points_without_inventing_zeros():
+    from datetime import datetime as dt
+
+    from backend.services.prtg.key_link_store import bucket_time, overlay_saved, points_to_rows
+
+    assert bucket_time(dt(2026, 12, 2, 10, 7, 30)) == dt(2026, 12, 2, 10, 5, 0)
+    # 差 1 微秒满 5 分钟的行不能并进上一格
+    assert bucket_time(dt(2026, 11, 30, 10, 34, 59, 999998)) == dt(2026, 11, 30, 10, 35, 0)
+    rows = points_to_rows(2952, [
+        {"t": "2026-12-02T10:06:00Z", "in_kbit_s": 100, "out_kbit_s": 1},
+        {"t": "2026-12-02T10:07:00Z", "in_kbit_s": 0.35, "out_kbit_s": None},
+    ])
+    assert len(rows) == 1
+    assert rows[0]["in_kbit"] == 0.35
+    split = points_to_rows(2952, [
+        {"t": "2026-11-30T10:30:00Z", "in_kbit_s": 1, "out_kbit_s": 1},
+        {"t": "2026-11-30T10:34:59.999998Z", "in_kbit_s": 2, "out_kbit_s": 2},
+    ])
+    assert len(split) == 2
+    structure = {
+        "graphs": [{
+            "sensor_id": 2952, "graph_id": 1, "top": 140, "left": 8,
+            "name": "TOTAL TRAFFIC ON AAA eth12", "group_name": "Core Routing",
+            "device_name": "24ONLINE AAA", "window_hours": 24, "window_label": "24 hours",
+            "points": [],
+        }],
+        "names_available": True,
+        "count": 1,
+    }
+    payload = overlay_saved(
+        structure,
+        [(2952, dt(2026, 12, 2, 10, 5), 1_700_000, 800_000)],
+        filling=False,
+        generated_at=dt(2026, 12, 2, 10, 10),
+    )
+    assert payload["window"] == "2d"
+    assert payload["filling"] is False
+    assert payload["graphs"][0]["points"][0]["in_kbit_s"] == 1_700_000
+    assert payload["graphs"][0]["window_hours"] == 48
+    assert payload["graphs"][0]["name"] == "TOTAL TRAFFIC ON AAA eth12"
