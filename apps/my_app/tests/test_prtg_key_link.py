@@ -2,7 +2,7 @@
 """Key Link 页签：地图解析、kbit/s 换算、纵轴，全程不连 PRTG。"""
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from backend.services.prtg.client import PrtgConfig
 from backend.services.prtg.key_link import (
@@ -495,6 +495,7 @@ def test_two_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
     """没有结构 / 没有新起填充时不能报 filling，否则前端会无限轮询。"""
     from backend.services.prtg import key_link_store as K
 
+    monkeypatch.setattr(K, "_hole_retried", set())
     structure = K.empty_structure()
     structure["graphs"] = [
         {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0, "points": []},
@@ -514,3 +515,34 @@ def test_two_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
     # 结构拿不到（sensor_ids 为空）不能报 filling
     monkeypatch.setattr(K, "_cached_structure", lambda: K.empty_structure())
     assert K.load_two_day()["filling"] is False
+
+
+def test_two_day_retries_a_mid_window_hole_only_once(monkeypatch):
+    """窗口内有明显空洞时补一次；同一空洞不再每轮都打 PRTG。"""
+    from backend.services.prtg import key_link_store as K
+
+    base = datetime.now().replace(microsecond=0)
+    rows = [
+        (1, base - timedelta(hours=48), 1.0, 1.0),
+        (1, base - timedelta(minutes=1), 1.0, 1.0),
+    ]
+    structure = K.empty_structure()
+    structure["graphs"] = [
+        {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0, "points": []},
+    ]
+    monkeypatch.setattr(K, "_hole_retried", set())
+    monkeypatch.setattr(K, "_cached_structure", lambda: structure)
+    monkeypatch.setattr(K, "_read_rows", lambda _since: rows)
+    monkeypatch.setattr(K, "fill_running", lambda: False)
+    calls: list[list[int]] = []
+
+    def fake_schedule(ids):
+        calls.append(list(ids))
+        return True
+
+    monkeypatch.setattr(K, "schedule_refresh", fake_schedule)
+    assert K.load_two_day()["filling"] is True
+    assert calls == [[1]]
+    # 第二次：空洞已被标记补过，不再触发填充，也不该继续报 filling
+    assert K.load_two_day()["filling"] is False
+    assert calls == [[1]], "同一空洞不应每轮都打 PRTG"
