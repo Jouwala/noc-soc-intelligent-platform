@@ -475,7 +475,9 @@ def test_two_day_coverage_uses_the_shortest_sensor():
     now = datetime(2026, 12, 2, 12, 0, 0)
     rows = [
         (1, datetime(2026, 11, 30, 12, 0, 0), 1.0, 1.0),
+        (1, datetime(2026, 12, 2, 11, 55, 0), 1.0, 1.0),
         (2, datetime(2026, 12, 2, 6, 0, 0), 1.0, 1.0),
+        (2, datetime(2026, 12, 2, 11, 58, 0), 1.0, 1.0),
     ]
     assert _covered_hours(rows, now, [1]) == 48.0
     assert _covered_hours(rows, now, [1, 2]) == 6.0
@@ -484,3 +486,31 @@ def test_two_day_coverage_uses_the_shortest_sensor():
     assert _covered_hours([], now, [1]) == 0.0
     # 结构拿不到（没有目标）时不能算成已覆盖
     assert _covered_hours(rows, now, []) == 0.0
+    # 只有旧样本（上游已停更）不算覆盖：否则页面会一直显示停更前的数据
+    stale = [(1, datetime(2026, 11, 30, 12, 0, 0), 1.0, 1.0)]
+    assert _covered_hours(stale, now, [1]) == 0.0
+
+
+def test_two_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
+    """没有结构 / 没有新起填充时不能报 filling，否则前端会无限轮询。"""
+    from backend.services.prtg import key_link_store as K
+
+    structure = K.empty_structure()
+    structure["graphs"] = [
+        {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0, "points": []},
+    ]
+    monkeypatch.setattr(K, "_cached_structure", lambda: structure)
+    monkeypatch.setattr(K, "_read_rows", lambda _since: [])
+    monkeypatch.setattr(K, "fill_running", lambda: False)
+    monkeypatch.setattr(K, "schedule_refresh", lambda _ids: False)
+    assert K.load_two_day()["filling"] is False
+    # 已有填充在跑
+    monkeypatch.setattr(K, "fill_running", lambda: True)
+    assert K.load_two_day()["filling"] is True
+    # 本轮刚起填充、线程还没登记
+    monkeypatch.setattr(K, "fill_running", lambda: False)
+    monkeypatch.setattr(K, "schedule_refresh", lambda _ids: True)
+    assert K.load_two_day()["filling"] is True
+    # 结构拿不到（sensor_ids 为空）不能报 filling
+    monkeypatch.setattr(K, "_cached_structure", lambda: K.empty_structure())
+    assert K.load_two_day()["filling"] is False
