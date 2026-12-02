@@ -279,7 +279,7 @@ def _auto_fix_rounds(bodies: list[str]) -> set[tuple[int, int]]:
 #: PR 正文/分支名里关联任务 Issue 的写法（与 pr-merged-writeback 同顺序）。
 _LINK_CLOSES_RE = re.compile(r"(?:closes|fixes|resolves)\s+#(\d+)", re.IGNORECASE)
 _LINK_TASK_RE = re.compile(r"task:\s*#(\d+)", re.IGNORECASE)
-_LINK_BRANCH_RE = re.compile(r"agent/task-(\d+)(?:-|$)")
+_LINK_BRANCH_RE = re.compile(r"agent/(?:muse-[2-5]-|msnoc1-claude-)?task-(\d+)(?:-|$)")
 
 
 def _linked_issues(pr: dict[str, Any]) -> list[int]:

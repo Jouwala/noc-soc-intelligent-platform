@@ -9,7 +9,7 @@
 #   1. PR 正文里的 Closes / Fixes / Resolves #N（GitHub 原生关闭关键词，
 #      命中时 Issue 在合并瞬间已被 GitHub 自动关闭，本工作流补标签与评论）；
 #   2. PR 正文里的 agent 消息头 task: #N；
-#   3. 分支名 agent/task-<N>-…。
+#   3. 分支名 agent/task-<N>-… 或 agent/<agent-slug>-task-<N>-…（新旧格式都认）。
 # 三者都解析不到 → 只记日志跳过（非任务 PR，如人工提的杂项 PR，不动）。
 #
 # 安全阀：
@@ -89,7 +89,7 @@ jobs:
             ISSUE_NUMBER="$(echo "$PR_BODY" | grep -oE 'task:[[:space:]]*#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
           fi
           if [ -z "$ISSUE_NUMBER" ]; then
-            ISSUE_NUMBER="$(echo "$HEAD_REF" | sed -nE 's#^agent/task-([0-9]+)(-|$).*#\1#p' | head -n 1 || true)"
+            ISSUE_NUMBER="$(echo "$HEAD_REF" | sed -nE 's#^agent/(muse-[2-5]-|msnoc1-claude-)?task-([0-9]+)(-|$).*#\2#p' | head -n 1 || true)"
           fi
           if [ -z "$ISSUE_NUMBER" ]; then
             echo "PR #$PR_NUMBER 解析不到关联任务 Issue，跳过回写"; exit 0

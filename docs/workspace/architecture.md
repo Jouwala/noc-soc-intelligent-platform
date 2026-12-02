@@ -401,7 +401,7 @@ revert `tt-analyze.py:707-727`、把 `re.search(r'[一-龥]', out)` 那条检查
 
 **决策 1：并行开发基础设施。**
 1. 每个并行任务一个 Git Worktree（`.agent-worktrees/<任务>`）+ 独立分支
-   （`agent/<任务>`），建前主工作区必须 `git status` 干净；
+   （`agent/<agent-slug>-<任务>`），建前主工作区必须 `git status` 干净；
 2. `.agent-worktrees/`、`.agent-work/` 为过程态、不入库（根 `.gitignore` 已覆盖）；
 3. 高冲突 5 文件（`App.tsx`、`i18n.tsx`、`api.ts`、`task_registry.py`、
    `helpContent.ts`）串行化，试点期 Frontend 禁碰公共入口；

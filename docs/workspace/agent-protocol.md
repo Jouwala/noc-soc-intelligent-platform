@@ -119,7 +119,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 
 ## 六、分支与冲突规则
 
-- 一任务一分支：`agent/<任务>`（如 `agent/task-12-data-access`）；一任务一 Worktree：`.agent-worktrees/<任务>`。
+- 一任务一分支：`agent/<agent-slug>-<任务>`（如 `agent/muse-1-task-12-data-access`）；一任务一 Worktree：`.agent-worktrees/<任务>`。
 - Muse 1 拆分时做文件范围查重：重叠文件范围的任务串行化，高冲突文件强制串行，不并行。
 - 禁直接推 `main`：所有代码走分支 + PR + CI + QA，`auto-merge.yml` 只在 `smoke-passed` + CI 全绿时合并。
 - 提交只加自己任务范围内的文件，**禁止 `git add .` / `git add -A`**：提交前必须用 `git status` 核对改动文件列表。如果 `git status` 里出现 `apps/my_app/monitor_fixes/nginx_monitor.ps1`、`.env` 或其他运行时配置文件，且你没有主动改过它，这是 post-checkout 钩子的本机噪音（钩子按本机 `.env` 改写端口，生产树上是 80，worktree/便携副本里会被改成 8080），不要提交——用 `git checkout -- <文件>` 还原。CI 另有 `no-local-port-drift` 作业拦截该端口被改成非 80（见 #329）。
@@ -128,6 +128,16 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
   或手动调 `PUT /pulls/{n}/update-branch` 更新一次。原「main 前进就批量
   update-branch」的做法会让每个在途 PR 换 head，CI、冒烟、审核记录全部
   作废重跑（实测 PR #242 三小时重跑三遍），已停用。
+
+### 作者身份（第六节补充，2026-11-30，#336 / #340 教训）
+
+> 背景：2026-11-30 晚，PR #336 与 #340 同时开着待 rebase，但从仓库里查不出是谁做的——两支分支名都是 `agent/muse-*`、提交作者都是仓库所有者账号、#340 与 #336 的 PR 正文都只写了通用的「执行者标识：Muse」。多个 Muse 实例共用同一个名字与 slug 时，事后无法归属，rebase 与丢弃的决定就找不到责任人。身份独立化（V6，用户 2026-11-13 决定）的方向见 `agent-registry.md`；本节是它在分支、提交、PR 三处的落地写法。
+
+1. **分支名带各 Agent 自己的 slug，不共用。** 格式 `agent/<agent-slug>-<task-slug>`（AGENTS.md 第五节 1a）。Muse 1 用 `muse-1`，MSNOC1 本机 Claude 用 `msnoc1-claude`，其余实例用注册表里的 slug（`muse-2` / `muse-3` / `muse-4` / `muse-5`）；**`muse` 不再作为任何实例的 slug**——它是产品名，不是身份。
+2. **各 Agent 在自己工作区设不同的 git 用户名。** 提交作者（`git config user.name`）写自己的 Agent 名（如 `Muse 1`、`msnoc1-claude`），邮箱可仍用本机配置；同一 GitHub 账号下推分支时，`git log` 仍能按作者名区分是谁的提交。
+3. **PR 正文「执行者标识」与提交 trailer 写具体 Agent 名，不写笼统的 `Muse`。** 如「执行者标识：Muse 1」「执行者标识：msnoc1-claude」、提交末尾 `Agent: Muse 1`；Issue 认领时挂对应的 `agent:` 标签（如 `agent:msnoc1-claude`）。没带具体标识的工作不要算到任何 Agent 头上（AGENTS.md 第五节 6 同款口径）。
+
+> 注：自动化生成分支（issue-to-pr）与 worker 的分支推导尚未同步到本节格式，跟踪见 Issue #346；落地前自动建的分支仍是旧格式 `agent/task-<编号>-<标题 slug>`，解析侧（写回、通知、冒烟、普查）已在 #345 改为新旧格式都认。
 
 ## 七、自动化实现（TASK-07，2026-11-14）
 

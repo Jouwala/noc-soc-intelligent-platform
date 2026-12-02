@@ -32,7 +32,7 @@
 | 文件修改范围 | 列出允许改的文件或目录；认领后只能改这个范围，超出范围先在评论里说明并等 Muse 1 确认 |
 | 依赖任务 | 前置任务全部完成（`state:merged`）后才能认领；写 `depends on #N`，无依赖写“无” |
 | 验收标准 | 可逐条打勾的验收项；验收不通过即返工，不由口头确认代替 |
-| 所属分支 | 一任务一分支，命名 `agent/<任务>`（如 `agent/task-12-data-access`） |
+| 所属分支 | 一任务一分支，命名 `agent/<agent-slug>-<任务>`（如 `agent/muse-2-task-12-data-access`） |
 | 当前状态 | 状态只用标签表示：`state:todo` → `state:claimed` → `state:in-review` → `state:qa-ready` → `state:qa-passed` / `state:qa-failed` → `state:merged` |
 
 缺必填字段的 Issue 由 `dispatch-check.yml` 发提醒评论补齐（见第五节）。

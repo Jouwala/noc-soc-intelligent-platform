@@ -296,7 +296,7 @@ head + 审核记录或低风险免审），Agent 自身不得手动合并。
 收到本次任务的明确发布确认后，才可执行：
 
 1. 再次 `git fetch platform --prune`，确认工作分支基于最新 `platform/main`；必要时安全 rebase，并重新运行受影响验证。
-2. 检查提交范围，确保只包含本任务内容；提交信息遵循仓库约定，并按多 Agent 署名约定添加 `Agent: Muse`（或当前执行 Agent 的标识）。
+2. 检查提交范围，确保只包含本任务内容；提交信息遵循仓库约定，并按多 Agent 署名约定添加 `Agent: <自己的 Agent 名>`（如 `Agent: Muse 1`，见第五节 6）。
 3. 推送任务分支并创建目标为 `main` 的 PR。PR 正文说明目的、变更范围、测试证据、风险、回滚方式和执行者标识。
 4. PR 创建后持续检查 CI、必需状态检查、Smoke/QA 结果、Review 评论及 `do-not-merge` 等阻断标记。失败时分析原因、修复、补充测试并更新 PR；不得绕过、伪造或放宽门禁。
 5. PR 未满足全部合并条件时保持 OPEN，并向用户报告阻塞原因。**PR 创建不等于任务完成；CI 全绿也不等于已经合并。**
@@ -382,13 +382,13 @@ Claude Code 侧已接 **Stop 钩子**：本轮改过文件但自检未通过时�
 
 多个 agent 在同一仓库分工时，提交、PR 与 TODO 默认都挂在仓库所有者名下，看不出谁做了什么。每个 agent 经手的工作统一带自己的执行者标识，任何一处看到标识即可归属；没带标识的不要算到任何 agent 头上。
 
-- Agent 名：`Muse`
-- 分支 slug：`muse`（经手的分支名带此 slug）
-- 提交 trailer：提交信息末尾加一行 `Agent: Muse`
-- PR 正文标识行：PR 正文加一行「执行者标识：Muse」
-- TODO 领取行：在 `docs/workspace/TODO.md` 领取任务时，在条目下注明「领取：Muse + 分支名」
+- 每个 Agent 用自己的名字与 slug，**不共用 `Muse` / `muse`**：Muse 1 用 `Muse 1` / `muse-1`，其余实例用注册表里的名字与 slug（`docs\workspace\agent-registry.md`）；完整规则见 `docs\workspace\agent-protocol.md` 第六节补充（2026-11-30，#336 / #340 教训）。
+- 分支 slug：经手的分支名带自己的 slug（如 `agent/muse-1-<任务>`）
+- 提交 trailer：提交信息末尾加一行 `Agent: <自己的 Agent 名>`（如 `Agent: Muse 1`）
+- PR 正文标识行：PR 正文加一行「执行者标识：<自己的 Agent 名>」
+- TODO 领取行：在 `docs/workspace/TODO.md` 领取任务时，在条目下注明「领取：<自己的 Agent 名> + 分支名」
 
-其他 agent 后续加入时，照此格式在自己经手的工作里带各自的 Agent 名与 slug，写法保持一致。
+其他 agent 后续加入时，先在 `agent-registry.md` 登记，再按本节格式在自己经手的工作里带各自的 Agent 名与 slug。
 
 ## 六、子系统深潜
 

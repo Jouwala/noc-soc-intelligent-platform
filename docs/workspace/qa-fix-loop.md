@@ -55,8 +55,8 @@
 - **FIX_COMPLETED 无机器校验（待实现）**：没有工作流核对修复 Issue 关闭前原 Issue 上是否存在 FIX_COMPLETED 评论，也没有自动代发；目前靠修复 Issue 的验收清单 + Muse 1 人工核对。
 - **QA_STARTED / QA_PASSED 无自动消费方**：这两类回写是信息性的（给人和其他 Agent 看），没有下游工作流以它们为触发；唯一被机器消费的 QA 消息是 QA_FAILED（auto-fix 的输入）。
 - **auto-fix 轮次计数的规模上限**：计数查全仓 Issue 用 `per_page=100`（`.github/workflows/auto-fix.yml:22-24` 自述、`:110` 实现），当前仓库规模足够；Issue 总数超过 100 后老标记可能漏数，需要改分页，届时轮次与幂等判断都会受影响。
-- **修复 Issue 的分支名是模板写死的**：auto-fix 生成的修复 Issue 正文里所属分支固定写 `agent/task-49-fix-<原 Issue 号>`（`.github/workflows/auto-fix.yml:191`），`49` 是 TASK-06-B 的任务号字面量，不随根任务变化；认领修复 Issue 时以正文为准即可，分支由 issue-to-pr 按正文创建。
-- **watcher 的关联 Issue 解析只有三路**：PR 正文的 `Closes/Fixes/Resolves #N` → 正文 `task: #N` → 分支名 `agent/task-<N>`（`ops/deploy/smoke-watcher.ps1:315`），三路都取不到时 QA 回写整段跳过（冒烟与 smoke-passed 照常），Issue 状态不会推进——这类 PR 需要人工补正文或手工处理 Issue 标签。
+- **修复 Issue 的分支名不再写死**：auto-fix 生成的修复 Issue 正文里所属分支已改为「待认领后由 issue-to-pr 按本 Issue 编号自动创建」（`.github/workflows/auto-fix.yml`），分支由 issue-to-pr 按正文创建；旧版写死的 `agent/task-49-fix-<原 Issue 号>`（`49` 是 TASK-06-B 的任务号字面量）已删除。
+- **watcher 的关联 Issue 解析只有三路**：PR 正文的 `Closes/Fixes/Resolves #N` → 正文 `task: #N` → 分支名 `agent/[<agent-slug>-]task-<N>`（`ops/deploy/smoke-watcher.ps1:341`，新旧格式都认），三路都取不到时 QA 回写整段跳过（冒烟与 smoke-passed 照常），Issue 状态不会推进——这类 PR 需要人工补正文或手工处理 Issue 标签。
 
 ## 五、复核方法
 

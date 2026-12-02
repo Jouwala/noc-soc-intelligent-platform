@@ -32,6 +32,7 @@ def test_census_counts_families_and_hwm_generations(fake: FakeGitHub) -> None:
     _seed(fake, "agent-lease/issue-7/x", 4)
     _seed(fake, "dispatch/pr-merged", 5)
     fake.refs["refs/heads/agent/task-76-refs-census"] = SHA
+    fake.refs["refs/heads/agent/muse-2-task-77-x"] = SHA  # 新格式分支同样计为任务分支
     fake.refs["refs/heads/feat/something"] = SHA
 
     lines: list[str] = []
@@ -39,7 +40,7 @@ def test_census_counts_families_and_hwm_generations(fake: FakeGitHub) -> None:
     assert code == 0
     text = "\n".join(lines)
     assert "调度 ref 合计 14" in text  # 3+2+4+5，任务分支与普通分支不计入
-    assert "任务分支 1" in text
+    assert "任务分支 2" in text
     assert "#7=3" in text and "#9=2" in text
 
 

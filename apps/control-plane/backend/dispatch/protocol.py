@@ -87,7 +87,7 @@ def parse_marker_time(body: str | None) -> datetime | None:
 
 
 def resolve_issue_number(body: str | None, head_ref: str | None) -> int | None:
-    """从 PR 正文 / 分支名解析关联 Issue：Closes #N → task: #N → agent/task-N。"""
+    """从 PR 正文 / 分支名解析关联 Issue：Closes #N → task: #N → agent/[<agent-slug>-]task-N。"""
     body = body or ""
     head_ref = head_ref or ""
     m = re.search(r"(closes|fixes|resolves)\s+#(\d+)", body, flags=re.I)
@@ -96,7 +96,7 @@ def resolve_issue_number(body: str | None, head_ref: str | None) -> int | None:
     m = re.search(r"task:\s*#(\d+)", body)
     if m:
         return int(m.group(1))
-    m = re.match(r"agent/task-(\d+)(-|$)", head_ref)
+    m = re.match(r"agent/(?:muse-[2-5]-|msnoc1-claude-)?task-(\d+)(-|$)", head_ref)
     if m:
         return int(m.group(1))
     return None

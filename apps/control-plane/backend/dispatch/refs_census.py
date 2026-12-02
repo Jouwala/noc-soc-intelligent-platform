@@ -48,7 +48,8 @@ try:  # 作为包导入（pytest: dispatch.refs_census）
 except ImportError:  # 作为脚本直接运行（__package__ 为空）
     from github_client import GitHubAPIError, UrllibGitHubClient  # type: ignore[no-redef]
 
-#: 调度 ref 家族（前缀 → 展示名）。agent/task-* 是任务分支、不是调度 ref，
+#: 调度 ref 家族（前缀 → 展示名）。任务分支（旧格式 agent/task-* 与新格式
+#: agent/<agent-slug>-task-*，见 agent-protocol.md 第六节补充）不是调度 ref，
 #: 单列展示但不计入调度总量告警，免得把正常开发分支算成配额压力。
 SCHEDULER_FAMILIES: tuple[tuple[str, str], ...] = (
     ("refs/heads/agent-hwm/", "agent-hwm（认领高水位，只增不减）"),
@@ -58,7 +59,8 @@ SCHEDULER_FAMILIES: tuple[tuple[str, str], ...] = (
     ("refs/heads/agent-reap/", "agent-reap（回收认领记录）"),
     ("refs/heads/dispatch/", "dispatch（TASK-07 分派/QA 登记）"),
 )
-TASK_BRANCH_PREFIX = "refs/heads/agent/task-"
+#: 任务分支：旧格式 agent/task-<N> 与新格式 agent/<agent-slug>-task-<N> 都认。
+_TASK_BRANCH_RE = re.compile(r"^refs/heads/agent/(muse-[2-5]-|msnoc1-claude-)?task-\d+")
 
 #: 预警阈值默认值（预警线，非硬配额；见模块 docstring）。
 DEFAULT_WARN_TOTAL = 1000
@@ -115,7 +117,7 @@ def census_counts(ref_names: list[str]) -> tuple[dict[str, int], Counter, int]:
                     if m:
                         hwm_per_issue[int(m.group(1))] += 1
                 break
-        if not matched and name.startswith(TASK_BRANCH_PREFIX):
+        if not matched and _TASK_BRANCH_RE.match(name):
             task_branches += 1
     return family_counts, hwm_per_issue, task_branches
 

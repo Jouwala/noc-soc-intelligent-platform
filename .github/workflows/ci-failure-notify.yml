@@ -72,14 +72,14 @@ jobs:
             PR_LABELS="$(echo "$PR_JSON" | jq -r '.labels[].name')"
 
             # 关联 Issue：先 Closes/Fixes/Resolves #N，再 agent 消息头 task: #N，
-            # 最后分支名 agent/task-<N>-…。
+            # 最后分支名 agent/task-<N>-… 或 agent/<agent-slug>-task-<N>-…（新旧格式都认）。
             ISSUE_NUMBER="$(echo "$PR_BODY" | grep -ioE '(closes|fixes|resolves)[[:space:]]+#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
             if [ -z "$ISSUE_NUMBER" ]; then
               ISSUE_NUMBER="$(echo "$PR_BODY" | grep -oE 'task:[[:space:]]*#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
             fi
             if [ -z "$ISSUE_NUMBER" ]; then
               HEAD_REF="$(echo "$PR_JSON" | jq -r '.head.ref')"
-              ISSUE_NUMBER="$(echo "$HEAD_REF" | sed -nE 's#^agent/task-([0-9]+)(-|$).*#\1#p' | head -n 1 || true)"
+              ISSUE_NUMBER="$(echo "$HEAD_REF" | sed -nE 's#^agent/(muse-[2-5]-|msnoc1-claude-)?task-([0-9]+)(-|$).*#\2#p' | head -n 1 || true)"
             fi
 
             # builder：PR 标签 → Issue 标签 → PR 作者。
