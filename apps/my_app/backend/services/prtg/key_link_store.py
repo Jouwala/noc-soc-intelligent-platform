@@ -104,7 +104,7 @@ def overlay_saved(
     for graph in structure.get("graphs") or []:
         sensor_id = int(graph["sensor_id"])
         points = by_sensor.get(sensor_id) or []
-        flags.append(inbound_swing_flags(points))
+        flags.append(inbound_swing_flags(points, grain_seconds=ARCHIVE_AVG_SECONDS))
         item = dict(graph)
         item["points"] = points
         item.update(series_stats(points))
@@ -315,5 +315,3 @@ def _num(value: Any) -> float | None:
 def empty_structure(now: datetime | None = None) -> dict[str, Any]:
     moment = now or datetime.now()
     return assemble_key_link([], {}, {}, names_checked=False, generated_at=moment)
-
-

@@ -295,10 +295,23 @@ def _point_clock(value: Any) -> datetime | None:
         return None
 
 
-def inbound_swing_flags(points: list[dict[str, Any]]) -> dict[str, Any]:
+def _grain_for_hours(hours: int) -> int:
+    """该图 historicdata 的 avg 粒度：2 小时 60 秒，更长的图 5 分钟。
+
+    与 `_avg_seconds_for_span` 同一个分界（跨度 > 3 小时），
+    24 小时图和 2 天归档都是 300 秒。
+    """
+    return 300 if hours > 3 else HISTORIC_AVG_SECONDS
+
+
+def inbound_swing_flags(
+    points: list[dict[str, Any]], *, grain_seconds: int = HISTORIC_AVG_SECONDS,
+) -> dict[str, Any]:
     """一条链路相对上一个时间粒度是否在持续波动。
 
-    粒度 = historicdata 的 avg（HISTORIC_AVG_SECONDS，当前 60 秒）。
+    粒度由调用方按该图自己的 historicdata avg 传入（2 小时图 60 秒、
+    24 小时图与 2 天归档 300 秒），**不能一律写死 60 秒**：否则 5 分钟
+    间隔的点全部超出 1.5 倍阈值，每张 24 小时图都被判成「不可比较」。
     只看 Traffic In：Key Link 页的 Min/Max 也只标这一条曲线。
     一步 = 相邻两个有值的 In 样本，且间隔在 (0, 1.5 个粒度] 内。
     超过阈值：上一点 > 0 且 |当前 − 上一点| / 上一点 × 100 > 20。
@@ -315,7 +328,7 @@ def inbound_swing_flags(points: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         samples.append((clock, value))
     steps: list[bool | None] = []
-    limit = HISTORIC_AVG_SECONDS * _SWING_GAP_FACTOR
+    limit = grain_seconds * _SWING_GAP_FACTOR
     for (t0, v0), (t1, v1) in zip(samples, samples[1:]):
         gap = (t1 - t0).total_seconds()
         if gap <= 0 or gap > limit or v0 <= 0:
@@ -331,14 +344,21 @@ def inbound_swing_flags(points: list[dict[str, Any]]) -> dict[str, Any]:
         "sustained": sustained,
         "latest": bool(steps) and steps[-1] is True,
         "comparable": bool(steps) and steps[-1] is not None,
+        "grain_seconds": grain_seconds,
         "latest_at": samples[-1][0].isoformat() + "Z" if samples else None,
     }
 
 
 def swing_summary(flags: list[dict[str, Any]]) -> dict[str, Any]:
-    """把每条链路的判定收成门户卡片直接展示的计数字段。"""
+    """把每条链路的判定收成门户卡片直接展示的计数字段。
+
+    每张图的粒度可能不同（2 小时 60 秒、24 小时 300 秒）。汇总里
+    只在所有图同粒度时给出 `grain_seconds`，混合粒度给 `None`，
+    避免门户拿一个假粒度去解释另一张图的曲线。
+    """
     sustained = latest = uncompared = 0
     newest = ""
+    grains = set()
     for row in flags:
         if row.get("sustained"):
             sustained += 1
@@ -346,12 +366,15 @@ def swing_summary(flags: list[dict[str, Any]]) -> dict[str, Any]:
             latest += 1
         if not row.get("comparable"):
             uncompared += 1
+        grain = row.get("grain_seconds")
+        if isinstance(grain, int) and grain > 0:
+            grains.add(grain)
         at = str(row.get("latest_at") or "")
         if at > newest:
             newest = at
     return {
         "series": "in",
-        "grain_seconds": HISTORIC_AVG_SECONDS,
+        "grain_seconds": grains.pop() if len(grains) == 1 else None,
         "threshold_pct": int(SWING_THRESHOLD_PCT),
         "sustained_steps": SWING_SUSTAINED_STEPS,
         "sustained_count": sustained,
@@ -555,8 +578,10 @@ def assemble_key_link(
         name = labels.get("name")
         if not name:
             missing_name = True
-        flags.append(inbound_swing_flags(points))
         window_hours = _hours_from_label(labels.get("window_hours"))
+        flags.append(
+            inbound_swing_flags(points, grain_seconds=_grain_for_hours(window_hours))
+        )
         items.append({
             "sensor_id": sensor_id,
             "graph_id": graph.get("graph_id"),

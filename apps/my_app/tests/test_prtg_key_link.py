@@ -17,6 +17,7 @@ from backend.services.prtg.key_link import (
     parse_chart_title,
     points_from_historic,
     series_stats,
+    swing_summary,
 )
 from backend.services.prtg.parsing import parse_historic_csv
 
@@ -224,6 +225,47 @@ def test_swing_breaks_when_the_previous_bucket_is_missing():
     assert flags["comparable"] is False
     assert flags["latest"] is False
     assert flags["sustained"] is False
+
+
+def _five_minute_points(values):
+    """从 13:00 起每 300 秒一个 Traffic In（24 小时图 / 2 天归档的粒度）。"""
+    points = []
+    for index, value in enumerate(values):
+        points.append({
+            "t": f"2026-12-01T13:{index * 5:02d}:00Z",
+            "in_kbit_s": value,
+            "out_kbit_s": 1,
+        })
+    return points
+
+
+def test_swing_uses_the_graph_own_grain_for_long_windows():
+    # 24 小时图是 5 分钟平均：不能拿 60 秒的 1.5 倍阈值去判，否则全部不可比较
+    long_labels = {
+        1: {"name": "AAA eth12", "group_name": None, "device_name": None, "window_hours": 24},
+    }
+    payload = assemble_key_link(
+        [{"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0}],
+        {1: _five_minute_points([100, 130, 170, 230])},
+        long_labels,
+        names_checked=True,
+        generated_at=datetime(2026, 12, 1, 15, 0, 0),
+    )
+    assert payload["graphs"][0]["window_hours"] == 24
+    assert payload["swing"]["grain_seconds"] == 300
+    assert payload["swing"]["sustained_count"] == 1
+    assert payload["swing"]["uncompared"] == 0
+
+
+def test_swing_summary_marks_mixed_grain_as_none():
+    hourly = inbound_swing_flags(_minute_points([100, 130, 170, 230]))
+    long_window = inbound_swing_flags(
+        _five_minute_points([100, 130, 170, 230]), grain_seconds=300,
+    )
+    assert hourly["grain_seconds"] == 60
+    assert long_window["grain_seconds"] == 300
+    assert swing_summary([hourly, long_window])["grain_seconds"] is None
+    assert swing_summary([long_window])["grain_seconds"] == 300
 
 
 def test_assemble_counts_links_and_sustained_swings():
