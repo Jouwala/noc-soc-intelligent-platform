@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（89 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（90 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -70,7 +70,7 @@
 
 | 组 | 约束原因 |
 | --- | --- |
-| **u** | RAN UME 单账号会话，组内必须串行（并发会被踢会话）；2026-11-07 新增 23:00 的 ran_element_management_sync（RNM 网元管理表格落 PG），与 02:00 的 ran_ume_daily 共用 zte_ume 会话；2026-11-24 新增周日 02:00 的 ngi_param_coverage_sync（NGI 工参与覆盖网格落 PG，独立主机 + 独立 ngi 凭据，不占 UME 会话） |
+| **u** | RAN UME 单账号会话，组内必须串行（并发会被踢会话）；2026-11-07 新增 23:00 的 ran_element_management_sync（RNM 网元管理表格落 PG），与 02:00 的 ran_ume_daily 共用 zte_ume 会话；2026-11-24 新增周日 02:00 的 ngi_param_coverage_sync（NGI 工参与覆盖网格落 PG，独立主机 + 独立 ngi 凭据，不占 UME 会话；2026-12-02 新增周日 04:00 的 ngi_composite_build（只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据，排在 ngi_param_coverage_sync 之后） |
 | **n** | 网管 / eFlow API / 远程系统：彼此独立但保守同组 |
 | **v** | VMAX 门户（本机 8790 单会话代理）：三个任务共用同一会话必须串行；2026-09-18 从 n 组拆出，不再被 1.5~2h 长任务堵住 |
 | **m** | 内务轻任务：EWS 邮件会话 + 截图/WhatsApp 文件依赖 |
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（89 个）
+### 3.3 全量任务清单（90 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -176,6 +176,7 @@
 | RAN 网元管理表同步 | `ran_element_management_sync` | `0 23 * * *` | u | `services/RANElementManagement/ran_element_management_service.py → run_ran_element_management_sync` |
 | RAN KPI 15分钟同步 | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI 工参与覆盖数据同步 | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
+| 综合评估（200 米）图层生成 | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
 
 每个任务的工作流与维护要点：
 
@@ -1885,6 +1886,30 @@
 - ⚠ 归 u 组：属 RAN 侧取数域，与 02:00 的 ran_ume_daily 同档排队；本任务用独立主机与独立凭据组，与 UME 会话无交集，不会互踢。新增任务必须同时在 worker_watchdog.py 的 GROUP_TASK_MAP 登记
 - 表结构由服务内 DDL 幂等创建（CREATE TABLE IF NOT EXISTS），无需 Alembic；改 ngi_store.FIELDS 映射时要同步改 DDL 与索引，tests/test_ngi_param.py 会比对两边
 - 排障顺序：先看 app.ngi_sync_log（status / message / detail，覆盖那条还带 task_log_id 与 run_id），再看任务执行日志；会话问题到「设置 → 凭据」测 ngi 分组
+
+#### 综合评估（200 米）图层生成（`ngi_composite_build`）
+
+- 默认 cron: `0 4 * * sun`　|　worker 组: **u**
+- 工作流脚本: `services/ngi_data/ngi_composite.py → run_ngi_composite`
+
+**功能**: 每周日 04:00 读 PostgreSQL 里的 NGI 覆盖网格与工参表，与预先汇总好的 HRSL 人口合成到 200 m 方格，重新生成位置页「综合评估（200 米）」图层（PNG + 元数据 + 点击弹窗用的逐格数据）
+
+**工作流与数据流**:
+
+1. 只读 SELECT：app.ngi_coverage_grid（kpi=LTE_RSRP 的 50 m 格点：中心经纬度 / RSRP 档位 / 样本数）与 app.ngi_lte_cell_param / ngi_nr_cell_param / ngi_2g_cells / ngi_3g_cells（站点坐标；2G/3G 表不存在就当 0 站）
+1. 人口不重算：读 data/composite/pop_hrsl_200m.npz（Meta HRSL 已汇总到同一 200 m 网格，并用国界裁掉邻国；一次性离线生成，原始 2.6 GB tif 不进项目）
+1. 统一落到 UTM 29N（EPSG:32629）的 200 m 方格（ix = floor(E/200)、iy = floor(N/200)）：覆盖取样本加权平均 RSRP（≥ -95 好 / -105~-95 一般 / < -105 弱），用户取样本数（p50 / p90 分位分低中高），站点取到最近站点距离（≤ 500 m 近 / ≤ 2 km 中 / 更远）与 1 km 内站点数，人口按有人格的分位分档
+1. 按优先级给综合标签：无数据但有人 → 无数据（人口不高）→ 覆盖缺口 → 容量风险 → 拓展用户（促销）→ 正常；样本 < 10 的格只标「低可信」不隐藏
+1. 写 composite_200m.png / composite_200m.json / composite_200m_cells.bin 到 frontend/public/layers 与 _fe_dist/layers（先写 tmp 再 os.replace 原子替换，bin 先于 png / json，写入即生效、无需 build 或重启），另落 data/composite/cells.csv.gz 明细
+
+**维护要点**:
+
+- ⚠ 「用户」指覆盖采样点数，不是真实用户数；图例与弹窗里都已注明
+- ⚠ 守卫：有样本的格 < 5000 或人口合计 < 100 万视为数据异常，直接判失败、不覆盖现有图层，避免空数据把好图换掉
+- ⚠ 归 u 组：必须排在周日 02:00 的 ngi_param_coverage_sync 之后（先同步再出图），cron 晚两小时 + 同组串行保证；不访问外部系统、不需要凭据。新增任务必须同时在 worker_watchdog.py 的 GROUP_TASK_MAP 登记
+- 依赖 numpy / scipy / Pillow（requirements 已有），UTM 换算自实现（不依赖 pyproj）；人口文件缺失会直接报错而不是出一张没有人口的图
+- 手动运行：cd apps/my_app && python -m backend.services.ngi_data.ngi_composite（读 PG，写同样的输出）；`--selftest` 只做 UTM 往返自检，`--source files --input-dir X --out-dir Y` 可离线复现
+- 排障：先看任务执行日志里的异常信息；浏览器里图层没更新时先确认 _fe_dist/layers/composite_200m.json 的 built_at，再刷新页面（json 与 bin 按 built_at 缓存）
 
 ### 3.4 可靠性机制（超时 / 重试 / 自愈）
 

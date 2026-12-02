@@ -1,0 +1,152 @@
+{
+ "version": 1,
+ "built_at": "2026-12-02T20:35:35+00:00",
+ "bounds": [
+  [
+   4.365777810785843,
+   -11.48609562339036
+  ],
+  [
+   8.541094468379173,
+   -7.367275588357054
+  ]
+ ],
+ "width": 4556,
+ "height": 4649,
+ "projection": "Web Mercator pixels (L.imageOverlay)",
+ "grid": "UTM 29N EPSG:32629, 200 m cells",
+ "cell_m": 200.0,
+ "epsg": 32629,
+ "cell_px": 2.0,
+ "low_conf_alpha": 0.55,
+ "low_conf_n": 10,
+ "labels": [
+  {
+   "key": "coverage_gap",
+   "zh": "覆盖缺口",
+   "en": "Coverage gap",
+   "rgba": [
+    228,
+    26,
+    28,
+    235
+   ],
+   "cells": 825
+  },
+  {
+   "key": "capacity_risk",
+   "zh": "容量风险",
+   "en": "Capacity risk",
+   "rgba": [
+    255,
+    127,
+    0,
+    235
+   ],
+   "cells": 111
+  },
+  {
+   "key": "user_growth",
+   "zh": "拓展用户（促销）",
+   "en": "User growth (promotion)",
+   "rgba": [
+    55,
+    126,
+    184,
+    235
+   ],
+   "cells": 104
+  },
+  {
+   "key": "nodata_populated",
+   "zh": "无数据但有人（需补测）",
+   "en": "No data but populated (needs survey)",
+   "rgba": [
+    152,
+    78,
+    163,
+    235
+   ],
+   "cells": 1452
+  },
+  {
+   "key": "nodata_other",
+   "zh": "无数据（人口不高）",
+   "en": "No data (low population)",
+   "rgba": [
+    158,
+    158,
+    158,
+    70
+   ],
+   "cells": 31761
+  },
+  {
+   "key": "normal",
+   "zh": "正常",
+   "en": "Normal",
+   "rgba": [
+    77,
+    175,
+    74,
+    120
+   ],
+   "cells": 28118
+  }
+ ],
+ "cells": 62371,
+ "cells_with_samples": 29158,
+ "low_conf_cells": 11039,
+ "sample_total": 16925780.0,
+ "pop_total": 5068799.934904814,
+ "physical_sites": 1166,
+ "quantiles": {
+  "u_lo": 25.0,
+  "u_hi": 1521.0,
+  "p_lo": 49.23557662963867,
+  "p_hi": 278.3701477050781
+ },
+ "thresholds": {
+  "good_dbm": -95.0,
+  "weak_dbm": -105.0,
+  "near_m": 500.0,
+  "far_m": 2000.0,
+  "dense_n": 3,
+  "dense_radius_m": 1000.0,
+  "hi_q": 0.9,
+  "lo_q": 0.5
+ },
+ "sites": {
+  "2G": {
+   "cells": 3608,
+   "lon_fixed": 0,
+   "outside_bbox": 0,
+   "sites": 969
+  },
+  "3G": {
+   "cells": 4908,
+   "lon_fixed": 18,
+   "outside_bbox": 0,
+   "sites": 643
+  },
+  "4G": {
+   "cells": 8434,
+   "lon_fixed": 0,
+   "outside_bbox": 0,
+   "sites": 1003
+  },
+  "5G": {
+   "cells": 101,
+   "lon_fixed": 0,
+   "outside_bbox": 0,
+   "sites": 33
+  }
+ },
+ "source": {
+  "run_id": 13,
+  "synced_at": "2026-11-29T02:04:55.862567+00:00",
+  "task_log_name": "Network Visualized Evaluation 2026-10-22 05:59:58_20261022060018"
+ },
+ "cells_file": "composite_200m_cells.bin",
+ "cells_bytes": 2058255
+}

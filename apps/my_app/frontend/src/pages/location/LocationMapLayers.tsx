@@ -15,6 +15,7 @@ export function LocationMapLayers({
   showDensity, onDensity,
   showLbrPd, onLbrPd,
   showLbrPdHi, onLbrPdHi,
+  showComposite, onComposite,
   showG2, onG2,
   showG3, onG3,
   showCells, onCells,
@@ -28,6 +29,8 @@ export function LocationMapLayers({
   onLbrPd: (next: boolean) => void
   showLbrPdHi: boolean
   onLbrPdHi: (next: boolean) => void
+  showComposite: boolean
+  onComposite: (next: boolean) => void
   showG2: boolean
   onG2: (next: boolean) => void
   showG3: boolean
@@ -70,6 +73,13 @@ export function LocationMapLayers({
             hint: t('loc.lbrpdhi.layerHint'),
             checked: showLbrPdHi,
             onChange: onLbrPdHi,
+          },
+          {
+            key: 'compositeAssess',
+            label: t('loc.cmp.layer'),
+            hint: t('loc.cmp.layerHint'),
+            checked: showComposite,
+            onChange: onComposite,
           },
         ]}
       />
