@@ -85,6 +85,12 @@ DEFAULTS = dict(cell_m=200.0, good_dbm=-95.0, weak_dbm=-105.0, low_conf_n=10, ne
 SITE_BBOX = (4.2, 8.7, -11.6, -7.3)          # lat_min, lat_max, lon_min, lon_max（Liberia + 余量）
 EPSG = 32629
 
+# 网格规模上限（2026-12-02 审核补充）：现状 Liberia 全境约 750 万个 200 m 方格，
+# 步骤 4 要按 size 建 12 个 float64 累加器（≈720 MB）。覆盖点未做 bbox 过滤，一条
+# 脏经纬度就能把 nx*ny 撑到上千万甚至上亿，bincount 直接吃光内存把整机拖死。
+# 超限即明确失败（任务判失败、不覆盖现有图层），不冒 OOM 的险。
+MAX_GRID_CELLS = 12_000_000
+
 # 点击弹窗用的二进制：头 `<4sIHH` = magic 'CMP1', n, recsize, cell_m；之后 n 条定长记录（小端，无填充）：
 #   ix u16 | iy u16 | samples u32 | rsrp×10 i16(-32768=无) | good% u8(255=无) | pop×10 u32 |
 #   dist_all/10m u16 | dist 2G,3G,4G,5G /10m u16×4 | sites in cell 2G,3G,4G,5G u8×4 | sites within 1 km u8 |
@@ -363,6 +369,12 @@ def compute(data: dict, pop: tuple, params: dict | None = None) -> dict:
     ix0, iy0 = int(allix.min()), int(alliy.min())
     nx, ny = int(allix.max()) - ix0 + 1, int(alliy.max()) - iy0 + 1
     size = nx * ny
+    if size > MAX_GRID_CELLS:
+        raise RuntimeError(
+            f"网格规模异常：nx={nx}、ny={ny}，共 {size:,} 格，超过上限 {MAX_GRID_CELLS:,}。"
+            f"通常是 ngi_coverage_grid 里存在脏经纬度（核对 center_lon/center_lat 是否落在 "
+            f"{SITE_BBOX} 内）；已拒绝出图以保护内存，现有图层保持不变"
+        )
 
     def flat(ix, iy):
         return (ix - ix0) * ny + (iy - iy0)

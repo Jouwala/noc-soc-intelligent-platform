@@ -357,6 +357,14 @@ try:
 except (TypeError, ValueError):
     _STATE_ENABLED, _STATE_INTERVAL, _STATE_STALE_SECONDS = True, 10, 300
 
+# 僵尸判定的最小行龄：认领后这么多秒内，即使心跳说「没在跑」也不判僵尸。
+# 作用是把「认领 → 心跳线程下一拍」之间的窗口彻底排除（2026-12-02 独立审核）。
+# 取 3 个心跳周期（≥30s），远小于 STALE_RUNNING_SECONDS=300，自愈时间基本不变。
+try:
+    _ORPHAN_MIN_AGE = max(30, _STATE_INTERVAL * 3)
+except (TypeError, ValueError):
+    _ORPHAN_MIN_AGE = 30
+
 # 当前执行上下文（由主循环维护，心跳线程只读）
 _CURRENT = {"queue_id": None, "task_id": None, "started_at": None}
 
@@ -410,11 +418,23 @@ def _start_state_heartbeat() -> None:
     threading.Thread(target=_loop, name="worker-state", daemon=True).start()
 
 
-def _state_indicates_not_running(worker_pid: int, queue_id: int) -> bool:
+def _state_indicates_not_running(worker_pid: int, queue_id: int, started_at: str | None = None) -> bool:
     """执行者进程存活，但心跳显示它当前并没有在跑 queue_id 这一行。
 
-    仅在心跳新鲜（≤ _STATE_STALE_SECONDS）且 queue_id 不等时返回 True；
-    文件缺失 / 心跳过期 / 解析失败一律返回 False，调用方回退原有保守逻辑。
+    仅在**同时**满足以下条件时返回 True：
+      - 心跳文件存在、可解析、且新鲜（≤ _STATE_STALE_SECONDS）；
+      - 心跳时间**晚于**该行的认领时间 ``started_at``（证明它反映的是认领之后的
+        状态；否则只是认领前的空闲心跳）；
+      - 心跳里的 queue_id 不等于本行。
+
+    文件缺失 / 心跳过期 / 解析失败 / 时间无法比较，一律返回 False，调用方回退
+    原有保守逻辑（宁可多等，不误杀）。
+
+    ⚠ 2026-12-02 独立审核发现：认领后到心跳线程下一拍（最长 _STATE_INTERVAL=10s）
+    之间，文件里仍是「空闲」。旧实现只比 queue_id，会把**刚开始执行**的正常任务
+    判成僵尸 → 队列行被置 failed → 任务跑完后 _finish 因 status!='running' 命中 0 行
+    → 记录永久 failed。10 组 worker × 每 300s 回收一次，命中概率约 3%/任务，
+    多轮下来必然踩到。修法是把「心跳必须晚于认领时间」作为前提。
     """
     try:
         path = _state_file_for(worker_pid)
@@ -424,12 +444,44 @@ def _state_indicates_not_running(worker_pid: int, queue_id: int) -> bool:
         hb = data.get("heartbeat_at")
         if not hb:
             return False
-        age = (datetime.now() - datetime.fromisoformat(hb)).total_seconds()
-        if age > _STATE_STALE_SECONDS:
+        hb_dt = datetime.fromisoformat(hb)
+        if (datetime.now() - hb_dt).total_seconds() > _STATE_STALE_SECONDS:
             return False
+        if started_at:
+            try:
+                if hb_dt <= datetime.fromisoformat(started_at):
+                    # 心跳早于本次认领（或同一瞬间）：不能据此判断「没在跑」
+                    return False
+            except (TypeError, ValueError):
+                return False
         return data.get("queue_id") != queue_id
     except Exception:  # noqa: BLE001
         return False
+
+
+def _looks_like_orphan(worker_pid: int, queue_id: int, started_at: str | None) -> bool:
+    """执行者存活，但可判定「这一行早已不在执行中」——僵尸 running。
+
+    三个前提缺一不可（2026-12-02 独立审核补充 2、3）：
+      1. 心跳证明没在跑这一行（`_state_indicates_not_running`，含新鲜度与
+         「心跳晚于认领时间」校验）；
+      2. 行龄 ≥ ``_ORPHAN_MIN_AGE``：认领瞬间心跳线程可能还没写出新状态，
+         给足 3 个心跳周期再判，避免误杀刚开始执行的任务；
+      3. 本地 outbox 里没有该行的待补终态：事故场景下终态正在 outbox 等重放，
+         抢先判 failed 会让成功的任务被记成失败并被 auto_retry 重跑。
+    没有 ``started_at`` 的旧记录一律不按僵尸处理（回退到时间阈值兜底）。
+    """
+    if not started_at:
+        return False
+    if not _state_indicates_not_running(worker_pid, queue_id, started_at):
+        return False
+    try:
+        ran = (datetime.now() - datetime.fromisoformat(started_at)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    if ran < _ORPHAN_MIN_AGE:
+        return False
+    return not task_outbox.has_pending(f"queue_finish:{queue_id}")
 
 
 # 陈旧 pending 过期阈值（2026-09-18 新增）：分组模式下每个 worker 只认领
@@ -649,13 +701,13 @@ def _recover_stale_running():
                                     if _pid_alive(_pid_int):
                                         continue  # 击杀未生效（权限等）：不动它，下轮再试
                                     pid_dead = True
-                                elif not _state_indicates_not_running(_pid_int, qid):
+                                elif not _looks_like_orphan(_pid_int, qid, started_at):
                                     continue
                                 else:
                                     # 执行者活着，但心跳显示它已在跑别的任务/空闲 →
                                     # 这条 running 是「任务早已结束、终态没回写」的僵尸
                                     state_orphan = True
-                            elif not _state_indicates_not_running(_pid_int, qid):
+                            elif not _looks_like_orphan(_pid_int, qid, started_at):
                                 continue
                             else:
                                 state_orphan = True
@@ -939,8 +991,9 @@ def _finish(queue_id: int, success: bool, result, error: str | None):
     except Exception as e:
         # 2026-12-02：主库（PG）写失败时落本地 outbox，由主循环周期重放。
         # 否则任务已成功却永久停在 running，被单飞保护挡掉后续所有调度。
+        _queued = False
         try:
-            task_outbox.enqueue(
+            _queued = task_outbox.enqueue(
                 "queue_finish",
                 {
                     "queue_id": queue_id,
@@ -957,7 +1010,12 @@ def _finish(queue_id: int, success: bool, result, error: str | None):
             )
         except Exception:  # noqa: BLE001
             logger.warning("[SILENT-EXCEPT] outbox 暂存队列终态失败", exc_info=True)
-        logger.warning(f"队列记录回写失败 (queue_id={queue_id}): {e}（已暂存本地待补）")
+        # 兜底本身失败时必须说清「没兜住」，否则真正的丢失会被「已暂存」的措辞藏起来
+        logger.warning(
+            f"队列记录回写失败 (queue_id={queue_id}): {e}"
+            + ("（终态已暂存本地待补，主库恢复后自动重放）" if _queued
+               else "（本地待补也未能写入：该行可能停在 running，需人工核对）")
+        )
 
 
 def main():
@@ -1065,11 +1123,14 @@ def main():
                 _finish(queue_id, False, None, f"任务 {task_id} 未在 Worker 注册")
                 continue
             t0 = time.time()
-            # 2026-12-02：标记当前执行上下文，供状态心跳与僵尸 running 回收判定使用
+            # 2026-12-02：标记当前执行上下文，供状态心跳与僵尸 running 回收判定使用。
+            # 立即落一次心跳：否则「认领 → 心跳下一拍」之间文件里仍是空闲，
+            # 别的 worker 的回收线程据此会把刚启动的任务误判成僵尸。
             _CURRENT.update(
                 queue_id=queue_id, task_id=task_id,
                 started_at=datetime.now().isoformat(),
             )
+            _write_worker_state()
             try:
                 result = task_runner.run_task(task_id, trigger=trigger_type)
                 _finish(queue_id, bool(result.get("success")), result.get("result"), result.get("error"))
@@ -1079,8 +1140,10 @@ def main():
                     f"success={result.get('success')} elapsed={time.time() - t0:.2f}s"
                 )
             finally:
-                # 无论成功/异常都清空，心跳下一拍即如实反映「本 worker 已空闲」
+                # 无论成功/异常都清空，心跳下一拍即如实反映「本 worker 已空闲」；
+                # 立即写一次，让释放名额后的状态对回收方立即可见。
                 _CURRENT.update(queue_id=None, task_id=None, started_at=None)
+                _write_worker_state()
     finally:
         try:
             if PID_FILE.exists() and PID_FILE.read_text(encoding="utf-8").strip() == str(os.getpid()):
@@ -1088,6 +1151,10 @@ def main():
         except Exception:
             pass
         try:
+            # 心跳线程是 daemon，可能刚好在 unlink 之后又写一次，留下死进程的心跳
+            # 文件（回收方会把它当「活 worker 空闲」的证据）。等一个短窗口再删一次。
+            _state_file_for(os.getpid()).unlink(missing_ok=True)
+            time.sleep(0.3)
             _state_file_for(os.getpid()).unlink(missing_ok=True)
         except Exception:
             pass
