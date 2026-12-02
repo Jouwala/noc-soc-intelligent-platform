@@ -1,6 +1,6 @@
 # 04 任务与调度系统
 
-my_app 的"心脏"。89 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
+my_app 的"心脏"。90 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
 
 > 另有两个**模块级说明文件**更贴近代码：`backend/WORKER.md`（worker 进程架构、容错、启停、环境变量）与 `backend/task_registry.md`（注册表字段与对外接口）。本章是归口叙述，改动这两处代码时请同步更新三份文档。
 
@@ -30,7 +30,7 @@ APScheduler 到点 (backend 进程内)
 
 | 组 | 任务数 | 约束原因 | 成员 task_id |
 | --- | --- | --- | --- |
-| `u` | 15 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队 | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync` |
+| `u` | 16 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队；2026-12-02 新增 `ngi_composite_build`（周日 04:00 只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据），必须排在 `ngi_param_coverage_sync` 之后，故同归本组串行 | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync`, `ngi_composite_build` |
 | `n` | 19 | eFlow API / config-center 同源会话（2026-09-27 由 17 项收窄，VMAX→`v`、SFTP→`s`、MW UME→`w`；2026-10-15 实时告警→`x`；2026-10-17 新增 `cnn_kpi_sync_5mins`，与 `cnn_kpi_sync` 共用 CNN UME 会话；2026-10-23 新增 3 个 `whatsapp_kb_sync_*`，跟在对应规则采集之后触发知识库同步；2026-10-29 新增 `eflow_push_rules_check`，与规则采集同会话故同组；2026-11-18 新增 `cn_hourly_kpi_sync`，同登 CNN UME 共享会话故同组） | `eflow_sync`, `eflow_sync_full`, `eflow_history_alarm`, `eflow_tt_rules_check`, `ms_sla_full`, `cnn_kpi_sync`, `cnn_kpi_sync_5mins`, `cn_hourly_kpi_sync`, `fw_kpi_sync`, `sp_online_sync`, `sp_material_sync`, `eflow_alarm_rules_collect`, `eflow_push_rules_collect`, `eflow_push_rules_check`, `whatsapp_kb_sync_alarm_rules`, `whatsapp_kb_sync_push_rules`, `whatsapp_kb_sync_tt_rules`, `ume_in_kpi_sync`, `ume_in_osg_report` |
 | `s` | 1 | SP 备件 SFTP（独立 SFTP 服务器 + UNC 镜像库）。2026-09-27 从 `n` 拆出：它是 `n` 组最大单体负载（实测 347min/天）且是已知挂死源（SFTP channel 读挂死 5.5h 曾拖停整组） | `sp_data_sync` |
 | `w` | 2 | MW UME 微波网管（凭证分组 `mw_ume`），独立会话。2026-09-27 从 `n` 拆出：`mw_ume_kpi_sync_rt` 为 `*/15` 高频任务，此前每次排在 `sp_data_sync` 后，实测队列等待 964s（全场最久） | `mw_ume_kpi_sync`, `mw_ume_kpi_sync_rt` |
@@ -328,6 +328,7 @@ APScheduler 到点 (backend 进程内)
 | `soc_trend_sync` | SOC 多维趋势同步（**直连 VMAX 数仓 GBase 只读**，拉流量/TCP/分业务类目的小时与天粒度聚合，落 `data/soc_trend/soc_trend.sqlite3`；**只允许 SELECT/SHOW/DESC，禁止在数仓建对象或回写**） | `40 * * * *` | v |
 | `ran_element_management_sync` | RAN 网元管理表同步（RNM `/api/res/v1/ranmes` 全量 934 行 / 15 字段 → PG `app.ran_element_management` 当前全量 + `app.ran_element_management_daily` 每日快照 + `app.ran_element_management_sync_log`；行数 <100 视为上游残片判失败，不覆盖已有数据） | `0 23 * * *` | u |
 | `ngi_param_coverage_sync` | NGI 工参与覆盖数据同步（NGI 规划平台 `projectParamFiles` 导出 LTE 8 227 / NR 101 小区工参，第 3 行作表头；`SectorID` 按站点+频点的方位角顺序编号 —— LTE 只补空值、NR 整列生成；取 `taskid=1647` **最新一次**覆盖评估任务导出 50 m 网格 CSV 178 370 格点 → PG `app.ngi_lte_cell_param` / `app.ngi_nr_cell_param` / `app.ngi_coverage_grid` / `app.ngi_sync_log`；LTE <5000 / NR <50 / 网格 <50 000 行判失败） | `0 2 * * sun` | u |
+| `ngi_composite_build` | 综合评估（200 米）图层生成（读 PG 的 `app.ngi_coverage_grid` 与 LTE/NR/2G/3G 工参表，合成 `data/composite/pop_hrsl_200m.npz` 的 HRSL 人口，落到 UTM 29N 的 200 m 方格并给综合标签 → `composite_200m.png` / `.json` / `_cells.bin` 写入 `frontend/public/layers` 与 `_fe_dist/layers`，另落 `data/composite/cells.csv.gz`；有样本的格 <5000 或人口 <100 万判失败且不覆盖） | `0 4 * * sun` | u |
 
 > **`whatsapp_kb_sync_*` 的判据是「导出的知识正文」，不是「源 xlsx 的 mtime」（2026-11-16 改）**
 >
@@ -1179,6 +1180,21 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 覆盖网格替换是按 `kpi` 的**当前快照**语义（先删该 KPI 再插），需要历史请另建快照表（当前刻意未做）。
 四张表会被每小时 `pg_to_sqlite_sync` 一并快照进 `db/app.db`（约 +186K 行 / +40 MB 量级，
 单轮耗时相应略增），无需额外登记。
+
+### `ngi_composite_build`：综合评估（200 米）图层（2026-12-02 新增）
+
+**每周日 04:00**（`0 4 * * sun`，u 组，排在 02:00 的 `ngi_param_coverage_sync` 之后）重新生成位置页「图层」浮层里的「综合评估（200 米）」图层。代码 `backend/services/ngi_data/ngi_composite.py`，
+入口 `run_ngi_composite()`；**只读 PG、不访问外部系统、不需要凭据**。
+
+| 项 | 内容 |
+| --- | --- |
+| 输入 | `app.ngi_coverage_grid`（50 m 覆盖网格）+ `ngi_lte_cell_param` / `ngi_nr_cell_param` / `ngi_2g_cells` / `ngi_3g_cells`（站点坐标）+ `data/composite/pop_hrsl_200m.npz`（Meta HRSL 人口，已汇总到 200 m 网格，一次性离线生成） |
+| 网格 | UTM 29N（EPSG:32629）、200 m 方格，`ix = floor(E/200)`、`iy = floor(N/200)`；UTM 换算自实现，不依赖 pyproj |
+| 综合标签 | 覆盖缺口 / 容量风险 / 拓展用户（促销）/ 无数据但有人 / 无数据（人口不高）/ 正常；「用户」= 覆盖采样点数，不是真实用户数；样本 < 10 的格只标低可信、不隐藏 |
+| 输出 | `composite_200m.png`、`composite_200m.json`、`composite_200m_cells.bin` → `frontend/public/layers` 与 `_fe_dist/layers`（tmp + `os.replace` 原子替换，**写入即生效，无需 build 或重启**）；另 `data/composite/cells.csv.gz` |
+| 守卫 | 有样本的格 <5000 或人口 <100 万 → 判失败，不覆盖现有图层 |
+| 手动运行 | `cd apps/my_app && python -m backend.services.ngi_data.ngi_composite`（`--selftest` 只做 UTM 自检） |
+
 
 ## 任务凭据分组对应表
 任务失败若报"鉴权失败 / 登录失败 / 未获取到 Cookie"，先到**「设置 → 凭据管理」**

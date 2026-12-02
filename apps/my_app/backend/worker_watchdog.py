@@ -320,7 +320,14 @@ GROUP_TASK_MAP = {
         # 它用**独立主机 + 独立凭据组（ngi）**，与 UME 的 zte_ume 会话无交集，
         # 因此不需要独立的串行道，也不存在互相踢会话的风险。
         # ⚠ 新任务漏登记本表 → 队列 pending 无人认领直到 300s 超时（本组已踩过多次）。
-        "ngi_param_coverage_sync"),
+        "ngi_param_coverage_sync,"
+        # ngi_composite_build 2026-12-02 注册：位置页「综合评估（200 米）」图层每周日 04:00 重新生成。
+        # 只读 PG（app.ngi_coverage_grid / ngi_*_cell_param）+ 本机 data/composite/pop_hrsl_200m.npz，
+        # 写 public/layers 与 _fe_dist/layers 的 PNG/JSON/BIN；不访问外部系统、不用凭据。
+        # 归 u 组的理由：必须排在周日 02:00 的 ngi_param_coverage_sync 之后（先同步再出图），
+        # 同组串行 + cron 晚两小时即可保证；单次实测约 10~30 s，不会拖住 u 组。
+        # ⚠ 新任务漏登记本表 → 队列 pending 无人认领直到 300s 超时（本组已踩过多次）。
+        "ngi_composite_build"),
     "n": (  # eFlow API / config-center 同源会话组（2026-09-27 收窄：s/w 两组已拆出）
         # 【2026-09-27 拆组背景】本组原先 17 项，实测近 24h 单 worker 串行占用：
         #   sp_data_sync 347min + eflow_sync 236min + eflow_active_alarm 103min = 686min/天，

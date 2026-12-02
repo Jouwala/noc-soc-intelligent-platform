@@ -33,6 +33,7 @@ import { siteColor } from './siteColors'
 import { CoverageGridLayer } from './CoverageGridLayer'
 import { useCoverageGrid } from './useCoverageGrid'
 import { DensityGridLayer } from './DensityGridLayer'
+import { CompositeAssessLayer } from './CompositeAssessLayer'
 import { LiberiaPopDensityLayer } from './LiberiaPopDensityLayer'
 import { useDensityGrid } from './useDensityGrid'
 import { LteCellLayer } from './LteCellLayer'
@@ -183,6 +184,8 @@ export function LocationMapView({
   const [showLbrPd, setShowLbrPd] = useState(false)
   /* 同上，Meta HRSL ~185 m 版本（2026-12-02），用来和 1 km 版对比。 */
   const [showLbrPdHi, setShowLbrPdHi] = useState(false)
+  /* 综合评估（200 米）：覆盖 × 用户样本 × 站点 × 人口 的离线栅格（静态 PNG + 逐格指标 bin），默认关闭、打开才加载。 */
+  const [showComposite, setShowComposite] = useState(false)
   /* 2G GSM 小区（app.ngi_2g_cells，2026-12-02 导入）：默认关闭、打开才取数；
      与 LTE 同一套 65° 扇面画法，颜色另用一组，画在 LTE 之下。 */
   const [showG2, setShowG2] = useState(false)
@@ -244,6 +247,8 @@ export function LocationMapView({
           onLbrPd={setShowLbrPd}
           showLbrPdHi={showLbrPdHi}
           onLbrPdHi={setShowLbrPdHi}
+          showComposite={showComposite}
+          onComposite={setShowComposite}
           showG2={showG2}
           onG2={setShowG2}
           showG3={showG3}
@@ -256,6 +261,7 @@ export function LocationMapView({
         <CenterController center={center} fitToken={fitToken} bounds={bounds} trackCells={trackCells} />
         {showLbrPd && <LiberiaPopDensityLayer variant="km1" />}
         {showLbrPdHi && <LiberiaPopDensityLayer variant="hrsl" />}
+        {showComposite && <CompositeAssessLayer />}
         {showDensity && <DensityGridLayer state={density} />}
         {showCoverage && <CoverageGridLayer state={coverage} />}
         {showG2 && <LteCellLayer kind="2g" state={g2Cells} />}

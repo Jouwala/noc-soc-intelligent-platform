@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (89 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (90 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -70,7 +70,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 | Group | Why grouped |
 | --- | --- |
-| **u** | RAN UME single-account session; tasks run serially (parallel runs kick the session). Added 2026-11-07: ran_element_management_sync at 23:00 (RNM element table into PG), sharing the zte_ume session with ran_ume_daily at 02:00. Added 2026-11-24: ngi_param_coverage_sync on Sundays 02:00 (NGI parameters and coverage grid into PG; own host and own ngi credential, no UME session involved) |
+| **u** | RAN UME single-account session; tasks run serially (parallel runs kick the session). Added 2026-11-07: ran_element_management_sync at 23:00 (RNM element table into PG), sharing the zte_ume session with ran_ume_daily at 02:00. Added 2026-11-24: ngi_param_coverage_sync on Sundays 02:00 (NGI parameters and coverage grid into PG; own host and own ngi credential, no UME session involved) Added 2026-12-02: ngi_composite_build on Sundays 04:00 (read-only PG, rebuilds the Location page "Composite assessment (200 m)" layer; no external system and no credentials; runs after ngi_param_coverage_sync). |
 | **n** | NMS / eFlow API / remote systems: independent but conservatively grouped |
 | **v** | VMAX portal (local 8790 single-session proxy): the three tasks share one session and must serialize; split out of group n on 2026-09-18 so long tasks no longer block them |
 | **m** | Housekeeping tasks: EWS mail session + screenshot/WhatsApp file dependencies |
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (89 tasks)
+### 3.3 Full task catalog (90 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -176,6 +176,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | RAN Element Management Sync | `ran_element_management_sync` | `0 23 * * *` | u | `services/RANElementManagement/ran_element_management_service.py → run_ran_element_management_sync` |
 | RAN KPI 15-Min Sync | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI Parameter & Coverage Sync | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
+| Composite Assessment 200 m Layer Build | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
 
 Workflow & maintenance notes per task:
 
@@ -1884,6 +1885,30 @@ Workflow & maintenance notes per task:
 - WARNING: belongs to group u (RAN-side data collection), queued with ran_ume_daily at 02:00; it uses its own host and credential group, so it shares no session with UME and cannot kick it. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)
 - The schema is created idempotently by DDL inside the service (CREATE TABLE IF NOT EXISTS) - no Alembic needed. When changing ngi_store.FIELDS, update the DDL and indexes too; tests/test_ngi_param.py compares both sides
 - Troubleshooting order: check app.ngi_sync_log first (status / message / detail; the coverage row also carries task_log_id and run_id), then the task execution log; for session issues test the ngi credential in Settings -> Credentials
+
+#### Composite Assessment 200 m Layer Build（`ngi_composite_build`）
+
+- Default cron: `0 4 * * sun`　|　worker group: **u**
+- Workflow script: `services/ngi_data/ngi_composite.py → run_ngi_composite`
+
+**What it does**: Sundays at 04:00, read the NGI coverage grid and site tables from PostgreSQL, combine them with the pre-aggregated HRSL population onto 200 m squares, and rebuild the Location page "Composite assessment (200 m)" layer (PNG + metadata + per-cell data for the click popup)
+
+**Workflow & data flow**:
+
+1. SELECT only: app.ngi_coverage_grid (kpi=LTE_RSRP 50 m cells: centre lon/lat / RSRP bin / sample count) and app.ngi_lte_cell_param / ngi_nr_cell_param / ngi_2g_cells / ngi_3g_cells (site coordinates; a missing 2G/3G table counts as zero sites)
+1. Population is not recomputed: read data/composite/pop_hrsl_200m.npz (Meta HRSL pre-aggregated onto the same 200 m grid and clipped to the national border; generated once offline, the 2.6 GB source tif is not part of the project)
+1. Everything is binned onto 200 m squares in UTM 29N (EPSG:32629; ix = floor(E/200), iy = floor(N/200)): coverage = sample-weighted mean RSRP (>= -95 good / -105 to -95 fair / < -105 weak), users = sample count (p50 / p90 quantiles give low / mid / high), sites = nearest-site distance (<= 500 m near / <= 2 km mid / farther) plus the number of sites within 1 km, population classified by quantiles among populated cells
+1. Composite label by priority: no data but populated -> no data (low population) -> coverage gap -> capacity risk -> user growth (promotion) -> normal; cells with fewer than 10 samples are only flagged low-confidence, never hidden
+1. Write composite_200m.png / composite_200m.json / composite_200m_cells.bin to frontend/public/layers and _fe_dist/layers (tmp file then os.replace for an atomic swap, bin before png / json, effective immediately with no build or restart) plus data/composite/cells.csv.gz
+
+**Maintenance**:
+
+- WARNING: "users" means coverage sample points, not real subscribers; the legend and popup say so
+- WARNING: guard: fewer than 5,000 cells with samples or under 1 million people in total is treated as bad data; the run fails without overwriting the existing layer, so empty data cannot replace a good map
+- WARNING: belongs to group u: it must run after the Sunday 02:00 ngi_param_coverage_sync (sync first, then render), guaranteed by the cron two hours later plus serial execution in the group; it contacts no external system and needs no credentials. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)
+- Needs numpy / scipy / Pillow (already in requirements); the UTM conversion is self-implemented (no pyproj). A missing population file fails the run instead of drawing a map without population
+- Manual run: cd apps/my_app && python -m backend.services.ngi_data.ngi_composite (reads PG, writes the same outputs); --selftest only does the UTM round-trip check, and --source files --input-dir X --out-dir Y reproduces a run offline
+- Troubleshooting: check the exception in the task execution log first; if the browser still shows the old layer, check built_at in _fe_dist/layers/composite_200m.json and refresh the page (json and bin are cached by built_at)
 
 ### 3.4 Reliability mechanisms (timeout / retry / self-healing)
 

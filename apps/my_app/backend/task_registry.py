@@ -1232,6 +1232,23 @@ TASK_SPECS = [
          #   与 crontab 的 0=周日 相反。项目内既有周任务同样用 `mon` 写法
          #   （kpi_email: `0 7 * * mon`），照此保持一致。
          default_cron="0 2 * * sun", category="ngi_data"),
+
+    # 88. 综合评估（200 米）图层生成（每周日 04:00）2026-12-02 注册
+    #     把位置页「综合评估（200 米）」图层（覆盖 RSRP × 用户样本 × 站点 × 人口）重新生成：
+    #       · 只读 PG：app.ngi_coverage_grid + ngi_lte/nr/2g/3g 工参表（只做 SELECT，不动 NGI 同步写入的数据）
+    #       · 人口不重算：读 data/composite/pop_hrsl_200m.npz（HRSL 已汇总到 200 m 网格，一次性离线生成）
+    #       · 写 composite_200m.png / .json / _cells.bin 到 frontend/public/layers 与 _fe_dist/layers
+    #         （原子替换，写入即生效，无需 build / 重启），另落 data/composite/cells.csv.gz
+    #     ⚠ 排在周日 02:00 的 ngi_param_coverage_sync 之后（同 u 组串行、cron 晚两小时）：
+    #       先同步覆盖网格 / 工参，再据此出图。不访问任何外部系统、不需要凭据。
+    #     ⚠ 数据量异常（有样本的格 <5000 或人口 <100 万）直接判失败、不覆盖现有图层。
+    dict(task_id="ngi_composite_build", name="综合评估（200米）图层生成",
+         name_en="Composite Assessment 200 m Layer Build",
+         loader=("backend.services.ngi_data.ngi_composite",
+                 "run_ngi_composite"),
+         description="每周日 04:00（排在 02:00 的 ngi_param_coverage_sync 之后）读 PostgreSQL 的 app.ngi_coverage_grid（50 m 覆盖网格）与 LTE/NR/2G/3G 工参表（站点坐标），与 data/composite/pop_hrsl_200m.npz 里预先汇总的 Meta HRSL 人口合成到 UTM 29N 的 200 m 方格（覆盖 RSRP / 用户样本数 / 最近站点距离 / 人口 四个维度分档），给每格一个综合标签（覆盖缺口 / 容量风险 / 拓展用户（促销）/ 无数据但有人 / 无数据 / 正常），写 composite_200m.png、composite_200m.json、composite_200m_cells.bin 到 frontend/public/layers 与 _fe_dist/layers（原子替换，立即生效）以及 data/composite/cells.csv.gz。只读 SELECT、不访问外部系统；有样本的格 <5000 或人口 <100 万视为数据异常，直接判失败且不覆盖现有图层",
+         description_en="Sundays at 04:00 (after the 02:00 ngi_param_coverage_sync), read app.ngi_coverage_grid (50 m coverage grid) and the LTE/NR/2G/3G site tables from PostgreSQL, combine them with the Meta HRSL population pre-aggregated in data/composite/pop_hrsl_200m.npz onto 200 m UTM 29N squares (coverage RSRP / user-sample count / nearest-site distance / population, each classified), give every cell a composite label (coverage gap / capacity risk / user growth (promotion) / no data but populated / no data / normal) and write composite_200m.png, composite_200m.json and composite_200m_cells.bin to frontend/public/layers and _fe_dist/layers (atomic replace, effective immediately) plus data/composite/cells.csv.gz. SELECT only and no external system; fewer than 5,000 cells with samples or under 1 million people is treated as bad data and fails the run without overwriting the existing layer",
+         default_cron="0 4 * * sun", category="ngi_data"),
 ]
 
 # ========== 网关分组（按「获取数据的外部系统」归类，与 category 平行） ==========

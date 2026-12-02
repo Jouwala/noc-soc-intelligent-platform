@@ -32,8 +32,8 @@ export interface TaskDoc {
 
 export const WORKER_GROUP_INFO: Record<string, { zh: string; en: string }> = {
   u: {
-    zh: 'RAN UME 单账号会话，组内必须串行（并发会被踢会话）；2026-11-07 新增 23:00 的 ran_element_management_sync（RNM 网元管理表格落 PG），与 02:00 的 ran_ume_daily 共用 zte_ume 会话；2026-11-24 新增周日 02:00 的 ngi_param_coverage_sync（NGI 工参与覆盖网格落 PG，独立主机 + 独立 ngi 凭据，不占 UME 会话）',
-    en: 'RAN UME single-account session; tasks run serially (parallel runs kick the session). Added 2026-11-07: ran_element_management_sync at 23:00 (RNM element table into PG), sharing the zte_ume session with ran_ume_daily at 02:00. Added 2026-11-24: ngi_param_coverage_sync on Sundays 02:00 (NGI parameters and coverage grid into PG; own host and own ngi credential, no UME session involved)',
+    zh: 'RAN UME 单账号会话，组内必须串行（并发会被踢会话）；2026-11-07 新增 23:00 的 ran_element_management_sync（RNM 网元管理表格落 PG），与 02:00 的 ran_ume_daily 共用 zte_ume 会话；2026-11-24 新增周日 02:00 的 ngi_param_coverage_sync（NGI 工参与覆盖网格落 PG，独立主机 + 独立 ngi 凭据，不占 UME 会话；2026-12-02 新增周日 04:00 的 ngi_composite_build（只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据，排在 ngi_param_coverage_sync 之后）',
+    en: 'RAN UME single-account session; tasks run serially (parallel runs kick the session). Added 2026-11-07: ran_element_management_sync at 23:00 (RNM element table into PG), sharing the zte_ume session with ran_ume_daily at 02:00. Added 2026-11-24: ngi_param_coverage_sync on Sundays 02:00 (NGI parameters and coverage grid into PG; own host and own ngi credential, no UME session involved) Added 2026-12-02: ngi_composite_build on Sundays 04:00 (read-only PG, rebuilds the Location page "Composite assessment (200 m)" layer; no external system and no credentials; runs after ngi_param_coverage_sync).',
   },
   n: {
     zh: '网管 / eFlow API / 远程系统：彼此独立但保守同组',
@@ -1959,6 +1959,48 @@ export const TASK_DOCS: TaskDoc[] = [
         'WARNING: belongs to group u (RAN-side data collection), queued with ran_ume_daily at 02:00; it uses its own host and credential group, so it shares no session with UME and cannot kick it. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)',
         'The schema is created idempotently by DDL inside the service (CREATE TABLE IF NOT EXISTS) - no Alembic needed. When changing ngi_store.FIELDS, update the DDL and indexes too; tests/test_ngi_param.py compares both sides',
         'Troubleshooting order: check app.ngi_sync_log first (status / message / detail; the coverage row also carries task_log_id and run_id), then the task execution log; for session issues test the ngi credential in Settings -> Credentials',
+      ],
+    },
+  },
+  {
+    id: 'ngi_composite_build', group: 'u', cron: '0 4 * * sun',
+    script: 'services/ngi_data/ngi_composite.py → run_ngi_composite',
+    zh: {
+      name: '综合评估（200 米）图层生成',
+      desc: '每周日 04:00 读 PostgreSQL 里的 NGI 覆盖网格与工参表，与预先汇总好的 HRSL 人口合成到 200 m 方格，重新生成位置页「综合评估（200 米）」图层（PNG + 元数据 + 点击弹窗用的逐格数据）',
+      flow: [
+        '只读 SELECT：app.ngi_coverage_grid（kpi=LTE_RSRP 的 50 m 格点：中心经纬度 / RSRP 档位 / 样本数）与 app.ngi_lte_cell_param / ngi_nr_cell_param / ngi_2g_cells / ngi_3g_cells（站点坐标；2G/3G 表不存在就当 0 站）',
+        '人口不重算：读 data/composite/pop_hrsl_200m.npz（Meta HRSL 已汇总到同一 200 m 网格，并用国界裁掉邻国；一次性离线生成，原始 2.6 GB tif 不进项目）',
+        '统一落到 UTM 29N（EPSG:32629）的 200 m 方格（ix = floor(E/200)、iy = floor(N/200)）：覆盖取样本加权平均 RSRP（≥ -95 好 / -105~-95 一般 / < -105 弱），用户取样本数（p50 / p90 分位分低中高），站点取到最近站点距离（≤ 500 m 近 / ≤ 2 km 中 / 更远）与 1 km 内站点数，人口按有人格的分位分档',
+        '按优先级给综合标签：无数据但有人 → 无数据（人口不高）→ 覆盖缺口 → 容量风险 → 拓展用户（促销）→ 正常；样本 < 10 的格只标「低可信」不隐藏',
+        '写 composite_200m.png / composite_200m.json / composite_200m_cells.bin 到 frontend/public/layers 与 _fe_dist/layers（先写 tmp 再 os.replace 原子替换，bin 先于 png / json，写入即生效、无需 build 或重启），另落 data/composite/cells.csv.gz 明细',
+      ],
+      maintain: [
+        '⚠ 「用户」指覆盖采样点数，不是真实用户数；图例与弹窗里都已注明',
+        '⚠ 守卫：有样本的格 < 5000 或人口合计 < 100 万视为数据异常，直接判失败、不覆盖现有图层，避免空数据把好图换掉',
+        '⚠ 归 u 组：必须排在周日 02:00 的 ngi_param_coverage_sync 之后（先同步再出图），cron 晚两小时 + 同组串行保证；不访问外部系统、不需要凭据。新增任务必须同时在 worker_watchdog.py 的 GROUP_TASK_MAP 登记',
+        '依赖 numpy / scipy / Pillow（requirements 已有），UTM 换算自实现（不依赖 pyproj）；人口文件缺失会直接报错而不是出一张没有人口的图',
+        '手动运行：cd apps/my_app && python -m backend.services.ngi_data.ngi_composite（读 PG，写同样的输出）；`--selftest` 只做 UTM 往返自检，`--source files --input-dir X --out-dir Y` 可离线复现',
+        '排障：先看任务执行日志里的异常信息；浏览器里图层没更新时先确认 _fe_dist/layers/composite_200m.json 的 built_at，再刷新页面（json 与 bin 按 built_at 缓存）',
+      ],
+    },
+    en: {
+      name: 'Composite Assessment 200 m Layer Build',
+      desc: 'Sundays at 04:00, read the NGI coverage grid and site tables from PostgreSQL, combine them with the pre-aggregated HRSL population onto 200 m squares, and rebuild the Location page "Composite assessment (200 m)" layer (PNG + metadata + per-cell data for the click popup)',
+      flow: [
+        'SELECT only: app.ngi_coverage_grid (kpi=LTE_RSRP 50 m cells: centre lon/lat / RSRP bin / sample count) and app.ngi_lte_cell_param / ngi_nr_cell_param / ngi_2g_cells / ngi_3g_cells (site coordinates; a missing 2G/3G table counts as zero sites)',
+        'Population is not recomputed: read data/composite/pop_hrsl_200m.npz (Meta HRSL pre-aggregated onto the same 200 m grid and clipped to the national border; generated once offline, the 2.6 GB source tif is not part of the project)',
+        'Everything is binned onto 200 m squares in UTM 29N (EPSG:32629; ix = floor(E/200), iy = floor(N/200)): coverage = sample-weighted mean RSRP (>= -95 good / -105 to -95 fair / < -105 weak), users = sample count (p50 / p90 quantiles give low / mid / high), sites = nearest-site distance (<= 500 m near / <= 2 km mid / farther) plus the number of sites within 1 km, population classified by quantiles among populated cells',
+        'Composite label by priority: no data but populated -> no data (low population) -> coverage gap -> capacity risk -> user growth (promotion) -> normal; cells with fewer than 10 samples are only flagged low-confidence, never hidden',
+        'Write composite_200m.png / composite_200m.json / composite_200m_cells.bin to frontend/public/layers and _fe_dist/layers (tmp file then os.replace for an atomic swap, bin before png / json, effective immediately with no build or restart) plus data/composite/cells.csv.gz',
+      ],
+      maintain: [
+        'WARNING: "users" means coverage sample points, not real subscribers; the legend and popup say so',
+        'WARNING: guard: fewer than 5,000 cells with samples or under 1 million people in total is treated as bad data; the run fails without overwriting the existing layer, so empty data cannot replace a good map',
+        'WARNING: belongs to group u: it must run after the Sunday 02:00 ngi_param_coverage_sync (sync first, then render), guaranteed by the cron two hours later plus serial execution in the group; it contacts no external system and needs no credentials. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)',
+        'Needs numpy / scipy / Pillow (already in requirements); the UTM conversion is self-implemented (no pyproj). A missing population file fails the run instead of drawing a map without population',
+        'Manual run: cd apps/my_app && python -m backend.services.ngi_data.ngi_composite (reads PG, writes the same outputs); --selftest only does the UTM round-trip check, and --source files --input-dir X --out-dir Y reproduces a run offline',
+        'Troubleshooting: check the exception in the task execution log first; if the browser still shows the old layer, check built_at in _fe_dist/layers/composite_200m.json and refresh the page (json and bin are cached by built_at)',
       ],
     },
   },

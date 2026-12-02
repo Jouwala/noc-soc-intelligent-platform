@@ -63,6 +63,10 @@ data_base/
 *.svg
 *.webp
 *.tiff
+
+# 例外：位置页「综合评估（200 米）」图层 PNG 是前端源码产物（public/layers），
+# 任务生成后需随仓库分发，否则新部署 / 重新克隆会缺图。
+!apps/my_app/frontend/public/layers/composite_200m.png
 *.tif
 screenshots/
 Site_outage/screenshots/
@@ -152,6 +156,14 @@ scheduler_logs/
 data/
 */data/
 */detect_column_name/
+
+# 例外：综合评估（200 米）图层的必需人口输入（约 120 KB）。任务读不到会直接失败，
+# 所以必须进仓库；同目录的 cells.csv.gz 是运行时明细（约 2 MB），继续忽略。
+!apps/my_app/data/
+apps/my_app/data/*
+!apps/my_app/data/composite/
+apps/my_app/data/composite/*
+!apps/my_app/data/composite/pop_hrsl_200m.npz
 
 # 锁文件（运行中进程独占，无法被 git 读取）
 *.lock
