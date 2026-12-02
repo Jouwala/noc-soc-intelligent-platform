@@ -37,6 +37,7 @@ _start_ts = time.time()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.database import get_raw_connection
+from backend.services.task import task_outbox
 from backend.services.task import task_runner
 from backend.services.task.task_runner import DB_PATH, _ensure_queue_table
 from backend.task_registry import register_all_tasks, preload_common_deps
@@ -336,6 +337,101 @@ try:
 except (TypeError, ValueError):
     TASK_MAX_RUNNING_SECONDS = 4 * 3600
 
+# ---------------------------------------------------------------
+# Worker 执行状态心跳（2026-12-02 新增）
+#
+# 背景：ran_kpi_15mins_sync 17:36 那轮实际成功，但 PG 超时导致队列终态回写失败，
+# 记录停在 running。回收逻辑「pid 存活且属于已知 worker → 视为合法长任务」，
+# 于是这条僵尸要等 TASK_MAX_RUNNING_SECONDS（默认 4h）才会被处理——近 3 小时
+# 空窗就是这么来的。
+#
+# 做法：每个 worker 由独立线程周期写 ``worker_state_<pid>.json``，内容是「当前正在
+# 执行的 queue_id / task_id」。回收时若 pid 存活但心跳显示它**并没有在跑这一行**，
+# 就立即回收，把自愈时间从 4h 压到 ≤ STALE_RUNNING_SECONDS（5 分钟）。
+# 心跳文件缺失或过期（线程已停/进程假活）时返回 False，回退原有保守逻辑，避免误杀。
+# ---------------------------------------------------------------
+try:
+    _STATE_ENABLED = os.environ.get("MY_APP_WORKER_STATE_ENABLED", "1").strip() != "0"
+    _STATE_INTERVAL = max(2, int(os.environ.get("MY_APP_WORKER_STATE_INTERVAL", "10")))
+    _STATE_STALE_SECONDS = max(60, int(os.environ.get("MY_APP_WORKER_STATE_STALE", "300")))
+except (TypeError, ValueError):
+    _STATE_ENABLED, _STATE_INTERVAL, _STATE_STALE_SECONDS = True, 10, 300
+
+# 当前执行上下文（由主循环维护，心跳线程只读）
+_CURRENT = {"queue_id": None, "task_id": None, "started_at": None}
+
+
+def _state_file_for(pid: int) -> Path:
+    """某 worker 的状态心跳文件（按 pid 命名，回收方据此跨进程核对）。
+
+    放在 log/ 下（已被 .gitignore 排除），避免运行期产物污染工作区。
+    """
+    return LOG_DIR / f"worker_state_{int(pid)}.json"
+
+
+def _write_worker_state() -> None:
+    """原子写当前执行状态到心跳文件（失败只记 warning，不影响任务）。"""
+    if not _STATE_ENABLED:
+        return
+    try:
+        payload = {
+            "pid": os.getpid(),
+            "group": _WORKER_GROUP,
+            "queue_id": _CURRENT["queue_id"],
+            "task_id": _CURRENT["task_id"],
+            "started_at": _CURRENT["started_at"],
+            "heartbeat_at": datetime.now().isoformat(),
+        }
+        path = _state_file_for(os.getpid())
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001
+        logger.warning("[SILENT-EXCEPT] 写 worker 状态心跳失败", exc_info=True)
+
+
+def _start_state_heartbeat() -> None:
+    """启动心跳线程（独立于主循环：执行长任务期间也持续刷新心跳时间）。"""
+    if not _STATE_ENABLED:
+        return
+
+    def _loop():
+        while not _shutdown:
+            _write_worker_state()
+            time.sleep(_STATE_INTERVAL)
+
+    # 清理明显陈旧的遗留心跳文件（>24h 未更新；活 worker 每 10s 刷新 mtime）
+    try:
+        for f in LOG_DIR.glob("worker_state_*.json"):
+            if time.time() - f.stat().st_mtime > 24 * 3600:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
+    threading.Thread(target=_loop, name="worker-state", daemon=True).start()
+
+
+def _state_indicates_not_running(worker_pid: int, queue_id: int) -> bool:
+    """执行者进程存活，但心跳显示它当前并没有在跑 queue_id 这一行。
+
+    仅在心跳新鲜（≤ _STATE_STALE_SECONDS）且 queue_id 不等时返回 True；
+    文件缺失 / 心跳过期 / 解析失败一律返回 False，调用方回退原有保守逻辑。
+    """
+    try:
+        path = _state_file_for(worker_pid)
+        if not path.exists():
+            return False
+        data = json.loads(path.read_text(encoding="utf-8"))
+        hb = data.get("heartbeat_at")
+        if not hb:
+            return False
+        age = (datetime.now() - datetime.fromisoformat(hb)).total_seconds()
+        if age > _STATE_STALE_SECONDS:
+            return False
+        return data.get("queue_id") != queue_id
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # 陈旧 pending 过期阈值（2026-09-18 新增）：分组模式下每个 worker 只认领
 # MY_APP_WORKER_TASKS 白名单内的任务，一旦某任务漏登记 worker_watchdog.GROUP_TASK_MAP，
 # 没有任何 worker 会认领它 → 这条 pending 永久滞留，并且占住 enqueue_task 的单飞名额
@@ -525,6 +621,7 @@ def _recover_stale_running():
                 #   c) 无 worker_pid（旧记录无法核对）→ 超过时间阈值才回收（原兜底）。
                 pid_dead = False
                 too_old = False
+                state_orphan = False  # pid 存活但心跳显示已不在执行本行（2026-12-02）
                 try:
                     _pid_int = int(worker_pid)
                 except (TypeError, ValueError):
@@ -552,10 +649,16 @@ def _recover_stale_running():
                                     if _pid_alive(_pid_int):
                                         continue  # 击杀未生效（权限等）：不动它，下轮再试
                                     pid_dead = True
-                                else:
+                                elif not _state_indicates_not_running(_pid_int, qid):
                                     continue
-                            else:
+                                else:
+                                    # 执行者活着，但心跳显示它已在跑别的任务/空闲 →
+                                    # 这条 running 是「任务早已结束、终态没回写」的僵尸
+                                    state_orphan = True
+                            elif not _state_indicates_not_running(_pid_int, qid):
                                 continue
+                            else:
+                                state_orphan = True
                         # 2026-10-16：不在 pid 文件里 ≠ 原 worker 已死。当天叠了 5 套
                         # 看门狗，最后一套覆写了全部组 pid 文件，另外 4 套（32 个）正在
                         # 正常执行的 worker 因此全被判成"进程已失效"，12:00 后刷出 128 条
@@ -587,7 +690,7 @@ def _recover_stale_running():
                         pid_dead = True
                 else:
                     too_old = bool(started_at) and started_at < stale_cutoff
-                if not (pid_dead or too_old):
+                if not (pid_dead or too_old or state_orphan):
                     continue
                 already_done = conn.execute(
                     "SELECT 1 FROM task_execution_log "
@@ -622,6 +725,9 @@ def _recover_stale_running():
                     # （典型：长任务挂死后人工重启服务栈，旧进程仍在后台挂着）。
                     # 那种情况写"进程中断"会把排查引向崩溃方向，而真实原因是任务挂死。
                     _reason = (
+                        "执行者进程仍在，但已不在执行该任务（队列终态回写失败，"
+                        "已由本地补充队列兜底）"
+                        if state_orphan else
                         "Worker 进程已失效（PID 已退出或被重复占用），任务未完成"
                         if pid_dead else
                         f"任务超过 {TASK_MAX_RUNNING_SECONDS//3600}h 未完成（判定挂死），"
@@ -831,7 +937,27 @@ def _finish(queue_id: int, success: bool, result, error: str | None):
             conn.commit()
             conn.close()
     except Exception as e:
-        logger.warning(f"队列记录回写失败 (queue_id={queue_id}): {e}")
+        # 2026-12-02：主库（PG）写失败时落本地 outbox，由主循环周期重放。
+        # 否则任务已成功却永久停在 running，被单飞保护挡掉后续所有调度。
+        try:
+            task_outbox.enqueue(
+                "queue_finish",
+                {
+                    "queue_id": queue_id,
+                    "status": "done" if success else "failed",
+                    "finished_at": datetime.now().isoformat(),
+                    "result_json": (
+                        json.dumps(result, ensure_ascii=False, default=str)
+                        if result is not None else None
+                    ),
+                    "error": error,
+                    "worker_pid": os.getpid(),
+                },
+                dedup_key=f"queue_finish:{queue_id}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("[SILENT-EXCEPT] outbox 暂存队列终态失败", exc_info=True)
+        logger.warning(f"队列记录回写失败 (queue_id={queue_id}): {e}（已暂存本地待补）")
 
 
 def main():
@@ -876,6 +1002,8 @@ def main():
 
     n = register_all_tasks(task_runner)
     _recover_stale_running()
+    # 2026-12-02：启动执行状态心跳（供其它 worker 回收僵尸 running 时核对）
+    _start_state_heartbeat()
     # 启动期串行预热公共重依赖（2026-09-10 修复）：
     # worker 进程内 QUEUE_ENABLED=0 时，auto_retry 会经 task_runner.run_task_async 的
     # threading.Thread 分支在【同一进程内并发】拉起多个任务；若把 requests 等重依赖
@@ -897,6 +1025,7 @@ def main():
 
     executed = 0
     last_recover_ts = time.time()
+    last_outbox_flush = time.time()
     try:
         while not _shutdown:
             # 主循环每轮也检查一次父进程；长任务执行期间由守护线程覆盖。
@@ -914,6 +1043,14 @@ def main():
                 except Exception as e:
                     logger.warning(f"周期性回收残留记录失败: {e}")
                 last_recover_ts = time.time()
+            # 本地待补队列重放（2026-12-02）：主库短暂不可用时兜住的队列终态/执行日志，
+            # 每 30s 尝试回写一次，主库恢复后自动收敛。
+            if time.time() - last_outbox_flush >= 30:
+                try:
+                    task_outbox.flush()
+                except Exception as e:
+                    logger.warning(f"本地待补队列重放失败: {e}")
+                last_outbox_flush = time.time()
             try:
                 row = _claim_next()
             except Exception as e:
@@ -928,17 +1065,30 @@ def main():
                 _finish(queue_id, False, None, f"任务 {task_id} 未在 Worker 注册")
                 continue
             t0 = time.time()
-            result = task_runner.run_task(task_id, trigger=trigger_type)
-            _finish(queue_id, bool(result.get("success")), result.get("result"), result.get("error"))
-            executed += 1
-            logger.info(
-                f"任务完成 queue_id={queue_id} task={task_id} "
-                f"success={result.get('success')} elapsed={time.time() - t0:.2f}s"
+            # 2026-12-02：标记当前执行上下文，供状态心跳与僵尸 running 回收判定使用
+            _CURRENT.update(
+                queue_id=queue_id, task_id=task_id,
+                started_at=datetime.now().isoformat(),
             )
+            try:
+                result = task_runner.run_task(task_id, trigger=trigger_type)
+                _finish(queue_id, bool(result.get("success")), result.get("result"), result.get("error"))
+                executed += 1
+                logger.info(
+                    f"任务完成 queue_id={queue_id} task={task_id} "
+                    f"success={result.get('success')} elapsed={time.time() - t0:.2f}s"
+                )
+            finally:
+                # 无论成功/异常都清空，心跳下一拍即如实反映「本 worker 已空闲」
+                _CURRENT.update(queue_id=None, task_id=None, started_at=None)
     finally:
         try:
             if PID_FILE.exists() and PID_FILE.read_text(encoding="utf-8").strip() == str(os.getpid()):
                 PID_FILE.unlink()
+        except Exception:
+            pass
+        try:
+            _state_file_for(os.getpid()).unlink(missing_ok=True)
         except Exception:
             pass
         logger.info(f"Task Worker 已退出：本次执行 {executed} 个任务，总运行时长 {time.time() - _start_ts:.2f} 秒")

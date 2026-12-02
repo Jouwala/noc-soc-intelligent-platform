@@ -49,6 +49,8 @@ from backend.services.task.task_stats import (  # noqa: F401,E402
     get_recent_failures,
     get_task_history_by_task,
 )
+# 2026-12-02：主库写失败时的本地兜底队列（只依赖 backend.database，不反向依赖本模块）
+from backend.services.task import task_outbox
 
 logger = logging.getLogger("task_runner")
 
@@ -1364,7 +1366,32 @@ def _save_task_result(result: dict):
             conn.commit()
             conn.close()
     except Exception as e:
-        logger.warning(f"保存任务日志失败: {e}")
+        # 2026-12-02：主库写失败时落本地 outbox，由 worker 主循环周期重放，
+        # 避免「任务成功但执行日志丢失」让 auto_retry / 巡检看不到这次结果。
+        try:
+            task_outbox.enqueue(
+                "task_log",
+                {
+                    "task_id": result.get("task_id"),
+                    "task_name": result.get("task_name"),
+                    "category": result.get("category"),
+                    "trigger": result.get("trigger"),
+                    "success": bool(result.get("success")),
+                    "started_at": result.get("started_at"),
+                    "completed_at": result.get("completed_at"),
+                    "elapsed_seconds": result.get("elapsed_seconds"),
+                    "result_json": (
+                        json.dumps(result.get("result"), ensure_ascii=False, default=str)
+                        if result.get("result") else None
+                    ),
+                    "error": result.get("error"),
+                    "error_trace": result.get("error_trace"),
+                },
+                dedup_key=f"task_log:{result.get('task_id')}:{result.get('started_at')}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("[SILENT-EXCEPT] outbox 暂存执行日志失败", exc_info=True)
+        logger.warning(f"保存任务日志失败: {e}（已暂存本地待补）")
 
 
 # ========== 调度管理 ==========
