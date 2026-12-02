@@ -122,11 +122,15 @@ def overlay_saved(
     return payload
 
 
-def schedule_refresh(sensor_ids: list[int]) -> None:
-    """后台补最近 2 天。已在跑或刚成功过就不再打 PRTG。"""
+def schedule_refresh(sensor_ids: list[int]) -> bool:
+    """后台补最近 2 天。已在跑或刚成功过就不再打 PRTG。
+
+    返回**本轮是否真的新起了填充**；调用方用它决定要不要向前端报「补数中」
+    （节流期返回 False，页面不应继续轮询）。
+    """
     if not sensor_ids:
-        return
-    _ensure_fill([int(sid) for sid in sensor_ids])
+        return False
+    return _ensure_fill([int(sid) for sid in sensor_ids])
 
 
 def load_two_day() -> dict[str, Any]:
@@ -135,10 +139,14 @@ def load_two_day() -> dict[str, Any]:
     sensor_ids = [int(g["sensor_id"]) for g in structure.get("graphs") or []]
     now = datetime.now().replace(microsecond=0)
     rows = _read_rows(now - timedelta(hours=ARCHIVE_HOURS))
-    covered = _covered_hours(rows, now)
-    if covered < ARCHIVE_HOURS - 6:
-        schedule_refresh(sensor_ids)
-    filling = fill_running() or covered < 1
+    covered = _covered_hours(rows, now, sensor_ids)
+    started = False
+    if sensor_ids and covered < ARCHIVE_HOURS - 6:
+        started = schedule_refresh(sensor_ids)
+    # 「补数中」只表示**确实有填充在跑**，或本轮刚起了一个：否则某条链路
+    # 上游本来就没有数据时，covered 永远为 0，前端会每 5 秒轮询一个永远
+    # 不会完成的填充、页面永远停在 loading。没有曲线就如实显示空态。
+    filling = fill_running() or (started and covered < 1)
     return overlay_saved(structure, rows, filling=filling, generated_at=now)
 
 
@@ -165,22 +173,23 @@ def _cached_structure() -> dict[str, Any]:
     return copy.deepcopy(payload)
 
 
-def _ensure_fill(sensor_ids: list[int]) -> None:
+def _ensure_fill(sensor_ids: list[int]) -> bool:
     global _fill_thread
     with _state_lock:
         if _fill_thread is not None and _fill_thread.is_alive():
-            return
+            return False
         elapsed = time.monotonic() - _last_attempt
         if _last_success and time.monotonic() - _last_success < FILL_OK_SECONDS:
-            return
+            return False
         if _last_attempt and elapsed < FILL_RETRY_SECONDS:
-            return
+            return False
         ids = list(dict.fromkeys(sensor_ids))
         thread = threading.Thread(
             target=_fill, args=(ids,), name="prtg-keylink-2d", daemon=True,
         )
         _fill_thread = thread
         thread.start()
+        return True
 
 
 def _fill(sensor_ids: list[int]) -> None:
@@ -286,11 +295,34 @@ def _dedupe(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(by_key.values())
 
 
-def _covered_hours(rows: list[Any], now: datetime) -> float:
-    times = [row[1] for row in rows if isinstance(row[1], datetime)]
-    if not times:
+def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> float:
+    """所有目标传感器里**最短**的那条覆盖时长（小时）。
+
+    不能拿全表最早时间当覆盖度：只要一条链路写满 48 小时，其它还没补齐的
+    传感器就会被误判为已覆盖，填充提前停止、2 天曲线缺一段。
+    任一传感器没有任何行时返回 0（视为未覆盖）。
+    """
+    wanted = {int(sid) for sid in sensor_ids}
+    if not wanted:
         return 0.0
-    return max(0.0, (now - min(times)).total_seconds() / 3600)
+    oldest: dict[int, datetime] = {}
+    for row in rows:
+        try:
+            sensor_id = int(row[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if sensor_id not in wanted or not isinstance(row[1], datetime):
+            continue
+        moment = row[1]
+        if sensor_id not in oldest or moment < oldest[sensor_id]:
+            oldest[sensor_id] = moment
+    spans: list[float] = []
+    for sensor_id in wanted:
+        moment = oldest.get(sensor_id)
+        if moment is None:
+            return 0.0
+        spans.append(max(0.0, (now - moment).total_seconds() / 3600))
+    return min(spans)
 
 
 def _parse_point_time(value: Any) -> datetime | None:

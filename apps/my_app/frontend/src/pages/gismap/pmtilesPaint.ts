@@ -199,7 +199,7 @@ function floorZoom(own: number, floor?: number): number {
  */
 function buildRoadRules(t: BasemapTheme, roadsMinZoom?: number): PaintRule[] {
   return [
-    // 次级路（z4 起；实时页会被 floors 抬到 11）
+    // 次级路（z4 起；AUTO_BASEMAP_DETAIL 的 floors 抬到 10）
     {
       dataLayer: 'transportation',
       symbolizer: new LineSymbolizer({ color: t.roadMinorCasing, width: 3 }),
@@ -263,7 +263,7 @@ function buildRoadRules(t: BasemapTheme, roadsMinZoom?: number): PaintRule[] {
  *    （其中 hamlet 小村落 12607 个、isolated_dwelling 2590 个）—— 必然糊成一片。
  *    处置：默认**整个注记层关闭**（PmtilesLayer 的 showLabels 默认 false），
  *    GIS / 实时告警 / 位置 / Coverage 传入 AUTO_BASEMAP_DETAIL：
- *    9 级起标村镇名（不是 city/town，那些 class 在放大后的瓦片里没有），
+ *    10 级起标村镇名（不是 city/town，那些 class 在放大后的瓦片里没有），
  *    12 级起才标 hamlet。
  */
 export function buildLabelRules(

@@ -2972,6 +2972,17 @@
       });
     }
     var hot = v.sustained > 0;
+    /* 各图粒度可能不同（2 小时图 60 秒、24 小时图 300 秒）：后端在混合时
+       返回 null。空值不能直接塞进 {g}，否则界面出现「·  秒粒度」。 */
+    var grain = v.grain == null ? null : v.grain;
+    var asof = v.at
+      ? (grain == null
+          ? tf('keybiz.linkAsOfMixed', { t: v.at })
+          : tf('keybiz.linkAsOf', { t: v.at, g: grain }))
+      : t('keybiz.noData');
+    var linkTip = grain == null
+      ? tf('keybiz.linkTipMixed', { p: v.threshold, n: v.steps })
+      : tf('keybiz.linkTip', { p: v.threshold, n: v.steps, g: grain });
     var chipTip = tf('keybiz.linkChipTip', {
       u: kbNumText(v.uncompared, 0), p: v.threshold, n: v.steps
     });
@@ -2984,14 +2995,14 @@
     return kbFrame(spec, {
       href: href,
       value: kbNumText(v.links, 0),
-      asof: v.at ? tf('keybiz.linkAsOf', { t: v.at, g: v.grain }) : t('keybiz.noData'),
+      asof: asof,
       chip: chip,
       foot: kbFootCell(
           t('keybiz.linkSustained'), kbNumText(v.sustained, 0),
           (v.steps == null ? '—' : tf('keybiz.linkSteps', { n: v.steps })), hot ? 'kb-swing is-hot' : 'kb-swing') +
             kbFootCell(t('keybiz.linkStep'), kbNumText(v.latest, 0), t('keybiz.linkStepNote'), 'kb-step') +
             drill,
-      tip: tf('keybiz.linkTip', { p: v.threshold, n: v.steps, g: v.grain }) + '\n' +
+      tip: linkTip + '\n' +
            tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
     });
   }

@@ -7,7 +7,7 @@
  * y_min_kbit_s / y_max_kbit_s，前端不另算口径。
  * ========================================================================== */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Empty, Segmented, Spin } from 'antd'
 
 import { getPrtgKeyLink } from '../../api'
@@ -274,20 +274,31 @@ export default function PrtgKeyLinkView() {
   const [data, setData] = useState<KeyLinkPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // 每次请求一个序号：只让**最新**那次响应写 state。
+  // 2 天轮询（每 5 秒一次）与切回 2 小时可能同时在途；旧响应晚到若直接
+  // setData，会把用户刚切到的窗口又盖回旧窗口。
+  const requestRef = useRef(0)
 
   const load = useCallback((silent = false) => {
-    let cancelled = false
+    const requestId = ++requestRef.current
     if (!silent) {
       setLoading(true)
       setError('')
     }
     getPrtgKeyLink(span)
-      .then(res => { if (!cancelled) setData(res.data || null) })
+      .then(res => { if (requestId === requestRef.current) setData(res.data || null) })
       .catch((reason: unknown) => {
-        if (!cancelled && !silent) setError(reason instanceof Error ? reason.message : String(reason))
+        if (requestId === requestRef.current && !silent) {
+          setError(reason instanceof Error ? reason.message : String(reason))
+        }
       })
-      .finally(() => { if (!cancelled && !silent) setLoading(false) })
-    return () => { cancelled = true }
+      .finally(() => {
+        if (requestId === requestRef.current && !silent) setLoading(false)
+      })
+    return () => {
+      // 组件卸载 / span 变化时让在途响应失效
+      if (requestRef.current === requestId) requestRef.current += 1
+    }
   }, [span])
 
   useEffect(() => load(false), [load])
