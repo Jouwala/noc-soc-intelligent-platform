@@ -8,9 +8,13 @@
 覆盖：
   1. 心跳早于认领、或行龄不足时，不得把 running 判成僵尸（误杀刚启动的任务）；
   2. 本地 outbox 里还有该行的待补终态时，回收不得抢先判 failed
-     （否则已成功的任务被记成失败，auto_retry 会重复执行同步任务）；
+     （否则已成功的任务被记成失败，auto_retry 会重复执行同步任务）——
+     这一条**走完整个 `_recover_stale_running()`**，pid 存活 / pid 已死 /
+     started_at 为空三条分支各验一遍；
   3. task_log 重复重放不产生重复行；已 done 的行不会被旧终态覆盖；
-  4. 多个 worker 并发 flush 时后到者让路（跨进程单飞）。
+  4. 多个 worker 并发 flush 时后到者让路（跨进程单飞）；
+  5. 成功终态撞上已 failed 的行时，记录保留待人工核对，不当成功删掉；
+  6. `_finish` 生成的 dedup_key 与回收方 `has_pending` 的查询口径一致。
 
 运行：``cd apps/my_app && python -m pytest tests/test_task_outbox_recovery.py -q``
 """

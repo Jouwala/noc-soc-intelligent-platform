@@ -265,7 +265,7 @@ def _flush_locked(max_rows: int = 20) -> dict:
         with get_sqlite_connection(str(_LOCAL_DB_PATH), timeout=10) as conn:
             _ensure_table(conn)
             rows = conn.execute(
-                "SELECT id, kind, payload FROM task_outbox ORDER BY id LIMIT ?",
+                "SELECT id, kind, payload, last_error FROM task_outbox ORDER BY id LIMIT ?",
                 (max_rows,),
             ).fetchall()
             if not rows:
@@ -273,19 +273,16 @@ def _flush_locked(max_rows: int = 20) -> dict:
 
             done_ids: list[int] = []
             bump_rows: list[tuple[int, str]] = []
+            conflict_rows: list[tuple[int, str]] = []
             try:
                 # 主库一次连接批量重放；整体不可用时本轮全部顺延。
                 with get_raw_connection(DB_PATH, timeout=15) as main:
                     for row in rows:
-                        rid, kind, payload_text = row[0], row[1], row[2]
+                        rid, kind, payload_text, prev_err = row[0], row[1], row[2], row[3]
                         try:
                             payload = json.loads(payload_text)
                             matched = _apply(main, kind, payload)
-                            main.commit()
-                            done_ids.append(rid)
-                            ok += 1
-                            # 守卫未命中：行已被别的路径处置。成功终态落到一个
-                            # 已判 failed 的行上时，说明结果冲突，必须留痕。
+                            conflict = None
                             if kind == "queue_finish" and matched == 0:
                                 _st = main.execute(
                                     "SELECT status FROM task_queue WHERE id = ?",
@@ -293,15 +290,31 @@ def _flush_locked(max_rows: int = 20) -> dict:
                                 ).fetchone()
                                 _cur = _st[0] if _st else "missing"
                                 if payload.get("status") == "done" and _cur == "failed":
-                                    logger.error(
-                                        f"outbox 终态冲突：queue_id={payload.get('queue_id')} "
-                                        f"实际成功但队列已判 failed，成功结果未能落库，"
-                                        f"请核对 task_execution_log 后手工修正"
+                                    conflict = (
+                                        f"queue_id={payload.get('queue_id')} 实际成功但队列已判 "
+                                        f"failed，成功结果未落库，需人工核对 task_execution_log"
                                     )
-                                else:
+                            main.commit()
+                            if conflict:
+                                # 冲突记录**不删**（删了就等于把成功结果永久丢掉），
+                                # 也不累加 retry_count（重试不会自愈），由 TTL 兜底清理。
+                                # 同一错误只在首次出现时打 error，避免每 30s 刷屏。
+                                conflict_rows.append((rid, conflict[:300]))
+                                failed += 1
+                                if prev_err != conflict[:300]:
+                                    logger.error(f"outbox 终态冲突：{conflict}")
+                            else:
+                                done_ids.append(rid)
+                                ok += 1
+                                if kind == "queue_finish" and matched == 0:
+                                    _st = main.execute(
+                                        "SELECT status FROM task_queue WHERE id = ?",
+                                        (payload.get("queue_id"),),
+                                    ).fetchone()
                                     logger.info(
                                         f"outbox 终态无需重放：queue_id={payload.get('queue_id')} "
-                                        f"当前 status={_cur}（守卫未命中，按已完成处理）"
+                                        f"当前 status={_st[0] if _st else 'missing'}"
+                                        f"（守卫未命中，按已完成处理）"
                                     )
                         except Exception as e:  # noqa: BLE001 - 单条失败不阻塞其它记录
                             try:
@@ -314,6 +327,11 @@ def _flush_locked(max_rows: int = 20) -> dict:
                 logger.warning(f"outbox 重放跳过（主库不可用）: {e}")
                 return {"ok": 0, "failed": len(rows), "skipped": False}
 
+            if conflict_rows:
+                conn.executemany(
+                    "UPDATE task_outbox SET last_error = ? WHERE id = ?",
+                    [(msg, rid) for rid, msg in conflict_rows],
+                )
             if done_ids:
                 conn.executemany(
                     "DELETE FROM task_outbox WHERE id = ?", [(i,) for i in done_ids]

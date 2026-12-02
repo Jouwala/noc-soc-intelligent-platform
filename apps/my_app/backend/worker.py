@@ -469,16 +469,20 @@ def _looks_like_orphan(worker_pid: int, queue_id: int, started_at: str | None) -
          给足 3 个心跳周期再判，避免误杀刚开始执行的任务；
       3. 本地 outbox 里没有该行的待补终态：事故场景下终态正在 outbox 等重放，
          抢先判 failed 会让成功的任务被记成失败并被 auto_retry 重跑。
-    没有 ``started_at`` 的旧记录一律不按僵尸处理（回退到时间阈值兜底）。
+    没有 ``started_at`` / 无法解析的旧记录退回两参数口径（旧行为）——
+    ``_claim_next`` 必然写 ``started_at``，这类行只可能是历史脏数据，若也跳过
+    就会永久占住单飞名额（第二轮审核指出的回归）。
     """
     if not started_at:
-        return False
+        logger.warning(f"队列记录 queue_id={queue_id} 缺少 started_at，按旧口径用心跳判定")
+        return _state_indicates_not_running(worker_pid, queue_id, None)
     if not _state_indicates_not_running(worker_pid, queue_id, started_at):
         return False
     try:
         ran = (datetime.now() - datetime.fromisoformat(started_at)).total_seconds()
     except (TypeError, ValueError):
-        return False
+        logger.warning(f"队列记录 queue_id={queue_id} 的 started_at 无法解析，按旧口径用心跳判定")
+        return _state_indicates_not_running(worker_pid, queue_id, None)
     if ran < _ORPHAN_MIN_AGE:
         return False
     return not task_outbox.has_pending(f"queue_finish:{queue_id}")
@@ -749,6 +753,12 @@ def _recover_stale_running():
                     "WHERE task_id = ? AND success = 1 AND started_at >= ? LIMIT 1",
                     (task_id, started_at),
                 ).fetchone()
+                # 终态还在本地 outbox 等重放时，只允许「置 done」这一种纠正（已成功的
+                # 事实不会错）；判 failed 会把已成功的任务记成失败（auto_retry 会重跑），
+                # 重新入队会让成功任务再跑一遍 —— 两者都必须让位给 outbox 重放。
+                # 2026-12-02 第二轮审核：这个守卫原先只在 state_orphan 分支，pid_dead /
+                # stopping 两条路径仍会抢跑，且启动顺序上回收早于首次 flush。
+                terminal_pending = task_outbox.has_pending(f"queue_finish:{qid}")
                 if already_done:
                     _g, _gp = _reclaim_guard(worker_pid)
                     _wrote = conn.execute(
@@ -757,6 +767,12 @@ def _recover_stale_running():
                     ).rowcount
                     if _wrote:
                         recovered.append((task_id, trigger_type, started_at, True, ""))
+                elif terminal_pending:
+                    logger.info(
+                        f"队列记录 queue_id={qid} task={task_id} 的终态仍在本地待补队列，"
+                        f"本轮不回收（等重放回写，避免把成功记成失败或重复执行）"
+                    )
+                    continue
                 elif stopping and pid_dead:
                     # 人为停机打断（stop.bat 写了标记）→ 重新入队，不判失败。
                     # 置回 pending 并清空 running 相关字段（started_at/worker_pid），
@@ -1059,6 +1075,16 @@ def main():
         logger.warning(f"PID 文件写入失败（stop.bat 可能无法停止本进程）: {e}")
 
     n = register_all_tasks(task_runner)
+    # 2026-12-02：启动时先重放一次本地待补队列，再回收僵死 running。
+    # 顺序很关键：若上次也因主库抖动留下「成功终态在 outbox、队列行仍 running」，
+    # 先回收会抢先把该行判 failed（成功 → 失败 → auto_retry 重跑），flush 在
+    # 30s 后才发现守卫已不成立。主库不可用时 flush 会快速失败，不影响启动。
+    try:
+        _pre = task_outbox.flush()
+        if _pre.get("ok"):
+            logger.info(f"启动时重放本地待补队列 {_pre['ok']} 条")
+    except Exception as e:  # noqa: BLE001 - 兜底通道故障不能阻断 worker 启动
+        logger.warning(f"启动时重放本地待补队列失败（不影响启动）: {e}")
     _recover_stale_running()
     # 2026-12-02：启动执行状态心跳（供其它 worker 回收僵尸 running 时核对）
     _start_state_heartbeat()
@@ -1084,6 +1110,7 @@ def main():
     executed = 0
     last_recover_ts = time.time()
     last_outbox_flush = time.time()
+    outbox_skip_streak = 0
     try:
         while not _shutdown:
             # 主循环每轮也检查一次父进程；长任务执行期间由守护线程覆盖。
@@ -1105,7 +1132,20 @@ def main():
             # 每 30s 尝试回写一次，主库恢复后自动收敛。
             if time.time() - last_outbox_flush >= 30:
                 try:
-                    task_outbox.flush()
+                    _fres = task_outbox.flush()
+                    if _fres.get("skipped"):
+                        # 锁长期拿不到说明有 worker 卡在重放里（或锁目录不可写）：
+                        # outbox 会一直不落地，而 has_pending 又会挡住僵尸回收。
+                        # 每 20 次（约 10 分钟）提醒一次，不刷屏。
+                        outbox_skip_streak += 1
+                        if outbox_skip_streak % 20 == 1:
+                            logger.warning(
+                                f"本地待补队列连续 {outbox_skip_streak} 次未取到重放锁"
+                                f"（积压 {task_outbox.pending_count()} 条），"
+                                f"请检查是否有 worker 卡在重放或锁文件不可写"
+                            )
+                    else:
+                        outbox_skip_streak = 0
                 except Exception as e:
                     logger.warning(f"本地待补队列重放失败: {e}")
                 last_outbox_flush = time.time()

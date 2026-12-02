@@ -31,8 +31,9 @@ main_db = td / "main.db"
 
 c = sqlite3.connect(main_db)
 c.execute(
-    "CREATE TABLE task_queue (id INTEGER PRIMARY KEY, task_id TEXT, status TEXT, "
-    "started_at TEXT, finished_at TEXT, result_json TEXT, error TEXT, worker_pid INTEGER)"
+    "CREATE TABLE task_queue (id INTEGER PRIMARY KEY, task_id TEXT, trigger_type TEXT, "
+    "status TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, result_json TEXT, "
+    "error TEXT, worker_pid INTEGER)"
 )
 c.execute(
     "CREATE TABLE task_execution_log (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, "
@@ -183,5 +184,119 @@ holder.wait(timeout=30)
 # 锁释放后正常重放
 res = ob.flush()
 assert res["ok"] == 1 and res["skipped"] is False, res
+
+# ---------- F. 走完整个 _recover_stale_running() ----------
+# 前面几组只测判定函数；这一组真的调用回收函数，确认三条分支（pid 存活/已死/
+# started_at 为空）都不会抢在 outbox 前面动终态。
+import backend.services.task.task_runner as tr  # noqa: E402
+
+w.DB_PATH = main_db
+tr.DB_PATH = main_db
+window_alive = {555: True, 666: False}
+w._pid_alive = lambda pid: window_alive.get(int(pid), False)
+tr._is_known_worker_pid = lambda pid: int(pid) in window_alive
+w._is_stopping_flagged = lambda: False
+
+clear_outbox()
+conn = sqlite3.connect(main_db)
+conn.execute("DELETE FROM task_queue")
+conn.execute("DELETE FROM task_execution_log")
+conn.commit()
+conn.close()
+
+
+def add_row(qid, started, pid):
+    conn = sqlite3.connect(main_db)
+    conn.execute(
+        "INSERT INTO task_queue (id, task_id, status, started_at, worker_pid) VALUES (?,?,?,?,?)",
+        (qid, f"other_task_{qid}", "running", started, pid),
+    )
+    conn.commit()
+    conn.close()
+
+
+def status_of(qid):
+    conn = sqlite3.connect(main_db)
+    s = conn.execute("SELECT status FROM task_queue WHERE id=?", (qid,)).fetchone()
+    conn.close()
+    return s[0] if s else None
+
+
+old = (datetime.now() - timedelta(seconds=600)).isoformat()
+
+# F1 pid 存活 + 心跳空闲 + 终态在 outbox → 回收必须让位
+add_row(9101, old, 555)
+write_state(datetime.now() + timedelta(seconds=1), None)
+assert ob.enqueue(
+    "queue_finish",
+    {"queue_id": 9101, "status": "done", "finished_at": old, "result_json": None,
+     "error": None, "worker_pid": 555},
+    dedup_key="queue_finish:9101",
+) is True
+w._recover_stale_running()
+assert status_of(9101) == "running", "终态在 outbox 时回收抢先改了状态"
+# 重放后应落 done
+ob.flush()
+assert status_of(9101) == "done", status_of(9101)
+
+# F2 pid 已死 + 终态在 outbox → 回收同样必须让位（旧实现只挡住了存活的）
+add_row(9102, old, 666)
+assert ob.enqueue(
+    "queue_finish",
+    {"queue_id": 9102, "status": "done", "finished_at": old, "result_json": None,
+     "error": None, "worker_pid": 666},
+    dedup_key="queue_finish:9102",
+) is True
+w._recover_stale_running()
+assert status_of(9102) == "running", "pid 已死分支抢在 outbox 前面判了失败"
+ob.flush()
+assert status_of(9102) == "done", status_of(9102)
+
+# F3 started_at 为空 + 心跳空闲 → 仍要能回收（旧口径兜底，不能被永久卡住）
+add_row(9103, None, 555)
+write_state(datetime.now() + timedelta(seconds=1), None)
+w._recover_stale_running()
+assert status_of(9103) == "failed", f"started_at 为空的僵尸没被回收：{status_of(9103)}"
+
+# F4 outbox 里没有待补时，存活+空闲的僵尸照常回收
+add_row(9104, old, 555)
+write_state(datetime.now() + timedelta(seconds=1), None)
+clear_outbox()
+w._recover_stale_running()
+assert status_of(9104) == "failed", status_of(9104)
+
+# ---------- G. _finish 生成的 dedup_key 与 has_pending 口径一致 ----------
+def _boom(*a, **kw):
+    raise RuntimeError("模拟主库不可用")
+
+
+_real_raw = w.get_raw_connection
+w.get_raw_connection = _boom
+try:
+    w._finish(9201, True, {"total_rows": 1}, None)
+finally:
+    w.get_raw_connection = _real_raw
+assert ob.has_pending("queue_finish:9201") is True, "生产者与回收方的 dedup_key 口径不一致"
+
+# ---------- H. 终态冲突必须保留，不能当成功删掉 ----------
+clear_outbox()
+add_row(9301, old, 555)
+conn = sqlite3.connect(main_db)
+conn.execute("UPDATE task_queue SET status='failed' WHERE id=9301")
+conn.commit()
+conn.close()
+assert ob.enqueue(
+    "queue_finish",
+    {"queue_id": 9301, "status": "done", "finished_at": old, "result_json": '{"ok":1}',
+     "error": None, "worker_pid": 555},
+    dedup_key="queue_finish:9301",
+) is True
+res = ob.flush()
+assert res["ok"] == 0 and res["failed"] == 1, f"冲突被当成成功: {res}"
+assert ob.pending_count() == 1, "冲突记录被删掉了，成功结果永久丢失"
+conn = sqlite3.connect(td / "outbox.db")
+err = conn.execute("SELECT last_error FROM task_outbox WHERE dedup_key='queue_finish:9301'").fetchone()[0]
+conn.close()
+assert err and "已判 failed" in err, err
 
 print("OUTBOX_ORPHAN_TEST_OK")
