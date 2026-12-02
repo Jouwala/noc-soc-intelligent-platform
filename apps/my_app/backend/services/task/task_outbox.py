@@ -133,13 +133,14 @@ def has_pending(dedup_key: str) -> bool:
     if not _ENABLED:
         return False
     try:
+        # 只读查询，**不建表**：这个函数在僵尸回收的循环里逐行调用，建表语句会拿
+        # 本地库的写锁（与正在重放的 flush 抢），而「表不存在」本身就等于没积压。
         with get_sqlite_connection(str(_LOCAL_DB_PATH), timeout=5) as conn:
-            _ensure_table(conn)
             row = conn.execute(
                 "SELECT 1 FROM task_outbox WHERE dedup_key = ? LIMIT 1", (dedup_key,)
             ).fetchone()
             return row is not None
-    except Exception:  # noqa: BLE001 - 查询失败按「没有」处理，保持原回收行为
+    except Exception:  # noqa: BLE001 - 查询失败（含表未建）按「没有」处理，保持原回收行为
         return False
 
 
