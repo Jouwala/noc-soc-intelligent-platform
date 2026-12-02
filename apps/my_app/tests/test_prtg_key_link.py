@@ -466,3 +466,21 @@ def test_two_day_overlay_uses_saved_points_without_inventing_zeros():
     assert payload["graphs"][0]["points"][0]["in_kbit_s"] == 1_700_000
     assert payload["graphs"][0]["window_hours"] == 48
     assert payload["graphs"][0]["name"] == "TOTAL TRAFFIC ON AAA eth12"
+
+
+def test_two_day_coverage_uses_the_shortest_sensor():
+    """覆盖度必须按每条链路算：一条写满 48h 不能掩盖另一条只写了 6h。"""
+    from backend.services.prtg.key_link_store import _covered_hours
+
+    now = datetime(2026, 12, 2, 12, 0, 0)
+    rows = [
+        (1, datetime(2026, 11, 30, 12, 0, 0), 1.0, 1.0),
+        (2, datetime(2026, 12, 2, 6, 0, 0), 1.0, 1.0),
+    ]
+    assert _covered_hours(rows, now, [1]) == 48.0
+    assert _covered_hours(rows, now, [1, 2]) == 6.0
+    # 目标里混进一条没有数据的链路 → 整体视为未覆盖
+    assert _covered_hours(rows, now, [1, 2, 3]) == 0.0
+    assert _covered_hours([], now, [1]) == 0.0
+    # 结构拿不到（没有目标）时不能算成已覆盖
+    assert _covered_hours(rows, now, []) == 0.0
