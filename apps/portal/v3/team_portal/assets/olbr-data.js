@@ -353,7 +353,10 @@ window.OLBR_DATA = (function () {
       'keybiz.thrNote': '超阈标红',
       'keybiz.vipAsOf': '实时快照 · {t}',
       'keybiz.vipSites': '{n} 个告警站点',
-      'keybiz.vipClear': '无 VIP 告警',
+      /* 2026-12-02 用户要求：没有告警时卡片徽章只写「无告警」，
+         不写「无 VIP 告警」—— 卡片标题已经是 VIP Site Alarms，
+         徽章再重复 VIP 只是噪声。 */
+      'keybiz.vipClear': '无告警',
       'keybiz.vipSiteFoot': '告警站点',
       'keybiz.vipScope': '统计口径',
       'keybiz.vipScopeVal': '实时',
@@ -1179,7 +1182,7 @@ window.OLBR_DATA = (function () {
       'keybiz.thrNote': '>5% = red',
       'keybiz.vipAsOf': 'Live snapshot · {t}',
       'keybiz.vipSites': '{n} alarming site(s)',
-      'keybiz.vipClear': 'No VIP alarms',
+      'keybiz.vipClear': 'No Alarm',
       'keybiz.vipSiteFoot': 'Alarming sites',
       'keybiz.vipScope': 'Scope',
       'keybiz.vipScopeVal': 'Live',
@@ -1767,7 +1770,12 @@ window.OLBR_DATA = (function () {
         ⚠️ 子键就是这里的 page 值；改 page 必须同步改矩阵，否则页签静默消失。
         运行时矩阵以 SQLite 为准，新键还要同步写进 team_scope 行（见 docs/architecture.md 九之十七）。 */
    var MAP_TABS = [
-    { page: 'gis', key: 'map.gis', icon: 'map' },
+    /* 2026-12-02：Alarm 页签改嵌 ?page=realtime_alarm 的地图（GISMap mode=realtime）。
+       page 仍是 'gis' —— 团队矩阵子键、改名记录、localStorage 的 maptab 都认它，
+       改成 realtime_alarm 会让勾了 gis 的团队门户把这一页滤掉。
+       embedPage 只决定 iframe 的 ?page=；Open Link 剥掉门户参数后打开的就是
+       /myapp/?page=realtime_alarm。直开 ?page=gis 不受影响。 */
+    { page: 'gis', embedPage: 'realtime_alarm', key: 'map.gis', icon: 'map' },
     /* 2026-11-24 用户要求：把位置页作为 GIS Map 的新页签，名字固定 "Location"。
        qs=maponly=1 → my_app 只渲染 100vh 地图画布，不渲染列表、控制条、轨迹表与标题卡。
        ⚠️ 2026-11-30 用户要求「location 页签里面不要显示 Find subscriber 和 legend」：
@@ -1959,7 +1967,8 @@ window.OLBR_DATA = (function () {
        · 只留标题为 "Site map" 的地图卡，铺满整个 iframe
      故这里改成「基础剥离样式 + 三条 ipt_power 专属补丁」，而不是另写一份完整
      CSS：基础部分继续随 MAP_STRIP_CSS 演进，两份不会漂移。
-     ⚠️ 键名必须与 MAP_TABS 的 page 一致；未登记的页默认只用 MAP_STRIP_CSS。
+     ⚠️ 键名是 iframe src 里的 ?page=（有 embedPage 时用它，否则用 MAP_TABS.page）；
+        未登记的页默认只用 MAP_STRIP_CSS。frameCss() 按这个键取。
      ⚠️ 这份 CSS 只注入门户的 iframe document，直开 /myapp/?page=ipt_power
         仍是完整业务页，一点不受影响（也不必重新 build my_app）。
      ⚠️ 详情抽屉是 antd portal 到 body 的，不在 #main-content 下，点圆点仍可下钻。 */
@@ -2046,11 +2055,25 @@ window.OLBR_DATA = (function () {
     'main#main-content .leaflet-container{position:absolute!important;inset:0!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;border-radius:0!important;background:#ffffff!important}'
   ].join('');
 
+  /* Alarm 页签改嵌 realtime_alarm 之后的补丁（2026-12-02）。
+     该页在 my_app 里是「左统计列 + 右地图」横排，统计列是地图卡的兄弟、
+     自己不含 .leaflet-container，MAP_STRIP_CSS 只藏 main 直接子级里不含地图的块，
+     藏不到这一列。门户只要那张地图：把不含 leaflet 的兄弟藏掉，地图卡铺满。
+     图例 / 区域排名仍是地图卡内部浮层，沿用 MAP_STRIP_CSS 的排除表，不在这里动。
+     直开 /myapp/?page=realtime_alarm 不注入这份 CSS，左侧统计列仍在。 */
+  var REALTIME_MAP_ONLY_EXTRA_CSS = [
+    'main#main-content > div > div:has(.leaflet-container) > *:not(:has(.leaflet-container)){display:none!important}',
+    'main#main-content > div > div:has(.leaflet-container){display:block!important;margin:0!important;gap:0!important;height:100%!important;width:100%!important}',
+    'main#main-content > div > div:has(.leaflet-container) > .ant-card:has(.leaflet-container){width:100%!important;max-width:100%!important;height:100%!important;margin:0!important;flex:1 1 auto!important}'
+  ].join('');
+
   /** page → 该页 iframe 应注入的完整 CSS。缺省（未登记）用 MAP_STRIP_CSS。 */
   var MAP_TAB_CSS = {
     /* coverage 页自己就是 100vh 地图。注入 MAP_STRIP_CSS 会套上 Alarm 页的
        位移和浮层规则。空串 = 不注入。 */
     'coverage': '',
+    /* Alarm 页签的 iframe ?page= 是 realtime_alarm（见 MAP_TABS.embedPage）。 */
+    'realtime_alarm': MAP_STRIP_CSS + REALTIME_MAP_ONLY_EXTRA_CSS,
     'ipt_power': MAP_STRIP_CSS + IPT_MAP_ONLY_EXTRA_CSS,
      /* 空串 = 不注入剥离样式。olibTopo 物理图是 SVG/IMG，没有 Leaflet；
         套默认 MAP_STRIP_CSS 会藏掉所有不含 .leaflet-container 的节点，iframe 变空白。 */

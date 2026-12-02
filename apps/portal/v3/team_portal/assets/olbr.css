@@ -2689,9 +2689,12 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    文字已从 mapToolsHtml() 的 DOM 去掉（不是用 CSS 藏字，宽窄屏口径统一）。
    .gb 的 padding:0 10px 是给「图标 + 文字」那一套配的，纯图标下左右偏松；
    收成 8px，与窄屏那条 `.gb--t { padding-inline:8px }` 一致，宽窄屏不再跳。
-   ⚠️ 只点名这两颗：Open Link 仍带文字，其它面板的 Reload 也不在这里，别扩大选择器。 */
+   ⚠️ 只点名这两颗：Open Link 仍带文字，其它面板的 Reload 也不在这里，别扩大选择器。
+   ⚠️ 2026-12-02：Knowledge Q&A 地图页签新增的缩放锁（.qa-zoomlock）同为纯图标，
+      这里补一条同样的 padding —— 它只在地图页签出现，选择器不覆盖其它按钮。 */
 #l0Map .map-tools [data-act="map-zoomlock"],
 #l0Map .map-tools [data-act="map-reload"] { padding-inline: 8px; justify-content: center; }
+#qaSlot .map-tools [data-act="qa-zoomlock"] { padding-inline: 8px; justify-content: center; }
 .tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r1); background: var(--surface-3); }
 .tab { height: 26px; padding: 0 10px; border-radius: 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--t2); display: inline-flex; align-items: center; gap: 6px; }
 .tab i { font-size: 14px; }   /* 图标字号：单独一档，与 --icon-* 都不等，仅此处使用 */
