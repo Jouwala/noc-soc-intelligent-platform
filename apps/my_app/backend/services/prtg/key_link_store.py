@@ -246,8 +246,11 @@ def _fill(sensor_ids: list[int]) -> None:
     except Exception:  # noqa: BLE001
         logger.warning("Key Link 2 天补数整体失败", exc_info=True)
     with _state_lock:
+        # 从**填充结束**开始算重试间隔：单轮超过 FILL_RETRY_SECONDS 时，
+        # 若仍按开始时间算，结束后会立刻再起一轮，前端一直轮询。
+        _last_attempt = time.monotonic()
         if ok:
-            _last_success = time.monotonic()
+            _last_success = _last_attempt
 
 
 def _read_rows(since: datetime) -> list[Any]:
@@ -372,7 +375,8 @@ def _sensor_holes(rows: list[Any], sensor_ids: list[int]) -> set[int]:
         if sensor_id not in wanted or not isinstance(row[1], datetime):
             continue
         buckets[sensor_id].add(row[1])
-    threshold = int(EXPECTED_ARCHIVE_BUCKETS * HOLE_MIN_RATIO)
+    # 用浮点阈值，避免 int(460.8)=460 漏掉正好 460 个桶（低于 80%）
+    threshold = EXPECTED_ARCHIVE_BUCKETS * HOLE_MIN_RATIO
     return {sid for sid in wanted if len(buckets[sid]) < threshold}
 
 

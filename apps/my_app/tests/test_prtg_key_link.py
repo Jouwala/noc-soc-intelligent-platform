@@ -546,3 +546,19 @@ def test_two_day_retries_a_mid_window_hole_only_once(monkeypatch):
     # 第二次：空洞已被标记补过，不再触发填充，也不该继续报 filling
     assert K.load_two_day()["filling"] is False
     assert calls == [[1]], "同一空洞不应每轮都打 PRTG"
+
+
+def test_holes_threshold_is_strictly_below_eighty_percent():
+    """576 桶的 80% 是 460.8：460 桶算空洞，461 桶不算。"""
+    from backend.services.prtg.key_link_store import _sensor_holes
+
+    base = datetime(2026, 12, 2, 12, 0, 0)
+
+    def rows_with(count: int):
+        return [
+            (1, base - timedelta(minutes=5 * index), 0.0, 0.0)
+            for index in range(count)
+        ]
+
+    assert _sensor_holes(rows_with(460), [1]) == {1}
+    assert _sensor_holes(rows_with(461), [1]) == set()
