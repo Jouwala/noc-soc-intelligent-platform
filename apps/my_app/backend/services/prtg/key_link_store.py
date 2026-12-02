@@ -38,12 +38,19 @@ FILL_OK_SECONDS = 600
 FILL_RETRY_SECONDS = 90
 # 最近一条样本的最大年龄。停止上报的传感器不能因为「历史跨度够 48 小时」
 # 就算已覆盖：那样页面会一直显示停更前的数据，还不会触发补数。
+# Key Link 当前粒度是 60 / 300 秒；若以后接入 >30 分钟一条的低频传感器，
+# 需要同步评估这个阈值，否则正常低频链路会被误判成停更。
 MAX_SAMPLE_AGE_SECONDS = 30 * 60
+# 48 小时 / 5 分钟 = 576 个应有桶。低于 80% 视为窗口内有明显空洞。
+EXPECTED_ARCHIVE_BUCKETS = ARCHIVE_HOURS * 3600 // ARCHIVE_AVG_SECONDS
+HOLE_MIN_RATIO = 0.8
 
 _state_lock = threading.Lock()
 _fill_thread: threading.Thread | None = None
 _last_attempt = 0.0
 _last_success = 0.0
+# 已经为「窗口内有空洞」额外补过一次的链路；同一进程内不再重复补。
+_hole_retried: set[int] = set()
 _structure_cache: dict[str, Any] = {}
 _STRUCTURE_TTL = 60
 
@@ -143,13 +150,23 @@ def load_two_day() -> dict[str, Any]:
     now = datetime.now().replace(microsecond=0)
     rows = _read_rows(now - timedelta(hours=ARCHIVE_HOURS))
     covered = _covered_hours(rows, now, sensor_ids)
+    holes = _sensor_holes(rows, sensor_ids)
+    with _state_lock:
+        new_holes = holes - _hole_retried
     started = False
-    if sensor_ids and covered < ARCHIVE_HOURS - 6:
+    if sensor_ids and (covered < ARCHIVE_HOURS - 6 or new_holes):
         started = schedule_refresh(sensor_ids)
+        if started and new_holes:
+            # 空洞只额外补一次；补不回来（上游缺桶）就让它如实断着。
+            with _state_lock:
+                _hole_retried.update(new_holes)
+    with _state_lock:
+        # 已经补满 / 不再有空洞的链路，下次出现新空洞时允许再补一次
+        _hole_retried.intersection_update(holes)
     # 「补数中」只表示**确实有填充在跑**，或本轮刚起了一个：否则某条链路
     # 上游本来就没有数据时，covered 永远为 0，前端会每 5 秒轮询一个永远
-    # 不会完成的填充、页面永远停在 loading。没有曲线就如实显示空态。
-    filling = fill_running() or (started and covered < 1)
+    # 不会完成的填充、页面永远停在 loading。填充结束后下一轮会自然停下。
+    filling = fill_running() or started
     return overlay_saved(structure, rows, filling=filling, generated_at=now)
 
 
@@ -229,8 +246,11 @@ def _fill(sensor_ids: list[int]) -> None:
     except Exception:  # noqa: BLE001
         logger.warning("Key Link 2 天补数整体失败", exc_info=True)
     with _state_lock:
+        # 从**填充结束**开始算重试间隔：单轮超过 FILL_RETRY_SECONDS 时，
+        # 若仍按开始时间算，结束后会立刻再起一轮，前端一直轮询。
+        _last_attempt = time.monotonic()
         if ok:
-            _last_success = time.monotonic()
+            _last_success = _last_attempt
 
 
 def _read_rows(since: datetime) -> list[Any]:
@@ -306,8 +326,7 @@ def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> flo
     任一传感器没有任何行、或最近一条样本超过 `MAX_SAMPLE_AGE_SECONDS`
     （上游停更）时返回 0，让下一次补数重新尝试。
 
-    中间空洞**不在这里重试**：PRTG 的 historicdata 缺桶时重试也补不出来，
-    曲线应如实断在那里；这里只保证每条链路都覆盖到最近。
+    中间空洞由 `_sensor_holes` 单独判定：这里只保证每条链路都覆盖到最近。
     """
     wanted = {int(sid) for sid in sensor_ids}
     if not wanted:
@@ -336,6 +355,29 @@ def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> flo
             return 0.0
         spans.append(max(0.0, (now - start).total_seconds() / 3600))
     return min(spans)
+
+
+def _sensor_holes(rows: list[Any], sensor_ids: list[int]) -> set[int]:
+    """窗口内样本桶数明显少于应有桶数的链路。
+
+    只用于**一次性**补数重试：真正的原因若是 PRTG 本身缺桶，重试也补不回来，
+    所以同一链路在一个进程生命周期内最多额外补一次，不反复打上游。
+    """
+    wanted = {int(sid) for sid in sensor_ids}
+    if not wanted:
+        return set()
+    buckets: dict[int, set[datetime]] = {sid: set() for sid in wanted}
+    for row in rows:
+        try:
+            sensor_id = int(row[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if sensor_id not in wanted or not isinstance(row[1], datetime):
+            continue
+        buckets[sensor_id].add(row[1])
+    # 用浮点阈值，避免 int(460.8)=460 漏掉正好 460 个桶（低于 80%）
+    threshold = EXPECTED_ARCHIVE_BUCKETS * HOLE_MIN_RATIO
+    return {sid for sid in wanted if len(buckets[sid]) < threshold}
 
 
 def _parse_point_time(value: Any) -> datetime | None:
