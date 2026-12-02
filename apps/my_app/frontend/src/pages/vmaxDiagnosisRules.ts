@@ -1024,13 +1024,15 @@ export function analyzeOttText(sources: SourceResult[]): OttTextResult {
 /* ---------------------------------------------------------------------------
  * 八半二、终端画像（2026-11-08）
  * ---------------------------------------------------------------------------
- * 回答「这是什么终端、在什么网络」：IMEI/机型/制式/APN/QCI。
+ * 回答「这是什么终端、在什么网络」：IMSI/IMEI/机型/制式/APN/QCI。
  * 边界（用户 2026-11-08 明确）：身份 ≠ 能力——IMEI/机型/RAT 不能证明
  * 载波聚合/MIMO 层数；UE 能力要 UE-EUTRA-Capability，XDR 里没有。
  * IMEI 仅作画像展示，不参与任何结论。
  * ------------------------------------------------------------------------ */
 
 export type TerminalProfile = {
+  /** 用户 IMSI（1300 优先、1100 兜底；与后端 _pick_imsi 同一取法） */
+  imsi: string
   imei: string
   model: string
   brand: string
@@ -1042,7 +1044,7 @@ export type TerminalProfile = {
   samples: number
 }
 
-/** 终端画像：1300/1100 的 imei/ue_model/rat_name/apn + 1300 的 qci 主值 */
+/** 终端画像：1300/1100 的 imsi/imei/ue_model/rat_name/apn + 1300 的 qci 主值 */
 export function analyzeTerminal(sources: SourceResult[]): TerminalProfile {
   const pick = (key: string, field: string): string => {
     const rows = rowsOf(sources, key)
@@ -1064,6 +1066,7 @@ export function analyzeTerminal(sources: SourceResult[]): TerminalProfile {
     if (n > best) { best = n; qciMain = q }
   }
   return {
+    imsi: pick('1300', 'imsi') || pick('1100', 'imsi'),
     imei: pick('1300', 'imei') || pick('1100', 'imei'),
     model: pick('1300', 'ue_model') || pick('1100', 'ue_model'),
     brand: pick('1300', 'ue_brand') || pick('1100', 'ue_brand'),

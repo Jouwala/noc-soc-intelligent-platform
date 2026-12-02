@@ -30,6 +30,7 @@ import type { Site, DrilldownData, DrilldownAnalytics, TopologyLink, LegendKey, 
 import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
 import { BASEMAP_PMTILES_URL, BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM } from './gismap/basemap'
 import { PmtilesLayer } from './gismap/PmtilesLayer'
+import { AUTO_BASEMAP_DETAIL } from './gismap/pmtilesPaint'
 // MW 链路批量图层（2026-10-19）：844 条线改用 Leaflet 原生批量建层，
 // 原因与实测数据见该文件头注释（原 844 个 <Polyline> 造成单帧 1547ms 阻塞）。
 import { TopologyLayer } from './gismap/TopologyLayer'
@@ -589,10 +590,6 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
      "用户正在输入的原文"，而匹配用的是稳定口径。 */
   const [siteNameQuery, setSiteNameQuery] = useState('')
   const [showFilters, setShowFilters] = useState(false)
-  /* 地名注记开关。**默认关闭**：瓦片带 1.7 万个地名，全开时用户反馈
-     「密密麻麻，什么都看不清」（2026-10-02）。开关由右上角的 LayerToggleControl
-     驱动，透传给 PmtilesLayer 的 showLabels。 */
-  const [showLabels, setShowLabels] = useState(false)
   /* MW 利用率**图例组**的显隐（2026-10-26 用户要求「地图图例不显示 MW Link
      Utilization 的，弄个按钮放到 Zoom: 右边，并且默认不显示」）。
 
@@ -603,16 +600,6 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
      不等于「不要数据」，若把它并进依赖数组，默认态下就不会请求 with_util=1，
      链路会退化成无 KPI 灰虚线 —— 那是功能缺失，不是视觉偏好。 */
   const [showUtilLegend, setShowUtilLegend] = useState(false)
-  /* 底图道路开关。**默认关闭**（2026-10-22 用户要求「Alarm 的 map 默认不要勾选道路图层」）。
-     关闭后底图只剩水体/建筑/站点，画面更干净。透传给 PmtilesLayer。
-
-     ⚠️ 改这里要连着改两处，否则会出现"界面显示未勾选、底图却还画着道路"：
-       · PmtilesLayer.tsx 的 `showRoads = true` 形参默认值（组件级兜底）；
-       · PacketLossDashboard.tsx 的同名 state（那一页是另一个入口，**同一次要求
-         并未覆盖它**，故仍保持 true —— 两页默认值从此不同，是有意的，别"顺手对齐"）。
-     ⚠️ 与 showLabels 同一机制：规则在构造时固化，改动靠重建图层生效，
-     所以它必须进 PmtilesLayer 的依赖数组。 */
-  const [showRoads, setShowRoads] = useState(false)
 
   const { t, locale } = useI18n()
   const { isDark } = useTheme()
@@ -1813,13 +1800,18 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
   const legendGroups: MapLegendGroup[] = useMemo(() => {
     const pick = (keys: LegendKey[]) =>
       siteLegendRows.filter(r => keys.includes(r.id as LegendKey))
+    const alarm = {
+      title: mode === 'realtime' ? t('gis.legendGroup.alarm') : t('gis.legendGroup.status'),
+      rows: pick(mode === 'realtime'
+        ? ['rt_alarm_overdue', 'rt_alarm_ontime']
+        : ['rt_alarm', 'his_alarm']),
+    }
+    /* 实时告警页（2026-12-02）：图例只留告警两档。关联工单 / 站点等级仍画在地图上
+       （颜色优先级没改，点站点弹窗里仍有 TT/WO），只是不再占图例。
+       GIS 页（mode=all）三组照旧。 */
+    if (mode === 'realtime') return [alarm]
     return [
-      {
-        title: mode === 'realtime' ? t('gis.legendGroup.alarm') : t('gis.legendGroup.status'),
-        rows: pick(mode === 'realtime'
-          ? ['rt_alarm_overdue', 'rt_alarm_ontime']
-          : ['rt_alarm', 'his_alarm']),
-      },
+      alarm,
       {
         // 全量模式没有独立的 tt/wo 档（已并入 History），该组自然为空、不显示标题
         title: t('gis.legendGroup.ticket'),
@@ -1921,10 +1913,11 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
     minHeight: 0,
   }
 
-  /* ===== 实时模式：左侧统计列 + 右侧地图（2026-10-16 用户要求）=====
+  /* ===== 实时模式：左侧地图 + 右侧统计列（2026-12-02 用户要求对调）=====
 
-     布局意图：统计卡（OSS 实时告警分类）竖排在**左**，地图占满**右侧**。
-     两个 div 是这条横向行的两层包裹，配合下方「统计卡 → 地图卡片」的 DOM 顺序生效。
+     布局意图：地图占满**左侧**，统计卡（OSS / 优先级 / 根因）竖排在**右**。
+     DOM 仍是「统计列 → 地图卡片」（统计列必须在地图卡片之前收口，见下方注释）。
+     视觉顺序靠 rowStyle 的 row-reverse 对调，不搬那两百行 JSX。
 
      rowStyle —— 外层横向 flex 行。flex:1 让它吃掉工具栏之下剩余的全部高度
        （与 rootStyle 里那个 flex:1 是同一套理由，见上方注释）。
@@ -1935,9 +1928,9 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
        · 列内是 OSS 类别名 + `07 / 210` 这类计数，属**定长文本**，
          门户中列只有 570~730px，纯百分比会把计数挤到换行；
        · 宽度让给地图比按比例切分更符合使用意图（站点密集，越宽越好）。
-     minWidth 12rem(192px)：门户中列最窄时给左列兜底，同时保证地图仍有 200px 以上；
-     maxWidth 24rem(384px)：超宽屏上不让左列被拉得过宽、统计项之间空得发虚。
-     overflowY:auto + minHeight:0：统计项多于可视高度时**左列自己滚**，
+     minWidth 12rem(192px)：门户中列最窄时给右列兜底，同时保证地图仍有 200px 以上；
+     maxWidth 24rem(384px)：超宽屏上不让右列被拉得过宽、统计项之间空得发虚。
+     overflowY:auto + minHeight:0：统计项多于可视高度时**右列自己滚**，
        不撑高整行（撑高会把地图一起拉长并顶出视口底）；minHeight:0 是 overflow 生效的前提。
 
      inertStyle —— 非实时模式的中性样式。display:contents 让该 div 不生成盒子，
@@ -1953,7 +1946,8 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
 
   const rowStyle: React.CSSProperties = {
     display: 'flex',
-    flexDirection: 'row',
+    /* row-reverse：DOM 仍是统计列在前、地图在后，画面上地图在左、统计在右。 */
+    flexDirection: 'row-reverse',
     alignItems: 'stretch',
     gap: '0.75rem',
     flex: 1,
@@ -2718,8 +2712,9 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
         </Card>
       )}
       {/* ⚠️ statsColStyle 必须在这里、也就是**地图卡片之前**收口。
-          它只包住左侧的统计内容（当前只有 OSS 卡）；下方的地图卡片要是它的
-          **兄弟节点**（同属 rowStyle 这一行），才能排在统计列右边。
+          它只包住统计内容；下方的地图卡片要是它的
+          **兄弟节点**（同属 rowStyle 这一行）。视觉上地图在左、统计在右，
+          靠 rowStyle 的 row-reverse，不要把地图再套进这一列。
           2026-10-16 曾把两个 </div> 都写到地图卡片之后，于是地图被套进了
           统计列内部、在列里换行显示成上下排列 —— 这是「还是上下排列」的根因。
           收口位置与下方标注「收口」的那对 </div> 共同决定这一行的成员，
@@ -2805,46 +2800,31 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
               url={BASEMAP_PMTILES_URL}
               isDark={isDark}
               maxZoom={BASEMAP_MAX_ZOOM}
-              showLabels={showLabels}
-              showRoads={showRoads}
+              showLabels
+              showRoads
+              detailFloors={AUTO_BASEMAP_DETAIL}
             />
-            {/* 图层控制（右上角，避让 zoom 控件）。
+            {/* 图层控制（左上角）。地名 / 道路已改为随缩放自动出现，不再放进这里。
                 ⚠️ **必须放在 <MapContainer> 内**：它内部调 useMap() 拿 Leaflet 实例，
                 放到容器外会抛「useMap 必须在 <MapContainer> 内使用」并打崩整页
                 （2026-10-02 实测踩过）。定位靠 portal 落进 Leaflet 容器，
-                不依赖它在父级 DOM 中的位置 —— 详见 LayerToggleControl.tsx 头部。 */}
-            <LayerToggleControl
+                不依赖它在父级 DOM 中的位置 —— 详见 LayerToggleControl.tsx 头部。
+                实时告警页不挂这个控件：那里没有人员图层。 */}
+            {mode === 'all' && <LayerToggleControl
               title={t('gis.layerTitle')}
               items={[
-                {
-                  key: 'labels',
-                  label: t('gis.layerLabels'),
-                  hint: t('gis.layerLabelsHint'),
-                  checked: showLabels,
-                  onChange: setShowLabels,
-                },
-                {
-                  key: 'roads',
-                  label: t('gis.layerRoads'),
-                  hint: t('gis.layerRoadsHint'),
-                  checked: showRoads,
-                  onChange: setShowRoads,
-                },
                 /* 人员图层开关（2026-11-16 用户要求）：从工具栏「显示人员」按钮
                    移进 LAYERS 浮层，**默认关闭**（showPersonnel 初值 false）。
-                   ⚠ 只在 ?page=gis（mode==='all'）出现 —— 实时页不挂 PersonnelLayer
-                   （见下方 2848 行附近），放一个勾了也不起作用的开关会误导用户。 */
-                ...(mode === 'all'
-                  ? [{
-                      key: 'personnel',
-                      label: t('gis.layerPersonnel'),
-                      hint: t('gis.person.toggleHint'),
-                      checked: showPersonnel,
-                      onChange: setShowPersonnel,
-                    }]
-                  : []),
+                   只在 ?page=gis 出现 —— 实时页不挂 PersonnelLayer。 */
+                {
+                  key: 'personnel',
+                  label: t('gis.layerPersonnel'),
+                  hint: t('gis.person.toggleHint'),
+                  checked: showPersonnel,
+                  onChange: setShowPersonnel,
+                },
               ]}
-            />
+            />}
             {/* 站点类别浮层（2026-11-30 用户要求：放到地图右边，参照人员页
                 `MapTopRightOverlays` 里那张类别卡的位置）—— 整块复用 ?page=person
                 那张面板：4 个分组（维护分类 / VIP / HUB / 传输类型）、全部取值与
@@ -3104,7 +3084,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
                 slot: utilMeta.slot || '—',
               })
               : undefined}
-            note={t('gis.legendNote')}
+            note={isRealtime ? t('gis.legendNoteRealtime') : t('gis.legendNote')}
           />
           {/* 区域排名条（2026-10-14 用户要求）。与图例浮层一样放在地图容器**之后**，
               同 z-index(1000) 时靠 DOM 顺序压过 Leaflet 的站点圆点与县名标注。

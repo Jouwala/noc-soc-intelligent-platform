@@ -173,9 +173,10 @@ export default function PrtgLinkHealth() {
       className="wh-seg"
       value={view}
       onChange={v => selectPrtgView(v as 'health' | 'sla' | 'key', setView)}
+      /* 页签顺序：Key Link 在最前（2026-12-02 按用户要求） */
       options={[
-        { value: 'health', label: t('prtg.tab.health') },
         { value: 'key', label: t('prtg.tab.key') },
+        { value: 'health', label: t('prtg.tab.health') },
         { value: 'sla', label: t('prtg.tab.sla') },
       ]}
     />

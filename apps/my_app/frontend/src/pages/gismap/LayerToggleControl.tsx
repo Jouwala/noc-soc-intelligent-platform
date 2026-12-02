@@ -51,10 +51,17 @@ export interface LayerToggleControlProps {
   items: LayerToggleItem[]
   /** 整个面板的原生 title 提示（可选，鼠标悬停面板时显示） */
   hint?: string
+  /** 锚点。默认左上（GIS 与位置页的 LAYERS）。位置页的工参面板用 top-right。 */
+  placement?: 'top-left' | 'top-right'
+  /** 距上边缘的像素。右上角工参面板要让开 Leaflet 的 +/-（也在右上）。 */
+  top?: number
+  /** DOM id。默认 `gis-layers-panel`，GIS 的 RegionRankingOverlay 靠它量高度。
+   *  同一张地图上的第二个面板必须另给 id，否则 getElementById 只认第一个。 */
+  panelId?: string
 }
 
 export function LayerToggleControl({
-  title, items, hint,
+  title, items, hint, placement, panelId, top,
 }: LayerToggleControlProps) {
   const map = useMap()
   /* 挂载点：Leaflet 的地图容器。
@@ -78,13 +85,15 @@ export function LayerToggleControl({
   if (!host) return null
 
   return createPortal(
-    <Box title={title} items={items} hint={hint} />,
+    <Box title={title} items={items} hint={hint} placement={placement} panelId={panelId} top={top} />,
     host,
   )
 }
 
 /** 纯展示体，抽出来是为了让 portal 与样式分离，便于单测与复用 */
-function Box({ title, items, hint }: LayerToggleControlProps) {
+function Box({
+  title, items, hint, placement = 'top-left', panelId = 'gis-layers-panel', top = 10,
+}: LayerToggleControlProps) {
   if (!title) return null
 
   const box: CSSProperties = {
@@ -94,8 +103,8 @@ function Box({ title, items, hint }: LayerToggleControlProps) {
        Leaflet 的 zoom 控件虽在 topleft，但它在地图上缘外侧、与本面板不在同一水平带。
        RegionRankingOverlay 仍按 id 实测本面板底边来对齐自己（那套测量与左右无关），
        所以两块面板搬到左边后依旧上下紧邻，不需要改坐标换算。 */
-    top: 10,
-    left: 10,
+    top,
+    ...(placement === 'top-right' ? { right: 10 } : { left: 10 }),
     zIndex: 1000,
     minWidth: 132,
     padding: '7px 9px',
@@ -133,7 +142,7 @@ function Box({ title, items, hint }: LayerToggleControlProps) {
       /* id 供 RegionRankingOverlay 实测本面板高度，从而把自己摆到正下方
          （2026-10-14 用户要求「MAINTENANCE ALERTS 放到 LAYERS 下面」）。
          改这里要同步 gismap/RegionRankingOverlay.tsx 的 LAYERS_PANEL_ID。 */
-      id="gis-layers-panel"
+      id={panelId}
       style={box}
       title={hint}
       /* 阻止冒泡到地图：否则点复选框会顺手拖动/缩放大图 */

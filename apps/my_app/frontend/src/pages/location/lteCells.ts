@@ -267,12 +267,32 @@ export const NR_PALETTE = [
 export const NR_FREQ_OVERRIDES: Record<string, Partial<Pick<FreqStyle, 'color' | 'factor' | 'label'>>> = {}
 export const NR_SCALE = 0.8
 
-export type CellKind = 'lte' | 'nr'
+/* 2G（GSM）/ 3G（WCDMA）图层：与 LTE 同一套画法，颜色分别用「土黄 / 暖色」与
+ * 「紫 / 青」两组，和 LTE 的红绿蓝、NR 的青橙错开；两层默认都关，打开才下载。
+ * 2G/3G 的频点由导入时按 BCCH / DUARFCN 换算成 MHz（见 ngi_legacy_import.py），
+ * 所以图例仍按频点分色（GSM900 / DCS1800、U2100 / U900）。
+ * 半径不额外缩放：这两层画在 LTE 之下（zIndex 4/5），同时打开时 LTE 仍压在上面。 */
+export const G2_PALETTE = [
+  '#8d6e63', '#c77826', '#6d8b3c', '#9e6b2f',
+  '#5d7a8a', '#a3552f', '#7a6a3a', '#4e7a5e',
+]
+export const G2_FREQ_OVERRIDES: Record<string, Partial<Pick<FreqStyle, 'color' | 'factor' | 'label'>>> = {}
+export const G2_SCALE = 1
 
-/** Band 显示：LTE 加「B」，NR 加「n」；已带前缀的原样 */
+export const G3_PALETTE = [
+  '#7b4fb0', '#00838f', '#c2185b', '#3949ab',
+  '#5d8a3c', '#a35d00', '#8e6e9e', '#00796b',
+]
+export const G3_FREQ_OVERRIDES: Record<string, Partial<Pick<FreqStyle, 'color' | 'factor' | 'label'>>> = {}
+export const G3_SCALE = 0.95
+
+export type CellKind = 'lte' | 'nr' | '2g' | '3g'
+
+/** Band 显示：LTE 加「B」，NR 加「n」；2G/3G 的 Band 本身是 P-GSM900 / U2100，原样显示 */
 export function bandLabel(band: string, kind: CellKind): string {
   const b = (band || '').trim()
   if (!b) return ''
+  if (kind === '2g' || kind === '3g') return b
   if (/^[bn]\d/i.test(b)) return b
   return `${kind === 'nr' ? 'n' : 'B'}${b}`
 }

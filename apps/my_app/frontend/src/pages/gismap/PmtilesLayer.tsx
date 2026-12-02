@@ -29,7 +29,7 @@ import { useEffect } from 'react'
 import { leafletLayer } from 'protomaps-leaflet'
 import { useMap, isMapAlive } from '../../components/LeafletMap'
 import { basemapTheme, BASEMAP_MAX_ZOOM, BASEMAP_ATTRIBUTION } from './basemap'
-import { buildLabelRules, buildPaintRules } from './pmtilesPaint'
+import { buildLabelRules, buildPaintRules, type BasemapDetailFloors } from './pmtilesPaint'
 
 export function PmtilesLayer({
   url,
@@ -38,6 +38,7 @@ export function PmtilesLayer({
   showLabels = false,
   showRoads = false,
   showPlaces = true,
+  detailFloors,
 }: {
   url: string
   isDark?: boolean
@@ -55,6 +56,9 @@ export function PmtilesLayer({
    *  位置页传 false：该页的「站点」就是圆点，底图再撒一层灰点会被误读成站点
    *  （2026-11-30）。与 showRoads 同一机制，需进依赖数组靠重建生效。 */
   showPlaces?: boolean
+  /** 抬高道路/地名的出现级别。只在实时告警页传入（常量，引用稳定）。
+   *  必须进依赖数组：规则在构造时固化。 */
+  detailFloors?: BasemapDetailFloors
 }) {
   const map = useMap()
 
@@ -65,13 +69,17 @@ export function PmtilesLayer({
     const theme = basemapTheme(isDark)
     const layer = leafletLayer({
       url,
-      paintRules: buildPaintRules(theme, showRoads, showPlaces),
+      paintRules: buildPaintRules(theme, showRoads, showPlaces, detailFloors),
       // 关闭时传空数组（不是删规则）：protomaps 无开关参数，空数组 = 不标任何文字
-      labelRules: showLabels ? buildLabelRules(theme, showRoads) : [],
+      labelRules: showLabels ? buildLabelRules(theme, showRoads, detailFloors) : [],
       // 海陆未覆盖处的底色。**不可省**，理由见文件头。
       backgroundColor: theme.background,
       // 数据本身到 z14；超采样到 z14 以上时由 maxDataZoom 控制放大行为
       maxDataZoom: maxZoom,
+      /* 归档只到 z14。再往上不能请求 z15 的瓦片（不存在，画出来只剩底色），
+         也不用限制地图缩放：交给 Leaflet 的 maxNativeZoom —— 继续放大时
+         仍用 z14 瓦片按比例放大，地名/道路不会消失，站点和小区图层仍是矢量清晰。 */
+      maxNativeZoom: maxZoom,
       attribution: BASEMAP_ATTRIBUTION,
     } as Parameters<typeof leafletLayer>[0])
 
@@ -79,8 +87,9 @@ export function PmtilesLayer({
     return () => {
       layer.remove()
     }
-    // isDark / showLabels / showRoads / showPlaces 都必须进依赖：都在构造时固化，需重建图层才生效
-  }, [map, url, isDark, maxZoom, showLabels, showRoads, showPlaces])
+    // 主题、开关、floors 都在构造时固化，须进依赖才生效。
+    // detailFloors 必须是模块级常量，不能每次渲染 new 一个对象，否则图层会反复拆建。
+  }, [map, url, isDark, maxZoom, showLabels, showRoads, showPlaces, detailFloors])
 
   return null
 }

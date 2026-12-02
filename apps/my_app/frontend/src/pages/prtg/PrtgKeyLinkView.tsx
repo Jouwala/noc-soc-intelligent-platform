@@ -8,7 +8,7 @@
  * ========================================================================== */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Empty, Spin } from 'antd'
+import { Alert, Empty, Segmented, Spin } from 'antd'
 
 import { getPrtgKeyLink } from '../../api'
 import CalcChainNote from '../../components/CalcChainNote'
@@ -37,12 +37,16 @@ export interface KeyLinkGraph {
   in_max_kbit_s: number | null
   y_min_kbit_s: number | null
   y_max_kbit_s: number | null
+  window_hours?: number | null
+  window_label?: string | null
 }
 
 interface KeyLinkPayload {
   generated_at?: string | null
   names_available?: boolean
   count?: number
+  window?: string | null
+  filling?: boolean
   graphs?: KeyLinkGraph[]
 }
 
@@ -72,6 +76,10 @@ function palette(isDark: boolean) {
 
 function fmtKbit(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return NA
+  // 10 以下保留小数，否则 0.35 kbit/s 会被显示成 0
+  if (Math.abs(value) < 10) {
+    return value.toLocaleString('en-US', { maximumFractionDigits: 2 })
+  }
   return Math.round(value).toLocaleString('en-US')
 }
 
@@ -96,7 +104,7 @@ function tickIndexes(count: number): number[] {
   return [...indexes].sort((a, b) => a - b)
 }
 
-function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
+function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: string | null }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
   const color = palette(isDark)
@@ -107,6 +115,7 @@ function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
     ? t('prtg.key.sensor', { name: graph.name })
     : t('prtg.key.sensorId', { id: graph.sensor_id })
   const pathLabel = [graph.group_name, graph.device_name].filter(Boolean).join(' / ') || NA
+  const caption = spanLabel || graph.window_label || t('prtg.key.live')
   const hasScale = yMin != null && yMax != null && yMax > yMin
     && points.some(p => p.in_kbit_s != null || p.out_kbit_s != null)
 
@@ -182,7 +191,7 @@ function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
             {sensorTitle}
           </text>
           <text x={W / 2} y={36} textAnchor="middle" fill={color.axis} fontSize={13}>
-            {pathLabel} · {t('prtg.key.live')}
+            {pathLabel} · {caption}
           </text>
           <g transform={`translate(${pad.l},58)`}>
             <rect x={0} y={-8} width={16} height={8} fill={color.area} stroke={color.inLine} />
@@ -235,11 +244,16 @@ function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
               {fmtClock(points[index].t)}
             </text>
           ))}
-          {points.map((point, index) => (
-            <circle key={`${point.t}-${index}`} cx={xAt(index)} cy={yAt(point.in_kbit_s ?? yMin as number)} r={point.in_kbit_s == null ? 0 : 6} fill="transparent">
-              <title>{`${fmtClock(point.t)} · In ${fmtKbit(point.in_kbit_s)} · Out ${fmtKbit(point.out_kbit_s)} ${t('prtg.key.unit')}`}</title>
-            </circle>
-          ))}
+          {points.map((point, index) => {
+            // 2 天约 576 个点，每点一个圆会让 24 张图的 DOM 过重。最多留约 80 个悬停点。
+            const step = Math.max(1, Math.ceil(points.length / 80))
+            if (index !== points.length - 1 && index % step !== 0) return null
+            return (
+              <circle key={`${point.t}-${index}`} cx={xAt(index)} cy={yAt(point.in_kbit_s ?? yMin as number)} r={point.in_kbit_s == null ? 0 : 6} fill="transparent">
+                <title>{`${fmtClock(point.t)} · In ${fmtKbit(point.in_kbit_s)} · Out ${fmtKbit(point.out_kbit_s)} ${t('prtg.key.unit')}`}</title>
+              </circle>
+            )
+          })}
         </svg>
       )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 16, fontSize: 12, color: color.axis, padding: '0 8px 4px' }}>
@@ -256,29 +270,49 @@ function LiveGraph({ graph }: { graph: KeyLinkGraph }) {
 
 export default function PrtgKeyLinkView() {
   const { t } = useI18n()
+  const [span, setSpan] = useState<'2h' | '2d'>('2h')
   const [data, setData] = useState<KeyLinkPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const load = useCallback(() => {
+  const load = useCallback((silent = false) => {
     let cancelled = false
-    setLoading(true)
-    setError('')
-    getPrtgKeyLink()
+    if (!silent) {
+      setLoading(true)
+      setError('')
+    }
+    getPrtgKeyLink(span)
       .then(res => { if (!cancelled) setData(res.data || null) })
       .catch((reason: unknown) => {
-        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
+        if (!cancelled && !silent) setError(reason instanceof Error ? reason.message : String(reason))
       })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .finally(() => { if (!cancelled && !silent) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [span])
 
-  useEffect(() => load(), [load])
+  useEffect(() => load(false), [load])
+
+  // 2 天还在后台补数时，只轮询本地接口（不再打 PRTG），补齐后停。
+  useEffect(() => {
+    if (span !== '2d' || !data?.filling) return undefined
+    const timer = window.setInterval(() => { load(true) }, 5000)
+    return () => window.clearInterval(timer)
+  }, [span, data?.filling, load])
 
   const graphs = Array.isArray(data?.graphs) ? data.graphs : []
+  const spanLabel = data?.window === '2d' ? t('prtg.key.span2d') : null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
+      <Segmented
+        className="wh-seg"
+        value={span}
+        onChange={value => setSpan(value as '2h' | '2d')}
+        options={[
+          { label: t('prtg.key.window2h'), value: '2h' },
+          { label: t('prtg.key.window2d'), value: '2d' },
+        ]}
+      />
       <CalcChainNote
         title={t('prtg.key.note.title')}
         sections={[
@@ -288,6 +322,7 @@ export default function PrtgKeyLinkView() {
         ]}
       />
       {error && <Alert type="error" showIcon message={t('prtg.key.error')} description={error} />}
+      {data?.filling && <Alert type="info" showIcon message={t('prtg.key.filling')} />}
       {data && data.names_available === false && graphs.length > 0 && (
         <Alert type="warning" showIcon message={t('prtg.key.namesMissing')} />
       )}
@@ -302,7 +337,7 @@ export default function PrtgKeyLinkView() {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 12 }}>
           {graphs.map(graph => (
-            <LiveGraph key={`${graph.sensor_id}-${graph.graph_id ?? 0}-${graph.top ?? 0}-${graph.left ?? 0}`} graph={graph} />
+            <LiveGraph key={`${graph.sensor_id}-${graph.graph_id ?? 0}-${graph.top ?? 0}-${graph.left ?? 0}`} graph={graph} spanLabel={spanLabel} />
           ))}
         </div>
       )}

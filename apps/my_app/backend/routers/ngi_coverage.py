@@ -10,6 +10,8 @@
 - `GET /api/ngi-coverage/lte-cells` —— LTE 工参全量（列式 JSON，约 8 千小区），位置页「LTE 小区」
   扇区图层用；同样带弱 ETag。放在本路由里是为了不再改 main.py 的注册表（同属 NGI 数据）
 - `GET /api/ngi-coverage/nr-cells` —— 5G NR 工参全量，列名与 lte-cells 相同，位置页「5G NR 小区」图层用
+- `GET /api/ngi-coverage/2g-cells` / `3g-cells` —— 2G GSM / 3G WCDMA 工参，列名同上
+  （`app.ngi_2g_cells` / `app.ngi_3g_cells`，由 `ngi_legacy_import` 导入）
 
 为什么是二进制、为什么不传 polygon：见 `services/ngi_data/ngi_coverage_api.py` 顶部。
 取不到数据时 meta 返回 `{"available": false, "reason": ...}`，前端如实显示原因，
@@ -131,6 +133,18 @@ def lte_cells(request: Request, refresh: bool = Query(False, description="true =
 def nr_cells(request: Request, refresh: bool = Query(False, description="true = 跳过 60 s 进程内缓存")):
     """5G NR 工参（app.ngi_nr_cell_param），列名与 /lte-cells 相同（见 ngi_cell_api 顶部）。"""
     return _cells_response(request, "NR", refresh)
+
+
+@router.get("/2g-cells")
+def g2_cells(request: Request, refresh: bool = Query(False, description="true = 跳过 60 s 进程内缓存")):
+    """2G GSM 工参（app.ngi_2g_cells，列名已归一，与 /lte-cells 相同）。"""
+    return _cells_response(request, "2G", refresh)
+
+
+@router.get("/3g-cells")
+def g3_cells(request: Request, refresh: bool = Query(False, description="true = 跳过 60 s 进程内缓存")):
+    """3G WCDMA 工参（app.ngi_3g_cells，列名已归一，与 /lte-cells 相同）。"""
+    return _cells_response(request, "3G", refresh)
 
 
 def _cells_response(request: Request, rat: str, refresh: bool):

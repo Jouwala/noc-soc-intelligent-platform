@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-01<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-02<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -1027,9 +1027,11 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 </blockquote>
 <p><strong>约定：动态 eFlow 表不进 migration</strong>（<code>0001_baseline.py:13-15</code>）。这类表由采集任务在运行时按上游字段自行建表，因此 <code>alembic upgrade head</code> 之后表数量少于页面上看到的表数量是<strong>正常现象</strong>，不是迁移失败。</p>
 <p>同一条约定也适用于其它「任务独占、运行期自建」的表：<code>app.ran_element_management*</code>
-（<code>services/RANElementManagement</code>）与 NGI 的四张表 <code>app.ngi_lte_cell_param</code> /
-<code>app.ngi_nr_cell_param</code> / <code>app.ngi_coverage_grid</code> / <code>app.ngi_sync_log</code>
+（<code>services/RANElementManagement</code>）与 NGI 的六张表 <code>app.ngi_lte_cell_param</code> /
+<code>app.ngi_nr_cell_param</code> / <code>app.ngi_2g_cells</code> / <code>app.ngi_3g_cells</code> / <code>app.ngi_coverage_grid</code> / <code>app.ngi_sync_log</code>
 （<code>services/ngi_data/ngi_store.py</code> 的 <code>DDL</code>，<code>CREATE TABLE IF NOT EXISTS</code> 幂等）。
+其中 2G/3G 两张表由 <code>services/ngi_data/ngi_legacy_import.py</code> 从规划平台单独导出的
+Excel 人工导入（不在每周同步任务里）。
 它们的幂等靠主键：前者 <code>ne_id</code> / <code>(snapshot_date, ne_id)</code>，后者 <code>cell_uid</code> /
 <code>(kpi, earthid, offsetx, offsety)</code>。改字段映射时 DDL 与映射必须同步改，
 <code>tests/test_ngi_param.py</code> 会比对两边。</p>
@@ -3349,10 +3351,13 @@ WhatsApp WebSocket 协议，凭据独立于问答 bot）轮询消费，<code>sen
 </tbody>
 </table>
 <blockquote>
-<p><strong>下游消费方（2026-11-24 / 11-25）</strong>：位置页（<code>?page=location</code>）「图层」浮层里的
-覆盖 RSRP / LTE 小区 / 5G NR 小区三层直接读这三张表，接口前缀 <code>/api/ngi-coverage</code>
+<p><strong>下游消费方（2026-11-24 / 11-25 / 12-02）</strong>：位置页（<code>?page=location</code>）「图层」浮层里的
+覆盖 RSRP / 用户分布 / 2G / 3G / LTE / 5G NR 六层直接读这些表，接口前缀 <code>/api/ngi-coverage</code>
 （见 <code>11-feature-guide.md</code> §11b）。接口进程内缓存最多 60 s 后自动发现新一轮数据（覆盖网格按
 <code>run_id</code>、工参按「行数 + max(fetched_at)」判断），<strong>同步后无需重启后端</strong>。
+<strong>2G / 3G 不在本任务里</strong>：它们的 Excel 由 <code>backend/services/ngi_data/ngi_legacy_import.py</code>
+人工导入 <code>app.ngi_2g_cells</code> / <code>app.ngi_3g_cells</code>（源文件表头 1 行，与 <code>ProjectData.zip</code>
+的 3 行模板不同）；本任务只刷新 LTE / NR / 覆盖网格。
 覆盖阶段的 <code>sync_log.detail.kpis[*]</code> 现在一并记下 NGI 的 <code>legend</code>（档位区间原始定义），
 图层 meta 接口会带出来作参考；前端配色以库内每档实测 RSRP 均值为准。</p>
 </blockquote>
@@ -6727,11 +6732,12 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 <ul>
 <li>⚠️ 本条曾写作「用 <code>WH.cardBg</code>（浅色档是 rgba 白渐变）+ <code>backdrop-filter: blur(8px)</code>」—— <strong>已过时</strong>。2026-10-14 用户连续三轮要求提高透明度，最终两主题的 <code>background</code> 都是 <code>transparent</code>（面板背景完全不可见，只剩文字 + 描边 + 阴影），模糊提到 <code>blur(34px) saturate(160%)</code>。完整推导、被否决的 <code>text-shadow</code> 描边方案、以及「深色下瓦片被 invert、白字可能压不住亮块」这个<strong>已知代价</strong>，都写在 <code>frontend/src/index.css</code> 的 <code>.gis-legend-overlay</code> 段与 <code>MapLegendOverlay.tsx</code> 头部注释里 —— <strong>调数值前先读那两处</strong>。</li>
 <li>判据的落点是 <code>frontend/src/pages/gismap/MapLegendOverlay.tsx</code> 的第 7 条注释。<strong>该注释描述的「深色下 OSM 瓦片被 invert 反相、深色公路变亮白」问题已于 2026-10-02 从根上消除</strong>：底图换成自托管 PMTiles 矢量瓦片，深色用真配色（<code>gismap/basemap.ts</code> 的 <code>DARK_THEME</code>），不再有 invert 滤镜与 <code>.gis-dark-map</code> 类。全透明面板 + 白字现在压在<strong>真正的暗色底图</strong>上，不再需要为「反相亮块」担忧。<strong>这是用户明确选择后的取舍，不要当成 bug 自动加回背景色</strong>。</li>
-<li><strong>底图方案（2026-10-02 定案，替换 OSM/CARTO 公网瓦片）</strong>：<code>frontend/src/pages/gismap/</code> 下 <code>basemap.ts</code>（配色与 URL）+ <code>pmtilesPaint.ts</code>（绘制/标注规则）+ <code>PmtilesLayer.tsx</code>（Leaflet 图层）三件套，用 <code>protomaps-leaflet</code> 渲染自托管 <code>https://192.168.100.20/tiles/liberia.pmtiles</code>（nginx <code>location ^~ /tiles/</code>，需 Range 支持）。<strong>必须用自定义 paintRules</strong>：protomaps 内置 flavor 面向 OpenMapTiles schema，与本项目瓦片图层名只命中 <code>water</code> 一个（实测 1/6），直接用会得到近乎空白的地图。<strong>改瓦片配置（<code>D:\tiles-work\config-basic.json</code>）必须同步改绘制规则</strong>，否则新图层只是不显示、不报错。低缩放（z0<del>z4）只有 <code>place</code> 一个图层，故绘制规则<strong>必须给 place 兜底</strong>，否则 z0</del>z3 是纯底色空白（2026-10-02 实测踩过）。</li>
-<li><strong>地名注记默认关闭（2026-10-02 用户反馈「密密麻麻的地理名字，什么都看不清」）</strong>：根因是 <code>pmtilesPaint.ts</code> 里 z8 起的 place 规则<strong>没有任何过滤</strong>，把瓦片里 1.7 万个地名（hamlet 12607 + isolated_dwelling 2590）全标了出来。现改为<strong>整层默认关闭</strong>，由地图右上角的 <code>gismap/LayerToggleControl.tsx</code>（「图层 → 地名注记」复选框）按需打开；<code>PmtilesLayer</code> 的 <code>showLabels</code> 默认 <code>false</code>，关闭时传<strong>空 labelRules 数组</strong>（protomaps 无开关参数）。
+<li><strong>底图方案（2026-10-02 定案，替换 OSM/CARTO 公网瓦片）</strong>：<code>frontend/src/pages/gismap/</code> 下 <code>basemap.ts</code>（配色与 URL）+ <code>pmtilesPaint.ts</code>（绘制/标注规则）+ <code>PmtilesLayer.tsx</code>（Leaflet 图层）三件套，用 <code>protomaps-leaflet</code> 渲染自托管 <code>/tiles/liberia.pmtiles</code>（nginx <code>location ^~ /tiles/</code>，需 Range 支持；<code>basemap.ts</code> 里按<strong>页面同源</strong>拼地址，http 页面取 http 瓦片、https 页面取 https 瓦片 —— 2026-12-02 之前写死 <code>https://192.168.100.20/...</code>，用 http 打开时证书不被信任的电脑会整层底图加载失败）。<strong>必须用自定义 paintRules</strong>：protomaps 内置 flavor 面向 OpenMapTiles schema，与本项目瓦片图层名只命中 <code>water</code> 一个（实测 1/6），直接用会得到近乎空白的地图。<strong>改瓦片配置（<code>D:\tiles-work\config-basic.json</code>）必须同步改绘制规则</strong>，否则新图层只是不显示、不报错。低缩放（z0<del>z4）只有 <code>place</code> 一个图层，故绘制规则<strong>必须给 place 兜底</strong>，否则 z0</del>z3 是纯底色空白（2026-10-02 实测踩过）。</li>
+<li><strong>地名与道路随缩放自动出现（2026-10-02 曾因「密密麻麻的地理名字」整层关闭）</strong>：根因是 <code>pmtilesPaint.ts</code> 里 z8 起的 place 规则<strong>没有任何过滤</strong>，把瓦片里 1.7 万个地名（hamlet 12607 + isolated_dwelling 2590）全标了出来。GIS / 实时告警 / 位置 / Coverage 都不再提供这两个勾选框，改为传入 <code>AUTO_BASEMAP_DETAIL</code>：道路与村镇名（neighbourhood / village / town，不是瓦片里几乎不存在的 city）zoom ≥ 10，更小地名（hamlet）zoom ≥ 12。规则在构造时固化，缩放本身不重建图层。<code>?page=gis</code> 的 LAYERS 只留「人员」。<code>PmtilesLayer</code> 的 <code>showLabels</code> 默认仍是 <code>false</code>（丢包页等未改的入口保持关）。
 <ul>
 <li>⚠️ <strong><code>LayerToggleControl</code> 必须放在 <code>&lt;MapContainer&gt;</code> 内部</strong>：它调 <code>useMap()</code> 取 Leaflet 实例，放到容器外会抛「useMap 必须在 <code>&lt;MapContainer&gt;</code> 内使用」并打崩整页（实测 GIS 页 0 个 leaflet 容器、整页空白）。定位靠 <code>createPortal</code> 落进 Leaflet 容器，不依赖它在父级 DOM 中的位置。</li>
 <li>⚠️ 该控件与 <code>MapLegendOverlay</code> 同约定：<strong>文案不进 i18n</strong>，由页面 <code>t()</code> 好再传入（守卫才看得见字面量键）。</li>
+<li><strong>实时告警页例外（2026-12-02）</strong>：<code>?page=realtime_alarm</code> 的图例只保留「实时告警」组（超时 / 未超时）。关联工单、站点等级两组不渲染（<code>GISMap.tsx</code> 的 <code>legendGroups</code> 在 <code>mode==='realtime'</code> 时早退）。站点圆点的颜色优先级没改，点站点弹窗里仍有 TT / WO。同一页不挂 <code>LayerToggleControl</code>。地名和道路与 <code>?page=gis</code> 一样走 <code>AUTO_BASEMAP_DETAIL</code>。布局（2026-12-02）：地图在左，统计列在右（<code>rowStyle.flexDirection = row-reverse</code>，DOM 仍是统计列在地图前收口）。口径说明用 <code>gis.legendNoteRealtime</code>，不再复述已拿掉的两组。</li>
 </ul>
 </li>
 </ul>
@@ -7795,10 +7801,10 @@ KPI 卡讲 <strong>FE 人群</strong> —— 32 名 FE（<code>isfe=Yes</code>�
 </ul>
 </li>
 <li><strong>页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 定为左图右栏）</strong>：地图在<strong>左侧</strong>并占满内容区高度（<code>index.css</code> 的 <code>.loc-page</code> / <code>.loc-split</code>：地图节点写在 <code>aside.loc-side</code> 前面，宽屏 <code>flex-direction: row</code> 时自然在左；不用 <code>order</code>。<code>flex: 1</code> + <code>min-height: 0</code>，与 GIS 页同一套理由，不写死 <code>100vh</code> 减法）。站点列表、链路、订阅者轨迹、口径说明在<strong>右侧</strong>自己滚，不把地图拉高。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面。「查询订阅者」是右侧栏<strong>最上面的单独卡片</strong>（<code>location/SubscriberSearchCard.tsx</code>）。经纬度 / 位置搜索（<code>LocationControls</code>：应用坐标、浏览器定位、问答助手，以及半径和站点数）紧挨在它下面，再往下才是「最近一圈站点」。右下角原有的「按经纬度定位」浮层 <strong>2026-11-25 起不再显示</strong>（组件 <code>location/CoordinateSearchOverlay.tsx</code> 保留）。</li>
-<li><strong>底图与 <code>?page=gis</code> 完全同源</strong>：本机自托管 PMTiles 离线瓦片（nginx <code>/tiles/liberia.pmtiles</code>），不依赖公网；默认<strong>关闭地名注记与道路</strong>（瓦片自带 1.7 万个地名，全开会糊住站点），地图左上角「图层」浮层可分别打开。右下角 attribution 里的 <code>© OpenStreetMap contributors</code> 是<strong>瓦片数据的署名要求</strong>（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。</li>
+<li><strong>底图与 <code>?page=gis</code> 完全同源</strong>：本机自托管 PMTiles 离线瓦片（nginx <code>/tiles/liberia.pmtiles</code>），不依赖公网。地名注记与道路<strong>不进「图层」</strong>，与 GIS 共用 <code>AUTO_BASEMAP_DETAIL</code>（<code>gismap/pmtilesPaint.ts</code>）：道路与村镇名 zoom ≥ 10，更小地名 zoom ≥ 12。全国视图（约 7–8 级）两者都不画。底图归档只到 z14：图层用 <code>maxNativeZoom</code> 继续放大同一批 z14 瓦片，不请求空瓦片。右下角 attribution 里的 <code>© OpenStreetMap contributors</code> 是<strong>瓦片数据的署名要求</strong>（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。</li>
 <li><strong>Find subscriber 的时间窗</strong>：默认查<strong>最近 3 小时</strong>（与 VMAX 页同一默认）；右侧栏查询卡里有起止时间选择器，可改开始/结束时间，最多回看 <strong>24 小时</strong>（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是<strong>已执行</strong>的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。</li>
-<li><strong>Coverage&amp;User 地图页（<code>?page=coverage</code>，2026-12-01）</strong>：与本页同一套地图组件（<code>LocationMap</code> 传 <code>forceMapOnly</code>，<code>App.tsx</code> 的 <code>coverage</code> 分支），但页面本身只渲染铺满的 Leaflet 画布。地图上只留左上角 LAYER；不渲染右侧栏「查询订阅者」、也不渲染左下角站点图例（<code>LocationMapCard</code> / <code>LocationMapView</code> 的 <code>bare</code>，且不挂 <code>aside.loc-side</code>）。不进侧栏（<code>MENU_HIDDEN_PAGES</code>），所以功能页计数不含它。<code>/v3/olbrportal/</code> GIS Map 的 <strong>Coverage&amp;User</strong> 页签内嵌 <code>?page=coverage&amp;embed=1</code>（<code>olbr-data.js</code> 的 <code>MAP_TABS</code>）。直开 <code>/myapp/?page=coverage</code> 也是这张地图。列表、控制条、轨迹、查询订阅者和图例仍只在完整页 <code>/myapp/?page=location</code>（查询卡在右侧栏最上面）。</li>
-<li><strong>CCH 的 User Location 页签</strong>仍内嵌 <code>?page=location&amp;maponly=1&amp;embed=1</code>（同样只留地图和 LAYER）。点该面板的「打开」进的是完整位置页，不是 coverage。</li>
+<li><strong>Coverage&amp;User 地图页（<code>?page=coverage</code>，2026-12-01）</strong>：与本页同一套地图组件（<code>LocationMap</code> 传 <code>forceMapOnly</code>，<code>App.tsx</code> 的 <code>coverage</code> 分支），但页面本身只渲染铺满的 Leaflet 画布。左上角「图层」只留覆盖 RSRP / 用户分布，右上角「工参」是 LTE / 5G NR；不渲染右侧栏「查询订阅者」、也不渲染左下角站点图例（<code>LocationMapCard</code> / <code>LocationMapView</code> 的 <code>bare</code>，且不挂 <code>aside.loc-side</code>）。不进侧栏（<code>MENU_HIDDEN_PAGES</code>），所以功能页计数不含它。<code>/v3/olbrportal/</code> GIS Map 的 <strong>Coverage&amp;User</strong> 页签内嵌 <code>?page=coverage&amp;embed=1</code>（<code>olbr-data.js</code> 的 <code>MAP_TABS</code>）。直开 <code>/myapp/?page=coverage</code> 也是这张地图。列表、控制条、轨迹、查询订阅者和图例仍只在完整页 <code>/myapp/?page=location</code>（查询卡在右侧栏最上面）。</li>
+<li><strong>CCH 的 User Location 页签</strong>仍内嵌 <code>?page=location&amp;maponly=1&amp;embed=1</code>（同样只留地图，以及左上「图层」和右上「工参」）。点该面板的「打开」进的是完整位置页，不是 coverage。</li>
 <li><strong>最近一圈站点</strong>：<code>ringOf()</code>（<code>pages/location/geo.ts</code>）先按所选半径筛，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，控制条下方用 <code>loc.warn.widened</code> 写明原因与数字。</li>
 <li><strong>站点配色与下钻与 GIS 完全同源</strong>：
 <ul>
@@ -7821,25 +7827,27 @@ KPI 卡讲 <strong>FE 人群</strong> —— 32 名 FE（<code>isfe=Yes</code>�
 <li>点小区圆点或列表行打开 <code>location/SubscriberDrawer.tsx</code>：复用 <code>VmaxCcaCards</code>（Subscriber Info / Terminal Info / User Track Cells / CCA 根因）、<code>VmaxWorkspaceAnalysis</code>（Fault analysis，内嵌 Evidence timeline）、<code>VmaxWorkspaceVerdict</code>（Root cause &amp; recommendations），KPI / 根因明细沿用 <code>DraggableClickModal</code>。</li>
 </ul>
 </li>
-<li><strong>NGI 网络图层（2026-11-24 / 11-25 / 11-30 新增）</strong>：「图层」浮层里在地名注记、道路之后多了四项 —— 覆盖 RSRP / 用户分布 / LTE 小区 / 5G NR 小区，<strong>默认全关、勾选后才取数</strong>，不影响首屏。四层都用 Canvas <code>L.GridLayer</code> 按 256 px 瓦片绘制，<strong>不为每个要素建 Leaflet 对象或 React 组件</strong>（17.8 万格点 / 8 千扇面若逐个 <code>&lt;Polygon&gt;</code> 会卡死主线程，评估见 <code>location/coverageGrid.ts</code> 文件头）。叠放：州界 <code>locCountyPane</code> 250 &lt; <code>locBizPane</code> 内用户分布 4 &lt; 覆盖 5 &lt; LTE 6 &lt; NR 7 &lt; 站点 / 链路（overlayPane 400）；图例统一进右下角停靠区（<code>location/mapDock.ts</code>），自动上下排开、可折叠。
+<li><strong>NGI 网络图层（2026-11-24 / 11-25 / 11-30 / 12-02 新增；2026-12-02 拆面板）</strong>：左上角「图层」只留覆盖 RSRP / 用户分布；2G / 3G / LTE / 5G NR 小区单独放在右上角「工参」（<code>location/LocationMapLayers.tsx</code>，版式复用 <code>gismap/LayerToggleControl.tsx</code> 的 <code>placement=&quot;top-right&quot;</code>）。六项都<strong>默认全关、勾选后才取数</strong>，不影响首屏。六层都用 Canvas <code>L.GridLayer</code> 按 256 px 瓦片绘制，<strong>不为每个要素建 Leaflet 对象或 React 组件</strong>（17.8 万格点 / 8 千扇面若逐个 <code>&lt;Polygon&gt;</code> 会卡死主线程，评估见 <code>location/coverageGrid.ts</code> 文件头）。叠放：州界 <code>locCountyPane</code> 250 &lt; <code>locBizPane</code> 内用户分布 2 &lt; 覆盖 3 &lt; 2G 4 &lt; 3G 5 &lt; LTE 6 &lt; NR 7 &lt; 站点 / 链路（overlayPane 400）；图例统一进右下角停靠区（<code>location/mapDock.ts</code>），自动上下排开、可折叠。
 <ul>
 <li><strong>覆盖 RSRP</strong>：数据 <code>app.ngi_coverage_grid</code>（NGI 覆盖评估 50 m 网格，一轮约 17.8 万格点）。<code>GET /api/ngi-coverage/meta</code>（各 kpi 行数 / run_id / 范围 / 档位 RSRP 统计）+ <code>GET /api/ngi-coverage/grid?kpi=</code>（<code>NGC1</code> 紧凑二进制：只含中心经纬度 float32 + 档位 uint8，<strong>不传 <code>polygon</code> 列</strong>，约 1.6 MB、gzip 后约 0.4 MB）。后端按 <code>run_id</code> 缓存打包结果，响应带弱 ETag + <code>Cache-Control: no-cache</code>，同一轮同步内浏览器只做 304 协商。7 档配色按每档实测 RSRP 均值从好到差排，不假设档位编号顺序。点格点调 <code>GET /api/ngi-coverage/point</code>（kpi + 经纬度小框，索引 <code>ix_ngi_grid_geo</code>）取 RSRP / 好点率 / 采样点 / 覆盖小区（回查 LTE 工参小区名）/ PCI。代码：<code>services/ngi_data/ngi_coverage_api.py</code>、<code>location/coverageGrid.ts</code>、<code>location/CoverageGridLayer.tsx</code>；二进制格式两边各有单测（<code>tests/test_ngi_coverage_api.py</code>、<code>location/__tests__/coverageGrid.test.ts</code>）。</li>
-<li><strong>用户分布（2026-11-30 新增；用户要求「用 <code>total_sample_points</code>、网格从 50×50 改 200×200、不要 grid 边框」）</strong>：同一张 <code>app.ngi_coverage_grid</code>，把 50 m 格点的 <code>total_sample_points</code> 按 <strong>200 m 见方</strong>（4×4 个源格）聚合 —— <code>GET /api/ngi-coverage/density?kpi=&amp;cell_m=200</code> 下发 <code>NGD1</code> 紧凑二进制（中心经纬度 float32 + 采样点总数 float32，约 2.9 万格 / 340 KB、gzip 后约 240 KB），与覆盖 RSRP 一样按 <code>run_id</code> 缓存 + 弱 ETag。聚合按 <code>(earthid, floor(offsetx/4), floor(offsety/4))</code> 分组 —— <code>floor</code> 不能省：PG 整数除法对负数向 0 截断，会让原点西/南侧的格错位挤进同一条。前端<strong>不画方块、不描边</strong>：每格画一团柔和径向圆斑（半径 ≈ 1.6 格，预制精灵 + <code>drawImage</code>），相邻圆斑叠压成连续云图，既满足「不要边框」又保留 200 m 尺度；色阶按 <code>log(1+n)</code> 拉伸、以 P99 封顶（200 m 格中位数 26、P99 约 8.6 千、最大 7.6 万，线性拉伸会让除热点外全图看不见）。代码：<code>services/ngi_data/ngi_coverage_api.py::density_blob</code>、<code>routers/ngi_coverage.py::density</code>、<code>location/densityGrid.ts</code>、<code>location/useDensityGrid.ts</code>、<code>location/DensityGridLayer.tsx</code>；格式两边各有单测（<code>tests/test_ngi_coverage_api.py</code>、<code>location/__tests__/densityGrid.test.ts</code>）。</li>
-<li><strong>LTE / 5G NR 小区</strong>：数据 <code>app.ngi_lte_cell_param</code>（约 8 227 小区）/ <code>app.ngi_nr_cell_param</code>（约 101 小区）。<code>GET /api/ngi-coverage/lte-cells</code> / <code>nr-cells</code> 下发全量列式 JSON；<strong>两张表输出同一套列名</strong>（NR 的 <code>gnb_*</code> / <code>ssb_arfcn</code> / <code>freq_band_index</code> / <code>dl_bandwidth</code> 在 SQL 里别名，没有的 <code>sector_id</code> / <code>tac</code> / <code>active</code> 给 NULL，见 <code>services/ngi_data/ngi_cell_api.py</code> 的 <code>NR_SELECT</code>，单测校验每个引用列都真实存在）。同样按「行数 + max(fetched_at)」缓存 + 弱 ETag。前端一个组件 <code>location/LteCellLayer.tsx</code>（<code>kind=&quot;lte&quot; | &quot;nr&quot;</code>）、一份画法 <code>location/lteCells.ts</code> 两层共用。
+<li><strong>用户分布（2026-11-30 新增；2026-12-02 改为栅格画法：用户澄清「user 密度本来就是 200×200 的栅格，不要显示成点」）</strong>：同一张 <code>app.ngi_coverage_grid</code>，把 50 m 格点的 <code>total_sample_points</code> 按 <strong>200 m 见方</strong>（4×4 个源格）聚合 —— <code>GET /api/ngi-coverage/density?kpi=&amp;cell_m=200</code> 下发 <code>NGD1</code> 紧凑二进制（中心经纬度 float32 + 采样点总数 float32，约 2.9 万格 / 340 KB、gzip 后约 240 KB），与覆盖 RSRP 一样按 <code>run_id</code> 缓存 + 弱 ETag。聚合按 <code>(earthid, floor(offsetx/4), floor(offsety/4))</code> 分组 —— <code>floor</code> 不能省：PG 整数除法对负数向 0 截断，会让原点西/南侧的格错位挤进同一条。前端<strong>按 200 m 格画填色方块</strong>（<code>drawDensityTile</code>）：只填色、不描边，方块边界对齐全像素使相邻格公共边共用一个整数（不出发丝缝）；一格不足 1 px 的低层级（约 z ≤ 9）同像素只画一次、取色阶最高的一格，避免半透明色块叠成实色。2026-11-30 那版把「不要 grid 的边框」误解成径向圆斑云图（精灵 + <code>drawImage</code>），已删除。色阶按 <code>log(1+n)</code> 拉伸、以 P99 封顶（200 m 格中位数 26、P99 约 8.6 千、最大 7.6 万，线性拉伸会让除热点外全图看不见）。代码：<code>services/ngi_data/ngi_coverage_api.py::density_blob</code>、<code>routers/ngi_coverage.py::density</code>、<code>location/densityGrid.ts</code>、<code>location/useDensityGrid.ts</code>、<code>location/DensityGridLayer.tsx</code>；格式两边各有单测（<code>tests/test_ngi_coverage_api.py</code>、<code>location/__tests__/densityGrid.test.ts</code>）。</li>
+<li><strong>2G / 3G / LTE / 5G NR 小区</strong>：数据 <code>app.ngi_2g_cells</code>（3 608 个 GSM 小区）/ <code>app.ngi_3g_cells</code>（4 908 个 WCDMA 小区）/ <code>app.ngi_lte_cell_param</code>（约 8 227 小区）/ <code>app.ngi_nr_cell_param</code>（约 101 小区）。<code>GET /api/ngi-coverage/2g-cells</code> / <code>3g-cells</code> / <code>lte-cells</code> / <code>nr-cells</code> 下发全量列式 JSON；<strong>四张表输出同一套列名</strong>（NR 的 <code>gnb_*</code> / <code>ssb_arfcn</code> / <code>freq_band_index</code> / <code>dl_bandwidth</code> 在 SQL 里别名，没有的 <code>sector_id</code> / <code>tac</code> / <code>active</code> 给 NULL，见 <code>services/ngi_data/ngi_cell_api.py</code> 的 <code>NR_SELECT</code>，单测校验每个引用列都真实存在；2G/3G 在导入时已经归一成这套列名）。同样按「行数 + max(fetched_at)」缓存 + 弱 ETag。前端一个组件 <code>location/LteCellLayer.tsx</code>（<code>kind=&quot;2g&quot; | &quot;3g&quot; | &quot;lte&quot; | &quot;nr&quot;</code>）、一份画法 <code>location/lteCells.ts</code> 四层共用。
 <ul>
+<li><strong>2G / 3G 的导入</strong>：两张表<strong>不在</strong>周任务里 —— <code>projectParamFiles</code> 的 ZIP 只有 LTE/NR（3 行表头），2G/3G 是规划平台单独导出的 1 行表头工作簿（<code>ngi_2g_cells.xlsx</code> / <code>ngi_3g_cells.xlsx</code>）。用 <code>python -m backend.services.ngi_data.ngi_legacy_import --2g &lt;path&gt; --3g &lt;path&gt;</code> 人工导入，按 <code>cell_uid</code>（<code>2G:&lt;SiteID&gt;:&lt;CellID&gt;</code> / <code>3G:&lt;NodeBID&gt;:&lt;CellID&gt;</code>）upsert、清理本次没出现的小区；2G &lt; 2000 / 3G &lt; 2000 行判失败。频点由 <code>BCCH</code> / <code>DUARFCN</code> 换算成 MHz（P-GSM900 / DCS1800 / U2100 / U900，公式见模块头注释），所以图例仍按频点分色。</li>
 <li>扇面固定 <strong>65°</strong>，以方位角为中线；方位角为空或室分（<code>cover_type</code> 含 indoor）画小圆点，不猜方向。坐标优先 <code>cell_lat/lon</code>，缺失退回站点坐标；都缺的不画，图例里写出跳过数量。</li>
 <li><strong>频点决定颜色与半径</strong>：频点从低到高排序，依次取色（LTE / NR 各一组调色板），半径比例从 1.0 线性降到 0.5（低频大、高频小）；先画大后画小，同站多载波层层可见。只有一个频点时比例取 1。</li>
 <li><strong>半径按站间距自适应</strong>（2026-11-25 用户反馈「固定米数在密集区叠成一片」）：每站取「到最近邻站的距离 × <code>SITE_R_RATIO</code>（0.45）」作为最外层扇面的地面半径，夹在 50 m ~ 1.5 km；相距 &lt; 30 m 视为共站址（同铁塔不同 eNB），不算邻站。半径是地面米数，缩放时与站间距同比例变化，相邻两站在 13<del>18 级都不会互相压住（有单测）。像素再夹在下限 <code>MIN_PX_BY_ZOOM</code>（全国视图 7</del>9 px，保证看得见；高频至少保留 80%）与上限 <code>MAX_PX</code>（160）之间；12 级以下填充加深、描边加粗。</li>
 <li><strong>5G NR 的区别</strong>：另一组颜色 + <strong>虚线描边</strong>，画在 LTE 之上；站间距按「NR + LTE 全部站点」算（NR 站稀疏，只看自己会顶到上限、盖住周围 LTE 站），所以打开 NR 时会顺带取一次 LTE 工参（与 LTE 图层共用同一份前端缓存）；整体半径再乘 <code>NR_SCALE</code>（0.8），LTE 外环仍露在外面。NR 工参没有扇区号，同扇区按方位角 ±3° 分组；弹窗里频点号显示为 SSB-ARFCN，Band 写成 <code>n78</code>。</li>
+<li><strong>2G / 3G 的区别</strong>：各用一组颜色（2G 土黄 / 暖色、3G 紫 / 青），画在 LTE 之下（<code>G2_PALETTE</code> / <code>G3_PALETTE</code>）；2G 用 <code>BSIC</code>、3G 用 <code>PSC</code> 显示在 PCI 位置。2G/3G 没有对应的 PRB 数据源，点扇面只弹详情气泡、不打开右侧抽屉（<code>LteCellLayer</code> 的 <code>TECH_OF</code> 为 null）。</li>
 <li><strong>悬浮</strong>：站点名 / 站点 ID / 扇区（或方位角）/ 本扇区全部载波（频点、Band、PCI、小区名），当前载波加粗；mousemove 用 requestAnimationFrame 节流，拖动中、压在站点 / 链路 / 浮层上时不出提示。<strong>点击</strong>：弹窗显示站点、Cell ID、扇区、PCI/TAC、频点 / EARFCN（NR 为 SSB-ARFCN）/ Band / 带宽、方位角、挂高、下倾、覆盖类型、状态 / 厂家，并高亮该扇面轮廓。图例每个频点一行，可逐个勾选显隐（隐藏的既不画也点不中）。</li>
-<li><strong>多层点击仲裁</strong>：命中判断放在 Leaflet <code>preclick</code>，结果挂在原生事件上（<code>mapDock.CELL_HIT_KEY</code>）；NR 与 LTE 都命中时 prio 高的 NR 留下，「覆盖 RSRP」看到标记就让路 —— 点扇面打开右侧抽屉 <code>location/SectorKpiDrawer.tsx</code>（与 <code>MwLinkDrawer</code> 同一套 antd <code>Drawer</code>：<code>placement=&quot;right&quot;</code>，点遮罩或 Esc 关闭），默认只画该扇区 PRB。抽屉内链接用 <code>siteKpiPageUrl</code> 在新标签页打开 <code>?page=site_kpi_rt&amp;site=&amp;siteId=&amp;tech=</code>，完整页自动开查，点空白处才弹格点，<strong>与监听器注册顺序无关</strong>。站名和 ID 都空时才留在原地弹小区详情。悬浮同理（<code>CELL_HOVER_KEY</code>）。浏览器后退回到地图。</li>
-<li><strong>可调参数</strong>（都在 <code>location/lteCells.ts</code>）：<code>SITE_R_RATIO</code>（扇面相对站间距的大小，0.35 更疏 / 0.5 更大）、<code>MIN_PX_BY_ZOOM</code>（缩小时的最小尺寸，<code>[缩放级别, 像素]</code>）、<code>NR_SCALE</code>、<code>FREQ_OVERRIDES</code> / <code>NR_FREQ_OVERRIDES</code>（按频点固定颜色或半径比例，键为保留 1 位小数的频点，如 <code>'1815.1'</code>）。</li>
+<li><strong>多层点击仲裁</strong>：命中判断放在 Leaflet <code>preclick</code>，结果挂在原生事件上（<code>mapDock.CELL_HIT_KEY</code>）；多层都命中时 prio 高的留下（2G &lt; 3G &lt; LTE &lt; NR），「覆盖 RSRP」看到标记就让路 —— LTE / NR 点扇面打开右侧抽屉 <code>location/SectorKpiDrawer.tsx</code>（与 <code>MwLinkDrawer</code> 同一套 antd <code>Drawer</code>：<code>placement=&quot;right&quot;</code>，点遮罩或 Esc 关闭），默认只画该扇区 PRB；2G / 3G 只弹小区详情气泡。抽屉内链接用 <code>siteKpiPageUrl</code> 在新标签页打开 <code>?page=site_kpi_rt&amp;site=&amp;siteId=&amp;tech=</code>，完整页自动开查，点空白处才弹格点，<strong>与监听器注册顺序无关</strong>。站名和 ID 都空时才留在原地弹小区详情。悬浮同理（<code>CELL_HOVER_KEY</code>）。浏览器后退回到地图。</li>
+<li><strong>可调参数</strong>（都在 <code>location/lteCells.ts</code>）：<code>SITE_R_RATIO</code>（扇面相对站间距的大小，0.35 更疏 / 0.5 更大）、<code>MIN_PX_BY_ZOOM</code>（缩小时的最小尺寸，<code>[缩放级别, 像素]</code>）、<code>NR_SCALE</code> / <code>G2_SCALE</code> / <code>G3_SCALE</code>、<code>FREQ_OVERRIDES</code> / <code>NR_FREQ_OVERRIDES</code> / <code>G2_FREQ_OVERRIDES</code> / <code>G3_FREQ_OVERRIDES</code>（按频点固定颜色或半径比例，键为保留 1 位小数的频点，如 <code>'1815.1'</code>）。</li>
 </ul>
 </li>
-<li><strong>数据新鲜度</strong>：三层都来自每周日 02:00 的 <code>ngi_param_coverage_sync</code>（见 <code>04-task-system.md</code>）；后端缓存最多 60 s 后自动发现新一轮数据，无需重启。前端在同一次页面会话内只下载、建索引一次（关掉再开不重下），刷新页面后靠 ETag 协商。</li>
+<li><strong>数据新鲜度</strong>：LTE / 5G NR 来自每周日 02:00 的 <code>ngi_param_coverage_sync</code>（见 <code>04-task-system.md</code>）；2G / 3G 由 <code>ngi_legacy_import</code> 人工导入。后端缓存最多 60 s 后自动发现新数据，无需重启。前端在同一次页面会话内只下载、建索引一次（关掉再开不重下），刷新页面后靠 ETag 协商。</li>
 </ul>
 </li>
-<li><strong>刷新</strong>：本页登记在 <code>AR_PAGE_DEFAULTS</code>（300 秒）且进 <code>AR_INPLACE_REFRESH_PAGES</code>，收到 <code>myapp-refresh</code> 后只静默重取三层数据与订阅者数据，地图不重挂载。</li>
+<li><strong>刷新</strong>：本页登记在 <code>AR_PAGE_DEFAULTS</code>（300 秒）且进 <code>AR_INPLACE_REFRESH_PAGES</code>，收到 <code>myapp-refresh</code> 后只静默重取覆盖 / 用户分布 / 四层小区与订阅者数据，地图不重挂载。</li>
 </ul>
 <p><a id="ch-11-s36"></a></p>
 <h3>12. 告警管理看板（<code>?page=alarmManagement</code>）— iframe</h3>
@@ -9851,7 +9859,7 @@ Top10 的<strong>筛选、排序、截断都在前端</strong>做（接口下发
 <p>不写 SQL 就能翻任意表、看字段画像、导文件。<strong>最常用的兜底工具</strong>。</p>
 <ul>
 <li>表下拉（:366）→ <code>GET /api/tables</code>；数据分页 <code>GET /api/tables/{t}/data</code>（:207，带取消请求）。</li>
-<li><strong>关键字搜索</strong>防抖（:376,251）。⚠️ 2026-11-11 起<strong>不区分大小写</strong>：<code>tables.py::_build_search_clause</code> 两侧先 <code>LOWER</code>——PG 的 <code>LIKE</code> 大小写敏感，此前搜 <code>totota</code> 找不到 <code>Totota</code>（SQLite 默认只有 ASCII 不敏感，双模行为也曾不一致）。搜索词里的 <code>%</code> / <code>_</code> 用 <code>ESCAPE '!'</code> 当字面量，不再被当通配符。</li>
+<li><strong>关键字搜索</strong>防抖（:376,251）。默认扫全列（最多前 200 列）。⚠️ 2026-11-11 起<strong>不区分大小写</strong>：<code>tables.py::_build_search_clause</code> 两侧先 <code>LOWER</code>——PG 的 <code>LIKE</code> 大小写敏感，此前搜 <code>totota</code> 找不到 <code>Totota</code>（SQLite 默认只有 ASCII 不敏感，双模行为也曾不一致）。搜索词里的 <code>%</code> / <code>_</code> 用 <code>ESCAPE '!'</code> 当字面量，不再被当通配符。<strong>例外（2026-12-02）</strong>：<code>master_site_db</code>（含门户内嵌 <code>?table=master_site_db</code>）的搜索框<strong>只匹配 <code>site_id</code> 与 <code>site_name</code></strong>，不再扫电话、地址、备注等其它列；那些列仍可用列头漏斗单独筛。白名单列若整表都不存在，搜索返回空结果，不会退回全列。</li>
 <li><strong>列头筛选</strong>：每个列名右侧漏斗 → 包含 / 等于 / 选值 / 仅空值。<code>col_filters</code>（JSON）随 <code>GET /api/tables/{t}/data</code> 与 <code>/export</code> 下发，服务端以 AND 叠加到全局搜索上；<strong>刻意不用 antd 的本地 <code>onFilter</code></strong>——那是服务端分页，本地过滤只筛当前页 20 行，翻页就会漏。候选值走 <code>GET /api/tables/{t}/column-values</code>（全表去重、按出现次数取前 200，不受页内搜索影响）。已启用的筛选在表格上方常驻成标签，可单个关闭或一键清空；面板里的「隐藏此列」改的是显示列，不是数据过滤。</li>
 <li><strong>导出</strong> xlsx / CSV（:402 → <code>GET /api/tables/{t}/export</code>，:284）：与分页共用同一套 <code>_build_where</code>，所以导出内容 = 当前搜索 + 列筛选后的结果。</li>
 <li><strong>列显隐 + 视图模板</strong>：保存/套用/删除（:415,312,324 → <code>/api/tables/view-templates</code>）。同一张表经常只看固定几列时，存个模板比每次勾选快。</li>
@@ -19032,7 +19040,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-01。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-02。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -21648,7 +21656,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>列显隐可保存为视图模板（同一张表常看固定几列时先存模板）</li>
 <li>「画像」页签查看字段级统计；支持 Excel/CSV 导入</li>
 <li><strong>列头漏斗可按列筛数据</strong>（2026-11-11）：包含 / 等于 / 选值（全表去重后按频次取前 200 个高频值）/ 仅空值，由服务端执行，翻页与导出都跟随；已启用的筛选在表格上方常驻成标签，可单个关掉或一键清空。搜索与「包含 / 等于」都<strong>不区分大小写</strong>（PG 的 LIKE 本身大小写敏感，此前搜 <code>totota</code> 找不到 <code>Totota</code>），搜索词里的 <code>%</code> / <code>_</code> 按字面量处理。列头面板还能「隐藏此列」，与「自定义列」里的列名搜索（挑显示哪些列）是两回事</li>
-<li><strong>页头行列数、分页「共 N 条」与画像四张卡都可悬浮看口径</strong>（2026-11-05）：页头行数是 <code>SELECT COUNT(*)</code> 的<strong>全表</strong>数，不受下面搜索影响；分页的 N 是<strong>带搜索条件</strong>的 COUNT(*)，而搜索是全列 LIKE 且<strong>最多只看前 200 列</strong>（宽表超出部分不参与匹配），所以「搜出 0 行」不等于数据不存在；「画像」整块是<strong>采样</strong>结果 —— 后端 SQL 写死 <code>LIMIT 10000</code> 且无 ORDER BY（不是随机抽样），取满 1 万行时页面常驻提示；质量分 = 100 −（问题数 ÷ 列数×5）× 100，单列最多触发 4 项，因此分数下限是 20</li>
+<li><strong>页头行列数、分页「共 N 条」与画像四张卡都可悬浮看口径</strong>（2026-11-05）：页头行数是 <code>SELECT COUNT(*)</code> 的<strong>全表</strong>数，不受下面搜索影响；分页的 N 是<strong>带搜索条件</strong>的 COUNT(*)。默认搜索是全列 LIKE 且<strong>最多只看前 200 列</strong>（宽表超出部分不参与匹配）；<strong><code>master_site_db</code> 例外，搜索框只匹配 site_id 与 site_name</strong>（2026-12-02），其它列要用列头漏斗。所以「搜出 0 行」不等于数据不存在；「画像」整块是<strong>采样</strong>结果 —— 后端 SQL 写死 <code>LIMIT 10000</code> 且无 ORDER BY（不是随机抽样），取满 1 万行时页面常驻提示；质量分 = 100 −（问题数 ÷ 列数×5）× 100，单列最多触发 4 项，因此分数下限是 20</li>
 </ul>
 <p><a id="ch-15-s105"></a></p>
 <h5>数据总览（<code>overview</code>）</h5>
@@ -22162,7 +22170,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li><strong>每个列头都有 ⓘ 讲这一列怎么算，数字悬浮给出这一格的接口字段与采样时间</strong>（2026-11-24）；取不到的字段显示「—」，不补 0；所有时间为 UTC</li>
 <li>按页刷新建议间隔 60 秒（与 PRTG 采集节拍一致），可在顶栏自行开启 / 关闭</li>
 <li><strong>PRTG 日志与异常原因</strong>（2026-11-26）：状态列悬停直接给 PRTG 的原因（Unusual 时是「1 天平均 213 Mbps，低于同星期几常态」这类基线判定，标签带 ↑ / ↓）；「24h Down / ICMP 超时 · MTTR」列来自 PRTG 日志——PRTG 自身只留约 30 天，后端每 5 分钟增量采集并长期保留（默认 730 天）；点链路的详情里有「PRTG 日志」，可按 ICMP 超时 / SNMP 无响应 / 异常偏低 / 偏高筛选</li>
-<li><strong>Key Link 页签</strong>（2026-12-01）：读 PRTG 地图 control1（id 2389，View Map）上的流量图，每张都是最近 2 小时。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图那张图的 SVG 标题（<code>Sensor: …</code> 与 <code>分组 / 设备</code>），24 张都能拿到真名，个别取不到才退回传感器编号</li>
+<li><strong>Key Link 页签</strong>（2026-12-02）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「2 天」读本机已保存的 5 分钟曲线，打开时不再向 PRTG 拉两天，所以不会把页面拖慢。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图 SVG 标题</li>
 <li><strong>设备事件</strong>：同一设备 120 秒内相继 Down 的传感器合并为一条（例：一台交换机 16 个端口传感器依次 Down 只算 1 次），分「设备不可达 / SNMP 管理面 / 单链路」三类，展开看每个传感器的 Down / 恢复时间；未结束事件显示「未结束」而不是 0；与「异常链路数」口径不同，两者不对账</li>
 </ul>
 <p><a id="ch-15-s147"></a></p>
@@ -22296,7 +22304,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p>站点地图：告警/工单在地图上的分布、拓扑线、区域面与多维筛选（历史/工单口径）。</p>
 <ul>
 <li>区域下拉 + 图层 Tag 开关筛选；图例点击可隐藏该类图层；时间支持分段切换与自定义区间</li>
-<li>地图左上角「Layers」浮层里有地名注记 / 道路 / 人员三个勾选框，<strong>默认全关</strong>：地名（瓦片自带 1.7 万个）会糊住站点；人员是现场登记位置（非实时定位），需要时再勾</li>
+<li>地图左上角「图层」只留人员（默认关：现场登记位置，不是实时定位）。地名和道路不在开关里：放大到 10 级起出现道路和村镇名，12 级起出现更小的地名；缩回全国视图会自动消失</li>
 <li>地图右上角有一张「站点类别」卡片（2026-11-30 起，与人员位置地图同一位置、同一张卡、同一份数据）：列出维护分类 / VIP 站点 / HUB 站点 / 传输类型四组（取值和站点数都来自数据库），<strong>默认一项都不选</strong>；点某一类就在地图上把这些站点圈出来（组内并集、组间交集），再点取消，「清除」回到一个都不显示。点卡片标题可折叠；左上角的图层开关、区域排名与左下角图例位置都不受影响</li>
 <li>类别圈只描外框、填充几乎透明，<strong>不会盖掉站点本身的告警颜色</strong>，也不影响点站点开抽屉（点击穿透到站点圆点）</li>
 <li>「高级筛选」面板第一格是「站点名称」输入框：按名称片段模糊匹配（不区分大小写），其余是区域/等级/站型/FME 等下拉；</li>
@@ -22326,16 +22334,16 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <ul>
 <li>打开页面<strong>默认不选位置</strong>（2026-11-30）：地图取景全国、只画 15 个县（州）界，不显示位置点与半径圈，列表也不会凭空给出「附近的站点」。用 URL、手工输入、浏览器定位或问答助手给出坐标后，才进入以该点为中心的视图</li>
 <li>坐标有四个入口：URL 的 lat / lon（问答助手答案里的链接直接可达）、手动输入、浏览器定位（需 https）、以及「问问答助手」——向 /api/portal-qa/ask 提问后从答案文字里解析坐标</li>
-<li>底图与 ?page=gis 共用本机自托管的 PMTiles 离线瓦片（/tiles/liberia.pmtiles），不依赖公网；默认关闭地名注记与道路，地图左上角「图层」浮层可分别打开。右下角 © OpenStreetMap 是瓦片数据的署名要求，不是在线请求</li>
+<li>底图与 ?page=gis 共用本机自托管的 PMTiles 离线瓦片（/tiles/liberia.pmtiles），不依赖公网。地名注记与道路不在「图层」里：10 级起出现道路和村镇名，12 级起出现更小的地名，缩回全国视图自动消失，避免 1.7 万个地名糊住画面。右下角 © OpenStreetMap 是瓦片数据的署名要求，不是在线请求</li>
 <li>地图上先铺一层<strong>县（州）界底衬</strong>（/gis/county-boundaries，与 GIS / 人员 / 丢包页同一份）：淡填充托出国土轮廓、细虚线画县界，放大到 7.5 级以上才显示县名（门户地图较矮，全国取景大约 8.1 级，也要能看到县名）。这一层在最下面，不盖住覆盖、用户分布、小区、站点和链路。底图没有 earth 图层，没有这层时深色主题下陆地与海洋同色，地图看起来像没渲染出来</li>
 <li>地图在<strong>左侧</strong>并占满整页高度。站点列表、链路、订阅者轨迹表和口径说明都在<strong>右侧</strong>，右侧内容多时自己滚动；窗口窄到放不下时，这些改到地图下面。右侧栏最上方是单独的「查询订阅者」卡片，紧接着是经纬度 / 位置搜索（应用坐标、浏览器定位、问答助手），再往下才是「最近一圈站点」。查询订阅者默认查<strong>最近 3 小时</strong>，卡片里可改起止时间（最多回看 24 小时），点「查询」生效。地图右下角原来的坐标搜索窗已去掉（2026-11-25），位置留给图层图例</li>
-<li>「图层」浮层里还有四个网络图层：覆盖 RSRP / 用户分布 / LTE 小区 / 5G NR 小区，<strong>默认全关、勾选后才下载</strong>，不影响页面打开速度；各自的图例在地图右下角，点标题可折叠</li>
+<li>左上角「图层」只留覆盖 RSRP / 用户分布；右上角「工参」是 2G / 3G / LTE / 5G NR 小区。六项都<strong>默认关闭、勾选后才下载</strong>，不影响页面打开速度；各自的图例在地图右下角，点标题可折叠</li>
 <li>「覆盖 RSRP」：NGI 覆盖评估的 50 m 网格（约 17.8 万格点），按 RSRP 分 7 档着色（绿 = 好、红 = 差，按每档实测均值排序）；放大到 13 级以上能看清单个格点，点格点看 RSRP、好点率、采样点、覆盖小区与 PCI；图例里「定位到覆盖区」一键缩放到覆盖范围</li>
-<li>「用户分布」：把同一份覆盖评估里的<strong>采样点总数</strong>（total_sample_points）按 <strong>200 m 见方</strong>聚合（源网格是 50 m，4×4 合并），画成一张没有格点边框的热力云图 —— 蓝 = 稀疏、红 = 密集，色阶按 log 拉伸、以上 99% 分位封顶，避免少数热点把其余区域压成一片。图例给出网格数、采样点总数与同步日期，「定位到覆盖区」一键缩放到覆盖范围</li>
-<li>「LTE 小区」/「5G NR 小区」：按 NGI 工参在站点位置画 <strong>65° 扇面</strong>，朝向即方位角；<strong>不同频点不同颜色</strong>，同站低频扇面大、高频扇面小，叠在一起几层都看得见；室分或缺方位角的小区画成小圆点。扇面大小<strong>按站间距自适应</strong>：站密的城区画得小、郊区画得大，任何缩放级别下相邻站都不会压在一起；缩到全国视图时仍保留一个看得见的最小尺寸</li>
-<li>鼠标悬停在扇面上显示站点名、站点 ID、扇区与本扇区全部载波（频点 / Band / PCI / 小区名）。点击扇面从右侧打开抽屉，默认只画该扇区的 PRB（下行和上行）；抽屉里有「打开完整站点 KPI」链接，在新标签页打开 ?page=site_kpi_rt，搜索框自动填站名并开始查询全部指标。图例里每个频点可单独勾选显示 / 隐藏，也可「全选 / 全不选」</li>
-<li>5G NR 用另一组颜色 + <strong>虚线描边</strong>，画在 LTE 之上，扇面比同站 LTE 小一圈；两层同时打开时，重叠处悬停 / 点击只认 5G 的那一站。打开小区图层时点扇面打开右侧 PRB 抽屉、点空白处才弹覆盖格点</li>
-<li>四个网络图层的数据都来自每周日 02:00 的 NGI 同步任务（ngi_param_coverage_sync），同一周内浏览器只下载一次；新一轮同步后刷新页面即可看到</li>
+<li>「用户分布」：把同一份覆盖评估里的<strong>采样点总数</strong>（total_sample_points）按 <strong>200 m 见方</strong>聚合（源网格是 50 m，4×4 合并），画成一张 <strong>200×200 的栅格图</strong>——每个 200 m 格一个色块、只填色不描格线，蓝 = 稀疏、红 = 密集，色阶按 log 拉伸、以上 99% 分位封顶，避免少数热点把其余区域压成一片。图例给出网格数、采样点总数与同步日期，「定位到覆盖区」一键缩放到覆盖范围</li>
+<li>「2G / 3G / LTE / 5G NR 小区」：按 NGI 工参在站点位置画 <strong>65° 扇面</strong>，朝向即方位角；<strong>不同频点不同颜色</strong>，同站低频扇面大、高频扇面小，叠在一起几层都看得见；室分或缺方位角的小区画成小圆点。扇面大小<strong>按站间距自适应</strong>：站密的城区画得小、郊区画得大，任何缩放级别下相邻站都不会压在一起；缩到全国视图时仍保留一个看得见的最小尺寸</li>
+<li>鼠标悬停在扇面上显示站点名、站点 ID、扇区与本扇区全部载波（频点 / Band / PCI / 小区名）。LTE / 5G NR 点击扇面从右侧打开抽屉，默认只画该扇区的 PRB（下行和上行）；抽屉里有「打开完整站点 KPI」链接，在新标签页打开 ?page=site_kpi_rt，搜索框自动填站名并开始查询全部指标。2G / 3G 没有对应的 PRB 数据源，点击扇面只弹详情气泡、不跳页。图例里每个频点可单独勾选显示 / 隐藏，也可「全选 / 全不选」</li>
+<li>5G NR 用另一组颜色 + <strong>虚线描边</strong>，画在 LTE 之上，扇面比同站 LTE 小一圈；2G / 3G 各用一组颜色，画在 LTE 之下。两层同时打开时，重叠处悬停 / 点击只认 prio 高的那一层；打开小区图层时点扇面打开右侧 PRB 抽屉（仅 LTE / NR）、点空白处才弹覆盖格点</li>
+<li>LTE / 5G NR 的数据来自每周日 02:00 的 NGI 同步任务（ngi_param_coverage_sync）；2G / 3G 的 Excel 由 ngi_legacy_import 人工导入。同一周内浏览器只下载一次；同步 / 导入后刷新页面即可看到</li>
 <li>「最近的一圈站点」按所选半径筛站点、按距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，并在控制条下方提示</li>
 <li>站点颜色与 ?page=gis 完全同一套规则与色值（实时告警 / 历史 / VIP / 普通）；点站点打开的是 GIS 页同一个下钻抽屉（基本信息 + KPI 图表 + 明细页签）</li>
 <li>MW 链路取 GIS 页同一份 KML 链路并按点到线段距离排序，最近一条加粗；点链路打开「链路详情」抽屉，字段与 ?page=mwRealTime 点链路一致（容量 / Node IP / 接口 / TX-RX 吞吐与利用率 / 24H 趋势 / 端口明细）</li>
@@ -22348,7 +22356,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <h5>coverage（<code>coverage</code>）</h5>
 <p>Coverage&amp;User：位置分析页的只留地图形态（?page=coverage）。不进侧栏，门户 GIS Map 的 Coverage&amp;User 页签和直链使用。</p>
 <ul>
-<li>页面只铺满一张地图，左上角保留 LAYER（地名、道路、覆盖 RSRP、用户分布、LTE / 5G NR）。没有「查询订阅者」，也没有左下角站点图例</li>
+<li>页面只铺满一张地图。左上角「图层」只有覆盖 RSRP 和用户分布；右上角「工参」是 2G / 3G / LTE / 5G NR 小区。地名和道路不在开关里：10 级起道路和村镇名，12 级起更小地名。没有「查询订阅者」，也没有左下角站点图例</li>
 <li>打开覆盖或用户分布后，该图层自己的色阶图例仍会出现在右下角，用来读颜色；这不是站点图例</li>
 <li>列表、控制条、轨迹表和查询订阅者都在完整页 ?page=location</li>
 <li>顶栏刷新与位置页一样是原地刷新，不重挂载地图</li>
@@ -22357,7 +22365,8 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <h5>实时告警地图（<code>realtime_alarm</code>）</h5>
 <p>GIS 地图的实时模式：当前活跃告警站点的地图分布（带红色「实时」标识），含根因聚合分析。</p>
 <ul>
-<li>操作与 GIS 地图页一致</li>
+<li>左下角图例只保留实时告警（超时 / 未超时），不列关联工单和站点等级。没有 LAYERS 开关：放大到 10 级起自动显示道路和村镇名，12 级起显示更小的地名；全国默认视野（约 8 级）两者都不画</li>
+<li>地图在左，站点统计、优先级和根因聚合在右；右侧内容超出时自己滚动，不把地图顶出屏幕</li>
 <li>数据来自 eFlow 活动告警（eflow_active_alarm），每分钟同步一次</li>
 <li>「根因聚合分析」卡片：把当前高级筛选范围内的断站聚成簇 —— 拓扑根因（上游站断，其传输链下挂站跟着断）/ 同因聚集（无链路站按告警问题 + 10 分钟时间窗聚集），并给出根因类型、受影响站数与置信度；点条目可看成员明细与证据（链路路径、时间窗、eFlow 影响面），成员站名可点开下钻抽屉</li>
 <li>标题括号里的「已归因/总」与 Site Stats 同为<strong>站数</strong>单位：已归因 = 进入共享根因簇的站数；其余是孤立故障（上游没告警、没有同窗同伴，根因就是它自己）—— 点脚注可打开未归因<strong>告警明细</strong>（与点击 Site Stats 条目打开的是同一张项目默认明细表：站点/TT/优先级/告警时间/时长/超时），对地图逐点核验</li>
@@ -22517,7 +22526,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>结论由确定性规则生成（buildVerdict），CCA 只作关联证据，不参与结论</li>
 <li><strong>根因假设排序（2026-11-08）</strong>：结论之下区域 3 顶部有一张假设表，按证据强度排序（账务/订阅 &gt; 接入拒绝 &gt; 无线分型 &gt; 传输/时延 &gt; OTT 文本），每行带支持证据、待补证据与建议排查方；「待补证据」是显式列出的<strong>未查项</strong>（如账务未查、邻区缺失、DNS 未查），不是沉默跳过</li>
 <li>欠费等常规原因走 1100 的 <code>fail_cause</code> 分型（强关键词才判账务，EPS 数字码拒绝不等于欠费）；WhatsApp 发消息走 OTT 文本判据（只到 TCP 层，DNS/TLS/送达 ack 不在 XDR 内）；弱覆盖内部再分「切换不及时（有好邻区未切）/ 断站嫌疑（阶跃消失）/ 真弱覆盖 / 干扰」，邻区取 UEMR 的 <code>neighbor_*</code> 列</li>
-<li>区域 2 另有<strong>终端画像卡</strong>（IMEI/机型/制式/APN/主 QCI，只证明身份，不证明载波聚合/MIMO 能力）与<strong>限速推断卡</strong>（1300 <code>throughput_max</code> 的观测天花板，样本不足时显式写无法推断；Gx/Gy 授权带宽本部署未采，读不到直接值）</li>
+<li>区域 2 另有<strong>终端画像卡</strong>（IMSI/IMEI/机型/制式/APN/主 QCI，只证明身份，不证明载波聚合/MIMO 能力）与<strong>限速推断卡</strong>（1300 <code>throughput_max</code> 的观测天花板，样本不足时显式写无法推断；Gx/Gy 授权带宽本部署未采，读不到直接值）</li>
 <li><strong>取数是一源一源返回的</strong>：先到的是用户面话单（1300，最慢约 12s），无线侧（32）最后；区域 2 会边取边补，区域 3 在四源到齐前显示「取数 x/4」而<strong>不下结论</strong>——半份数据先给「没问题」是投诉场景里最危险的误读</li>
 <li>区域 2 的<strong>小区交叉验证</strong>回答「问题是不是落在这个小区」：对比 CCA 根因/驻留的小区与 32 的实际驻留小区，判定一致 / 不一致 / 无法判定；<strong>不一致本身是有价值的排障线索</strong>（需核对时间窗与制式），无法判定会常驻写明原因，不会写成「正常」</li>
 <li>人工覆写会连同<strong>当时的完整诊断快照</strong>一起存档（结论、四维分、各源状态；不含原始话单与号码明文），在覆写弹窗里默认收起、点开可审计，导出工单里也会带一行摘要</li>
@@ -23116,7 +23125,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-01 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-02 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

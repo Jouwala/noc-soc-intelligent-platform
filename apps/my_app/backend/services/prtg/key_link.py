@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """PRTG 地图 control1（map id 2389）的 Key Link 页签。
 
-数据是地图 View Map 上每一张流量图对应的传感器，时间窗固定为最近 2 小时
-（与 PRTG Live Graph 一致）。速率优先用 historicdata 的显示值，缺显示值时
-才用原始 byte/s × 8 ÷ 1000 换成 kbit/s。
+数据是地图 View Map 上每一张流量图对应的传感器。时间窗跟那张图自己的
+标题走：Live Graph 是 2 小时、个别图（如 AAA eth12）是 24 小时，不能一律
+按 2 小时去画。2 小时用 60 秒平均；更长的图用 5 分钟平均，否则 1 分钟格子
+会空出一堆 0，和 PRTG 上的平滑曲线对不上。速率优先用 historicdata 的显示值，
+缺显示值时才用原始 byte/s × 8 ÷ 1000 换成 kbit/s。不足 10 kbit/s 保留两位
+小数，避免 0.4 kbit/s 被四舍五入成 0。
 
 名字取自地图那张图本身：`/chart.svg`（参数照抄 mapview.htm 里 `chart.png`
 的查询串）会把标题画成 SVG 的 `<text>`，内容就是
@@ -73,7 +76,10 @@ def parse_map_graphs(html: str) -> list[dict[str, Any]]:
     for part in re.split(r'(?=<div class="map_object map_graph")', html or ""):
         if 'class="map_object map_graph"' not in part[:80]:
             continue
-        attrs = {key.lower(): value for key, value in _ATTR_RE.findall(part[:900])}
+        # 只解析外层 div 的开头。内层 PNGGraph 的 style 只有宽高，
+        # 混在一起解析会把 top/left 盖掉，页面顺序就和地图对不上。
+        head = part.split(">", 1)[0]
+        attrs = {key.lower(): value for key, value in _ATTR_RE.findall(head)}
         sensor_raw = attrs.get("objectid")
         if not sensor_raw or not sensor_raw.isdigit():
             continue
@@ -99,13 +105,35 @@ def parse_map_graphs(html: str) -> list[dict[str, Any]]:
     return graphs
 
 
-def parse_chart_title(svg_text: str) -> dict[str, str | None]:
-    """chart.svg 的标题/副标题 → 传感器名、分组、设备。
+def _window_from_title(raw: str) -> tuple[int | None, str | None]:
+    """标题尾巴里的时间窗。`(Live Graph, 2 hours)` / `(24 hours)`。"""
+    match = re.search(
+        r"\(\s*(?:(?:Live Graph|Historic Data|Graph)\s*,\s*)?(\d+)\s*hours?\s*\)\s*$",
+        raw or "",
+        re.I,
+    )
+    if not match:
+        return None, None
+    hours = int(match.group(1))
+    if hours <= 0:
+        return None, None
+    label = match.group(0).strip()[1:-1].strip()
+    return hours, label or None
+
+
+def parse_chart_title(svg_text: str) -> dict[str, Any]:
+    """chart.svg 的标题/副标题 → 传感器名、分组、设备、这张图自己的时间窗。
 
     标题形如 `Sensor: GGC_CACHE E1/19 (Live Graph, 2 hours)`，
     下一段文字是 `Core Routing / NEXUS4`。取不到就全为 None，不猜。
     """
-    empty: dict[str, str | None] = {"name": None, "group_name": None, "device_name": None}
+    empty: dict[str, Any] = {
+        "name": None,
+        "group_name": None,
+        "device_name": None,
+        "window_hours": None,
+        "window_label": None,
+    }
     if not svg_text or "<svg" not in svg_text[:4000].lower():
         return empty
     values = [
@@ -119,9 +147,15 @@ def parse_chart_title(svg_text: str) -> dict[str, str | None]:
     )
     if title_index is None:
         return empty
-    name = values[title_index][len("Sensor: "):].strip()
-    name = _TITLE_SUFFIX_RE.sub("", name).strip()
-    labels = dict(empty, name=name or None)
+    raw_name = values[title_index][len("Sensor: "):].strip()
+    window_hours, window_label = _window_from_title(raw_name)
+    name = _TITLE_SUFFIX_RE.sub("", raw_name).strip()
+    labels = dict(
+        empty,
+        name=name or None,
+        window_hours=window_hours,
+        window_label=window_label,
+    )
     subtitle = next(
         (
             value for value in values[title_index + 1: title_index + 4]
@@ -196,8 +230,12 @@ def _resolve_chart_names(
     return found
 
 
-def kbit_s_from_channel(channel: dict[str, Any] | None) -> int | None:
-    """单个通道的速率 → kbit/s。没有样本返回 None，真实的 0 仍是 0。"""
+def kbit_s_from_channel(channel: dict[str, Any] | None) -> int | float | None:
+    """单个通道的速率 → kbit/s。没有样本返回 None，真实的 0 仍是 0。
+
+    10 kbit/s 以上取整（和 PRTG 图上的千位分隔一致）。更小的值保留两位，
+    否则 0.35 kbit/s 会变成 0，整张图被画成一条贴地的线。
+    """
     if not channel:
         return None
     bps, _unit = display_rate_to_bps(channel.get("value_display"))
@@ -206,7 +244,10 @@ def kbit_s_from_channel(channel: dict[str, Any] | None) -> int | None:
         if raw is None:
             return None
         bps = float(raw)
-    return int(round(bps * 8 / 1000))
+    value = bps * 8 / 1000
+    if abs(value) >= 10:
+        return int(round(value))
+    return round(value, 2)
 
 
 def points_from_historic(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -225,8 +266,14 @@ def points_from_historic(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return points
 
 
-def _finite(points: list[dict[str, Any]], key: str) -> list[int]:
-    return [int(p[key]) for p in points if isinstance(p.get(key), int)]
+def _finite(points: list[dict[str, Any]], key: str) -> list[int | float]:
+    values: list[int | float] = []
+    for point in points:
+        value = point.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        values.append(value)
+    return values
 
 
 # 门户 Key Business「VIP 链路状态」与这一页共用下面三个数，不要在前端再算一遍。
@@ -264,7 +311,7 @@ def inbound_swing_flags(points: list[dict[str, Any]]) -> dict[str, Any]:
     for point in points or []:
         clock = _point_clock(point.get("t"))
         value = point.get("in_kbit_s")
-        if clock is None or not isinstance(value, int):
+        if clock is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
         samples.append((clock, value))
     steps: list[bool | None] = []
@@ -314,7 +361,7 @@ def swing_summary(flags: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def series_stats(points: list[dict[str, Any]]) -> dict[str, int | None]:
+def series_stats(points: list[dict[str, Any]]) -> dict[str, int | float | None]:
     """Min/Max 只统计 Traffic In。纵轴同时包住 In 与 Out，避免粉色线被裁掉。"""
     inbound = _finite(points, "in_kbit_s")
     outbound = _finite(points, "out_kbit_s")
@@ -328,7 +375,7 @@ def series_stats(points: list[dict[str, Any]]) -> dict[str, int | None]:
     }
 
 
-def _y_domain(values: list[int]) -> tuple[int | None, int | None]:
+def _y_domain(values: list[int | float]) -> tuple[int | None, int | None]:
     """贴近 PRTG Live Graph：下限离 0 还有一截时不从 0 起画，只留约 8% 边距。"""
     if not values:
         return None, None
@@ -349,6 +396,35 @@ def _y_domain(values: list[int]) -> tuple[int | None, int | None]:
     if lo >= 0:
         lower = max(0, lower)
     return lower, upper
+
+
+def _merge_chart_labels(
+    labels: dict[int, dict[str, Any]],
+    chart_found: dict[int, dict[str, Any]],
+) -> dict[int, dict[str, Any]]:
+    """目录名优先；时间窗始终跟地图图题。"""
+    merged = {sid: dict(row) for sid, row in labels.items()}
+    for sid, chart in chart_found.items():
+        current = dict(merged.get(sid) or {})
+        if not current.get("name"):
+            for key in ("name", "group_name", "device_name"):
+                if chart.get(key):
+                    current[key] = chart[key]
+        if chart.get("window_hours"):
+            current["window_hours"] = chart["window_hours"]
+            current["window_label"] = chart.get("window_label")
+        merged[sid] = current
+    return merged
+
+
+def _hours_from_label(raw: Any) -> int:
+    try:
+        hours = int(raw)
+    except (TypeError, ValueError):
+        return WINDOW_HOURS
+    if hours <= 0 or hours > 48:
+        return WINDOW_HOURS
+    return hours
 
 
 def _sort_key(graph: dict[str, Any]) -> tuple[int, int, int]:
@@ -439,9 +515,23 @@ def _remote_labels(client: Any, sensor_ids: list[int]) -> tuple[dict[int, dict[s
     return found, denied
 
 
+def _avg_seconds_for_span(start: datetime, end: datetime) -> int:
+    """2 小时及以内用 60 秒，和 Live Graph 一致。更长的图用 5 分钟。
+
+    AAA eth12 这类 24 小时图如果按 60 秒去要，大约四成格子是 0、夹着尖峰，
+    PRTG 自己的图却是 5 分钟平滑曲线（最小值也在百万 kbit/s）。
+    """
+    span = max((end - start).total_seconds(), 0)
+    if span > 3 * 3600:
+        return 300
+    return HISTORIC_AVG_SECONDS
+
+
 def _fetch_points(config: PrtgConfig, sensor_id: int, start: datetime, end: datetime) -> list[dict[str, Any]]:
     with PrtgClient(config, max_retries=1, backoff_seconds=0.3, read_timeout=25) as client:
-        text = client.historicdata_csv(sensor_id, start, end, avg=HISTORIC_AVG_SECONDS)
+        text = client.historicdata_csv(
+            sensor_id, start, end, avg=_avg_seconds_for_span(start, end),
+        )
     return points_from_historic(parse_historic_csv(text))
 
 
@@ -466,6 +556,7 @@ def assemble_key_link(
         if not name:
             missing_name = True
         flags.append(inbound_swing_flags(points))
+        window_hours = _hours_from_label(labels.get("window_hours"))
         items.append({
             "sensor_id": sensor_id,
             "graph_id": graph.get("graph_id"),
@@ -474,12 +565,15 @@ def assemble_key_link(
             "name": name,
             "group_name": labels.get("group_name"),
             "device_name": labels.get("device_name"),
+            "window_hours": window_hours,
+            "window_label": labels.get("window_label"),
             "points": points,
             **series_stats(points),
         })
     return {
         "map_id": MAP_ID,
         "map_name": MAP_NAME,
+        "window": "2h",
         "window_hours": WINDOW_HOURS,
         "unit": "kbit/s",
         "generated_at": generated_at.isoformat() + "Z",
@@ -499,10 +593,14 @@ def _build_key_link(
     local_labels: Callable[[list[int]], dict[int, dict[str, str | None]]] | None = None,
     point_fetcher: Callable[[PrtgConfig, int, datetime, datetime], list[dict[str, Any]]] | None = None,
     chart_name_fetcher: (
-        Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, str | None]]] | None
+        Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, Any]]] | None
     ) = None,
+    skip_history: bool = False,
 ) -> dict[str, Any]:
-    """真正取数：地图 HTML、每张图的对象名、2 小时历史。**不碰缓存**，由调用方决定。"""
+    """真正取数：地图 HTML、每张图的对象名、各自时间窗的历史。**不碰缓存**，由调用方决定。
+
+    skip_history 只拿地图和图题（2 天视图用），不打 historicdata。
+    """
     owns_client = client is None
     if client is None or (config is None and point_fetcher is None):
         settings = load_settings()
@@ -511,35 +609,44 @@ def _build_key_link(
             client = PrtgClient(config, max_retries=1, backoff_seconds=0.3, read_timeout=30)
     fetcher = point_fetcher or _fetch_points
     end = now or datetime.now()
-    start = end - timedelta(hours=WINDOW_HOURS)
     try:
         html = client.get_text("/controls/mapview.htm", {"id": str(MAP_ID)})
         graphs = parse_map_graphs(html)
         sensor_ids = list(dict.fromkeys(int(g["sensor_id"]) for g in graphs))
         labels = (local_labels or _local_labels)(sensor_ids)
-        missing = [sid for sid in sensor_ids if not (labels.get(sid) or {}).get("name")]
-        if missing:
-            # 主路径：从地图那张图的 SVG 标题里读名字（采集账号有权出图）。
-            if chart_name_fetcher is not None or point_fetcher is None:
-                params_by_sensor = {
-                    int(graph["sensor_id"]): graph.get("chart_params") or {}
-                    for graph in graphs
-                }
-                items = [(sid, params_by_sensor.get(sid) or {}) for sid in missing]
-                resolver = chart_name_fetcher or _resolve_chart_names
-                try:
-                    labels.update(resolver(config, items))
-                except Exception:  # noqa: BLE001 — 取不到名字不影响出图
-                    logger.warning("Key Link 图题取名失败", exc_info=True)
-            still_missing = [sid for sid in sensor_ids if not (labels.get(sid) or {}).get("name")]
-            if still_missing:
-                labels.update(_remote_labels(client, still_missing)[0])
+        # 时间窗以地图那张图的标题为准。目录里即使已有名字，也要读图题，
+        # 否则 24 小时图会被当成 2 小时。测试替身不在这里打真 PRTG。
+        if chart_name_fetcher is not None or point_fetcher is None:
+            params_by_sensor = {
+                int(graph["sensor_id"]): graph.get("chart_params") or {}
+                for graph in graphs
+            }
+            items = [(sid, params_by_sensor.get(sid) or {}) for sid in sensor_ids]
+            resolver = chart_name_fetcher or _resolve_chart_names
+            try:
+                chart_found = resolver(config, items)
+            except Exception:  # noqa: BLE001 — 取不到名字不影响出图
+                logger.warning("Key Link 图题取名失败", exc_info=True)
+                chart_found = {}
+            labels = _merge_chart_labels(labels, chart_found)
+        still_missing = [sid for sid in sensor_ids if not (labels.get(sid) or {}).get("name")]
+        if still_missing:
+            for sid, remote in _remote_labels(client, still_missing)[0].items():
+                current = dict(labels.get(sid) or {})
+                current.update(remote)
+                labels[sid] = current
         points_by_sensor: dict[int, list[dict[str, Any]]] = {}
-        if sensor_ids and config is not None:
+        if skip_history:
+            points_by_sensor = {sid: [] for sid in sensor_ids}
+        elif sensor_ids and config is not None:
             workers = 1 if point_fetcher is not None else min(_WORKERS, len(sensor_ids))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {
-                    pool.submit(fetcher, config, sid, start, end): sid
+                    pool.submit(
+                        fetcher, config, sid,
+                        end - timedelta(hours=_hours_from_label((labels.get(sid) or {}).get("window_hours"))),
+                        end,
+                    ): sid
                     for sid in sensor_ids
                 }
                 for future, sid in ((item, futures[item]) for item in futures):
@@ -582,10 +689,13 @@ def fetch_key_link(
     local_labels: Callable[[list[int]], dict[int, dict[str, str | None]]] | None = None,
     point_fetcher: Callable[[PrtgConfig, int, datetime, datetime], list[dict[str, Any]]] | None = None,
     chart_name_fetcher: (
-        Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, str | None]]] | None
+        Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, Any]]] | None
     ) = None,
+    span: str = "2h",
 ) -> dict[str, Any]:
-    """拉地图和 2 小时历史。client 只用于地图 HTML 与对象名；历史各开自己的连接。
+    """拉地图和各图自己的历史。client 只用于地图 HTML 与对象名；历史各开自己的连接。
+
+    span=2d 只读本地已保存的 5 分钟曲线，不在这次请求里向 PRTG 拉两天。
 
     冷缓存时做 single-flight：并发请求只让一个线程真正打 PRTG（一轮是 1 次
     mapview + 24 次 historicdata + 至多 24 次 chart.svg，实测约 10 秒），其余
@@ -593,6 +703,11 @@ def fetch_key_link(
     放大。传了测试替身（client / point_fetcher / 固定 now 等）的调用不走这把锁：
     那些调用各自独立，串行化没有意义，还可能串数据。
     """
+    if span == "2d" and client is None and point_fetcher is None and chart_name_fetcher is None:
+        from backend.services.prtg.key_link_store import load_two_day
+
+        return load_two_day()
+
     if use_cache:
         cached = _read_cached_payload()
         if cached is not None:
@@ -625,6 +740,17 @@ def fetch_key_link(
             if cached is not None:
                 return cached
         payload = _build_key_link()
+        _kick_two_day_archive(payload)
         if use_cache:
             _store_cached_payload(payload)
         return payload
+
+
+def _kick_two_day_archive(payload: dict[str, Any]) -> None:
+    """实时图返回之后再后台补 2 天，不占这次页面请求。"""
+    try:
+        from backend.services.prtg.key_link_store import schedule_refresh
+
+        schedule_refresh([int(item["sensor_id"]) for item in payload.get("graphs") or []])
+    except Exception:  # noqa: BLE001
+        logger.warning("Key Link 2 天归档调度失败", exc_info=True)
