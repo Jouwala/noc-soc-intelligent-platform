@@ -86,6 +86,14 @@ Site_outage/screenshots/
 #    被 *.jpg 吃掉就会重演「本机正常、换机 clone 破图」。豁免只到
 #    apps/portal/src/assets 下的 topology-* 两张图，不放开其它图片。
 !**/src/assets/topology-*.jpg
+# ⚠️ 2026-12-02 例外（同上 logo / topology 先例）：位置页「人口密度」图层的两张
+#    栅格是**正式源码资产**，由 LiberiaPopDensityLayer.tsx 以 BASE_URL 引用；
+#    组件已随代码入库，图片若仍被 *.png 忽略，clean clone / CI 构建 / 便携包
+#    里就是 404，开关打开只剩空白叠加层（本机有图所以看不出来）。
+#    来源与许可见该组件文件头；豁免只到 public/layers 下这两个名字，不放开目录：
+#    同目录还会落运行时生成的 composite_* PNG/JSON，那才是真产物。
+!apps/my_app/frontend/public/layers/liberia_pd_2020_1km.png
+!apps/my_app/frontend/public/layers/liberia_pd_2020_200m_hrsl.png
 *.thumb
 *.cache
 
