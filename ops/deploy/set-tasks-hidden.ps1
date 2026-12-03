@@ -52,7 +52,9 @@ if (-not $TaskName -or $TaskName.Count -eq 0) {
         'DailyAvailability_Charts', # 每天 07:00 的 python.exe（ORANGE 出图）
         'MyApp_AuthHealthCheck',    # 每天一次的 .bat
         'MyApp_AutoStart',          # 登录时的 .bat
-        'Nginx_LogRotate'           # 每天一次的 powershell
+        'Nginx_LogRotate',          # 每天一次的 powershell
+        'OLBR_SmokeMaintenance',    # 每天 04:10 的 powershell -Daily（2026-12-03 复审 #369 补）
+        'OLBR_SmokeReprovision'     # 每周日 04:40 的 powershell -Reprovision（2026-12-03 复审 #369 补）
     )
 }
 

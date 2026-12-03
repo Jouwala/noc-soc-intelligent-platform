@@ -133,7 +133,9 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   `OLBR_SmokeReprovision`（每周日 04:40，`-Reprovision -SyncData -CleanTmp`），
   用 `-InstallTask` 注册（优先指向项目根脚本；项目树还没跟上 `main` 时退回 runner
   副本并提示后重跑；worktree 里拒绝注册）。`provision-smoke-runner.ps1 -Apply -InstallTask`
-  也会一并注册。
+  也会一并注册。注册出来的 Action 同样是 `wscript.exe` + `run-hidden.vbs`
+   （缺 VBS 拒绝注册）—— 否则这两个凌晨任务每天 / 每周闪一次黑框；两个任务名
+   也在 `set-tasks-hidden.ps1` 的默认清单里（2026-12-03 复审 #369 补）。
   日志 `TMP\smoke-maintenance.log`。
 - `muse-job-runner.ps1`：MSNOC1 文件任务队列的执行器（2026-11-27 新增，见 `docs/workspace/muse-job-queue.md`）。
   每 60 秒由计划任务触发一次，认领 `D:\02_olbr_portal\TMP\muse-jobs\inbox\` 里的任务文件并执行；

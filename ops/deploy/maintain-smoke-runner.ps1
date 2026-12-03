@@ -309,6 +309,18 @@ function Install-MaintTask {
             throw "找不到维护脚本：$ProjectRoot 与 $Runner 都没有 ops\deploy\maintain-smoke-runner.ps1"
         }
     }
+    # 为什么 Action 不是 powershell.exe 本身（2026-12-03 复审 #369 补）：
+    # 这两个任务的 LogonType 是 InteractiveToken，直接起控制台程序会让 Windows
+    # 在桌面创建真实窗口；它们都在凌晨触发，等于每天 / 每周闪一次黑框。任务计划器
+    # 自带的「隐藏」勾选只隐藏任务本身，不隐藏那个窗口（实测 Hidden=true 仍有
+    # 非零 MainWindowHandle）。所以与 install-smoke-watcher.ps1 同款：经
+    # ops\deploy\run-hidden.vbs（wscript.exe + 窗口样式 0）拉起；缺 VBS 直接
+    # 拒绝注册，避免悄悄退回旧形态。
+    $hiddenVbs = Join-Path $ProjectRoot 'ops\deploy\run-hidden.vbs'
+    if (-not (Test-Path -LiteralPath $hiddenVbs)) {
+        throw "找不到隐藏启动器：$hiddenVbs。它随仓库分发（ops\deploy\run-hidden.vbs）；缺了它注册出来就是「每天凌晨闪一次黑框」的旧形态，故拒绝注册。"
+    }
+    $wscriptExe = Join-Path $env:SystemRoot 'System32\wscript.exe'
     $userId = "$env:USERDOMAIN\$env:USERNAME"
     $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
@@ -328,9 +340,11 @@ function Install-MaintTask {
         }
     )
     foreach ($s in $specs) {
-        $action = New-ScheduledTaskAction -Execute $psExe -Argument $s.Args -WorkingDirectory $ProjectRoot
+        $action = New-ScheduledTaskAction -Execute $wscriptExe `
+            -Argument ('"{0}" "{1}" {2}' -f $hiddenVbs, $psExe, $s.Args) `
+            -WorkingDirectory $ProjectRoot
         if ($WhatIfPreference) {
-            Write-Step ("（WhatIf）将注册 {0}：{1} {2}" -f $s.Name, $psExe, $s.Args)
+            Write-Step ('（WhatIf）将注册 {0}：wscript.exe "{1}" "{2}" {3}' -f $s.Name, $hiddenVbs, $psExe, $s.Args)
             continue
         }
         Register-ScheduledTask -TaskName $s.Name -Action $action -Trigger $s.Trigger `
