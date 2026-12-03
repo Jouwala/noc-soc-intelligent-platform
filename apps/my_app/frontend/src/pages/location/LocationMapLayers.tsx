@@ -13,7 +13,6 @@ import { LayerToggleControl } from '../gismap/LayerToggleControl'
 export function LocationMapLayers({
   showCoverage, onCoverage,
   showDensity, onDensity,
-  showLbrPd, onLbrPd,
   showLbrPdHi, onLbrPdHi,
   showComposite, onComposite,
   showG2, onG2,
@@ -25,8 +24,6 @@ export function LocationMapLayers({
   onCoverage: (next: boolean) => void
   showDensity: boolean
   onDensity: (next: boolean) => void
-  showLbrPd: boolean
-  onLbrPd: (next: boolean) => void
   showLbrPdHi: boolean
   onLbrPdHi: (next: boolean) => void
   showComposite: boolean
@@ -59,13 +56,6 @@ export function LocationMapLayers({
             hint: t('loc.den.layerHint'),
             checked: showDensity,
             onChange: onDensity,
-          },
-          {
-            key: 'lbrPopDensity',
-            label: t('loc.lbrpd.layer'),
-            hint: t('loc.lbrpd.layerHint'),
-            checked: showLbrPd,
-            onChange: onLbrPd,
           },
           {
             key: 'lbrPopDensityHi',

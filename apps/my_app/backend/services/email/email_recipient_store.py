@@ -200,6 +200,14 @@ def _default_battery() -> Tuple[List[str], List[str]]:
     return _read_remote_dir(BATT_EMAIL_REMOTE)
 
 
+def _default_ran_inventory_device() -> Tuple[List[str], List[str]]:
+    """RAN 资产台账按设备邮件默认收件人（用户 2026-12-03 指定）。
+
+    没有既有名单文件来源，默认写死；用户在「Settings → 邮件收件人」保存后以页面值优先。
+    """
+    return ["dong.xinmin@zte.com.cn"], []
+
+
 def _default_tt_alarm() -> Tuple[List[str], List[str]]:
     """P1 TT 通报邮件默认收件人（用户 2026-10-06 指定）。
 
@@ -330,6 +338,13 @@ EMAIL_RECIPIENT_GROUPS = [
         "name": "电池 KPI 邮件",
         "name_en": "Battery KPI Email",
         "default_loader": _default_battery,
+    },
+    {
+        # 2026-12-03 新增：RAN 资产台账「按设备」邮件（Excel + 截图）
+        "key": "ran_inventory_device_email",
+        "name": "RAN 资产台账按设备邮件",
+        "name_en": "RAN Asset Ledger by Device Email",
+        "default_loader": _default_ran_inventory_device,
     },
     {
         # P1 TT 通报邮件的收件人（2026-10-06 新增，原为 WhatsApp 推送的附加邮件通道）

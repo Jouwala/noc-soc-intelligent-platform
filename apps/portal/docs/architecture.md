@@ -2898,6 +2898,26 @@ aria 同步切换；⑥ 切回 O&A 按钮消失；⑦ 刷新后仍保持锁定�
 `v3/team_portal/assets/*` 由 `scripts/sync_team_assets.py` 重新生成（不手改），
 `node scripts/check-team-scope.mjs` 通过。v4 是切换前旧线，本次未动。
 
+## 九之三十、2026-12-03 Knowledge Q&A：Reload 只留图标，缩放锁常驻但对地图生效
+
+**需求（用户原话）。** 「Knowledge Q&A 的 reload 只显示图标，不要备注说明，参考 GIS Map。
+Knowledge Q&A 添加个锁，是对地图生效。同样的参考 GIS Map」。
+
+**Reload。** `qaToolsHtml()` 里的刷新按钮去掉可见文字 `<span>`，与 GIS Map 的
+`map-reload` 一样只留箭头图标；`title` 与 `aria-label` 仍用 `map.reload`，
+读屏不会只剩「按钮」。Open Link 仍带文字。纯图标的左右间距写在
+`#qaSlot .map-tools [data-act="qa-reload"]`，与缩放锁、GIS Map 那两颗同一档。
+
+**锁。** 按钮改成常驻在 Knowledge Q&A 工具条（不再只在 MW / Fiber Topology 出现），
+外观与 GIS Map 的缩放锁相同：纯图标、锁定/解锁两态、同一组 `map.zoomlock*` 文案。
+拦截范围不变，仍然只对带 `mapTab` 的页签施加（`applyQaWheelLock` 在非地图页签直接返回），
+所以在 O&A / Master Site 上点锁只改记忆态，切到拓扑页签才拦住滚轮。
+另外把 QA 地图页签接进 GIS Map 那条 2 秒补施加（`sweepQaWheelLock`），
+避免「按钮已锁定、拓扑图滚轮照样缩放」。
+
+**团队门户。** `v3/team_portal/assets/*` 由 `patch_team_portal.py` / `sync_team_assets.py`
+重新生成，不手改。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

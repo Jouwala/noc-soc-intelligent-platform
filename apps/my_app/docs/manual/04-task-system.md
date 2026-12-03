@@ -1,6 +1,6 @@
 # 04 任务与调度系统
 
-my_app 的"心脏"。90 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
+my_app 的"心脏"。91 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
 
 > 另有两个**模块级说明文件**更贴近代码：`backend/WORKER.md`（worker 进程架构、容错、启停、环境变量）与 `backend/task_registry.md`（注册表字段与对外接口）。本章是归口叙述，改动这两处代码时请同步更新三份文档。
 
@@ -30,7 +30,7 @@ APScheduler 到点 (backend 进程内)
 
 | 组 | 任务数 | 约束原因 | 成员 task_id |
 | --- | --- | --- | --- |
-| `u` | 16 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队；2026-12-02 新增 `ngi_composite_build`（周日 04:00 只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据），必须排在 `ngi_param_coverage_sync` 之后，故同归本组串行 | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync`, `ngi_composite_build` |
+| `u` | 17 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队；2026-12-02 新增 `ngi_composite_build`（周日 04:00 只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据），必须排在 `ngi_param_coverage_sync` 之后，故同归本组串行；2026-12-03 新增 `ran_inventory_device_email`（04:30 导出台账「按设备」Excel + 只到 RRU 列的截图并邮件，同走 `zte_ume` 会话） | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync`, `ngi_composite_build`, `ran_inventory_device_email` |
 | `n` | 19 | eFlow API / config-center 同源会话（2026-09-27 由 17 项收窄，VMAX→`v`、SFTP→`s`、MW UME→`w`；2026-10-15 实时告警→`x`；2026-10-17 新增 `cnn_kpi_sync_5mins`，与 `cnn_kpi_sync` 共用 CNN UME 会话；2026-10-23 新增 3 个 `whatsapp_kb_sync_*`，跟在对应规则采集之后触发知识库同步；2026-10-29 新增 `eflow_push_rules_check`，与规则采集同会话故同组；2026-11-18 新增 `cn_hourly_kpi_sync`，同登 CNN UME 共享会话故同组） | `eflow_sync`, `eflow_sync_full`, `eflow_history_alarm`, `eflow_tt_rules_check`, `ms_sla_full`, `cnn_kpi_sync`, `cnn_kpi_sync_5mins`, `cn_hourly_kpi_sync`, `fw_kpi_sync`, `sp_online_sync`, `sp_material_sync`, `eflow_alarm_rules_collect`, `eflow_push_rules_collect`, `eflow_push_rules_check`, `whatsapp_kb_sync_alarm_rules`, `whatsapp_kb_sync_push_rules`, `whatsapp_kb_sync_tt_rules`, `ume_in_kpi_sync`, `ume_in_osg_report` |
 | `s` | 1 | SP 备件 SFTP（独立 SFTP 服务器 + UNC 镜像库）。2026-09-27 从 `n` 拆出：它是 `n` 组最大单体负载（实测 347min/天）且是已知挂死源（SFTP channel 读挂死 5.5h 曾拖停整组） | `sp_data_sync` |
 | `w` | 2 | MW UME 微波网管（凭证分组 `mw_ume`），独立会话。2026-09-27 从 `n` 拆出：`mw_ume_kpi_sync_rt` 为 `*/15` 高频任务，此前每次排在 `sp_data_sync` 后，实测队列等待 964s（全场最久） | `mw_ume_kpi_sync`, `mw_ume_kpi_sync_rt` |
@@ -242,6 +242,7 @@ APScheduler 到点 (backend 进程内)
 | `eflow_sync` | eFlow 数据同步（TT/WO 异步导出若未被上游登记，改走 base/list 直查，不再拿空路径下载 500） | `22 * * * *` | n |
 | `eflow_sync_full` | eFlow 每日全量同步（大窗口下 TT/WO **分段拉取**，默认 30 天/段，避免单次大导出超过 120s 轮询窗口而 500 失败；TT/WO 缺失即判失败，不再静默成功）。**2026-11-16 起另做「对账删除」**：删掉 eFlow 已删除、本地仍残留的 TT/WO/CR（权威源走 base/list 直查，不用全量导出 —— 实测导出比直查少约 43/27 行正常单，用导出会误删）。四道闸门见 `03-data-layer.md`「eFlow 工单表的语义」；`EFLOW_RECONCILE_DELETE=0` 可零改码关闭 | `0 1 * * *` | n |
 | `ran_ume_daily` | RAN UME 日报 | `0 2 * * *` | u |
+| `ran_inventory_device_email` | RAN 资产台账按设备邮件 | `30 4 * * *` | u |
 | `site_outage_screenshot` | Site Outage 截图 | `0 1 * * *` | m |
 | `whatsapp_send` | WhatsApp 消息发送 | `0 3 * * *` | m |
 | `ms_sla_full` | MS SLA 完整同步 | `0 5 * * *` | n |

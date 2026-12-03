@@ -123,6 +123,22 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'ran_inventory_device_email', group: 'u', cron: '30 4 * * *',
+    script: 'services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email',
+    zh: {
+      name: 'RAN 资产台账按设备邮件',
+      desc: '导出「资产台账明细（按设备）」Excel + 只到 RRU 列的截图，经 OWA 账户发送',
+      flow: ['从 RAN UME 取在线网元台账（与页面 ?page=ran_inventory 同源、同口径）', '生成 Excel（同页面导出 RAN_Asset_By_Device 的列）与只到 RRU 列的 PNG', '经 OWA 发送到 Settings → 邮件收件人 → RAN 资产台账按设备邮件'],
+      maintain: ['排在 04:30，资产表 04:00 刷新之后；u 组内串行', '截图只取第一页 20 行，完整数据在 Excel 附件', '收件人未保存时默认 dong.xinmin@zte.com.cn'],
+    },
+    en: {
+      name: 'RAN Asset Ledger by Device Email',
+      desc: 'Export the by-device asset ledger (Excel + screenshot cropped at the RRU column) and send it via the OWA account',
+      flow: ['Fetch online-NE ledger from RAN UME (same source and caliber as ?page=ran_inventory)', 'Build the Excel (same columns as the page export RAN_Asset_By_Device) and a PNG cropped at the RRU column', 'Send via OWA to Settings → Email recipients → RAN Asset Ledger by Device Email'],
+      maintain: ['Runs 04:30, after the 04:00 asset refresh; serial within group u', 'Screenshot shows only the first 20 rows; the Excel attachment has everything', 'Defaults to dong.xinmin@zte.com.cn until saved in Settings'],
+    },
+  },
+  {
     id: 'site_outage_screenshot', group: 'm', cron: '0 1 * * *',
     script: 'services/site/site_outage_service.py → run_site_outage_screenshot',
     zh: {

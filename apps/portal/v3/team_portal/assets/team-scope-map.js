@@ -44,6 +44,7 @@
     "ipt_power": {},
     "mwRealTime": {},
     "olibTopo": {},
+    "olibTopo_v2": {},
     "packet_loss": {},
     "person": {}
   },

@@ -32,6 +32,7 @@ def _error_payload(exc: Exception) -> dict:
         "years": [],
         "opt_vendors": [],
         "pack_models": [],
+        "device_defs": [],
         "rru_models": [],
         "ant_models": [],
         "ne": [],
