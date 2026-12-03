@@ -10,11 +10,16 @@
  *   · `?maponly=1`（CCH 的 User Location 页签仍走这条）
  *   · `?page=coverage`（GIS Map 的 Coverage&User 页签；App 传入 forceMapOnly）
  * 见下方 mapOnly 分支。
+ *
+ * 完整页（`?page=location`）2026-12-03 起**画布上不显示左上 LAYERS 与左下站点图例**
+ * （用户要求），只保留右上「工参」；LAYERS 的四项数据图层开关只在上面两个只留地图
+ * 入口里出现（LocationMapCard 的 `hideChrome`）。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert } from 'antd'
 
 import api from '../api'
+import { isEmbedMode } from '../embedMode'
 import { useI18n } from '../i18n'
 import { pageWrap } from '../theme'
 import { readParam, writeParams } from '../urlState'
@@ -302,13 +307,22 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   }, [sub])
 
   const layerErrors = [data.sitesError, data.mwError, data.fiberError].filter(Boolean)
+  /* 直开（带 Header 与内容区 margin/padding）时画布高度用 --wh-page-min-height，
+     不能再写 100vh —— 那样地图会从 Header 下方多出 60 多 px，右下角图例停靠区
+     （尤其是默认折叠的「按州统计」标题条）会掉到视口下方。iframe 嵌入模式没有
+     Header、根节点就是 100vh，仍按 100vh 铺满。 */
+  const embedLayout = isEmbedMode()
+
 
   /* 门户 GIS Map 的 Location 页签（?maponly=1）：只渲染地图卡，不渲染
      左侧栏（查询订阅者、站点/链路列表、控制条、轨迹表、标题卡）；地图卡内部会切成
-     无卡片壳的 100vh 画布，并隐去图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。 */
+     无卡片壳的 100vh 画布，并隐去图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。
+     完整页则相反：不显示左上 LAYERS 与左下站点图例（2026-12-03 用户要求
+     「LAYERS 和 Legend 隐藏掉」），只保留右上「工参」。 */
   const renderMapCard = (bare: boolean) => (
     <LocationMapCard
       bare={bare}
+      hideChrome={!bare}
             center={location}
             radiusKm={ring.radiusKm}
             ringSites={ring.items}
@@ -336,7 +350,7 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
 
   if (mapOnly) {
     return (
-      <div style={{ width: '100%', height: '100vh', margin: 0, padding: 0, overflow: 'hidden' }}>
+      <div style={{ width: '100%', height: embedLayout ? '100vh' : 'var(--wh-page-min-height)', margin: 0, padding: 0, overflow: 'hidden' }}>
         {renderMapCard(true)}
         <SectorKpiDrawer target={sectorKpi} onClose={() => setSectorKpi(null)} />
       </div>

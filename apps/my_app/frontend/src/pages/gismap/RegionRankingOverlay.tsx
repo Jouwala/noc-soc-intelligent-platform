@@ -75,10 +75,13 @@ interface AnchorMetrics {
  *   本面板 top 253px，而 253+60vh=673 > 521）它会直接盖住图例。
  *   写死任何像素数都只能对某一种地图高度成立，故改为实测剩余空间。
  */
-function useAnchorTop(fallback: number): AnchorMetrics {
+function useAnchorTop(fallback: number, enabled = true): AnchorMetrics {
   const [metrics, setMetrics] = useState<AnchorMetrics | null>(null)
 
   useEffect(() => {
+    /* VIP 专页（?page=vip_gis）不渲染 LAYERS，本浮层直接贴地图顶边
+       （fallback 由调用方给 10），没必要再 rAF 轮询一个永远不会出现的面板。 */
+    if (!enabled) return
     /* ⚠️ 必须能**重试**，不能只测一次就放弃。
      *
      * LayerToggleControl 是 portal 进 Leaflet 容器的，而它挂载前
@@ -141,16 +144,22 @@ function useAnchorTop(fallback: number): AnchorMetrics {
       ro?.disconnect()
       if (measure) window.removeEventListener('resize', measure)
     }
-  }, [])
+  }, [enabled])
 
   return metrics ?? { top: fallback, maxHeight: null }
 }
 
-/** 排名条的一行。color 由调用方按告警分档给出（与地图填充同色） */
+/** 排名条的一行。color 由调用方按告警分档给出（与地图填充同色）。
+ *
+ *  `sites` 是 2026-12-03 为 VIP 专页新增的**分母**：给了它就按
+ *  `告警数/站点数`（如 `1/11`）显示，不再补零成两位数。VIP 页要求「0 显示 0、
+ *  不要 00」，而普通 GIS 页保持原来的两位数读数，故用可选字段区分，不改默认行为。 */
 export interface RegionRankingRow {
   name: string
   count: number
   color: string
+  /** VIP 专页：该县（州）的站点总数（分母）。不传 = 旧口径（只显示告警数）。 */
+  sites?: number
 }
 
 interface Props {
@@ -172,6 +181,9 @@ interface Props {
   footnote?: string
   /** 自适应：面板宽（px），默认 240（= 旧的 15rem 上限） */
   panelWidthPx?: number
+  /** 是否以 LAYERS 面板底边作为本浮层的 top。默认 true（GIS / 人员页）。
+   *  VIP 专页（?page=vip_gis）不渲染 LAYERS，传 false 让面板直接贴地图顶边。 */
+  anchorToLayers?: boolean
 }
 
 const panelStyle: CSSProperties = {
@@ -249,17 +261,27 @@ const titleStyle: CSSProperties = {
 
 /** 一行。数字用等宽数字（tabular-nums）保证竖排后右边缘对齐 —— 这正是排名条比地图标签好读的地方 */
 function Row({ row }: { row: RegionRankingRow }) {
+  /* VIP 专页（2026-12-03）：传了 sites 就显示 `告警数/站点数`。
+     刻意**不补零** —— 用户明确要求 0 显示 `0` 而不是 `00`；
+     号码颜色取 row.color（调用方对 VIP 页给「0 绿 / >0 红」）。 */
+  const value = row.sites != null
+    ? `${row.count}/${row.sites}`
+    : String(row.count).padStart(2, '0')
   return (
     <div className="gis-rank-row">
       <span className="gis-rank-row__dot" style={{ background: row.color }} />
       <span className="gis-rank-row__name" title={row.name}>{row.name}</span>
-      <span className="gis-rank-row__num">{String(row.count).padStart(2, '0')}</span>
+      <span
+        className="gis-rank-row__num"
+        style={row.sites != null ? { color: row.color } : undefined}
+      >{value}</span>
     </div>
   )
 }
 
 export default function RegionRankingOverlay({
   title, rows, hint, emptyText, maxRows = 8, footnote, panelWidthPx = 240,
+  anchorToLayers = true,
 }: Props) {
   /* 手动展开（2026-11-30 自适应）：「+N」行点开后显示全部行（单向展开，
      不另设收起入口 —— 展开是「想看更多」的一次性动作；档位变化时收回，
@@ -276,8 +298,12 @@ export default function RegionRankingOverlay({
   /* top 由 LAYERS 面板实测高度决定；CSS 里的 124 只是面板尚未挂载时的兜底值
      （约为「top 10 + 面板高 ~51 + 间距 8」的两倍余量取整，宁可先低不高，
      因为重测在同一个 effect 里紧跟着发生，不会真的显示在这个位置）。
-     maxHeight 同为实测：搬左后要保证本面板不顶到左下角的图例（见 useAnchorTop 注释）。 */
-  const { top: anchorTop, maxHeight: anchorMaxHeight } = useAnchorTop(124)
+     maxHeight 同为实测：搬左后要保证本面板不顶到左下角的图例（见 useAnchorTop 注释）。
+     VIP 专页没有 LAYERS，直接贴顶边 10px（与 LAYERS 原来的上边距一致）。 */
+  const { top: anchorTop, maxHeight: anchorMaxHeight } = useAnchorTop(
+    anchorToLayers ? 124 : 10,
+    anchorToLayers,
+  )
 
   return (
     <div

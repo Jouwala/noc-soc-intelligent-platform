@@ -8,7 +8,8 @@
  *   1. L.imageOverlay 贴 layers/composite_200m.png（locBizPane，zIndex 3，不接收点击）；
  *   2. 点击一格：前端把经纬度换成 UTM，在 layers/composite_200m_cells.bin（约 2 MB，开图层后才取）里
  *      查这一格的指标并弹窗，外加 200 m 外框；点到站点 / 链路 / 小区扇面 / 其它图层控件时让路；
- *   3. 图例（右下停靠区）：六类标签的颜色与格数、低可信说明、生成时间、「定位到利比里亚」。
+ *   3. 图例（右下停靠区）：六类标签的颜色与格数、「定位到利比里亚」；低可信说明、
+ *      分档规则、生成时间、点击提示与数据署名默认收起，点标题右侧的「?」展开（2026-12-03）。
  * 低可信（0 < 样本 < 10）只是标记：叠加图里以 55 % 透明度绘制，弹窗里注明，不隐藏。
  * 静态文件每周由任务重生成；URL 带 built_at 作缓存标识，meta 用 no-cache 重新协商。
  * ========================================================================== */
@@ -169,6 +170,10 @@ function CompositeLegend({ meta, loading, error }: { meta: CompositeMeta | null;
   const { t, locale } = useI18n()
   const host = useRightDock(map)
   const boxRef = useRef<HTMLDivElement | null>(null)
+  /* 图例说明默认收起（2026-12-03 用户要求）：标题右侧一个「?」，点击才展开
+     「浅色 = 低可信 / RSRP 分档 / 生成日期 / 点击提示 / 数据署名」五行说明。 */
+  const [helpOpen, setHelpOpen] = useState(false)
+  const helpId = 'loc-cmp-legend-help'
 
   useEffect(() => {
     const el = boxRef.current
@@ -189,11 +194,41 @@ function CompositeLegend({ meta, loading, error }: { meta: CompositeMeta | null;
     marginTop: 4, padding: '1px 8px', fontSize: 11, borderRadius: 4, cursor: 'pointer',
     border: WH.cardBorder, background: 'transparent', color: WH.text,
   }
+  const helpBtn: CSSProperties = {
+    width: 15, height: 15, padding: 0, borderRadius: '50%', flex: 'none',
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    border: WH.cardBorder, background: 'transparent', color: WH.textDim,
+    fontSize: 10, fontWeight: 700, lineHeight: 1, cursor: 'pointer',
+  }
   return createPortal(
     <div ref={boxRef} className="loc-cmp-legend" style={box}>
-      <div style={{ fontWeight: 600, marginBottom: 2 }}>{t('loc.cmp.title')}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
+        <span style={{ fontWeight: 600 }}>{t('loc.cmp.title')}</span>
+        <button
+          type="button"
+          style={helpBtn}
+          aria-label={t('loc.cmp.help')}
+          aria-expanded={helpOpen}
+          aria-controls={helpOpen ? helpId : undefined}
+          title={t('loc.cmp.help')}
+          onClick={() => setHelpOpen((v) => !v)}
+        >
+          ?
+        </button>
+      </div>
       {loading && <div style={dim}>{t('loc.cmp.loading')}</div>}
       {error && <div style={{ color: '#d92d20' }}>{t('loc.cmp.error', { msg: error })}</div>}
+      {meta && helpOpen && (
+        <div id={helpId} style={{ margin: '2px 0 4px' }}>
+          <div style={dim}>{t('loc.cmp.lowConf', { n: meta.low_conf_n, cells: meta.low_conf_cells.toLocaleString(nl) })}</div>
+          <div style={dim}>{t('loc.cmp.rules', {
+            good: meta.thresholds.good_dbm, weak: meta.thresholds.weak_dbm, near: meta.thresholds.near_m,
+          })}</div>
+          <div style={dim}>{t('loc.cmp.built', { date: meta.built_at.slice(0, 10) })}</div>
+          <div style={dim}>{t('loc.cmp.clickHint')}</div>
+          <div style={dim}>{t('loc.cmp.attrib')}</div>
+        </div>
+      )}
       {meta && meta.labels.map((l) => (
         <div key={l.key} title={t(`loc.cmp.hint.${l.key}`)} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{
@@ -205,18 +240,9 @@ function CompositeLegend({ meta, loading, error }: { meta: CompositeMeta | null;
         </div>
       ))}
       {meta && (
-        <>
-          <div style={dim}>{t('loc.cmp.lowConf', { n: meta.low_conf_n, cells: meta.low_conf_cells.toLocaleString(nl) })}</div>
-          <div style={dim}>{t('loc.cmp.rules', {
-            good: meta.thresholds.good_dbm, weak: meta.thresholds.weak_dbm, near: meta.thresholds.near_m,
-          })}</div>
-          <div style={dim}>{t('loc.cmp.built', { date: meta.built_at.slice(0, 10) })}</div>
-          <div style={dim}>{t('loc.cmp.clickHint')}</div>
-          <div style={dim}>{t('loc.cmp.attrib')}</div>
-          <button type="button" style={btn} onClick={() => map.fitBounds(meta.bounds, { padding: [30, 30] })}>
-            {t('loc.cmp.fit')}
-          </button>
-        </>
+        <button type="button" style={btn} onClick={() => map.fitBounds(meta.bounds, { padding: [30, 30] })}>
+          {t('loc.cmp.fit')}
+        </button>
       )}
     </div>,
     host,

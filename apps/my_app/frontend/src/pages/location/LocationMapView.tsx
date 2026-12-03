@@ -148,7 +148,7 @@ function personIconHtml(isDark: boolean): string {
 
 export function LocationMapView({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
-  trackCells, fitToken, onSite, onMw, onFiber, onTrack, bare = false,
+  trackCells, fitToken, onSite, onMw, onFiber, onTrack, bare = false, hideChrome = false,
 }: {
   /** null = 还没有位置点：地图只取景全国，不画半径圈 / 位置点 / 最近一圈强调 */
   center: LatLon | null
@@ -166,18 +166,26 @@ export function LocationMapView({
   onTrack: (cell: TrackCell) => void
   /** 门户页签（`?maponly=1`）：只留画布 —— 不画图例（2026-11-30 用户要求） */
   bare?: boolean
+  /** 完整位置页（`?page=location`）：不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求
+   *  「LAYERS 和 Legend 隐藏掉」）。右上「工参」（2G / 3G / LTE / 5G NR）不受影响；
+   *  Coverage&User（`?page=coverage` / `?maponly=1`）仍保留 LAYERS —— 四类数据图层
+   *  （覆盖 / 用户分布 / 人口 / 综合评估）的开关只在那边。 */
+  hideChrome?: boolean
 }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
   const isMobile = useIsMobile()
-  /* 覆盖 RSRP（NGI 50 m 网格，2026-11-24）：**默认关闭、打开才取数**。
-     17.8 万格点走 NGC1 紧凑二进制 + Canvas 瓦片绘制，不进首屏、不建 Leaflet 对象；
+  /* 覆盖 RSRP（NGI 50 m 网格，2026-11-24）：默认显示（2026-12-03 用户要求
+     「页面默认显示 RSRP」）；完整位置页（hideChrome）不渲染 LAYERS 开关，故那边仍默认关闭，
+     否则图层打开后用户无法关闭。
+     17.8 万格点走 NGC1 紧凑二进制 + Canvas 瓦片绘制，不建 Leaflet 对象；
      评估与方案见 location/coverageGrid.ts 文件头。 */
-  const [showCoverage, setShowCoverage] = useState(false)
+  const [showCoverage, setShowCoverage] = useState(!hideChrome)
   const coverage = useCoverageGrid(showCoverage)
   /* 用户分布栅格（2026-11-30；2026-12-02 改为 200 m 填色方块）：把同一张表里的
      total_sample_points 按 200 m 见方聚合（源格点是 50 m → 4×4 合并），
-     画成 200×200 的栅格图（只填色、不描边）。与覆盖 RSRP 一样默认关闭、打开才取数；
+     画成 200×200 的栅格图（只填色、不描边）。与覆盖 RSRP 一样打开才取数，
+     但**默认关闭**（覆盖 RSRP 自 2026-12-03 起默认打开）；
      画法与配色见 location/densityGrid.ts 文件头。 */
   const [showDensity, setShowDensity] = useState(false)
   const density = useDensityGrid(showDensity)
@@ -238,8 +246,10 @@ export function LocationMapView({
         {/* 县（州）界底衬：只托国土轮廓，pane 在业务图层之下（见 CountyBoundaryLayer）。 */}
         <CountyBoundaryLayer isDark={isDark} />
         {/* 左上 LAYERS（RSRP / 用户）与右上工参（LTE / NR）。必须放在 MapContainer
-            内：内部 useMap() 把浮层 portal 到地图容器上。 */}
+            内：内部 useMap() 把浮层 portal 到地图容器上。完整位置页只要工参，
+            LAYERS 由 `hideChrome` 关掉（2026-12-03 用户要求，见 Props 注释）。 */}
         <LocationMapLayers
+          showLayers={!hideChrome}
           showCoverage={showCoverage}
           onCoverage={setShowCoverage}
           showDensity={showDensity}
@@ -433,8 +443,11 @@ export function LocationMapView({
           且地图本身只剩很窄一条；图例信息在桌面端保留。
           ⚠️ 2026-11-30（用户要求「location 页签不要显示 legend」）：门户页签
           （bare，即 `?maponly=1`）里也不画 —— 那是一个嵌在门户右栏/地图栏里的
-          小画布，图例占掉左下角后地图更窄；完整页 /myapp/?page=location 照常显示。 */}
-      {!isMobile && !bare && (
+          小画布，图例占掉左下角后地图更窄。
+          ⚠️ 2026-12-03（用户要求「?page=location 地图上把 LAYERS 和 Legend 隐藏掉」）：
+          完整位置页同样不画（`hideChrome`）—— 地图只留底图、县界、站点、链路与轨迹；
+          Coverage&User / maponly 保持原样（bare 已隐图例，LAYERS 仍保留）。 */}
+      {!isMobile && !bare && !hideChrome && (
         <div
           style={{
             position: 'absolute', left: 10, bottom: 10, zIndex: 500,

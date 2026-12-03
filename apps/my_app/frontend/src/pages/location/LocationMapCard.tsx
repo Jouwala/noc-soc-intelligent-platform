@@ -12,6 +12,9 @@
  *   `bare`（= 门户 iframe 的 `?maponly=1`，只留铺满的画布）隐去画布左下角的图例。
  *   搜索卡本来就不在这张地图卡里，门户页签也不渲染左侧栏，所以 Find subscriber
  *   不会出现在页签上。完整页 `/myapp/?page=location` 在左侧栏显示搜索卡。
+ * ⚠️ 2026-12-03（用户要求「LAYERS 和 Legend 隐藏掉不显示」）：完整页
+ *   （`?page=location`，`hideChrome`）连左上 LAYERS 与左下站点图例一起隐去；
+ *   右上「工参」保留。Coverage&User / maponly（`bare`）不受影响，仍显示 LAYERS。
  * 取数、选中态、抽屉仍由页面持有；本组件只接收 props 并回调。
  * ========================================================================== */
 import { Spin, Typography } from 'antd'
@@ -29,7 +32,7 @@ const { Text } = Typography
 export default function LocationMapCard({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
   trackCells, fitToken, loadingSites, onSite, onMw, onFiber, onTrack,
-  bare = false,
+  bare = false, hideChrome = false,
 }: {
   /** null = 默认不选位置（全国视图）；卡头不再显示经纬度与半径 */
   center: { lat: number; lon: number } | null
@@ -60,6 +63,9 @@ export default function LocationMapCard({
   /** 门户 GIS Map 的 Location 页签（?maponly=1）：只留地图画布，不套卡片与标题，
    *  也不渲染画布图例（2026-11-30 用户要求）。查询订阅者不在这张卡上。 */
   bare?: boolean
+  /** 完整位置页（?page=location）：不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求）。
+   *  传 `!bare` 即「完整页隐、门户页签与 Coverage&User 不隐」。 */
+  hideChrome?: boolean
 }) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
@@ -86,6 +92,7 @@ export default function LocationMapCard({
           onFiber={onFiber}
           onTrack={onTrack}
           bare={bare}
+          hideChrome={hideChrome}
         />
       )}
     </div>
@@ -94,7 +101,10 @@ export default function LocationMapCard({
   if (bare) {
     return (
       <div style={{
-        width: '100%', height: '100vh', margin: 0, padding: 0,
+        /* 父级（LocationMap 的 mapOnly 分支）已给确定高度：直开用 --wh-page-min-height，
+           嵌入用 100vh。这里再写 100vh 会让直开页多出 Header 高度，右下角停靠区掉到
+           视口下方（2026-12-03 默认折叠的「按州统计」标题条因此看不见）。 */
+        width: '100%', height: '100%', margin: 0, padding: 0,
         display: 'flex', flexDirection: 'column', overflow: 'hidden',
       }}>
         {canvas}

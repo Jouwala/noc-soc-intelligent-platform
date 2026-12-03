@@ -282,12 +282,15 @@
   <section class="band" id="band" aria-label="Quality Control"></section>
 
   <!-- ===================== L0.4 · 关键业务（2026-11-23 新增） =====================
-       用户要求：在 Network Status 之上新增一行「关键业务」，六张卡：
+       用户要求：在 Network Status 之上新增一行「关键业务」。
+       2026-12-03 改为五张卡：
          · VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis）
+         · 5G 站点（5G 站点数 + 当前 5G 告警数，点卡进告警看板 ?page=alarm）
          · VIP 链路状态（点卡进 Key Link ?page=prtg_links&view=key）
-         · VIP FTTH 的状态（暂为占位，下钻待接入）
-         · VLR Subscribers / Voice Traffic(Erl) / Data Subscribers · 4G
-           （取 my_app CS/PS CN KPI 15 分钟看板的最新点 + 较昨日同时刻波动）
+         · DWDM（占位，下钻待接入）
+         · IPCORE（占位，下钻待接入）
+       同一次改动去掉了 VLR Subscribers / Voice Traffic(Erl) /
+       Data Subscribers · 4G 三张 15 分钟卡。
        数据、口径与渲染见 olbr.js 的「关键业务」段；容器 id 固定为 #keybiz，
        团队门户 index.html 有同名容器，按 kpi 域决定是否显示。 -->
   <section class="band" id="keybiz" aria-label="Key Business">

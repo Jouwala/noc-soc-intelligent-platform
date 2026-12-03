@@ -183,14 +183,8 @@ export default function PrtgLinkHealth() {
   )
 
   if (view === 'key') {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
-        <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}>
-          {viewSwitcher}
-        </CardBase>
-        <PrtgKeyLinkView />
-      </div>
-    )
+    // 2026-12-03 按用户要求：页签行整行隐藏，视图切换与口径说明收进 Key Link 视图里的「更多」气泡。
+    return <PrtgKeyLinkView viewSwitcher={viewSwitcher} />
   }
 
   if (view === 'sla') {

@@ -14,13 +14,13 @@ import dayjs, { Dayjs } from 'dayjs'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { ExplainIcon } from '../components/MetricExplain'
-import CalcChainNote from '../components/CalcChainNote'
 import { WH, cardStyle, controlCardStyle, pageWrap, useTheme } from '../theme'
 import { MapController } from './gismap/MapController'
 import { MapMetrics } from './gismap/MapMetrics'
 import { SiteDrilldownDrawer } from './gismap/SiteDrilldownDrawer'
 import MapLegendOverlay from './gismap/MapLegendOverlay'
 import RegionRankingOverlay from './gismap/RegionRankingOverlay'
+import type { RegionRankingRow } from './gismap/RegionRankingOverlay'
 import { placeCountyLabels, makeProjector } from './gismap/countyLabelLayout'
 import type { MapLegendRow, MapLegendGroup } from './gismap/MapLegendOverlay'
 import type { Site, DrilldownData, DrilldownAnalytics, TopologyLink, LegendKey, LayerKey, TimePreset, BoundaryMode, CountyBoundary, UtilMeta, SiteTypeStat, RealtimeAlarmRow, RcaCluster, RcaMeta } from './gismap/types'
@@ -1139,6 +1139,26 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
     return m
   }, [criteriaSites])
 
+  /* VIP 专页「MAINTENANCE ALERTS」的分子/分母（2026-12-03 用户要求）：
+     每个县（州）的 **VIP 告警条数**（`rt_alarm_count` 求和，一个站可能挂多条）
+     与 **VIP 站点总数**。分子口径与门户「关键业务」的 VIP 告警卡一致
+     （`olbr.js::loadKeybizVip()` 同样按 rt_alarm_count 求和），不是「有告警的站数」。
+     ⚠️ counties 接口的 `site_count` 是**全网**口径，不能拿来做 VIP 页的分母 ——
+        那会得到「1/12」还是「1/732」的歧义；这里必须从 criteriaSites 现算。 */
+  const vipCountyStats = useMemo(() => {
+    const m = new Map<string, { sites: number; alarms: number }>()
+    if (!isVipScoped) return m
+    for (const s of criteriaSites) {
+      const k = countyKey(s.province_county)
+      if (!k) continue
+      const cur = m.get(k) || { sites: 0, alarms: 0 }
+      cur.sites += 1
+      cur.alarms += Number(s.rt_alarm_count) || 0
+      m.set(k, cur)
+    }
+    return m
+  }, [criteriaSites, isVipScoped])
+
   /* 区域排名条数据（2026-10-14 用户要求「增加一个区域排名条，放在地图右上角或左上角」）。
 
      设计意图（用户原话）：地图负责 **Where**，排名条负责 **How many** ——
@@ -1151,19 +1171,35 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
      取全量 15 个县（**不截断**）：用户的示例里 0 告警的县不出现，
      这个「不显示」的判定交给下游 shouldShowRegion 统一做，而不是在这里砍数据 ——
      一旦在这里截断，将来想改成「显示全部」就得再回后端补数据。
-     口径：alarm_site_count 与该县地图标签、下钻筛选完全同源（COUNT DISTINCT 站点）。 */
-  const regionRanking = useMemo(() => {
+     口径：alarm_site_count 与该县地图标签、下钻筛选完全同源（COUNT DISTINCT 站点）。
+
+     ---- VIP 专页（2026-12-03 用户要求）----
+     读数改为「**VIP 告警条数 / VIP 站点总数**」，0 显示 0（不补成 00），
+     0 绿、>0 红；只列**有 VIP 站**的县（没有 VIP 站的县显示 0/0 没有信息量）。
+     分子分母都来自 criteriaSites，与门户 VIP 告警卡同口径（rt_alarm_count 求和）。 */
+  const regionRanking = useMemo<RegionRankingRow[]>(() => {
     return counties
       .map(c => {
         const n = scopedCountyAlarms.get(countyKey(c.db_name)) ?? 0
+        if (isVipScoped) {
+          const stat = vipCountyStats.get(countyKey(c.db_name)) || { sites: 0, alarms: 0 }
+          return {
+            name: c.name,
+            count: stat.alarms,
+            sites: stat.sites,
+            /* 用户口径：告警为 0 绿色，大于 0 红色（不再用告警数分档色）。 */
+            color: stat.alarms > 0 ? COUNTY_BAND_COLORS.critical : COUNTY_BAND_COLORS.low,
+          }
+        }
         return {
           name: c.name,
           count: n,
           color: COUNTY_BAND_COLORS[alarmBand(n)],
         }
       })
+      .filter(r => !isVipScoped || (r.sites ?? 0) > 0)
       .sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name))
-  }, [counties, scopedCountyAlarms])
+  }, [counties, scopedCountyAlarms, isVipScoped, vipCountyStats])
 
   // 记忆化：避免每次渲染都生成新数组导致 MapController 反复 setView（会重置用户的平移/缩放）
   // ⚠️ 必须声明在 countyLabels 之前：该 memo 的投影 latitude 用 center[0]，
@@ -2130,20 +2166,11 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
 
   return (
     <div style={rootStyle}>
-      {/* VIP 专页（?page=vip_gis）的口径说明：默认收起，点标题展开（AGENTS 三.3b）。
-          「本页为什么只有这些站」属于**怎么算的**，不是异常，所以收起来；
-          真正的异常（一条 VIP 站都取不到）走下面的常驻 Alert。 */}
-      {isVipScoped && (
-        <CalcChainNote
-          title={t('gis.vipNote.title')}
-          sections={[
-            {
-              title: t('gis.vipNote.sec'),
-              lines: [t('gis.vipNote.line1'), t('gis.vipNote.line2')],
-            },
-          ]}
-        />
-      )}
+      {/* 2026-12-03（用户要求「VIP 页只保留一个地图，说明备注、过滤等全部隐藏」）：
+          原先这里的「VIP 站点口径说明」CalcChainNote 已移除。VIP 页现在是
+          **地图 + MAINTENANCE ALERTS 浮层**的极简形态，工具栏 / 筛选 / 图层 /
+          图例 / 站点类别一律不渲染（见下方各处的 isVipScoped 判断）；
+          空数据告警仍常驻（那是「这次算不全」的状态，不是口径解释）。 */}
       {/* 取数结束仍是 0 条 —— 常驻可见，不能收进 tooltip（AGENTS 三.3b 的例外）：
           要么站点表里确实没有 VIP 标记，要么 vip_site 列缺失/取值域变了，
           两种都得让人看见，而不是让用户对着空地图猜「是不是没告警」。 */}
@@ -2155,6 +2182,9 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
           message={t('gis.vipEmpty')}
         />
       )}
+      {/* 控件卡片（统计 Tag / 图层 / 取景 / 时间窗 / 高级筛选 / 导出）：
+          VIP 专页整块不渲染（2026-12-03 用户要求「过滤等全部隐藏，只保留一个地图」）。 */}
+      {!isVipScoped && (
       <Card style={controlCardStyle} styles={{ body: { padding: 'var(--wh-space-md)' } }}>
         <Row gutter={[16, 12]} align="middle">
           <Col>
@@ -2181,12 +2211,8 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
                   ? `${criteriaSites.length}/${sites.length}`
                   : sites.length}
               </Tag>
-              {/* VIP 专页的作用域标签（2026-11-30）：站点总数旁边必须有一句话
-                  说明「这 50 个不是全网 827 个，而是 VIP 站」。常驻一行 tag 是
-                  **状态**（当前范围）而不是口径解释，所以不违反「说明默认收起」。 */}
-              {isVipScoped && (
-                <Tag color="purple" title={t('gis.vipScopeTip')}>{t('gis.vipScope')}</Tag>
-              )}
+              {/* VIP 专页的紫色作用域 Tag 已随工具栏一起移除（2026-12-03）：
+                  整块控件卡片在 VIP 页不渲染，留着这段只会在非 VIP 页永远为假。 */}
               {/* 站点等级分档统计（2026-09-28 用户要求「在旁边添加 RRA/COOL/NORMAL 的统计」）。
                   数据来源与口径见 scopedSiteTypeStats 的注释（2026-10-21 改为跟随筛选）。
                   「（用户原话是 RRA，经确认为 ERA 的笔误）」
@@ -2416,6 +2442,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
           )}
         </div>
       </Card>
+      )}
 
       {/* ===== 实时模式：统计卡左竖排 + 地图右（2026-10-16 用户要求）=====
 
@@ -2810,7 +2837,9 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
                 （2026-10-02 实测踩过）。定位靠 portal 落进 Leaflet 容器，
                 不依赖它在父级 DOM 中的位置 —— 详见 LayerToggleControl.tsx 头部。
                 实时告警页不挂这个控件：那里没有人员图层。 */}
-            {mode === 'all' && <LayerToggleControl
+            {/* VIP 专页（2026-12-03 用户要求）不显示 LAYERS —— 页面只留地图，
+                没有人员图层开关的入口，故连控件一起不挂。 */}
+            {mode === 'all' && !isVipScoped && <LayerToggleControl
               title={t('gis.layerTitle')}
               items={[
                 /* 人员图层开关（2026-11-16 用户要求）：从工具栏「显示人员」按钮
@@ -2833,7 +2862,8 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
                 ⚠️ **必须放在 <MapContainer> 内**：组件内部调 `useMap()` 取地图容器
                 作为挂载点（portal），否则会被门户「只看地图」的注入样式刷成通栏白块
                 （根因见 gismap/SiteClassLegendPanel.tsx 头注释）。 */}
-            {mode === 'all' && <SiteClassLegendPanel state={siteClasses} />}
+            {/* VIP 专页（2026-12-03 用户要求）不显示 SITE CLASSES 面板。 */}
+            {mode === 'all' && !isVipScoped && <SiteClassLegendPanel state={siteClasses} />}
             <MapController center={center} zoom={zoomLevel}
               shiftWestPx={shiftWestPx} shiftSouthPx={shiftSouthPx} />
             {/* 实测画布尺寸 + 真实 zoom 回报（2026-10-23）：县名标签避让的
@@ -2945,7 +2975,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
                 默认一项都不选 = 不画任何圈（人员页同一需求）。
                 为什么画半透明外圈而不是实心点：底图圆点已经用颜色表示告警状态，
                 实心点会把它盖掉 —— 见该组件头注释。 */}
-            {mode === 'all' && (
+            {mode === 'all' && !isVipScoped && (
               <SiteClassSitesLayer
                 sites={siteClasses.visibleSites}
                 colorOf={siteClasses.colorOf}
@@ -3067,6 +3097,9 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
               置空：MapLegendOverlay 的 hasUtil 门槛是「有标题且有行」，只清后两样
               会留下一个空的分组标题，看起来像渲染坏了。
               ⚠️ 只影响图例，不影响地图上的链路绘制（见 showUtilLegend 的注释）。 */}
+          {/* VIP 专页（2026-12-03 用户要求）不显示 LEGEND —— 地图上不再有图例浮层，
+              只保留右侧 MAINTENANCE ALERTS。 */}
+          {!isVipScoped && (
           <MapLegendOverlay
             title={t('gis.legendTitle')}
             groups={legendGroups}
@@ -3086,21 +3119,32 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
               : undefined}
             note={isRealtime ? t('gis.legendNoteRealtime') : t('gis.legendNote')}
           />
+          )}
           {/* 区域排名条（2026-10-14 用户要求）。与图例浮层一样放在地图容器**之后**，
               同 z-index(1000) 时靠 DOM 顺序压过 Leaflet 的站点圆点与县名标注。
               数据来自 regionRanking（与地图填充/标签同源），
-              排序与截断规则见该处注释；本组件只渲染，不取数。 */}
+              排序与截断规则见该处注释；本组件只渲染，不取数。
+
+              VIP 专页（2026-12-03）：没有 LAYERS 可错位，面板直接贴顶（anchorToLayers
+              = false）；读数改为「VIP 告警条数 / VIP 站点总数」，因此显示全部有 VIP 站
+              的县（不按自适应档位截断），否则 0 告警的县永远看不到绿色读数。 */}
           <RegionRankingOverlay
             title={t('gis.rankTitle')}
             rows={regionRanking}
-            hint={stripBold(t('gis.rankHint'))}
+            hint={isVipScoped ? stripBold(t('gis.vipRankHint')) : stripBold(t('gis.rankHint'))}
             emptyText={t('gis.rankEmpty')}
-            maxRows={layout.rankRows}
+            maxRows={isVipScoped ? regionRanking.length : layout.rankRows}
             panelWidthPx={layout.rankWidthPx}
-            footnote={t('gis.rankFootnote', {
-              n: regionRanking.filter(r => r.count > 0).length,
-              total: regionRanking.length,
-            })}
+            anchorToLayers={!isVipScoped}
+            footnote={isVipScoped
+              ? t('gis.vipRankFootnote', {
+                alarms: regionRanking.reduce((s, r) => s + r.count, 0),
+                sites: regionRanking.reduce((s, r) => s + (r.sites || 0), 0),
+              })
+              : t('gis.rankFootnote', {
+                n: regionRanking.filter(r => r.count > 0).length,
+                total: regionRanking.length,
+              })}
           />
           </>
         )}

@@ -45,14 +45,9 @@ interface Props {
   placement?: 'top' | 'topLeft' | 'topRight' | 'bottom' | 'bottomLeft' | 'bottomRight'
 }
 
-export default function CalcChainNote({
-  title, sections, children, warning, style, trigger = 'alert', placement = 'topRight',
-}: Props) {
-  const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-
-  /* 小节正文：两种形态共用一份，避免 `icon` 形态漂移成另一套排版 */
-  const body = (
+/** 口径说明正文：CalcChainNote 内部与需要把同一份说明放进别的浮层（如「更多」气泡）时共用。 */
+export function CalcChainBody({ sections, children }: { sections: CalcChainSection[], children?: ReactNode }) {
+  return (
     <div style={{ fontSize: 12, lineHeight: 1.75, color: WH.textMuted }}>
       {sections.map((sec, i) => (
         <div key={i} style={{ marginTop: i === 0 ? 0 : 'var(--wh-space-sm)' }}>
@@ -69,6 +64,16 @@ export default function CalcChainNote({
       {children}
     </div>
   )
+}
+
+export default function CalcChainNote({
+  title, sections, children, warning, style, trigger = 'alert', placement = 'topRight',
+}: Props) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+
+  /* 小节正文：两种形态共用一份，避免 `icon` 形态漂移成另一套排版 */
+  const body = <CalcChainBody sections={sections}>{children}</CalcChainBody>
 
   if (trigger === 'icon') {
     return (
