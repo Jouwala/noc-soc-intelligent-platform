@@ -233,6 +233,19 @@ function Enter-PrCheckout {
         $plan.Why = '工作树有未提交的已跟踪改动，不动它（避免覆盖他人在途工作）；等下一轮。改动：' + $preview
         return $plan
     }
+    if ($tree.Raw.Count -gt 0) {
+        # 纯行尾差异也必须先按索引重写：否则 checkout 会以
+        # "local changes would be overwritten" 拒绝切换（#365 复审实测）。
+        try {
+            $repair = Repair-EolOnlyWorktree -Repo $Root
+            if ($repair.Repaired) {
+                Write-WatchLog ("PR #{0}：已按索引重写 {1} 个纯行尾差异文件（CRLF 噪声），继续 checkout" -f $PrNumber, $repair.Count)
+            }
+        } catch {
+            $plan.Why = "修复纯行尾工作树失败（避免 checkout 被拒）：$($_.Exception.Message)"
+            return $plan
+        }
+    }
 
     $br = Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')
     $hd = Invoke-Git @('rev-parse', 'HEAD')
@@ -672,7 +685,7 @@ Write-WatchLog "smoke-watcher 启动：repo=$Repo remote=$Remote 根=$Root 轮�
 # 2026-12-03（#365）：把 runner 的本地 core.autocrlf 固定为 false，checkout PR head
 # 时不再写出 CRLF，从源头避免「假脏树」。详细原因见 lib\git-worktree-state.ps1。
 try {
-    if (Set-GitCoreAutocrlfFalse -Repo $Root) {
+    if (-not $DryRun -and (Set-GitCoreAutocrlfFalse -Repo $Root)) {
         Write-WatchLog 'runner core.autocrlf 已固定为 false（消除 CRLF 噪声）。'
     }
 } catch {

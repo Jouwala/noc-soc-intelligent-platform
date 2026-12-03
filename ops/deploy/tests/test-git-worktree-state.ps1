@@ -28,11 +28,11 @@ function Assert-True {
 }
 
 function Invoke-TestGit {
-    param([string[]]$GitArgs)
+    param([string[]]$GitArgs, [string]$Repo = $script:repo)
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $out = & git -C $script:repo @GitArgs 2>&1
+        $out = & git -C $Repo @GitArgs 2>&1
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prev
@@ -41,9 +41,23 @@ function Invoke-TestGit {
     return (@($out) | ForEach-Object { "$_" })
 }
 
+function Invoke-TestGitRaw {
+    # 允许失败：用于断言「未修复前 checkout 必须被拒绝」。
+    param([string[]]$GitArgs, [string]$Repo = $script:repo)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & git -C $Repo @GitArgs 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    return @{ Exit = $code; Out = (@($out) | ForEach-Object { "$_" }) }
+}
+
 function Write-RepoFile {
-    param([string]$Name, [string]$Text)
-    [IO.File]::WriteAllText((Join-Path $script:repo $Name), $Text, (New-Object System.Text.UTF8Encoding($false)))
+    param([string]$Name, [string]$Text, [string]$Repo = $script:repo)
+    [IO.File]::WriteAllText((Join-Path $Repo $Name), $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 $repo = Join-Path $env:TEMP ("olbr-eol-test-{0}" -f ([Guid]::NewGuid().ToString('N')))
@@ -102,6 +116,55 @@ try {
     Assert-True ($value -eq 'false') '配置已变为 false' ("value=$value")
     $again = Set-GitCoreAutocrlfFalse -Repo $repo
     Assert-True (-not $again) '再次调用不再修改（幂等）'
+
+    Write-Host '[7] Repair-EolOnlyWorktree 拒绝真实内容改动'
+    Invoke-TestGit @('reset', '--hard', 'HEAD') | Out-Null
+    Write-RepoFile 'a.md' "real change`n"
+    $refused = $false
+    try { $null = Repair-EolOnlyWorktree -Repo $repo } catch { $refused = $true }
+    Assert-True $refused '真实改动时拒绝按行尾修复'
+    Invoke-TestGit @('reset', '--hard', 'HEAD') | Out-Null
+
+    Write-Host '[8] 端到端：CRLF 工作树 → 修复 → checkout 到目标提交'
+    # #367 复审的阻塞场景：判定函数说「纯行尾、干净」，但紧接着的
+    # `git checkout` 会被 git 拒绝。这里按脚本顺序完整复现。
+    $repo2 = Join-Path $env:TEMP ("olbr-eol-e2e-{0}" -f ([Guid]::NewGuid().ToString('N')))
+    New-Item -ItemType Directory -Force -Path $repo2 | Out-Null
+    try {
+        Invoke-TestGit @('init', '--quiet') -Repo $repo2 | Out-Null
+        Invoke-TestGit @('config', 'user.email', 'test@example.invalid') -Repo $repo2 | Out-Null
+        Invoke-TestGit @('config', 'user.name', 'eol-test') -Repo $repo2 | Out-Null
+        Invoke-TestGit @('config', 'core.autocrlf', 'false') -Repo $repo2 | Out-Null
+        Write-RepoFile 'f.txt' "one`n" -Repo $repo2
+        Invoke-TestGit @('add', '.') -Repo $repo2 | Out-Null
+        Invoke-TestGit @('commit', '--quiet', '-m', 'A') -Repo $repo2 | Out-Null
+        $shaA = (@(Invoke-TestGit @('rev-parse', 'HEAD') -Repo $repo2))[0].Trim()
+        Write-RepoFile 'f.txt' "two`n" -Repo $repo2
+        Invoke-TestGit @('add', '.') -Repo $repo2 | Out-Null
+        Invoke-TestGit @('commit', '--quiet', '-m', 'B') -Repo $repo2 | Out-Null
+        $shaB = (@(Invoke-TestGit @('rev-parse', 'HEAD') -Repo $repo2))[0].Trim()
+
+        Invoke-TestGit @('checkout', '--quiet', '--detach', $shaA) -Repo $repo2 | Out-Null
+        Write-RepoFile 'f.txt' "one`r`n" -Repo $repo2   # 只改行尾
+        $e2eTree = Get-TrackedChangePaths -Repo $repo2
+        Assert-True (-not $e2eTree.Dirty) '判定：纯行尾差异不算脏'
+        Assert-True ($e2eTree.Raw.Count -gt 0) '现场：git status 仍报已修改'
+
+        $before = Invoke-TestGitRaw @('checkout', '--quiet', '--detach', $shaB) -Repo $repo2
+        Assert-True ($before.Exit -ne 0) '未修复前 checkout 被 git 拒绝（复现阻塞）'
+
+        $repair = Repair-EolOnlyWorktree -Repo $repo2
+        Assert-True ($repair.Repaired) '修复函数从索引重写了工作树'
+        $after = Invoke-TestGitRaw @('checkout', '--quiet', '--detach', $shaB) -Repo $repo2
+        Assert-True ($after.Exit -eq 0) '修复后 checkout 成功' ($after.Out -join ' | ')
+
+        $left = @(Invoke-TestGit @('status', '--porcelain', '--untracked-files=no') -Repo $repo2)
+        Assert-True ($left.Count -eq 0) '更新后工作树干净' (($left | Select-Object -First 3) -join ' | ')
+        $content = [IO.File]::ReadAllText((Join-Path $repo2 'f.txt'))
+        Assert-True ($content -match 'two') '已到目标提交的内容'
+    } finally {
+        Remove-Item -LiteralPath $repo2 -Recurse -Force -ErrorAction SilentlyContinue
+    }
 } finally {
     Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
 }

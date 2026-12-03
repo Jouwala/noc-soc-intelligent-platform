@@ -215,6 +215,7 @@ function Invoke-SyncData {
 # ---------------------------------------------------------------- 步骤 2：跟进代码
 function Assert-RunnerTreeClean {
     # -Daily 的「更新前」断言：只挡真实改动，纯 CRLF 噪声放行（Issue #365）。
+    # 返回判定结果（调用方还要用它决定是否先修复行尾），不要丢弃。
     param([string]$When)
     $tree = Get-TrackedChangePaths -Repo $Runner
     if ($tree.Error) { throw "runner git status 失败（$When）：$($tree.Error)" }
@@ -224,12 +225,13 @@ function Assert-RunnerTreeClean {
     if ($tree.Raw.Count -gt 0) {
         Write-Step ("{0}：忽略 {1} 个纯行尾差异（CRLF 噪声）" -f $When, $tree.EolNoise)
     }
+    return $tree
 }
 
 function Assert-RunnerSynced {
     # -Daily 的「更新后」断言：HEAD 必须等于 platform/main，且工作树无真实改动。
     param([string]$When)
-    Assert-RunnerTreeClean -When $When
+    $null = Assert-RunnerTreeClean -When $When
     $head = (Invoke-Git @('rev-parse', 'HEAD'))
     $target = (Invoke-Git @('rev-parse', 'platform/main'))
     if ($head.Code -ne 0 -or $target.Code -ne 0) {
@@ -261,8 +263,11 @@ function Invoke-UpdateCode {
         }
     }
 
-    if ($Daily -and $Apply) { Assert-RunnerTreeClean -When '更新前' }
-    $tree = Get-TrackedChangePaths -Repo $Runner
+    if ($Daily -and $Apply) {
+        $tree = Assert-RunnerTreeClean -When '更新前'
+    } else {
+        $tree = Get-TrackedChangePaths -Repo $Runner
+    }
     if ($tree.Error) { throw "runner git status 失败：$($tree.Error)" }
     if ($tree.Dirty) {
         $preview = ($tree.Paths -join ', ')
@@ -275,6 +280,16 @@ function Invoke-UpdateCode {
     }
     if ($tree.Raw.Count -gt 0) {
         Write-Step ("忽略 {0} 个纯行尾差异（CRLF 噪声）" -f $tree.EolNoise)
+        if (-not $Apply) {
+            Write-Step ("<干跑> 将先按索引重写 {0} 个工作树文件，再 checkout" -f $tree.Raw.Count)
+        } else {
+            # 关键一步（#365 复审）：判定为纯行尾后，git checkout 仍会拒绝切换，
+            # 必须先把工作树按索引重写干净。
+            $repair = Repair-EolOnlyWorktree -Repo $Runner
+            if ($repair.Repaired) {
+                Write-Step ("已按索引重写 {0} 个纯行尾差异文件，工作树恢复干净" -f $repair.Count)
+            }
+        }
     }
 
     $fetch = (Invoke-Git @('fetch', 'platform', 'main'))
