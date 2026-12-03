@@ -107,7 +107,20 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
 - `install-smoke-watcher.ps1`：把 watcher 注册成常驻计划任务 `OLBR_SmokeWatcher`
   （登录自启、崩溃每分钟重启、单实例）；`-Status` 查、`-Uninstall` 卸、
   **改 `smoke-watcher.ps1` 后跑 `-Start` 重启进程**（否则内存里仍是旧逻辑）。
+  注册出来的 Action 是 `wscript.exe + run-hidden.vbs`（不是 powershell 本身），
+  否则这个常驻任务会在桌面上一直挂一个控制台黑框。
   日志 `TMP\smoke-watcher.log`。
+- `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
+  以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
+  **计划任务的 Action 只要是控制台程序就该经它拉起**：交互式身份（InteractiveToken）
+  下直接起 powershell / cmd / python，Windows 会在桌面创建真实窗口；
+  任务计划器的「隐藏」勾选只隐藏任务本身，不隐藏那个窗口
+  （2026-12-03 实测：Hidden=true 的任务仍有非零 MainWindowHandle）。
+- `set-tasks-hidden.ps1`：把已有的「直接起控制台程序」的项目任务就地改成上面的形态。
+  只换 Action，触发方式 / 运行身份 / 其它设置一律保留；用 `Set-ScheduledTask`
+  原地更新，不打断正在运行的实例。`-Status` 只看不改；改前把原 XML 备份到
+  `TMP\task-xml-backup\<任务名>.xml`（还原：先 `Unregister-ScheduledTask`，再
+  `Register-ScheduledTask -Xml`）。
 - `maintain-smoke-runner.ps1`：runner 的例行维护（2026-11-20 新增）。
   runner 的数据是**铺装那一刻**的拷贝，生产新增凭据后 §8.2「三表行数与源一致」
   会误报失败（PR #182 实测：credentials 21 vs 20，代码修好后仍被挡一轮）。四项维护：
@@ -120,7 +133,9 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   `OLBR_SmokeReprovision`（每周日 04:40，`-Reprovision -SyncData -CleanTmp`），
   用 `-InstallTask` 注册（优先指向项目根脚本；项目树还没跟上 `main` 时退回 runner
   副本并提示后重跑；worktree 里拒绝注册）。`provision-smoke-runner.ps1 -Apply -InstallTask`
-  也会一并注册。
+  也会一并注册。注册出来的 Action 同样是 `wscript.exe` + `run-hidden.vbs`
+   （缺 VBS 拒绝注册）—— 否则这两个凌晨任务每天 / 每周闪一次黑框；两个任务名
+   也在 `set-tasks-hidden.ps1` 的默认清单里（2026-12-03 复审 #369 补）。
   日志 `TMP\smoke-maintenance.log`。
   **2026-12-03（#365）**：runner 本地固定 `core.autocrlf=false`（系统 git 是 true，
   checkout PR head 时会写出 CRLF），`-UpdateCode` 与 watcher 的脏树判定改为忽略纯行尾差异；

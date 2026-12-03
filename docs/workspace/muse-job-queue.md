@@ -67,12 +67,19 @@ D:\02_olbr_portal\TMP\muse-jobs\
 
 ```powershell
 $taskName = 'OLBR_MuseJobRunner'
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "D:\02_olbr_portal\ops\deploy\muse-job-runner.ps1"'
+# 必须经 run-hidden.vbs 拉起：任务身份是 Interactive，直接写 powershell.exe
+# 会让这个每分钟触发一次的任务**每分钟闪一个黑框**（2026-12-03 实测用户投诉）。
+$action = New-ScheduledTaskAction -Execute 'C:\WINDOWS\System32\wscript.exe' `
+  -Argument '"D:\02_olbr_portal\ops\deploy\run-hidden.vbs" "C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "D:\02_olbr_portal\ops\deploy\muse-job-runner.ps1"'
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Seconds 60) -RepetitionDuration (New-TimeSpan -Days 3650)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Hours 2) -StartWhenAvailable
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
 ```
+
+> 任务计划器的「隐藏」勾选**不能**替代 `run-hidden.vbs`：它只隐藏任务本身，
+> 控制台窗口照旧出现（实测 Hidden=true 的任务仍有可见窗口）。改完可用
+> `powershell -NoProfile -File ops\deploy\set-tasks-hidden.ps1 -Status` 复核。
 
 验证注册成功：
 
