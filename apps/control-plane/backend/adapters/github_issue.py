@@ -513,7 +513,8 @@ class InMemoryGitHubTransport:
 
 _HEADER_RE = re.compile(
     r"<!--\s*agent-msg:\s*(?P<type>[A-Z_]+),\s*task:\s*#(?P<task>\d+),"
-    r"\s*from:\s*(?P<from>[\w-]+)(?:,\s*to:\s*(?P<to>[\w-]+))?,\s*at:\s*(?P<at>[^>]+?)\s*-->"
+    r"\s*from:\s*(?P<from>[\w-]+)(?:,\s*to:\s*(?P<to>[\w-]+))?,\s*at:\s*(?P<at>[^,>]+?)"
+    r"(?:,\s*dispatch_id:\s*(?P<dispatch_id>[^>\s]+))?\s*-->"
 )
 _CLAIM_RE = re.compile(
     r"<!--\s*agent-claim:\s*(?P<agent>[\w-]+),\s*(?P<at>\d{4}-\d{2}-\d{2}T[^>]+?)\s*-->"
@@ -537,6 +538,8 @@ def parse_header(body: str) -> Optional[dict]:
         "from": m.group("from"),
         "to": m.group("to"),
         "at": parse_iso(m.group("at").strip()),
+        # dispatch_id 为可选项（#351）：无此字段时为 None，旧格式头不受影响。
+        "dispatch_id": m.group("dispatch_id"),
     }
 
 
