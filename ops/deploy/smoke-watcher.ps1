@@ -99,6 +99,13 @@ $PidFile = Join-Path $TmpDir 'smoke-watcher.pid'
 $LogFile = Join-Path $TmpDir 'smoke-watcher.log'
 $SmokeScript = Join-Path $PSScriptRoot 'smoke-local.ps1'
 
+# QA 回写状态判定（去重标记 / 上一轮结论 / 评论分页），见 Issue #364。
+$QaStateLib = Join-Path $PSScriptRoot 'lib\qa-writeback-state.ps1'
+if (-not (Test-Path -LiteralPath $QaStateLib)) {
+    throw "缺少 QA 回写判定模块：$QaStateLib（runner 代码可能过旧，先更新 runner）"
+}
+. $QaStateLib
+
 # ⛔ 生产边界硬守卫：宁可不动，也不许任何路径落到 D:\01 下面。
 $ProductionRoot = 'D:\01_olbr_portal'
 if ($Root.TrimEnd('\') -eq $ProductionRoot -or $Root -like ($ProductionRoot + '\*')) {
@@ -375,14 +382,23 @@ function Set-IssueQaState {
     if (($next -join ',') -ne ($current -join ',')) { Set-IssueLabels -Number $Issue -Labels $next }
 }
 
+function Get-IssueComments {
+    # 分页拉全某 Issue/PR 的评论。>100 条时旧实现只看第一页，
+    # 新补发的评论不在第一页，同一 head 会每次重跑都重复补一条（#364）。
+    param([int]$Number)
+    $fetch = {
+        param([int]$Page)
+        Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$Number/comments?per_page=100&page=$Page")
+    }
+    return Get-AllIssueComments -Issue $Number -PerPage 100 -FetchPage $fetch
+}
+
 function Test-IssueMarker {
     # 去重：Issue 评论里已有同标记就不再发（不依赖本机状态文件）。
+    # 只认独占一行的 marker，正文里顺带引用不算（#364）。
     param([int]$Issue, [string]$Marker)
-    $comments = Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$Issue/comments?per_page=100")
-    foreach ($c in $comments) {
-        if ($c.body -and $c.body.Contains($Marker)) { return $true }
-    }
-    return $false
+    $comments = Get-IssueComments -Number $Issue
+    return (Test-IssueMarkerInComments -Comments $comments -Marker $Marker)
 }
 
 function Get-QaResultTypeForMarker {
@@ -390,14 +406,10 @@ function Get-QaResultTypeForMarker {
     # 去重键不含结果，所以「同标记已存在」不等于「结论已发过」：同一 head
     # 先失败、重跑通过（或反之）时必须补发，否则 Issue 记录停在旧结论上
     # （#351 实测：环境项失败后重跑通过，QA_PASSED 被当成重复挡掉）。
+    # 只认正文开头的 agent-msg 头，整段引用旧 QA 正文不会污染本轮（#364）。
     param([int]$Issue, [string]$Marker)
-    $comments = Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$Issue/comments?per_page=100")
-    $type = ''
-    foreach ($c in $comments) {
-        if (-not $c.body -or -not $c.body.Contains($Marker)) { continue }
-        if ($c.body -match 'agent-msg:\s*(QA_PASSED|QA_FAILED)') { $type = $Matches[1] }
-    }
-    return $type
+    $comments = Get-IssueComments -Number $Issue
+    return (Get-QaResultTypeFromComments -Comments $comments -Marker $Marker -Issue $Issue)
 }
 
 function Send-IssueComment {
@@ -408,7 +420,7 @@ function Send-IssueComment {
 function Get-SmokeResultBoundSha {
     # 读 PR 评论里最后一条 result=passed 的 smoke-result 标记，返回其绑定的 SHA；没有返回 ''。
     param([int]$PrNumber)
-    $comments = Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$PrNumber/comments?per_page=100")
+    $comments = Get-IssueComments -Number $PrNumber
     $bound = ''
     foreach ($c in $comments) {
         if ($c.body -and $c.body -match 'smoke-result:\s*pr-\d+\s+sha-([0-9a-f]{40})\s+result=passed') {
