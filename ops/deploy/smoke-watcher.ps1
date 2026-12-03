@@ -43,8 +43,11 @@
   冒烟开始前给关联 Issue 打 state:qa-ready 并发 QA_STARTED；通过发
   QA_PASSED + state:qa-passed，失败发 QA_FAILED（结构化：PR、HEAD SHA、
   失败项、错误信息、报告入口）+ state:qa-failed。评论带去重标记
-  （qa-started: / qa-result: pr-<N>-sha-<短SHA>），同一 (PR, SHA) 不重复
-  发；发前先查 Issue 评论里有没有同标记，不依赖本机状态文件。
+  （qa-started: / qa-result: pr-<N>-sha-<短SHA>），同一 (PR, SHA) 同一结论
+  不重复发；同一 head 先失败、重跑通过（或反之）时补发新结论，以最新
+  一条为准（#351 实测：环境项失败后重跑通过，旧去重键不含结果，把
+  QA_PASSED 挡成「已存在」，协作方一直以为还在等重跑）。发前先查 Issue
+  评论里有没有同标记，不依赖本机状态文件。
 
   预检拒绝（smoke-local 退出码 2）：02 端口被别的栈占住、HEAD 不匹配、
   冒烟锁冲突时，smoke-local 什么都没验证就退出。这类结果**不算通过也
@@ -382,6 +385,21 @@ function Test-IssueMarker {
     return $false
 }
 
+function Get-QaResultTypeForMarker {
+    # 同一 (PR, SHA) 上一条 QA 结论的类型（QA_PASSED / QA_FAILED / ''）。
+    # 去重键不含结果，所以「同标记已存在」不等于「结论已发过」：同一 head
+    # 先失败、重跑通过（或反之）时必须补发，否则 Issue 记录停在旧结论上
+    # （#351 实测：环境项失败后重跑通过，QA_PASSED 被当成重复挡掉）。
+    param([int]$Issue, [string]$Marker)
+    $comments = Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$Issue/comments?per_page=100")
+    $type = ''
+    foreach ($c in $comments) {
+        if (-not $c.body -or -not $c.body.Contains($Marker)) { continue }
+        if ($c.body -match 'agent-msg:\s*(QA_PASSED|QA_FAILED)') { $type = $Matches[1] }
+    }
+    return $type
+}
+
 function Send-IssueComment {
     param([int]$Issue, [string]$Body)
     Invoke-GitHubApi "/repos/$Repo/issues/$Issue/comments" 'POST' @{ body = $Body } | Out-Null
@@ -432,9 +450,14 @@ function Send-QaResult {
         Set-IssueQaState -Issue $Issue -NewState 'state:qa-failed'
         $type = 'QA_FAILED'
     }
+    $existingType = ''
     if (Test-IssueMarker -Issue $Issue -Marker $marker) {
-        Write-WatchLog "PR #$PrNumber $type 已存在（$marker），不重复发。"
-        return
+        $existingType = Get-QaResultTypeForMarker -Issue $Issue -Marker $marker
+        if ($existingType -eq $type) {
+            Write-WatchLog "PR #$PrNumber $type 已存在（$marker），不重复发。"
+            return
+        }
+        Write-WatchLog "PR #$PrNumber 同一 head 的 QA 结论由 $existingType 变为 $type（$marker），补发新结论。"
     }
     $lines = @(
         "<!-- agent-msg: $type, task: #$Issue, from: smoke-watcher, at: $(Get-UtcNowIso) -->",
@@ -465,6 +488,10 @@ function Send-QaResult {
         $lines += $failLines
         $lines += "- 错误信息：见完整报告 https://github.com/$Repo/pull/$PrNumber 的冒烟评论；本机日志：TMP\smoke-pr-$PrNumber-$Short.log"
         $lines += '- 标签：本 Issue 已打 state:qa-failed；PR 未打 smoke-passed，等新 head 重跑。'
+    }
+    if ($existingType -and $existingType -ne $type) {
+        $lines += ''
+        $lines += "- 说明：同一 head 上一轮结论为 $existingType（多为环境项/预检中断后重跑），本条 $type 为最新结论。"
     }
     Send-IssueComment -Issue $Issue -Body ($lines -join "`n")
     Write-WatchLog "PR #$PrNumber $type 已回写 Issue #$Issue（head $Short）。"

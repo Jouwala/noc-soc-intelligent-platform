@@ -108,6 +108,23 @@ def test_watcher_qa_comments_are_deduplicated_by_marker(watcher: str) -> None:
         assert body.index("Test-IssueMarker") < body.index("Send-IssueComment")
 
 
+def test_watcher_qa_result_supersedes_same_head_when_conclusion_flips(watcher: str) -> None:
+    """同一 head 重跑结论翻转时必须补发（#351：失败后重跑通过，QA_PASSED 被去重挡掉）。
+
+    去重键 `qa-result: pr-<N>-sha-<短SHA>` 不含结果，2026-12-03 实测：
+    §8.4 环境项失败后对同一 head 重跑通过，watcher 把 QA_PASSED 判成
+    「已存在」跳过，Issue 记录停在 QA_FAILED，Muse 2 一直以为在等重跑。
+    """
+    assert "function Get-QaResultTypeForMarker" in watcher
+    result = _function_body(watcher, "Send-QaResult")
+    # 同标记存在时不能无条件返回：先读上一条结论类型，类型相同才跳过。
+    assert "$existingType = Get-QaResultTypeForMarker" in result
+    assert "if ($existingType -eq $type)" in result
+    # 结论翻转要在正文里写明覆盖关系，读的人才知道以哪条为准。
+    assert "同一 head 上一轮结论" in result
+    assert "本条 $type 为最新结论" in result
+
+
 def test_watcher_issue_resolution_unchanged(watcher: str) -> None:
     # 关联解析沿用既有三路顺序，不许自造第四路（Issue #48 范围约束）。
     # 分支路现为 agent/[<agent-slug>-]task-<N>（#345：新旧格式都认），

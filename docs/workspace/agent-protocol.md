@@ -40,7 +40,7 @@
 第 6/7/8/9/10 类消息已全部有实现（第 10 类为人工发送），逐类口径如下；完整链路与逐环文件对照见 `docs/workspace/qa-fix-loop.md`。
 
 - **QA_STARTED（第 6 类）**：smoke-watcher 在开始冒烟前发（`ops/deploy/smoke-watcher.ps1:519` 调用，`:380` 实现）。先经 `Set-IssueQaState`（`:342`）把 Issue 的 QA 状态单值化为 `state:qa-ready`——摘 `state:in-review` 与其余三个 qa 状态、只留目标状态，下同。正文第二行带去重标记 `qa-started: pr-<PR>-sha-<短SHA>`；发前查 Issue 评论里有无同标记（`Test-IssueMarker`，`:352`），有则不重发，不依赖本机状态文件。
-- **QA_PASSED / QA_FAILED（第 7/8 类）**：smoke-watcher 冒烟结束后发（`:574` 调用，`:402` 实现）。标签先行单值化（通过 → `state:qa-passed`，失败 → `state:qa-failed`），去重标记 `qa-result: pr-<PR>-sha-<短SHA>` 同上。QA_FAILED 的失败项是正文中以两空格缩进的列表行（`  - …`，从冒烟报告里抽取含「失败/✗/FAIL/未通过/结论」的行，上限 12 条）——这是 auto-fix 解析失败项的固定格式，改格式必须两边同改。QA 回写失败只记 watcher 日志、不挡冒烟主流程（`:520`/`:574` 的 try/catch）。
+- **QA_PASSED / QA_FAILED（第 7/8 类）**：smoke-watcher 冒烟结束后发（`:574` 调用，`:402` 实现）。标签先行单值化（通过 → `state:qa-passed`，失败 → `state:qa-failed`），去重标记 `qa-result: pr-<PR>-sha-<短SHA>` 同上。该去重键**不含结果**：同一 (PR, SHA) 只有结论相同时才跳过，先失败后重跑通过（或反之）会补发新结论并注明「上一轮结论」，以最新一条为准（2026-12-03 #351 实测：环境项失败后重跑通过，QA_PASSED 被旧去重键挡成「已存在」）。QA_FAILED 的失败项是正文中以两空格缩进的列表行（`  - …`，从冒烟报告里抽取含「失败/✗/FAIL/未通过/结论」的行，上限 12 条）——这是 auto-fix 解析失败项的固定格式，改格式必须两边同改。QA 回写失败只记 watcher 日志、不挡冒烟主流程（`:520`/`:574` 的 try/catch）。
 - **FIX_REQUESTED（第 9 类）**：auto-fix 工作流发（`.github/workflows/auto-fix.yml:211-227`），`from: auto-fix`，不是 Muse 1 手工发。触发是双信号：Issue 被打 `state:qa-failed`（`issues: labeled` 事件，`:44-61`）且评论里有最新一条 QA_FAILED 机器可读头——缺一不动手（`:86-101` 复核）。工作流从 QA_FAILED 正文解析 PR 编号（`qa-result: pr-<N>` 标记）、HEAD SHA（第一个 40 位十六进制串）与失败项（`  - ` 行），见 `:95-109`。
 - **FIX_COMPLETED（第 10 类）**：无自动化代发。修复 Issue 的验收清单要求修复者在**原 Issue** 发此评论（清单由 auto-fix 写进修复 Issue 正文，`.github/workflows/auto-fix.yml:187`）；发没发、内容全不全目前靠 Muse 1 评审时核对，**无机器校验（待实现）**。
 
