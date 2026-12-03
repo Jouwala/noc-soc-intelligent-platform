@@ -99,6 +99,13 @@ $PidFile = Join-Path $TmpDir 'smoke-watcher.pid'
 $LogFile = Join-Path $TmpDir 'smoke-watcher.log'
 $SmokeScript = Join-Path $PSScriptRoot 'smoke-local.ps1'
 
+# 工作树状态判定（行尾噪声不算在途改动）与 core.autocrlf 收敛，见 Issue #365。
+$GitStateLib = Join-Path $PSScriptRoot 'lib\git-worktree-state.ps1'
+if (-not (Test-Path -LiteralPath $GitStateLib)) {
+    throw "缺少工作树判定模块：$GitStateLib（runner 代码可能过旧，先更新 runner）"
+}
+. $GitStateLib
+
 # ⛔ 生产边界硬守卫：宁可不动，也不许任何路径落到 D:\01 下面。
 $ProductionRoot = 'D:\01_olbr_portal'
 if ($Root.TrimEnd('\') -eq $ProductionRoot -or $Root -like ($ProductionRoot + '\*')) {
@@ -216,11 +223,14 @@ function Enter-PrCheckout {
     $plan = @{ Ok = $false; Why = ''; OrigBranch = ''; OrigHead = '' }
 
     # 安全阀：只挡「已跟踪文件的未提交改动」。未跟踪/被忽略的文件（TMP、构建产物）
-    # 不影响 checkout，也不该让 watcher 永远跳过。
-    $st = Invoke-Git @('status', '--porcelain', '--untracked-files=no')
-    if ($st.Exit -ne 0) { $plan.Why = "git status 失败：$($st.Out)"; return $plan }
-    if ($st.Out) {
-        $plan.Why = '工作树有未提交的已跟踪改动，不动它（避免覆盖他人在途工作）；等下一轮。改动：' + ($st.Out -replace "`n", ' | ')
+    # 不影响 checkout，也不该让 watcher 永远跳过。纯 CRLF/LF 行尾差异同样放行
+    # （2026-12-03，#365：系统 git 的 core.autocrlf=true 会造成这种假脏树）。
+    $tree = Get-TrackedChangePaths -Repo $Root
+    if ($tree.Error) { $plan.Why = "git status 失败：$($tree.Error)"; return $plan }
+    if ($tree.Dirty) {
+        $preview = ($tree.Paths -join ', ')
+        if ($preview.Length -gt 240) { $preview = $preview.Substring(0, 240) + '…' }
+        $plan.Why = '工作树有未提交的已跟踪改动，不动它（避免覆盖他人在途工作）；等下一轮。改动：' + $preview
         return $plan
     }
 
@@ -498,12 +508,18 @@ function Send-QaResult {
 }
 
 function Test-DirtyTrackedTree {
-    $st = Invoke-Git @('status', '--porcelain', '--untracked-files=no')
-    if ($st.Exit -ne 0) { return @{ Dirty = $true; Why = "git status 失败：$($st.Out)" } }
-    if ($st.Out) {
-        $preview = ($st.Out -replace "`r?`n", ' | ')
+    # 2026-12-03（#365）：纯行尾差异不算脏。系统 git 的 core.autocrlf=true 会把
+    # checkout 的文本写成 CRLF，另一套 git 读成「78 个文件已修改」，watcher 会
+    # 因此跳过所有 PR 的冒烟；这里与 maintain 共用同一份判定。
+    $tree = Get-TrackedChangePaths -Repo $Root
+    if ($tree.Error) { return @{ Dirty = $true; Why = "git status 失败：$($tree.Error)" } }
+    if ($tree.Dirty) {
+        $preview = ($tree.Paths -join ', ')
         if ($preview.Length -gt 240) { $preview = $preview.Substring(0, 240) + '…' }
         return @{ Dirty = $true; Why = $preview }
+    }
+    if ($tree.Raw.Count -gt 0) {
+        Write-WatchLog ("忽略 {0} 个纯行尾差异（CRLF 噪声，core.autocrlf 已固定 false）" -f $tree.EolNoise)
     }
     return @{ Dirty = $false; Why = '' }
 }
@@ -653,6 +669,15 @@ function Invoke-OneCycle {
 }
 
 Write-WatchLog "smoke-watcher 启动：repo=$Repo remote=$Remote 根=$Root 轮询=${PollSeconds}s Once=$Once DryRun=$DryRun OnlyPr=$OnlyPr token来源=$TokenSource"
+# 2026-12-03（#365）：把 runner 的本地 core.autocrlf 固定为 false，checkout PR head
+# 时不再写出 CRLF，从源头避免「假脏树」。详细原因见 lib\git-worktree-state.ps1。
+try {
+    if (Set-GitCoreAutocrlfFalse -Repo $Root) {
+        Write-WatchLog 'runner core.autocrlf 已固定为 false（消除 CRLF 噪声）。'
+    }
+} catch {
+    Write-WatchLog "固定 core.autocrlf=false 失败（继续）：$($_.Exception.Message)"
+}
 # 干跑只读轮询，不与常驻实例抢 pid 文件（否则排障时 -Once -DryRun 永远起不来）。
 # -OnlyPr 为手工补跑单条 PR，允许与常驻实例并存（靠 smoke.lock 防并发冒烟）。
 if ((-not $DryRun) -and ($OnlyPr -le 0)) { Enter-WatcherPidGuard }

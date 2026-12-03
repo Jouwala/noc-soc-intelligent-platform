@@ -122,6 +122,9 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   副本并提示后重跑；worktree 里拒绝注册）。`provision-smoke-runner.ps1 -Apply -InstallTask`
   也会一并注册。
   日志 `TMP\smoke-maintenance.log`。
+  **2026-12-03（#365）**：runner 本地固定 `core.autocrlf=false`（系统 git 是 true，
+  checkout PR head 时会写出 CRLF），`-UpdateCode` 与 watcher 的脏树判定改为忽略纯行尾差异；
+  `-Daily` 在更新前后断言工作树与 `HEAD == platform/main`，真实改动会显式失败而不是静默跳过。
 - `muse-job-runner.ps1`：MSNOC1 文件任务队列的执行器（2026-11-27 新增，见 `docs/workspace/muse-job-queue.md`）。
   每 60 秒由计划任务触发一次，认领 `D:\02_olbr_portal\TMP\muse-jobs\inbox\` 里的任务文件并执行；
   v1 只接两类任务：`smoke-rerun`（重跑指定 PR 的冒烟）和 `restart-smoke-services`（只重启冒烟副本的服务，

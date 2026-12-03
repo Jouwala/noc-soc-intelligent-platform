@@ -198,6 +198,15 @@ if (-not $Apply -and -not $isClone) {
     exit 0
 }
 
+# 2026-12-03（Issue #365）：计划任务里的系统 git 带 core.autocrlf=true，checkout
+# PR head 时把文本写成 CRLF；维护脚本用另一套 git 判定就成了「78 个文件已修改」，
+# 静默跳过代码更新。runner 本地固定 false（压过系统级配置），行尾交给
+# .gitattributes（.ps1/.bat 固定 CRLF，其余 LF）。
+if ($Apply) {
+    $null = Invoke-Git -Repo $Runner -GitArgs @('config', '--local', 'core.autocrlf', 'false')
+    Write-Step 'runner core.autocrlf 固定为 false（避免 checkout 写出 CRLF 假脏树）'
+}
+
 # 副本可能是一个更早的 clone：先把源分支的最新提交取进来，否则下面的
 # checkout 会报 "unable to read tree"（2026-11-19 实测，改完 provision 脚本
 # 本身再重跑时必踩）。离线/源是裸 SHA 时只告警。
