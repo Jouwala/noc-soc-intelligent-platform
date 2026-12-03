@@ -327,7 +327,11 @@ GROUP_TASK_MAP = {
         # 归 u 组的理由：必须排在周日 02:00 的 ngi_param_coverage_sync 之后（先同步再出图），
         # 同组串行 + cron 晚两小时即可保证；单次实测约 10~30 s，不会拖住 u 组。
         # ⚠ 新任务漏登记本表 → 队列 pending 无人认领直到 300s 超时（本组已踩过多次）。
-        "ngi_composite_build"),
+        "ngi_composite_build,"
+        # ran_inventory_device_email 2026-12-03 注册：RAN 资产台账「按设备」Excel + 截图邮件。
+        # 走 ran_inventory_service 取数，与 ran_ume_daily 共用 zte_ume 单账号会话，故归 u 组串行；
+        # cron 04:30 排在资产表 04:00 刷新之后。
+        "ran_inventory_device_email"),
     "n": (  # eFlow API / config-center 同源会话组（2026-09-27 收窄：s/w 两组已拆出）
         # 【2026-09-27 拆组背景】本组原先 17 项，实测近 24h 单 worker 串行占用：
         #   sp_data_sync 347min + eflow_sync 236min + eflow_active_alarm 103min = 686min/天，

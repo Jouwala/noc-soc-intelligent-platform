@@ -5,11 +5,13 @@
  *
  *   · exportLedger —— 站点汇总台账（含三列型号构成文本）
  *   · exportPivot  —— 型号透视（两层表头：板卡/射频/天馈 分组，组内 合计 + 各型号）
+ *   · exportDevice —— 按设备（汇总列 + 主设备板卡细型号，屏幕上的 · 写成 0）
  *   · exportDetail —— 单网元的 硬件 / 光模块 / 软件包 三张表
  */
 import { exportReport, type HeaderCell } from '../../utils/excelReport'
 import { MODEL_CAT_LABEL, catCount, catTotal, modelsFullText, type CatColumns, type ModelMaps } from './ranInventoryModels'
-import type { Detail, ModelDef, NeRow } from './ranInventoryTypes'
+import { deviceCount, deviceSummaryText, type DeviceGroup } from './ranInventoryDevices'
+import type { Detail, DeviceDef, ModelDef, NeRow } from './ranInventoryTypes'
 import { otherCount } from './ranInventoryColumns'
 
 type T = (key: string, params?: Record<string, string | number>) => string
@@ -134,6 +136,85 @@ export async function exportPivot(p: {
     numericCols,
     tabColor: 'FF843C0C',
   }], `RAN_Model_Pivot_${day(generatedAt)}.xlsx`)
+}
+
+/** 三组子列的父标题（与屏幕一致） */
+const DEVICE_CAT_LABEL: Record<string, string> = {
+  pack: 'ranInv.col.modelPack',
+  RRU: 'ranInv.col.modelRru',
+  antenna: 'ranInv.col.modelAnt',
+}
+
+/** 三组配色（ARGB，与界面 板卡青 / 射频蓝 / 天馈靛 对应）：
+ *  组头用深色底 + 白字，型号表头用浅色底 + 深字，Excel 里三组一眼分开。 */
+const DEVICE_CAT_COLOR: Record<string, { fill: string; font: string; light: string; lightFont: string }> = {
+  pack: { fill: 'FF0D9488', font: 'FFFFFFFF', light: 'FFCCFBF1', lightFont: 'FF115E59' },
+  RRU: { fill: 'FF0E7490', font: 'FFFFFFFF', light: 'FFDBEAFE', lightFont: 'FF1E3A8A' },
+  antenna: { fill: 'FF6366F1', font: 'FFFFFFFF', light: 'FFE0E7FF', lightFont: 'FF312E81' },
+}
+
+/** 按设备：汇总列 + 板卡/射频/天馈各自按细型号拆列。屏幕上的 · 在 Excel 里写成 0，便于合计。 */
+export async function exportDevice(p: {
+  t: T
+  rows: NeRow[]
+  groups: DeviceGroup[]
+  deviceIndex: Map<string, Map<number, number>>
+  deviceDefs: DeviceDef[]
+  generatedAt: string
+}): Promise<void> {
+  const { t, rows, groups, deviceIndex, deviceDefs, generatedAt } = p
+  if (!rows.length) return
+  const base = [
+    t('ranInv.col.site'), t('ranInv.col.moc'), t('ranInv.col.ip'), t('ranInv.col.hw'),
+    t('ranInv.col.pack'), t('ranInv.col.rru'), t('ranInv.col.ant'),
+    t('ranInv.col.bpStat'), t('ranInv.col.rruStat'),
+    t('ranInv.col.opt'), t('ranInv.col.ver'), t('ranInv.col.launch'), t('ranInv.col.age'),
+  ]
+  const head1: HeaderCell[] = base.map(text => ({ text, rowSpan: 2 }))
+  const head2: HeaderCell[] = []
+  const numericCols = [3, 4, 5, 6, 9]
+  for (const g of groups) {
+    const color = DEVICE_CAT_COLOR[g.cat] || DEVICE_CAT_COLOR.pack
+    head1.push({
+      text: `${t(DEVICE_CAT_LABEL[g.cat] || 'ranInv.col.modelPack')} (${g.total})`,
+      colSpan: g.cols.length,
+      fillColor: color.fill,
+      fontColor: color.font,
+    })
+    for (const col of g.cols) {
+      head2.push({ text: col.name, fillColor: color.light, fontColor: color.lightFont })
+      numericCols.push(base.length + head2.length - 1)
+    }
+  }
+  const body = rows.map(r => {
+    const dm = deviceIndex.get(r.id)
+    const cells: (string | number)[] = [
+      r.site, r.moc, r.ip, r.hw,
+      r.u.pack || 0, r.u.RRU || 0, r.u.antenna || 0,
+      deviceSummaryText(dm, deviceDefs, 'pack'),
+      deviceSummaryText(dm, deviceDefs, 'RRU'),
+      r.opt, (r.ver || '').split('#')[0], r.launch, r.age ?? '',
+    ]
+    for (const g of groups) {
+      for (const col of g.cols) cells.push(deviceCount(dm, col.idx))
+    }
+    return cells
+  })
+  const total: (string | number)[] = new Array(base.length + head2.length).fill('')
+  total[0] = t('ranInv.export.total')
+  for (const i of numericCols) {
+    total[i] = body.reduce((s, row) => s + (typeof row[i] === 'number' ? (row[i] as number) : 0), 0)
+  }
+  await exportReport([{
+    name: 'RAN_Asset_By_Device',
+    title: t('ranInv.export.deviceTitle'),
+    subtitle: t('ranInv.device.note', { n: head2.length }),
+    header: head2.length ? [head1, head2] : head1.map(h => h.text),
+    rows: body,
+    totalRow: total,
+    numericCols: [...numericCols, 12],
+    tabColor: 'FF843C0C',
+  }], `RAN_Asset_By_Device_${day(generatedAt)}.xlsx`)
 }
 
 /** 单网元明细：硬件 / 光模块 / 软件包 三个 sheet */

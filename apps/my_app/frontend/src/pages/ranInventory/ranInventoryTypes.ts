@@ -9,11 +9,16 @@ export type UnitCounts = Record<string, number>
 export type ModelDef = { name: string; n: number }
 /** 逐网元的型号计数：[[型号下标, 数量], ...] */
 export type ModelPairs = Record<string, [number, number][]>
+/** 按设备表的细型号：cat 决定挂在 板卡 / 射频 / 天馈 哪一组，列名如 VBPe3p */
+export type DeviceCat = 'pack' | 'RRU' | 'antenna'
+export type DeviceDef = { cat: DeviceCat; name: string; family?: string; n: number }
 
 export type NeRow = {
   id: string; site: string; display: string; nbi: string; moc: string; sub: string
   ip: string; proto: string; ver: string; maint: string
   hw: number; u: UnitCounts; mc: ModelPairs
+  /** 细型号计数：[[device_defs 下标, 数量], ...]；旧缓存可能没有 */
+  dc?: [number, number][]
   opt: number; sw: number; patch: number
   launch: string; oldest: string; age: number | null
   hw_bad: number; opt_bad: number
@@ -33,6 +38,7 @@ export type Ledger = {
   counts: Counts
   unit_totals: UnitTotal[]
   model_defs: Record<string, ModelDef[]>
+  device_defs?: DeviceDef[]
   by_type: { moc: string; ne: number; hw: number; opt: number }[]
   years: { year: string; n: number }[]
   opt_vendors: { name: string; n: number }[]

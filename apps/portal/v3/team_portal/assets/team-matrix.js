@@ -97,6 +97,11 @@
       "bo",
       "flm"
     ],
+    "olibTopo_v2": [
+      "fo",
+      "bo",
+      "flm"
+    ],
     "packet_loss": [
       "fo",
       "bo",

@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-02。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-03。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（90 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（91 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,13 +83,14 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（90 个）
+### 3.3 全量任务清单（91 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
 | eFlow 数据同步 | `eflow_sync` | `22 * * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="delta")` |
 | eFlow 每日全量同步 | `eflow_sync_full` | `0 1 * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="full")` |
 | RAN UME 日报 | `ran_ume_daily` | `0 2 * * *` | u | `services/ran/ran_ume_service.py → run_ran_ume_full_task` |
+| RAN 资产台账按设备邮件 | `ran_inventory_device_email` | `30 4 * * *` | u | `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email` |
 | Site Outage 截图 | `site_outage_screenshot` | `0 1 * * *` | m | `services/site/site_outage_service.py → run_site_outage_screenshot` |
 | WhatsApp 消息发送 | `whatsapp_send` | `0 3 * * *` | m | `services/whatsapp/whatsapp_service.py → run_whatsapp_send` |
 | WhatsApp 消息发送（Baileys） | `whatsapp_send_baileys` | `0 4 * * *` | m | `services/whatsapp/whatsapp_send_baileys_service.py → run_whatsapp_send_baileys` |
@@ -237,6 +238,25 @@
 
 - 凭据分组 zte_ume；u 组内串行，前序任务卡住会顺延
 - 查询模板与回溯天数在 services/ran_ume_config.json
+
+#### RAN 资产台账按设备邮件（`ran_inventory_device_email`）
+
+- 默认 cron: `30 4 * * *`　|　worker 组: **u**
+- 工作流脚本: `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email`
+
+**功能**: 导出「资产台账明细（按设备）」Excel + 只到 RRU 列的截图，经 OWA 账户发送
+
+**工作流与数据流**:
+
+1. 从 RAN UME 取在线网元台账（与页面 ?page=ran_inventory 同源、同口径）
+1. 生成 Excel（同页面导出 RAN_Asset_By_Device 的列）与只到 RRU 列的 PNG
+1. 经 OWA 发送到 Settings → 邮件收件人 → RAN 资产台账按设备邮件
+
+**维护要点**:
+
+- 排在 04:30，资产表 04:00 刷新之后；u 组内串行
+- 截图只取第一页 20 行，完整数据在 Excel 附件
+- 收件人未保存时默认 dong.xinmin@zte.com.cn
 
 #### Site Outage 截图（`site_outage_screenshot`）
 
@@ -2478,6 +2498,7 @@ RAN 资产台账：把 RAN UME 的硬件单元、软件包、光模块三类资�
 - **型号统计**（2026-11-18 补充）：切到「型号透视」，每个型号一列，列头按 板卡 / 射频 / 天馈 分组，组头带该组总量，组内首列是「合计」；可按类别收窄、可调每组列数（6/8/10/12）—— 型号列只取当前筛选结果里最多的前 N 个，其余并入「其他」，所以筛到 SDR 不会留一排全 0 的板卡列
 - 汇总视图里也带三列型号构成（板卡型号 / 射频型号 / 天馈型号），单元格形如「VBP 2 · VSW 1 · VFC 1」，其余用 +N，悬停气泡给出该网元该类的全部型号与台数
 - 型号口径：板卡与射频取 packfunction（VBP / VFC / R9242E 这类可采购型号），天馈取 vendorunittypename —— 天线记录的 packfunction 全是 RETC（电调控制器类），拿它做型号列没有区分度
+- **按设备**（台账表下面另有一张「资产台账明细（按设备）」）：在站点汇总的同一批列之后，「板卡型号 / 射频型号 / 天馈型号」三列各按 vendorunittypename 拆成一列一个细型号，列名到 VBPe3p / R9242E M8090 这一级；不按采购族分组，也不并入「其他」。当前筛选里出现过的型号全部单列，单元格只放该网元这一型号的台数，· 表示没有这台设备。另有 **BP / RRU 两列**，把该网元的板卡 / 射频按「数量*型号+…」（如 `1*VBPe1p+1*VBPe3p`）压成文本，方便整行复制。这张表自己有导出，Excel 里的 0 对应屏幕上的 ·
 - 「导出 Excel」导出**当前视图 + 当前筛选结果**：汇总视图出一张台账（含三列型号构成文本），型号透视出两层表头的型号表（板卡/射频/天馈 分组 + 组内合计），都是全站统一的 UNIFIED_EXCEL_V1 格式；明细弹窗里另有导出，按硬件 / 光模块 / 软件包三个 sheet 输出该网元
 - 资产表每天约 04:00 由网管刷新一次，服务端缓存 600 秒；点「重新取数」跳过缓存立刻重抓（约 8 秒），不要连点
 - ⚠ 上游没有给出 inventorystatus / swstatus / maintainStatus 的取值字典，页面只原样保留、不推断「1 是在网、2 是退网」这类语义；网元明细里只提示「库存状态非 1」的记录条数
