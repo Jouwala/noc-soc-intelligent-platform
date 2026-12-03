@@ -95,6 +95,15 @@ $TmpDir = Join-Path $Runner 'TMP'
 $LogFile = Join-Path $TmpDir 'smoke-maintenance.log'
 $LockFile = Join-Path $TmpDir 'smoke.lock'
 
+# 工作树状态判定（行尾噪声不算在途改动）与 core.autocrlf 收敛，见 Issue #365。
+# lib 与两个冒烟脚本同目录分发；runner 在旧提交上时可能还没有它 —— 那种情况下
+# 明确报错，而不是退回「git status 一眼脏」的旧判定。
+$GitStateLib = Join-Path $PSScriptRoot 'lib\git-worktree-state.ps1'
+if (-not (Test-Path -LiteralPath $GitStateLib)) {
+    throw "缺少工作树判定模块：$GitStateLib（runner 代码可能过旧，先更新 runner）"
+}
+. $GitStateLib
+
 function Write-MaintLog {
     param([string]$Message, [string]$Level = 'INFO')
     $line = "[{0}] [{1}] {2}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message
@@ -204,15 +213,83 @@ function Invoke-SyncData {
 }
 
 # ---------------------------------------------------------------- 步骤 2：跟进代码
+function Assert-RunnerTreeClean {
+    # -Daily 的「更新前」断言：只挡真实改动，纯 CRLF 噪声放行（Issue #365）。
+    # 返回判定结果（调用方还要用它决定是否先修复行尾），不要丢弃。
+    param([string]$When)
+    $tree = Get-TrackedChangePaths -Repo $Runner
+    if ($tree.Error) { throw "runner git status 失败（$When）：$($tree.Error)" }
+    if ($tree.Dirty) {
+        throw ("runner 工作树有真实改动（{0}），拒绝 -Daily：{1}" -f $When, ($tree.Paths -join ', '))
+    }
+    if ($tree.Raw.Count -gt 0) {
+        Write-Step ("{0}：忽略 {1} 个纯行尾差异（CRLF 噪声）" -f $When, $tree.EolNoise)
+    }
+    return $tree
+}
+
+function Assert-RunnerSynced {
+    # -Daily 的「更新后」断言：HEAD 必须等于 platform/main，且工作树无真实改动。
+    param([string]$When)
+    $null = Assert-RunnerTreeClean -When $When
+    $head = (Invoke-Git @('rev-parse', 'HEAD'))
+    $target = (Invoke-Git @('rev-parse', 'platform/main'))
+    if ($head.Code -ne 0 -or $target.Code -ne 0) {
+        throw "读 HEAD/platform/main 失败（$When）：$($head.Out) / $($target.Out)"
+    }
+    if ($head.Out -ne $target.Out) {
+        throw ("runner HEAD {0} != platform/main {1}（{2}）" -f $head.Out, $target.Out, $When)
+    }
+    $short = $head.Out.Substring(0, [Math]::Min(7, $head.Out.Length))
+    Write-Step ("回归断言通过（{0}）：HEAD=platform/main={1}" -f $When, $short)
+}
+
 function Invoke-UpdateCode {
     Write-Step '--- runner 代码跟进 platform/main ---'
     $head = (Invoke-Git @('rev-parse', '--short', 'HEAD'))
     if ($head.Code -ne 0) { throw "读 runner HEAD 失败：$($head.Out)" }
-    $dirty = (Invoke-Git @('status', '--porcelain', '--untracked-files=no'))
-    if ($dirty.Code -ne 0) { throw "runner git status 失败：$($dirty.Out)" }
-    if ($dirty.Out) {
-        Write-Warn "runner 工作树有已跟踪改动用，跳过代码更新：$($dirty.Out -replace "`r?`n", ' | ')"
-        return $true
+
+    # 2026-12-03（Issue #365）：系统 git 的 core.autocrlf=true 会在 checkout 时把
+    # 文本写成 CRLF，另一套 git 读成「已修改」，维护脚本于是静默跳过更新。
+    # 把 runner 的本地配置固定为 false，从源头消除噪声；行尾交给 .gitattributes。
+    # 只在 -Apply 时写配置，干跑保持只读。
+    if ($Apply) {
+        try {
+            if (Set-GitCoreAutocrlfFalse -Repo $Runner) {
+                Write-Step 'runner core.autocrlf 已固定为 false（消除 CRLF 噪声）'
+            }
+        } catch {
+            Write-Warn "固定 core.autocrlf=false 失败（继续）：$($_.Exception.Message)"
+        }
+    }
+
+    if ($Daily -and $Apply) {
+        $tree = Assert-RunnerTreeClean -When '更新前'
+    } else {
+        $tree = Get-TrackedChangePaths -Repo $Runner
+    }
+    if ($tree.Error) { throw "runner git status 失败：$($tree.Error)" }
+    if ($tree.Dirty) {
+        $preview = ($tree.Paths -join ', ')
+        if ($preview.Length -gt 240) { $preview = $preview.Substring(0, 240) + '…' }
+        if ($Daily -and $Apply) {
+            throw "runner 工作树有真实改动（非行尾），拒绝 -Daily 静默跳过：$preview"
+        }
+        Write-Warn "runner 工作树有已跟踪改动用，跳过代码更新：$preview"
+        return $false
+    }
+    if ($tree.Raw.Count -gt 0) {
+        Write-Step ("忽略 {0} 个纯行尾差异（CRLF 噪声）" -f $tree.EolNoise)
+        if (-not $Apply) {
+            Write-Step ("<干跑> 将先按索引重写 {0} 个工作树文件，再 checkout" -f $tree.Raw.Count)
+        } else {
+            # 关键一步（#365 复审）：判定为纯行尾后，git checkout 仍会拒绝切换，
+            # 必须先把工作树按索引重写干净。
+            $repair = Repair-EolOnlyWorktree -Repo $Runner
+            if ($repair.Repaired) {
+                Write-Step ("已按索引重写 {0} 个纯行尾差异文件，工作树恢复干净" -f $repair.Count)
+            }
+        }
     }
 
     $fetch = (Invoke-Git @('fetch', 'platform', 'main'))
@@ -225,6 +302,7 @@ function Invoke-UpdateCode {
 
     if ($head.Out -eq $target.Out) {
         Write-Step "已是 platform/main（$($head.Out)）。"
+        if ($Daily -and $Apply) { Assert-RunnerSynced -When '更新前' }
         return $true
     }
     if (-not $Apply) {
@@ -234,6 +312,7 @@ function Invoke-UpdateCode {
     $co = (Invoke-Git @('checkout', '-q', '--detach', 'platform/main'))
     if ($co.Code -ne 0) { throw "checkout platform/main 失败：$($co.Out)" }
     Write-Step ("代码已更新：{0} -> {1}" -f $head.Out, $target.Out)
+    if ($Daily) { Assert-RunnerSynced -When '更新后' }
     return $true
 }
 
