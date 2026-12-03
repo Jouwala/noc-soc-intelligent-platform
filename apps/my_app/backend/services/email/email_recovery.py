@@ -656,6 +656,13 @@ _TASK_DISPATCH = {
     # 漏登记任务（前三个：09-05 六个、09-15 sp_material_report、09-18 fw_kpi_sync）。
     # 推导把它自动纳入 EMAIL_TASK_IDS，但补发分发必须在这里显式声明。
     "ume_in_osg_report": ("backend.services.ume_in.osg_report_task", "run_ume_in_osg_report"),
+    # 2026-12-03 新增：RAN 资产台账「按设备」邮件。入口经 _send_email 调
+    # owa_mail_report.py，会被 email_task_coverage 自动推导进 EMAIL_TASK_IDS；
+    # 不在此登记会命中 _UNDISPATCHED_EMAIL_TASKS 自检，且 EWS 抖动超时后无法补发
+    # （实测首发送在 GetResponse 超时、重试才成功）。
+    "ran_inventory_device_email": (
+        "backend.services.ran_inventory.ran_inventory_device_mail",
+        "run_ran_inventory_device_email"),
 }
 
 

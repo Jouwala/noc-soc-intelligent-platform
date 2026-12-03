@@ -153,6 +153,10 @@ export interface HeaderCell {
   rowSpan?: number
   /** 底色：header=深蓝(默认) / accent=橙色分组 / none=不填 */
   fill?: 'header' | 'accent' | 'none'
+  /** 自定义底色（ARGB）。给了它就以它为准，忽略 fill —— 用于按分组区分颜色 */
+  fillColor?: string
+  /** 自定义字色（ARGB）。浅底色上配深色字，否则默认表头白字读不清 */
+  fontColor?: string
 }
 
 export interface ReportSheetSpec {
@@ -332,8 +336,12 @@ function buildSheet(wb: ExcelJS.Workbook, spec: ReportSheetSpec) {
       // 合并后覆盖格会自动继承主格样式（ExcelJS Cell.merge 默认同步 style）
       const cell = ws.getCell(r1, c1)
       cell.value = h.text
-      cell.font = FONT_HEADER
-      cell.fill = h.fill === 'none' ? FILL_WHITE : (h.fill === 'accent' ? FILL_ACCENT : FILL_HEADER)
+      cell.font = h.fontColor
+        ? { ...FONT_HEADER, color: { argb: h.fontColor } }
+        : FONT_HEADER
+      cell.fill = h.fillColor
+        ? fill(h.fillColor)
+        : (h.fill === 'none' ? FILL_WHITE : (h.fill === 'accent' ? FILL_ACCENT : FILL_HEADER))
       cell.alignment = ALIGN_HEADER
       cell.border = BORDER_HEADER
       for (let rr = ri; rr < ri + rowSpan && rr < headerRows.length; rr++) {

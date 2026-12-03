@@ -206,6 +206,13 @@ TASK_SPECS = [
          description_en="RAN UME PM data fetch + Daily Availability KPI report generation + FTP upload",
          default_cron="0 2 * * *", category="ran_ume"),
 
+    # 3b. RAN 资产台账「按设备」邮件（每天 04:30，资产表 04:00 刷新之后）
+    dict(task_id="ran_inventory_device_email", name="RAN 资产台账按设备邮件", name_en="RAN Asset Ledger by Device Email",
+         loader=("backend.services.ran_inventory.ran_inventory_device_mail", "run_ran_inventory_device_email"),
+         description="导出「资产台账明细（按设备）」Excel + 只到 RRU 列的截图，经 OWA 发送（收件人见 Settings → 邮件收件人）",
+         description_en="Export the by-device asset ledger (Excel + screenshot cropped at the RRU column) and send it via OWA (recipients in Settings)",
+         default_cron="30 4 * * *", category="ran_ume"),
+
     # 4. Site Outage 截图（每天凌晨1点）
     dict(task_id="site_outage_screenshot", name="Site Outage 截图", name_en="Site Outage Screenshot",
          loader=("backend.services.site.site_outage_service", "run_site_outage_screenshot"),

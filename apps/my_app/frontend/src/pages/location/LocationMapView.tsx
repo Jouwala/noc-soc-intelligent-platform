@@ -34,6 +34,7 @@ import { CoverageGridLayer } from './CoverageGridLayer'
 import { useCoverageGrid } from './useCoverageGrid'
 import { DensityGridLayer } from './DensityGridLayer'
 import { CompositeAssessLayer } from './CompositeAssessLayer'
+import { CountyStatsPanel } from './CountyStatsPanel'
 import { LiberiaPopDensityLayer } from './LiberiaPopDensityLayer'
 import { useDensityGrid } from './useDensityGrid'
 import { LteCellLayer } from './LteCellLayer'
@@ -180,9 +181,9 @@ export function LocationMapView({
      画法与配色见 location/densityGrid.ts 文件头。 */
   const [showDensity, setShowDensity] = useState(false)
   const density = useDensityGrid(showDensity)
-  /* 利比里亚人口密度（WorldPop 2020，1 km，CC BY 4.0；2026-12-02）：静态 PNG 叠加层，默认关闭、打开才加载。 */
-  const [showLbrPd, setShowLbrPd] = useState(false)
-  /* 同上，Meta HRSL ~185 m 版本（2026-12-02），用来和 1 km 版对比。 */
+  /* 利比里亚人口密度（Meta HRSL 2020，~185 m，CC BY 4.0）：静态 PNG 叠加层，默认关闭、打开才加载。
+     2026-12-03 用户要求 LAYERS 里只保留这一张人口图：1 km WorldPop 版的开关与渲染已去掉
+     （LiberiaPopDensityLayer 的 km1 variant 与 PNG 文件保留，只是不再被引用）。 */
   const [showLbrPdHi, setShowLbrPdHi] = useState(false)
   /* 综合评估（200 米）：覆盖 × 用户样本 × 站点 × 人口 的离线栅格（静态 PNG + 逐格指标 bin），默认关闭、打开才加载。 */
   const [showComposite, setShowComposite] = useState(false)
@@ -243,8 +244,6 @@ export function LocationMapView({
           onCoverage={setShowCoverage}
           showDensity={showDensity}
           onDensity={setShowDensity}
-          showLbrPd={showLbrPd}
-          onLbrPd={setShowLbrPd}
           showLbrPdHi={showLbrPdHi}
           onLbrPdHi={setShowLbrPdHi}
           showComposite={showComposite}
@@ -259,7 +258,6 @@ export function LocationMapView({
           onNr={setShowNr}
         />
         <CenterController center={center} fitToken={fitToken} bounds={bounds} trackCells={trackCells} />
-        {showLbrPd && <LiberiaPopDensityLayer variant="km1" />}
         {showLbrPdHi && <LiberiaPopDensityLayer variant="hrsl" />}
         {showComposite && <CompositeAssessLayer />}
         {showDensity && <DensityGridLayer state={density} />}
@@ -268,6 +266,11 @@ export function LocationMapView({
         {showG3 && <LteCellLayer kind="3g" state={g3Cells} />}
         {showCells && <LteCellLayer state={lteCells} />}
         {showNr && <LteCellLayer kind="nr" state={nrCells} />}
+        {/* 右下角「按州统计」表格：随已打开的图层出现对应页签，无相关图层时不渲染；portal 进右下停靠区，排在图例下方。 */}
+        <CountyStatsPanel
+          coverage={showCoverage} users={showDensity} pop={showLbrPdHi} composite={showComposite}
+          g2={showG2} g3={showG3} g4={showCells} g5={showNr}
+        />
 
         {/* 搜索半径：没有位置点时不画（默认全国视图下画一个以备用点为中心的圈
             等于又在地图上「显示」了一个位置，正是 2026-11-30 用户要求去掉的） */}

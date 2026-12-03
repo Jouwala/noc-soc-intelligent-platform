@@ -105,6 +105,7 @@
         { "key": "mwRealTime", "zh": "微波实时", "en": "MW Map",      "excel": "MW MAP" },
         { "key": "ipt_power",  "zh": "IPT 电源", "en": "IPT Power",   "excel": "IPT Power" },
         { "key": "olibTopo",  "zh": "IP（物理拓扑）", "en": "IP (Physical topology)", "excel": "" },
+        { "key": "olibTopo_v2", "zh": "IP（地理拓扑）", "en": "IP (Geographic map)", "excel": "" },
         { "key": "packet_loss", "zh": "PL（Packet Loss 地图）", "en": "PL (Packet Loss Map)", "excel": "" }
       ]
     },
@@ -246,6 +247,7 @@
       "mwRealTime": ["fo", "bo", "flm", "smc", "cxo"],
       "ipt_power":  ["fo", "flm", "smc", "cxo"],
       "olibTopo":  ["fo", "bo", "flm"],
+      "olibTopo_v2": ["fo", "bo", "flm"],
       "packet_loss": ["fo", "bo", "flm"]
     },
     "qa": {

@@ -1795,6 +1795,13 @@ window.OLBR_DATA = (function () {
     { page: 'person', key: 'map.person', icon: 'users' },
     { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast' },
     { page: 'ipt_power', key: 'map.iptPower', icon: 'battery' },
+    /* 2026-12-03 如意要求：GIS Map 恢复「IP」页签，内嵌 my_app 的 ?page=olibTopo_v2
+       —— OLIB 地理拓扑（Geographic map，Leaflet 底图 + 站点/光路）。
+       与 11-16~11-17 那版 IP 页签（olibTopo 物理图 PDF）不同：这版是 v2 页面的
+       默认 geo 视图，页面自带完整布局，故不注入 MAP_TAB_CSS 剥离样式（与 olibTopo
+       同口径留空串，避免套上 Alarm 页的 .leaflet-container 位移规则）。
+       page 用 olibTopo_v2 必须与 my_app PageKey 一致；团队矩阵子键也要逐字相同。 */
+    { page: 'olibTopo_v2', key: 'map.ip', icon: 'share-network', qs: 'view=geo' },
      { page: 'packet_loss', key: 'map.pl', icon: 'link' }
   ];
   /* 保留伪页签 key：本栏标题/副标题不是地图页签，但与页签共用同一份
@@ -2071,6 +2078,16 @@ window.OLBR_DATA = (function () {
     'main#main-content > div > div:has(.leaflet-container) > .ant-card:has(.leaflet-container){width:100%!important;max-width:100%!important;height:100%!important;margin:0!important;flex:1 1 auto!important}'
   ].join('');
 
+  /* 2026-12-03：GIS Map 的 IP 页签固定显示 Geographic map，视图切换按钮不要出现。
+     olibTopo_v2 工具栏里唯一的 Segmented 就是 geo/physical/logical/core 切换；
+     .wh-seg 是页面自定义类、.ant-segmented 是 antd 实际渲染类，两者都写上更稳。
+     只藏这一段：同栏的统计信息 / 光纤开关 / Reset 不是视图切换，保留。
+     视图本身由 iframe src 的 &view=geo 锁定（见下方 MAP_TABS 的 qs）。 */
+  var OLIBV2_IP_ONLY_CSS = [
+    '.olibv2-toolbar .ant-segmented{display:none!important}',
+    '.olibv2-toolbar .wh-seg{display:none!important}'
+  ].join('');
+
   /** page → 该页 iframe 应注入的完整 CSS。缺省（未登记）用 MAP_STRIP_CSS。 */
   var MAP_TAB_CSS = {
     /* coverage 页自己就是 100vh 地图。注入 MAP_STRIP_CSS 会套上 Alarm 页的
@@ -2082,6 +2099,9 @@ window.OLBR_DATA = (function () {
      /* 空串 = 不注入剥离样式。olibTopo 物理图是 SVG/IMG，没有 Leaflet；
         套默认 MAP_STRIP_CSS 会藏掉所有不含 .leaflet-container 的节点，iframe 变空白。 */
      'olibTopo': '',
+      /* 2026-12-03：IP 页签（olibTopo_v2 地理拓扑）只藏视图切换 Segmented，
+         其余布局与 Leaflet 画布原样保留 —— 不能套 MAP_STRIP_CSS（会剥成空白）。 */
+      'olibTopo_v2': OLIBV2_IP_ONLY_CSS,
      /* 2026-11-11：packet_loss 用自包含的那一份，见上方 PL_MAP_ONLY_CSS 说明。 */
      'packet_loss': PL_MAP_ONLY_CSS
   };

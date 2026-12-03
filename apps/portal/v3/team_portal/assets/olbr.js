@@ -5978,22 +5978,24 @@
      i18n 键、同样只用 title/aria-label 讲状态），两栏看起来才像同一个功能。 */
   function qaToolsHtml(cur) {
     if (!cur) return '';
-    /* 缩放锁只给地图页签：O&A（跨域 RAG）与 Master Site（表格）上没有可作用的对象，
-       放一颗"锁滚轮"按钮会变成点了没反应的死按钮。 */
-    var lock = qaIsMapTab(cur)
-      ? '<button type="button" class="gb gb--t' + (state.qaWheelLock ? '' : ' unlocked') +
-        '" data-act="qa-zoomlock" aria-pressed="' + (state.qaWheelLock ? 'true' : 'false') +
-        '" aria-label="' + esc(t('map.zoomlock')) + '" title="' +
-        esc(t(state.qaWheelLock ? 'map.zoomlockOn' : 'map.zoomlockOff')) + '"><i class="ph ' +
-        (state.qaWheelLock ? DATA.PH.lock : DATA.PH['lock-open']) + '" aria-hidden="true"></i></button>'
-      : '';
-    /* 刷新按钮（2026-10-12 加，用户要求「Knowledge Q&A 组件也要个刷新按钮」）：
-       与 GIS Map 的 map-reload、Auto Report Files 的 email-reload 同一套
-       （同一颗箭头图标 + map.reload 文案）。点了重载当前页签的 iframe。 */
+    /* 缩放锁常驻在本栏工具条（2026-12-03：用户要求「Knowledge Q&A 添加个锁，
+       是对地图生效，参考 GIS Map」）。按钮与 GIS Map 一样始终可见、纯图标；
+       真正拦住滚轮的只有地图页签（qaIsMapTab / applyQaWheelLock）——
+       O&A 与 Master Site 上点它只改记忆态，切到 MW / Fiber Topology 才生效，
+       不会把表格或跨域问答的滚动一起锁死。 */
+    var on = !!state.qaWheelLock;
+    var lock = '<button type="button" class="gb gb--t' + (on ? '' : ' unlocked') +
+      '" data-act="qa-zoomlock" aria-pressed="' + (on ? 'true' : 'false') +
+      '" aria-label="' + esc(t('map.zoomlock')) + '" title="' +
+      esc(t(on ? 'map.zoomlockOn' : 'map.zoomlockOff')) + '"><i class="ph ' +
+      (on ? DATA.PH.lock : DATA.PH['lock-open']) + '" aria-hidden="true"></i></button>';
+    /* 刷新按钮（2026-10-12 加）。2026-12-03 起与 GIS Map 的 map-reload 一样
+       只留图标：文字从 DOM 去掉（不是 CSS 藏），title + aria-label 留可访问名称。
+       Open Link 仍带文字 —— 用户只点名了 reload。 */
     return lock +
-      '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" title="' +
-        esc(t('map.reload')) + '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' +
-        esc(t('map.reload')) + '</span></button>' +
+      '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" aria-label="' +
+        esc(t('map.reload')) + '" title="' + esc(t('map.reload')) +
+        '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
       '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
         '" target="_blank" rel="noopener noreferrer" title="' + esc(t('map.open')) + '">' +
         '<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' + esc(t('map.open')) + '</span></a>';
@@ -9302,16 +9304,24 @@
   }
   function startMapWheelLockTimer() {
     if (mapLockTimer) return;
-    mapLockTimer = window.setInterval(sweepMapWheelLock, 2000);
+    /* QA 地图页签共用这一拍：拓扑 document 常常晚于 iframe load 才就绪，
+       只在 load 上施加一次会「按钮已锁定、滚轮照样缩放」。见 sweepQaWheelLock。 */
+    mapLockTimer = window.setInterval(function () {
+      sweepMapWheelLock();
+      sweepQaWheelLock();
+    }, 2000);
   }
 
   /* ------------------------------ Knowledge Q&A 地图页签的滚轮缩放锁（2026-12-02）--
      需求（用户原话）：「Knowledge Q&A 里面有地图页签也添加个锁吧，参考 GIS Map 的锁」。
+     2026-12-03 再改：锁按钮改成与 GIS Map 一样常驻工具条（纯图标）；
+     拦截仍然只落在地图页签上，非地图页签只记状态、不拦滚轮。
      与 GIS Map 共用 applyMapWheelLock 的拦截实现，差别只有三点：
        · 作用对象是 #qaFrame，且只在当前页签是地图（item.mapTab）时施加；
        · 锁态是 state.qaWheelLock（独立持久化，见 state 那段）；
        · QA 栏不跑 stripFrame（没有 0 / 1.4 / 3.4s 的重放时机），改为在
-         「骨架渲染」与「iframe load」两个时刻各施加一次，见 armQaWheelLock。
+         「骨架渲染」与「iframe load」两个时刻各施加一次，外加与 GIS Map
+         共用的 2 秒补施加（sweepQaWheelLock）。见 armQaWheelLock。
      为什么在门户侧拦而不是改 my_app：拓扑页的滚轮监听在 TopologyViewer 的
      React 里，门户改不到；在同源 iframe 的 document 上 capture 拦截是既有 GIS Map
      缩放锁已经验证过的路子，不用动 my_app，也不用等它重新构建。
@@ -9325,6 +9335,14 @@
     f = f || $('#qaFrame');
     if (!f || !qaMapTabActive()) return;
     applyMapWheelLock(f, state.qaWheelLock);
+  }
+  /* 锁定态下每 2 秒重放一次。理由与 sweepMapWheelLock 相同：iframe load 时
+     内层 document 或 TopologyViewer 的滚轮监听可能还没挂上，只施加一次会
+     让按钮显示已锁定、地图却照样缩放。已挂过的 document 由
+     applyMapWheelLock 的标记位跳过重挂，只更新锁态。解锁态不必空转。 */
+  function sweepQaWheelLock() {
+    if (!state.qaWheelLock || !qaMapTabActive()) return;
+    applyQaWheelLock();
   }
   /** 挂 load 兜底：iframe 每次加载 / 重载 / 切页签都是新 document，之前挂的
       监听器随旧 document 一起消失，必须在新 document 上重放一次。

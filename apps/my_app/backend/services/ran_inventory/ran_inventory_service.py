@@ -12,6 +12,9 @@
    投产取最早 `networkaccesstime`。均为「一台设备」口径，不是整站上线日期。
 5. **软件包**：按 `pkgtype` 计数；补丁 = `patchPackage` + `hotpatchPackage`。
 6. `inventorystatus` / `swstatus` / `maintainStatus` 上游未给字典，原样保留、不推断。
+7. **按设备拆列**（台账下面那张表）：板卡 / 射频 / 天馈三类都按 `vendorunittypename`
+   一列一个细型号（VBPe3p / R9242E M8090 / AIMM…），不按 `packfunction` 分组。
+   上面的型号透视仍用 `packfunction`，不因这张表改口径。
 
 取数在 `ran_inventory_client.py`，这里只做纯计算与进程内缓存。
 """
@@ -45,13 +48,16 @@ UNIT_GROUPS = (
     ("accessory", "配件"),
 )
 
-# 型号取哪个字段（页面「型号透视」与型号统计列都用它）：
+# 型号取哪个字段（上面的「型号透视」与汇总表的型号列都用它）：
 #   · pack / RRU 取 `packfunction` —— 就是 VBP / VFC / R9242E 这类可采购的板卡与射频型号；
-#     `vendorunittypename` 是它下面的细变体（VBPe1p / R9242E M8090(ACA)），61 种太碎，
-#     Top10 只覆盖 72.6%，不适合做台账列。
+#     `vendorunittypename` 是它下面的细变体（VBPe3p / R9242E M8090），61 种太碎，
+#     Top10 只覆盖 72.6%，不适合做「每组 N 列 + 其他」的型号透视。
 #   · antenna 反过来：`packfunction` 全是 RETC（电调控制器类，1 种，没有信息量），
 #     天线型号只能取 `vendorunittypename`（AIMM20M11S0v03 等，14 种，Top8 覆盖 98.6%）。
+# 下面的「按设备」表换成细型号：板卡 / 射频 / 天馈三类都取 `vendorunittypename`，
+# 一列一个型号、全列、不归并「其他」，也不按 packfunction 分组。
 MODEL_CATEGORIES = ("pack", "RRU", "antenna")
+DEVICE_CATEGORIES = MODEL_CATEGORIES
 
 
 def model_of(unit_type: str, row: dict) -> str:
@@ -60,6 +66,17 @@ def model_of(unit_type: str, row: dict) -> str:
         return _s(row.get("vendorunittypename")) or "(未标注)"
     return (_s(row.get("packfunction")) or _s(row.get("vendorunittypename"))
             or "(未标注)")
+
+
+def device_name(row: dict) -> str:
+    """按设备表的列名：细型号 vendorunittypename（VBPe3p / R9242E M8090）。空则回退采购族。"""
+    return (_s(row.get("vendorunittypename")) or _s(row.get("packfunction"))
+            or "(未标注)")
+
+
+def device_family(row: dict) -> str:
+    """细型号所属的采购族（packfunction），只放在气泡里，不参与分组。"""
+    return _s(row.get("packfunction")) or "(未标注)"
 
 
 # ---------------------------------------------------------------- 工具
@@ -133,6 +150,29 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
     model_defs = {g: [{"name": name, "n": n} for name, n in c.most_common()]
                   for g, c in model_counter.items()}
 
+    # 细型号字典（板卡 / 射频 / 天馈）：按全网数量降序编号，逐网元只发 [下标, 数量]。
+    # 同一细型号若跨了两个 packfunction（少见），family 取数量多的那个族，仅用于气泡。
+    device_counter = {c: Counter() for c in DEVICE_CATEGORIES}
+    device_family_tally = {c: defaultdict(Counter) for c in DEVICE_CATEGORIES}
+    for u in hw_on:
+        t = _s(u.get("inventoryunittype"))
+        if t not in device_counter:
+            continue
+        name = device_name(u)
+        device_counter[t][name] += 1
+        device_family_tally[t][name][device_family(u)] += 1
+    device_defs = []
+    device_index = {}
+    for cat in DEVICE_CATEGORIES:
+        for name, n in device_counter[cat].most_common():
+            device_index[(cat, name)] = len(device_defs)
+            device_defs.append({
+                "cat": cat,
+                "name": name,
+                "family": device_family_tally[cat][name].most_common(1)[0][0],
+                "n": n,
+            })
+
     ledger = []
     for n in online:
         uid = n["id"]
@@ -146,6 +186,11 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             tally = Counter(model_of(g, u) for u in units
                             if _s(u.get("inventoryunittype")) == g)
             mc[g] = [[model_index[g][name], n] for name, n in tally.most_common()]
+        dc = []
+        for cat in DEVICE_CATEGORIES:
+            dtally = Counter(device_name(u) for u in units
+                             if _s(u.get("inventoryunittype")) == cat)
+            dc.extend([device_index[(cat, name)], n] for name, n in dtally.most_common())
         launch = min((_dt(u.get("networkaccesstime")) for u in units
                       if _dt(u.get("networkaccesstime"))), default="")
         oldest = min((_dt(u.get("dateofmanufacture")) for u in units
@@ -164,6 +209,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             "hw": len(units),
             "u": {g: cnt.get(g, 0) for g, _ in UNIT_GROUPS},
             "mc": mc,
+            "dc": dc,
             "opt": len(opts),
             "sw": len(pkgs),
             "patch": sum(1 for p in pkgs
@@ -236,6 +282,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
         "unit_totals": [{"key": g, "label": label, "n": unit_totals[g]}
                         for g, label in UNIT_GROUPS],
         "model_defs": model_defs,
+        "device_defs": device_defs,
         "by_type": by_type,
         "years": [{"year": y, "n": year_hist[y]} for y in sorted(year_hist)],
         "opt_vendors": vendors,

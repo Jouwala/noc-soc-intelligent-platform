@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-02.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-03.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (90 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (91 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,13 +83,14 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (90 tasks)
+### 3.3 Full task catalog (91 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
 | eFlow Data Sync | `eflow_sync` | `22 * * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="delta")` |
 | eFlow Daily Full Sync | `eflow_sync_full` | `0 1 * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="full")` |
 | RAN UME Daily Report | `ran_ume_daily` | `0 2 * * *` | u | `services/ran/ran_ume_service.py → run_ran_ume_full_task` |
+| RAN Asset Ledger by Device Email | `ran_inventory_device_email` | `30 4 * * *` | u | `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email` |
 | Site Outage Screenshot | `site_outage_screenshot` | `0 1 * * *` | m | `services/site/site_outage_service.py → run_site_outage_screenshot` |
 | WhatsApp Message Send | `whatsapp_send` | `0 3 * * *` | m | `services/whatsapp/whatsapp_service.py → run_whatsapp_send` |
 | WhatsApp Message Send (Baileys) | `whatsapp_send_baileys` | `0 4 * * *` | m | `services/whatsapp/whatsapp_send_baileys_service.py → run_whatsapp_send_baileys` |
@@ -237,6 +238,25 @@ Workflow & maintenance notes per task:
 
 - Credential group zte_ume; serial within group u — a stuck predecessor delays this task
 - Query templates and days_back live in services/ran_ume_config.json
+
+#### RAN Asset Ledger by Device Email（`ran_inventory_device_email`）
+
+- Default cron: `30 4 * * *`　|　worker group: **u**
+- Workflow script: `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email`
+
+**What it does**: Export the by-device asset ledger (Excel + screenshot cropped at the RRU column) and send it via the OWA account
+
+**Workflow & data flow**:
+
+1. Fetch online-NE ledger from RAN UME (same source and caliber as ?page=ran_inventory)
+1. Build the Excel (same columns as the page export RAN_Asset_By_Device) and a PNG cropped at the RRU column
+1. Send via OWA to Settings → Email recipients → RAN Asset Ledger by Device Email
+
+**Maintenance**:
+
+- Runs 04:30, after the 04:00 asset refresh; serial within group u
+- Screenshot shows only the first 20 rows; the Excel attachment has everything
+- Defaults to dong.xinmin@zte.com.cn until saved in Settings
 
 #### Site Outage Screenshot（`site_outage_screenshot`）
 
@@ -2477,6 +2497,7 @@ RAN asset ledger: turns the three asset families on RAN UME — hardware units, 
 - **Model statistics** (added 2026-11-18): switch to "Model pivot" for one column per model, grouped under boards / radio / antennas with the group total in the header and a "Total" first column inside each group. Narrow it to a single category or change the number of columns per group (6/8/10/12) — model columns only show the most frequent models in the current filter and merge the rest into "Other", so filtering to SDR does not leave a row of zero-filled board columns
 - The site-summary view also carries three model columns (board / radio / antenna models), shown as "VBP 2 · VSW 1 · VFC 1" with a +N for the rest; hovering gives every model of that type on the NE with its count
 - Model keys: boards and radio units use packfunction (the orderable model such as VBP / VFC / R9242E); antennas use vendorunittypename, because packfunction on antenna records is always RETC (the RET controller class) and would not distinguish anything
+- **By device** (a second table, "Asset ledger detail by device", sits under the ledger): after the same columns as the site summary, the Board models / Radio models / Antenna models columns are each split one column per vendorunittypename, named down to VBPe3p / R9242E M8090. There is no packfunction grouping and nothing is folded into Other. Every variant present in the current filter gets its own column, and a cell holds only the count for that model on the NE, with · meaning none. Two more columns, **BP / RRU**, squeeze that NE boards / radio units into text like `1*VBPe1p+1*VBPe3p` so a row can be copied as one string. The table has its own export; a 0 in Excel is the · on screen
 - The Excel export covers **the current view and filter**: the summary view exports one ledger sheet (including the three model-composition columns), the model pivot exports a two-level-header model sheet grouped by boards / radio / antennas. Both use the site-wide UNIFIED_EXCEL_V1 format. The detail modal has its own export with three sheets: hardware, optical, software
 - The asset tables are refreshed by the network manager around 04:00 daily and the backend caches them for 600 seconds; "Reload" bypasses the cache and pulls again (about 8 seconds) — do not click it repeatedly
 - ⚠ Upstream publishes no dictionary for inventorystatus / swstatus / maintainStatus. The page keeps the raw values and does **not** infer meanings such as "1 is in service, 2 is decommissioned"; the detail panel only reports how many records are not inventorystatus 1

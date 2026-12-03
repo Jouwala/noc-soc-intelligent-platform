@@ -13,6 +13,7 @@
  * 两个视图（同一个表）：
  *   · 站点汇总 —— 数量 + 三列型号构成（「型号 数量 · …」，悬停看全部）
  *   · 型号透视 —— 每个型号一列，列头按 板卡/射频/天馈 分组，组头带该组总量
+ * 表下另有「按设备」：同一批汇总列之后，板卡 / 射频 / 天馈按 VBPe3p 这种细型号逐列展开。
  *
  * 项目统一约定（见 AGENTS.md）：
  *   ✅ 卡片 CardBase / StatCard，不 import antd Card
@@ -36,6 +37,7 @@ import CalcChainNote from '../components/CalcChainNote'
 import { ExplainIcon } from '../components/MetricExplain'
 import { getRanInventoryLedger, getRanInventoryNe } from '../api'
 import RanInventoryDetail from './ranInventory/RanInventoryDetail'
+import RanInventoryDeviceTable from './ranInventory/RanInventoryDeviceTable'
 import buildCharts from './ranInventory/ranInventoryCharts'
 import { buildSummaryColumns, buildPivotColumns } from './ranInventory/ranInventoryColumns'
 import { exportDetail, exportLedger, exportPivot } from './ranInventory/ranInventoryExport'
@@ -181,6 +183,7 @@ export default function RanInventory() {
           { title: t('ranInv.calc.join'), lines: [t('ranInv.calc.joinLine')] },
           { title: t('ranInv.calc.unit'), lines: [t('ranInv.calc.unitLine')] },
           { title: t('ranInv.calc.model'), lines: [t('ranInv.calc.modelLine')] },
+          { title: t('ranInv.calc.device'), lines: [t('ranInv.calc.deviceLine')] },
           { title: t('ranInv.calc.age'), lines: [t('ranInv.calc.ageLine')] },
           { title: t('ranInv.calc.enum'), lines: [t('ranInv.calc.enumLine')] },
           { title: t('ranInv.calc.source'), lines: [t('ranInv.calc.sourceLine')] },
@@ -390,6 +393,17 @@ export default function RanInventory() {
           locale={{ emptyText: <Empty description={loading ? t('ranInv.loading') : t('ranInv.empty')} /> }}
         />
       </CardBase>
+
+      <RanInventoryDeviceTable
+        t={t}
+        rows={rows}
+        modelIndex={modelIndex}
+        modelDefs={defs}
+        deviceDefs={data?.device_defs}
+        loading={loading}
+        generatedAt={data?.generated_at || ''}
+        onOpen={(ne, at) => void openDetail(ne, at)}
+      />
 
       {/* 网元资产明细 */}
       <DraggableClickModal
