@@ -25,6 +25,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WATCHER_PATH = REPO_ROOT / "ops" / "deploy" / "smoke-watcher.ps1"
+QA_STATE_LIB = REPO_ROOT / "ops" / "deploy" / "lib" / "qa-writeback-state.ps1"
+QA_STATE_TEST = REPO_ROOT / "ops" / "deploy" / "tests" / "test-qa-writeback-state.ps1"
 AUTO_MERGE_PATH = REPO_ROOT / ".github" / "workflows" / "auto-merge.yml"
 
 # auto-merge.yml 里提取绑定 SHA 的 jq 过滤式（与工作流原文逐字一致，
@@ -123,6 +125,44 @@ def test_watcher_qa_result_supersedes_same_head_when_conclusion_flips(watcher: s
     # 结论翻转要在正文里写明覆盖关系，读的人才知道以哪条为准。
     assert "同一 head 上一轮结论" in result
     assert "本条 $type 为最新结论" in result
+
+
+def test_qa_result_type_behavior_runs_powershell() -> None:
+    """#364：结论类型 / 引用锚定 / 分页必须由真实 PowerShell 行为断言锁定。
+
+    旧用例只做字符串存在性断言：把 `$type = $Matches[1]` 改成 `$type = ''`
+    （等于每次重跑都重复发评论）仍然 2 passed。这里执行 PowerShell 夹具，
+    「先 QA_PASSED 后 QA_FAILED 取最后一条」若 type 恒空就立刻变红。
+    """
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if not ps:
+        pytest.skip("本机没有 PowerShell（Linux CI 正常跳过；Windows 上必须执行）")
+    assert QA_STATE_TEST.is_file(), f"行为测试缺失：{QA_STATE_TEST}"
+    proc = subprocess.run(
+        [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(QA_STATE_TEST)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+
+
+def test_watcher_qa_comments_paginate_and_anchor(watcher: str) -> None:
+    """#364：评论分页、正文开头锚定、去重标记独占一行。"""
+    assert QA_STATE_LIB.is_file(), f"真相源缺失：{QA_STATE_LIB}"
+    # 三个读评论的入口都必须走分页函数，不允许再直接请求 per_page=100 单页。
+    assert "Get-IssueComments" in watcher
+    assert "comments?per_page=100&page=$Page" in watcher
+    for fn in ("Test-IssueMarker", "Get-QaResultTypeForMarker", "Get-SmokeResultBoundSha"):
+        body = _function_body(watcher, fn)
+        assert "Get-IssueComments" in body, f"{fn} 未走分页"
+        assert "per_page=100" not in body, f"{fn} 仍只取第一页"
+    lib = QA_STATE_LIB.read_text(encoding="utf-8-sig")
+    assert "Get-AllIssueComments" in lib
+    # 开头的头锚定（`^\s*`），引用块与正文中间的转述不算。
+    assert "^\\s*<!--\\s*agent-msg" in lib
+    # 去重标记按独占一行匹配。
+    assert "(?m)^\\s*<!--\\s*' + [regex]::Escape($Marker)" in lib
 
 
 def test_watcher_issue_resolution_unchanged(watcher: str) -> None:
