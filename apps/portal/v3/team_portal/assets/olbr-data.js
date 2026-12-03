@@ -320,38 +320,27 @@ window.OLBR_DATA = (function () {
       'kpi.thrLine': '达标线',
       'kpi.gapThr': '距阈值',
       'kpi.pp': 'pp',
-      /* ---- 关键业务行（#keybiz，2026-11-23 加）----
-         六张卡（VIP 告警 / VIP 链路容量 / VIP FTTH / VLR / Voice / Data 4G）。
-         口径：VIP 告警取 /api/gis/realtime/sites 里 vip_site 为真的站点；
-         三条 15 分钟指标取 /api/cn-kpi-15mins/{cs|ps}/overview 的 **D0 最新点**，
-         波动 = 今日最新点 vs 昨日同一时刻（D1 同 HH:MM），|波动| > 5% 标红。
-         ⚠️ 为什么锚「昨日同一时刻」而不是「上一个 15 分钟点」：
-            相邻两点的抖动主要是采样噪声；同钟点对比才回答
-            「今天这个时段比昨天这个时段如何」，也正好是 my_app 那两页
-            把 D0/D1/D7 叠在同一根时刻轴上的读法。 */
+      /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）----
+         五张卡：VIP 告警 / 5G 站点 / VIP 链路 / DWDM(占位) / IPCORE(占位)。
+         口径：
+           · VIP 告警取 /api/gis/realtime/sites 里 vip_site 为真的站点；
+           · 5G 站点数取 cm_site_summary 中 Tech=5G 的 total，告警数取
+             realtime_alarm 中 restypename 含 GNODEB 的 total；
+           · VIP 链路取 /api/prtg/key-link 的 count + swing；
+           · DWDM / IPCORE 暂为占位。
+         2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
+         15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键业务',
-      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，最近连续多个 1 分钟粒度的 Traffic In 相对上一分钟都超过 ±20% 标红；VLR / Voice / Data Subscribers 取 CS/PS CN KPI 15 分钟看板最新点，波动对比昨日同一时刻，超过 ±5% 标红',
+      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，最近连续多个 1 分钟粒度的 Traffic In 相对上一分钟都超过 ±20% 标红；5G 卡显示 5G 站点数与当前告警数；DWDM / IPCORE 暂为占位',
       'keybiz.vip': 'VIP 站点的告警',
+      'keybiz.site5g': '5G 站点',
       'keybiz.vipLink': 'VIP 链路状态',
-      'keybiz.vipFtth': 'VIP FTTH 的状态',
-      'keybiz.vlr': 'VLR Subscribers',
-      'keybiz.voice': 'Voice Traffic(Erl)',
-      'keybiz.data': 'Data Subscribers · 4G',
+      'keybiz.dwdm': 'DWDM',
+      'keybiz.ipcore': 'IPCORE',
       'keybiz.unitAlarm': '条',
-       'keybiz.unitLink': '条',
-      'keybiz.unitSubs': '户',
-      'keybiz.unitErl': 'Erl',
-      'keybiz.unitPct': '%',
-      'keybiz.chg': '波动 {p}',
-      'keybiz.chgNa': '无从对比',
-      'keybiz.chgTip': '较昨日同一时刻（{t}）：昨日 {b}，今日 {v}。|波动| 超过 {s}% 标红。',
-      'keybiz.latest': '最新 {t}',
-      'keybiz.yday': '昨日同时',
-      'keybiz.d7': '7 天前同时',
-      'keybiz.thr': '波动阈值',
-      'keybiz.thrVal': '±{p}%',
-      'keybiz.thrNote': '超阈标红',
+      'keybiz.unitLink': '条',
       'keybiz.vipAsOf': '实时快照 · {t}',
+      'keybiz.site5gAsOf': '站点台账 + 实时告警 · {t}',
       'keybiz.vipSites': '{n} 个告警站点',
       /* 2026-12-02 用户要求：没有告警时卡片徽章只写「无告警」，
          不写「无 VIP 告警」—— 卡片标题已经是 VIP Site Alarms，
@@ -361,11 +350,19 @@ window.OLBR_DATA = (function () {
       'keybiz.vipScope': '统计口径',
       'keybiz.vipScopeVal': '实时',
       'keybiz.vipScopeNote': '快照',
+      'keybiz.alarmsNow': '当前告警',
+      'keybiz.alarmCount': '{n} 条告警',
+      'keybiz.site5gFoot': '5G 站点',
+      'keybiz.chgNa': '无从对比',
       'keybiz.drill': '下钻',
-      'keybiz.drillGis': 'GIS 地图',
       'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
+      'keybiz.alarmPage': '告警看板',
+      'keybiz.alarmPageName': '5G 告警统计',
       'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
+      'keybiz.site5gTip': '来源：5G 站点台账（cm_site_summary 中 Tech=5G 的站点数）与实时告警中 5G 网元（GNODEB）的当前告警数，与 5G 告警统计同源。点击打开告警看板。',
+      'keybiz.dwdmTip': 'DWDM 暂为占位，下钻数据尚未接入。',
+      'keybiz.ipcoreTip': 'IPCORE 暂为占位，下钻数据尚未接入。',
        'keybiz.linkAsOf': '最新采样 {t} · {g} 秒粒度',
        'keybiz.linkAsOfMixed': '最新采样 {t} · 混合粒度（各图 60/300 秒）',
        'keybiz.linkHot': '{n} 条持续波动 >20%',
@@ -379,9 +376,6 @@ window.OLBR_DATA = (function () {
        'keybiz.linkChipTip': '没有可对比上一粒度的链路 {u} 条（缺桶、上一格为 0 或没有采样），不计入。阈值 {p}%，要连续 {n} 步。',
        'keybiz.linkTip': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。持续波动 = 最近连续 {n} 个 {g} 秒粒度上，Traffic In 相对上一粒度的变化都超过 {p}%。上一格为 0、缺桶或没有采样的不计入。点击打开 Key Link。',
        'keybiz.linkTipMixed': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。持续波动 = 最近连续 {n} 个粒度上，Traffic In 相对上一粒度的变化都超过 {p}%；各图粒度可能不同（2 小时图 60 秒、24 小时图 300 秒）。上一格为 0、缺桶或没有采样的不计入。点击打开 Key Link。',
-      'keybiz.cnTip': '来源：{b} 最新点（{t}）；波动 = 今日最新值 vs 昨日同一时刻，|波动| 超过 {s}% 标红。',
-      'keybiz.boardCs': 'CS CN KPI 15 分钟看板',
-      'keybiz.boardPs': 'PS CN KPI 15 分钟看板',
       'keybiz.openTip': '打开 {b}',
       'keybiz.placeholder': '占位',
       'keybiz.placeholderTip': '下钻数据尚未接入，先占位展示。',
@@ -1153,47 +1147,47 @@ window.OLBR_DATA = (function () {
       'kpi.thrLine': 'Target',
       'kpi.gapThr': 'vs target',
       'kpi.pp': 'pp',
-      /* ---- Key Business row (#keybiz, 2026-11-23) ----
-         Six cards (VIP alarms / VIP link capacity / VIP FTTH / VLR / Voice / Data 4G).
-         Definition: VIP alarms count real-time alarming sites whose master-site VIP
-         flag is set; the three 15-minute KPIs take the latest D0 point and compare it
-         with the same HH:MM on D1 (yesterday). |change| above 5% is shown in red.
-         ⚠️ Comparing with "the same time yesterday" (not the previous 15-minute
-            point) mirrors how the my_app boards overlay D0/D1/D7 on one time axis. */
+      /* ---- Key Business row (#keybiz, 2026-11-23; five cards since 2026-12-03) ----
+         Five cards: VIP alarms / 5G sites / VIP link / DWDM (placeholder) /
+         IPCORE (placeholder). Definitions:
+           · VIP alarms: real-time alarming sites whose master-site VIP flag is set;
+           · 5G sites: cm_site_summary rows with Tech=5G (site count) plus
+             real-time alarms whose restypename contains GNODEB (alarm count);
+           · VIP link: /api/prtg/key-link count + swing;
+           · DWDM / IPCORE: placeholders.
+         The former VLR / Voice / Data Subscribers 15-minute cards were removed
+         on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
+         loadKeybizCn. */
       'keybiz.title': 'Key Business',
-      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count, and turns red when Traffic In stays beyond ±20% versus the previous 1-minute grain for several grains in a row; VLR / Voice / Data Subscribers use the latest point of the CS/PS CN KPI 15-minute boards, compared with the same time yesterday — changes beyond ±5% are shown in red',
+      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count and turns red when Traffic In stays beyond ±20% versus the previous 1-minute grain for several grains in a row; the 5G card shows the 5G site count and active alarm count; DWDM / IPCORE are placeholders',
       'keybiz.vip': 'VIP Site Alarms',
+      'keybiz.site5g': '5G Sites',
       'keybiz.vipLink': 'VIP Link Status',
-      'keybiz.vipFtth': 'VIP FTTH Status',
-      'keybiz.vlr': 'VLR Subscribers',
-      'keybiz.voice': 'Voice Traffic(Erl)',
-      'keybiz.data': 'Data Subscribers · 4G',
+      'keybiz.dwdm': 'DWDM',
+      'keybiz.ipcore': 'IPCORE',
       'keybiz.unitAlarm': 'alarms',
-       'keybiz.unitLink': 'links',
-      'keybiz.unitSubs': 'subs',
-      'keybiz.unitErl': 'Erl',
-      'keybiz.unitPct': '%',
-      'keybiz.chg': 'Change {p}',
-      'keybiz.chgNa': 'No baseline',
-      'keybiz.chgTip': 'vs the same time yesterday ({t}): {b} yesterday, {v} today. |Change| above {s}% is shown in red.',
-      'keybiz.latest': 'Latest {t}',
-      'keybiz.yday': 'Yesterday',
-      'keybiz.d7': '7 days ago',
-      'keybiz.thr': 'Threshold',
-      'keybiz.thrVal': '±{p}%',
-      'keybiz.thrNote': '>5% = red',
+      'keybiz.unitLink': 'links',
       'keybiz.vipAsOf': 'Live snapshot · {t}',
+      'keybiz.site5gAsOf': 'Site ledger + live alarms · {t}',
       'keybiz.vipSites': '{n} alarming site(s)',
       'keybiz.vipClear': 'No Alarm',
       'keybiz.vipSiteFoot': 'Alarming sites',
       'keybiz.vipScope': 'Scope',
       'keybiz.vipScopeVal': 'Live',
       'keybiz.vipScopeNote': 'snapshot',
+      'keybiz.alarmsNow': 'Active alarms',
+      'keybiz.alarmCount': '{n} alarm(s)',
+      'keybiz.site5gFoot': '5G sites',
+      'keybiz.chgNa': 'No baseline',
       'keybiz.drill': 'Drilldown',
-      'keybiz.drillGis': 'GIS map',
       'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
+      'keybiz.alarmPage': 'Alarm board',
+      'keybiz.alarmPageName': '5G Alarm Statistics',
       'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the VIP site map (VIP sites only).',
+      'keybiz.site5gTip': 'Source: 5G site ledger (cm_site_summary rows with Tech=5G) and active alarms on 5G NEs (GNODEB) in the real-time feed — the same source as the 5G alarm statistics. Click to open the alarm board.',
+      'keybiz.dwdmTip': 'DWDM is a placeholder; drill-down data is not connected yet.',
+      'keybiz.ipcoreTip': 'IPCORE is a placeholder; drill-down data is not connected yet.',
        'keybiz.linkAsOf': 'Latest sample {t} · {g}s grain',
        'keybiz.linkAsOfMixed': 'Latest sample {t} · mixed grain (60s/300s)',
        'keybiz.linkHot': '{n} sustained >20%',
@@ -1207,9 +1201,6 @@ window.OLBR_DATA = (function () {
        'keybiz.linkChipTip': '{u} link(s) have no previous grain to compare (gap, previous value 0, or no sample) and are excluded. Threshold {p}%, for {n} steps in a row.',
        'keybiz.linkTip': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. Sustained means Traffic In moved by more than {p}% versus the previous {g}s grain on each of the last {n} grains. A previous value of 0, a missing bucket, or no sample is excluded. Click to open Key Link.',
        'keybiz.linkTipMixed': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. Sustained means Traffic In moved by more than {p}% versus the previous grain on each of the last {n} grains; the grain differs per graph (60s for 2-hour graphs, 300s for 24-hour graphs). A previous value of 0, a missing bucket, or no sample is excluded. Click to open Key Link.',
-      'keybiz.cnTip': 'Source: {b}, latest point ({t}); change = today\'s latest vs the same time yesterday, |change| above {s}% is shown in red.',
-      'keybiz.boardCs': 'CS CN KPI 15-minute board',
-      'keybiz.boardPs': 'PS CN KPI 15-minute board',
       'keybiz.openTip': 'Open {b}',
       'keybiz.placeholder': 'Placeholder',
       'keybiz.placeholderTip': 'Drilldown data is not available yet; this card is a placeholder.',
@@ -2280,47 +2271,49 @@ window.OLBR_DATA = (function () {
           不取数（上游一行不多、bo 门户按矩阵 kpi.cxort 显示）。 */
     { id: 'cxort', name: 'kpi.boardCxort', page: 'vmaxCxoDashboard', items: KPI_CXO_RT, teamOnly: true }
   ];
-  /* ---- 关键业务行（#keybiz，2026-11-23 加）--------------------------------
-     位置：Network Status 之上的一行六卡（用户 2026-11-23 要求）。
-     ③ VIP FTTH 仍是占位（用户原话「占位，下钻还没有数据，可以」）。
-     ② VIP 链路已于 2026-12-01 接入 Key Link，不再占位。
+  /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）----------
+     位置：Network Status 之上（用户 2026-11-23 要求）。
+     2026-12-03 用户要求：去掉 VLR Subscribers / Voice Traffic(Erl) /
+     Data Subscribers · 4G 三张 15 分钟卡；在 VIP 告警右边加 5G 站点卡；
+     VIP FTTH 卡改为 DWDM；再新增一张 IPCORE 占位卡。当前顺序：
+       ① VIP 站点的告警（实时）
+       ② 5G 站点（站点台账 + 当前 5G 告警数）
+       ③ VIP 链路状态（Key Link）
+       ④ DWDM（占位）
+       ⑤ IPCORE（占位）
 
        kind='vip'         /api/gis/realtime/sites 里 vip_site 为真的站点告警
+       kind='5g'          cm_site_summary 的 Tech=5G 站点数 +
+                          realtime_alarm 里 restypename 含 GNODEB 的当前告警数
        kind='link'        /api/prtg/key-link 的 count 与 swing（Key Link 页同一份）
-       kind='cn'          /api/cn-kpi-15mins/{board}/overview 的 widget 最新 D0 点
        kind='placeholder' 只有卡面，没有取数、没有下钻
 
      page：点卡打开的 my_app 页面，必须是 App.tsx 的 PageKey（VALID_PAGES）。
-       VIP 卡按用户要求进 GIS 地图；VLR / Voice 进 CS 15 分钟页、
-       Data Subscribers 进 PS 15 分钟页 —— 卡上的数就是从那一页取的。
-     digits：与 my_app 15 分钟页一致（VLR / Data Subscribers 0 位、Voice 2 位），
-       两个门户对同一个数不能给出两种精度。
-     boardName：tooltip 里「来源：XX 看板」的看板名 i18n 键，不复用页面标题
-       （页面标题是 my_app 的，门户这边另有写法）。
-     ⚠️ 这里**不写**「哪个 widget 属于哪个看板」的推断逻辑：board 与 widget
-       逐条写死，接口改了组件 id 时卡片显示「—」，比悄悄换错指标好。
-     ⚠️ 15 分钟数据的刷新节奏见 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET：它是
-       15 分钟桶，按 5 分钟去拉只会拿到同一批数、白给上游加压。 */
+       VIP 卡进 VIP 站点地图；5G 卡进告警看板（5G 告警统计所在页）。
+
+     ⚠️ 5G 的站点数与告警数分别来自两张表，**不在这里拼一个「5G 告警站点」**：
+       站点数回答「网络里有多少 5G 站」，告警数回答「现在有多少条 5G 告警」，
+       两个数不是同一集合的分子分母，卡面必须分开写。
+     ⚠️ 5G 告警用 restypename 含 GNODEB 判定，与 5G 派单任务用的
+       restype=zte.ran.gnodeb 同一口径；不要用 type 里的 -5G 兜底后相加，
+       两条判据会重叠，相加必然多算。 */
   var KEYBIZ = [
     /* 2026-11-30 用户要求：VIP 告警卡不再进 ?page=gis（全网地图），
        改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。 */
-    { id: 'vip',    kind: 'vip',         name: 'keybiz.vip',     unit: 'keybiz.unitAlarm', page: 'vip_gis' },
+    { id: 'vip',    kind: 'vip',  name: 'keybiz.vip',    unit: 'keybiz.unitAlarm', page: 'vip_gis' },
+    /* 2026-12-03 新增：VIP 右边显示 5G 站点数与当前 5G 告警数。
+       站点数走通用表 API 的 cm_site_summary（Tech=5G 的 total），
+       告警数走 realtime_alarm（restypename 含 GNODEB 的 total）。 */
+    { id: 'site5g', kind: '5g',   name: 'keybiz.site5g', unit: 'keybiz.siteUnit',  page: 'alarm' },
     /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
-        数字只读 /api/prtg/key-link 的 count 与 swing，前端不重算 20%。 */
-     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
-       page: 'prtg_links', view: 'key' },
-    { id: 'vipFtth', kind: 'placeholder', name: 'keybiz.vipFtth', unit: '',                 page: '' },
-    { id: 'vlr',    kind: 'cn', name: 'keybiz.vlr',   unit: 'keybiz.unitSubs', page: 'cs_cn_kpi_15mins',
-      board: 'cs', widget: 'cs_15m_vlr',           digits: 0, boardName: 'keybiz.boardCs' },
-    { id: 'voice',  kind: 'cn', name: 'keybiz.voice', unit: 'keybiz.unitErl',  page: 'cs_cn_kpi_15mins',
-      board: 'cs', widget: 'cs_15m_voice',         digits: 2, boardName: 'keybiz.boardCs' },
-    { id: 'data4g', kind: 'cn', name: 'keybiz.data',  unit: 'keybiz.unitSubs', page: 'ps_cn_kpi_15mins',
-      board: 'ps', widget: 'ps_15m_data_subs_4g', digits: 0, boardName: 'keybiz.boardPs' }
+       数字只读 /api/prtg/key-link 的 count 与 swing，前端不重算 20%。 */
+    { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
+      page: 'prtg_links', view: 'key' },
+    /* 2026-12-03：原 VIP FTTH 占位卡改为 DWDM，仍占位。 */
+    { id: 'dwdm',   kind: 'placeholder', name: 'keybiz.dwdm',   unit: '', page: '' },
+    /* 2026-12-03 新增：IPCORE 占位卡。 */
+    { id: 'ipcore', kind: 'placeholder', name: 'keybiz.ipcore', unit: '', page: '' }
   ];
-  /* 三条 15 分钟指标的刷新间隔：15 分钟一档 + 120s 偏移。
-     偏移是给上游同步任务留落库时间 —— 整点后立刻取，经常还是上一个桶。
-     VIP 告警是实时的，跟 QC 告警那一档（5 分钟），不用这组常量。 */
-  var KEYBIZ_CN_MIN = 15, KEYBIZ_CN_OFFSET = 120;
   /* ---- Benchmark（竞对速率）三张卡：ORANGE vs MTN 关键指标对比 ----------
      数据源 /api/bm-speedtest/overview?start=&end=，即 my_app
      `?page=bm_speedtest` 那个页面「Key metrics comparison」那组卡的只读接口。
@@ -2587,7 +2580,7 @@ window.OLBR_DATA = (function () {
     KPI_AVAIL_ROWS: KPI_AVAIL_ROWS, KPI_GROUPS: KPI_GROUPS,
     KPI_SPEED: KPI_SPEED, SPEED_ROW_LABEL: SPEED_ROW_LABEL, BENCH_BRANDS: BENCH_BRANDS,
     KPI_META: KPI_META, KPI_META_BP: KPI_META_BP, BF_GROUPS: BF_GROUPS,
-    KEYBIZ: KEYBIZ, KEYBIZ_CN_MIN: KEYBIZ_CN_MIN, KEYBIZ_CN_OFFSET: KEYBIZ_CN_OFFSET,
+    KEYBIZ: KEYBIZ,
     OOKLA_LOGO: OOKLA_LOGO, META_LOGO: META_LOGO
   };
 })();

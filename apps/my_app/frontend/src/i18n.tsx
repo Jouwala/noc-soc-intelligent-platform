@@ -4707,14 +4707,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.totalSites': '站点总数',
     /* ---- VIP 专页（?page=vip_gis，2026-11-30）----
        门户「关键业务」的 VIP 告警卡点进来的页面：站点集合已固定在 VIP 上。
-       vipScope 是工具栏里那个紫色 Tag（常驻状态），vipNote.* 是默认收起的口径说明。 */
-    'gis.vipScope': '仅 VIP 站点',
-    'gis.vipScopeTip': '本页只显示 master_site_db 中 VIP 标记（vip_site 为 Y / Yes / 1 / TRUE）的站点；其余站点不参与地图、统计与导出。',
+       2026-12-03 起该页只保留地图 + MAINTENANCE ALERTS（工具栏 / 口径说明 /
+       图层 / 图例 / 站点类别都不渲染），作用域 Tag 与 vipNote.* 一并删除。 */
     'gis.vipEmpty': '没有取到任何 VIP 站点：请确认 master_site_db.vip_site 列存在且取值为 Y / Yes / 1 / TRUE（该列缺失或取值域变化时本页会是空地图）。',
-    'gis.vipNote.title': 'VIP 站点口径说明（点此展开）',
-    'gis.vipNote.sec': '筛选范围',
-    'gis.vipNote.line1': '**站点集合**：/api/gis/sites 全量响应，在前端入口按 master_site_db.vip_site 归一化为真（Y / YES / 1 / TRUE，去空白转大写）后收窄；判定与门户 VIP 告警卡（olbr.js 的 kbIsVip）同口径。',
-    'gis.vipNote.line2': '**跟随收窄的量**：站点总数与 ERA/COOL/NORMAL 分档、地图圆点、图例计数、县块颜色与县名告警数、区域排名、高级筛选、右侧抽屉与导出 —— 都是同一批 VIP 站点，不存在「卡片是 VIP、地图还是全网」的半截口径。',
     /* 「地图显示」Tag（2026-10-21）：有筛选时出现在工具栏右侧，
        说的是「地图上画出来的站点数 / 筛选范围内站点数」，
        与左边的「站点总数」（筛选范围内）刻意区分开，避免两个同名数字对不上。 */
@@ -4842,6 +4837,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.countyAlarmTip': '{name}：{n} 个站点有实时告警（点击可按该县筛选）',
     'gis.rankTitle': '区域告警排名',
     'gis.rankHint': '口径：该县**有实时告警的站点数**（COUNT DISTINCT 站点，不是告警条数），与地图填充、下钻筛选完全同源。颜色按告警数分档：7+ 红 / 5-6 橙 / 3-4 黄 / 1-2 绿。',
+    'gis.vipRankHint': '口径：该州（县）**VIP 告警条数 / VIP 站点总数**（告警条数按 rt_alarm_count 求和，一个站可能挂多条），与门户 VIP 告警卡同口径；告警为 0 显示绿色，大于 0 显示红色。',
+    'gis.vipRankFootnote': 'VIP 告警 {alarms} / VIP 站点 {sites}',
     'gis.rankEmpty': '暂无可显示的区域告警数据',
     'gis.rankFootnote': '{n} / {total} 个县有告警',
     'gis.exportTT': '导出TT',
@@ -7710,7 +7707,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.param.title': '工参',
     // 覆盖 RSRP 图层（2026-11-24，NGI 50 m 网格 app.ngi_coverage_grid）：默认关闭、打开才取数
     'loc.cov.layer': '覆盖 RSRP',
-    'loc.cov.layerHint': 'NGI 覆盖评估 50 m 网格（约 17.8 万格点）。默认关闭，打开时才下载；按瓦片 Canvas 绘制，不影响首屏',
+    'loc.cov.layerHint': 'NGI 覆盖评估 50 m 网格（约 17.8 万格点）。Coverage&User 页默认显示，按瓦片 Canvas 绘制，不阻塞首屏',
     'loc.cov.title': '覆盖 RSRP · NGI 网格',
     'loc.cov.loading': '正在加载覆盖网格…',
     'loc.cov.error': '覆盖网格加载失败：{msg}',
@@ -7728,15 +7725,16 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.lbrpd.unit': '单位：人/km²（对数色阶，<1 不着色）',
     'loc.lbrpd.attrib': '数据：WorldPop (worldpop.org)，CC BY 4.0',
     'loc.lbrpd.fit': '定位到利比里亚',
-    'loc.lbrpdhi.layer': '利比里亚人口密度（200 米）',
+    'loc.lbrpdhi.layer': '人口密度',
     'loc.lbrpdhi.layerHint': 'Meta × CIESIN HRSL 2020 高精度人口（约 30 m）按 6×6 汇总成约 185 m 栅格，换算成人/km²（对数色阶），CC BY 4.0。静态图片，默认关闭，打开才加载',
     'loc.lbrpdhi.title': '利比里亚人口密度 · 约 185 m（HRSL 2020）',
     'loc.lbrpdhi.unit': '单位：人/km²（对数色阶，<1 不着色）',
     'loc.lbrpdhi.attrib': '数据：Meta / CIESIN HRSL，CC BY 4.0',
     'loc.lbrpdhi.fit': '定位到利比里亚',
-    'loc.cmp.layer': '综合评估（200 米）',
+    'loc.cmp.layer': '评估',
     'loc.cmp.layerHint': '覆盖 RSRP × 用户样本 × 站点（2G/3G/4G/5G）× 人口 四个维度落到同一张 200 m 栅格（UTM 29N）后分档，再给每格一个综合标签：覆盖缺口、容量风险、拓展用户（促销）、无数据但有人、无数据、正常。「用户」指采样点数而非真实用户数。静态图片，默认关闭，打开才加载；点击一格查看四个维度的指标',
     'loc.cmp.title': '综合评估 · 200 m 栅格',
+    'loc.cmp.help': '图例与数据说明',
     'loc.cmp.loading': '正在加载综合评估…',
     'loc.cmp.error': '综合评估加载失败：{msg}',
     'loc.cmp.fit': '定位到利比里亚',
@@ -8350,6 +8348,7 @@ const translations: Record<Locale, Record<string, string>> = {
 
     'prtg.incidents.empty': '所选时间范围内没有设备事件',
     'prtg.key.loading': '正在读取地图上的流量…',
+    'prtg.key.more': '更多',
     'prtg.key.window2h': '跟地图',
     'prtg.key.window2d': '2 天',
     'prtg.key.span2d': '2 days, 5 min',
@@ -12991,14 +12990,11 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.regionFilter': 'Region filter:',
     'gis.allRegions': 'All Regions',
     'gis.totalSites': 'Total Sites',
-    /* ---- VIP page (?page=vip_gis, 2026-11-30) ---- */
-    'gis.vipScope': 'VIP sites only',
-    'gis.vipScopeTip': 'This page only shows sites whose master_site_db.vip_site flag is Y / Yes / 1 / TRUE. All other sites are excluded from the map, statistics and export.',
+    /* ---- VIP page (?page=vip_gis, 2026-11-30) ----
+       Since 2026-12-03 this page keeps only the map + MAINTENANCE ALERTS; the
+       toolbar / scope notes / layers / legend / Site Classes are not rendered,
+       so the scope Tag and vipNote.* keys were removed with them. */
     'gis.vipEmpty': 'No VIP site was returned. Make sure master_site_db.vip_site exists and holds Y / Yes / 1 / TRUE — when the column is missing or its value domain changes, this page is an empty map.',
-    'gis.vipNote.title': 'VIP scope notes (click to expand)',
-    'gis.vipNote.sec': 'Filter scope',
-    'gis.vipNote.line1': '**Site set**: the full /api/gis/sites response is narrowed at the page entry to sites whose master_site_db.vip_site normalises to true (Y / YES / 1 / TRUE; trimmed, upper-cased). Same definition as the portal VIP alarm card (kbIsVip in olbr.js).',
-    'gis.vipNote.line2': '**Everything follows the narrowing**: total sites and the ERA/COOL/NORMAL split, map markers, legend counts, county fill and labels, region ranking, advanced filters, the site drawer and the Excel export all work on the same set of VIP sites.',
     /* 「地图显示」Tag（2026-10-21）：见 zh 侧注释 */
     'gis.onMap': 'On Map',
     'gis.exportSuccess': 'Export succeeded',
@@ -13120,6 +13116,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'gis.countyAlarmTip': '{name}: {n} site(s) with realtime alarms (click to filter by county)',
     'gis.rankTitle': 'MAINTENANCE ALERTS',
     'gis.rankHint': 'Counts SITES with realtime alarms per county (COUNT DISTINCT sites, not alarm records) — identical to the map fill and the drilldown filter. Colour bands: 7+ red / 5-6 orange / 3-4 yellow / 1-2 green.',
+    'gis.vipRankHint': 'Per county: VIP alarm records / total VIP sites (alarm records are the sum of rt_alarm_count — one site may hold several), the same basis as the portal VIP card; 0 is green, above 0 is red.',
+    'gis.vipRankFootnote': 'VIP alerts {alarms} / VIP sites {sites}',
     'gis.rankEmpty': 'No regional alarm data to show',
     'gis.rankFootnote': '{n} / {total} counties with alarms',
     'gis.exportTT': 'Export TT',
@@ -15929,7 +15927,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.param.title': 'Project Parameter',
     // Coverage RSRP layer (2026-11-24, NGI 50 m grid app.ngi_coverage_grid): off by default, fetched on demand
     'loc.cov.layer': 'Coverage RSRP',
-    'loc.cov.layerHint': 'NGI coverage evaluation, 50 m grid (~178k bins). Off by default and downloaded only when turned on; drawn per tile on canvas, so the page still opens fast',
+    'loc.cov.layerHint': 'NGI coverage evaluation, 50 m grid (~178k bins). Shown by default on Coverage&User and drawn per tile on canvas without blocking first paint',
     'loc.cov.title': 'Coverage RSRP · NGI grid',
     'loc.cov.loading': 'Loading coverage grid…',
     'loc.cov.error': 'Coverage grid failed to load: {msg}',
@@ -15947,15 +15945,16 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.lbrpd.unit': 'People per km² (log scale, <1 not shaded)',
     'loc.lbrpd.attrib': 'Data: WorldPop (worldpop.org), CC BY 4.0',
     'loc.lbrpd.fit': 'Zoom to Liberia',
-    'loc.lbrpdhi.layer': 'Liberia population density (200 m)',
+    'loc.lbrpdhi.layer': 'Population density',
     'loc.lbrpdhi.layerHint': 'Meta × CIESIN HRSL 2020 high-resolution population (~30 m) summed 6×6 into ~185 m cells and converted to people/km² (log colour scale), CC BY 4.0. Static image, off by default and loaded only when turned on',
     'loc.lbrpdhi.title': 'Liberia population density · ~185 m (HRSL 2020)',
     'loc.lbrpdhi.unit': 'People per km² (log scale, <1 not shaded)',
     'loc.lbrpdhi.attrib': 'Data: Meta / CIESIN HRSL, CC BY 4.0',
     'loc.lbrpdhi.fit': 'Zoom to Liberia',
-    'loc.cmp.layer': 'Composite assessment (200 m)',
+    'loc.cmp.layer': 'Assessment',
     'loc.cmp.layerHint': 'Coverage RSRP × user samples × sites (2G/3G/4G/5G) × population, all binned onto one 200 m grid (UTM 29N), classified, and given one composite label per cell: coverage gap, capacity risk, user growth (promotion), no data but populated, no data, normal. "Users" means sample points, not real subscribers. Static image, off by default and loaded only when turned on; click a cell for its metrics',
     'loc.cmp.title': 'Composite assessment · 200 m grid',
+    'loc.cmp.help': 'Legend and data notes',
     'loc.cmp.loading': 'Loading composite assessment…',
     'loc.cmp.error': 'Composite assessment failed to load: {msg}',
     'loc.cmp.fit': 'Zoom to Liberia',
@@ -16569,6 +16568,7 @@ const translations: Record<Locale, Record<string, string>> = {
 
     'prtg.incidents.empty': 'No device incidents in the selected range',
     'prtg.key.loading': 'Loading the traffic graphs from the map…',
+    'prtg.key.more': 'More',
     'prtg.key.window2h': 'Match map',
     'prtg.key.window2d': '2 days',
     'prtg.key.span2d': '2 days, 5 min',

@@ -3604,7 +3604,10 @@ html.dark {
 /* VIP 告警 > 0 时大数字标红。特异性压过 .qc-val span 的 --t1，
    不写 !important（同文件既有写法一致）。 */
 .qc-card--rich .qc-val span.kb-crit { color: var(--crit); }
-/* 占位卡（目前只剩 VIP FTTH）：没有下钻，不做可点手势。
+/* 5G 告警 > 0 时只把「当前告警」那一格染红，不染站点数：
+   站点数是量级，不是本次要判断的对象。 */
+#keybiz .qc-ext > div.kb-alarms.is-hot b { color: var(--crit); }
+/* 占位卡（DWDM / IPCORE）：没有下钻，不做可点手势。
    VIP 链路状态已可点，持续波动的页脚数字单独染红，不染链路总数。 */
 #keybiz .qc-ext > div.kb-swing.is-hot b { color: var(--crit); }
 .qc-card.is-static { cursor: default; }
@@ -3613,13 +3616,20 @@ html.dark {
   box-shadow: inset 0 0 14px color-mix(in srgb, var(--qc-accent) 12%, transparent);
 }
 
+/* 关键业务行 2026-12-03 起是五张卡（VIP / 5G / 链路 / DWDM / IPCORE）。
+   .qc-grid 的出厂六列会让最右边空一格，故在本行单独收到五列；
+   断点仍跟视口走，且必须用 #keybiz 提高特异性，否则会被 .qc-grid 的媒体
+   规则（同文件 1272-1273 行）覆盖成 3 / 2 列。 */
+#keybiz .qc-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) { #keybiz .qc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px)  { #keybiz .qc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* 窄屏（.qc-grid 收到 2 列）：标题允许折行、页脚从三格收成两格。
-   ⚠️ 不折行就会出省略号：390px 视口下卡宽约 170px，英文 "Data Subscribers · 4G"
-      会被 .qc-ttl b 的 nowrap + ellipsis 切掉；
-      三格页脚每格只有约 50px，数字（1,120,206）与「超阈标红」同样放不下。
-   取舍：保留「昨日同时 / 波动阈值」，隐藏「7 天前同时」；VIP 卡隐藏
-   「统计口径」，保留「告警站点 / 下钻」。被隐藏的是**背景信息**，
-   判断所需的最新值、波动、对比时刻、阈值全部还在卡上。 */
+   ⚠️ 不折行就会出省略号：390px 视口下卡宽约 170px，英文 "5G Sites" /
+      "VIP Link Status" 会被 .qc-ttl b 的 nowrap + ellipsis 切掉；
+      三格页脚每格只有约 50px，数字与「当前告警」同样放不下。
+   取舍：VIP 卡隐藏「统计口径」，保留「告警站点 / 下钻」；被隐藏的是
+   背景信息，判断所需的数字与下钻全部还在卡上。 */
 @media (max-width: 760px) {
   #keybiz .qc-ttl { align-items: flex-start; }
   /* 单位在标题右侧与数值右侧各出现一次；窄屏去掉标题那份，把宽度让给卡名，
@@ -3628,7 +3638,7 @@ html.dark {
   #keybiz .qc-ttl b { white-space: normal; overflow: visible; min-width: 0; }
   #keybiz .qc-ext { flex-wrap: wrap; }
   #keybiz .qc-ext > div { flex: 1 1 calc(50% - 4px); }
-  #keybiz .kb-d7, #keybiz .kb-scope { display: none; }
+  #keybiz .kb-scope { display: none; }
 }
 /* ============================================================================
    团队门户专有面板（2026-10-29 加）：Auto Report 过滤表 + 客户投诉入口

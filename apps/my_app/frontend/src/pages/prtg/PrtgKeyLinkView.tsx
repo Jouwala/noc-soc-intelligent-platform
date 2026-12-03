@@ -7,15 +7,16 @@
  * y_min_kbit_s / y_max_kbit_s，前端不另算口径。
  * ========================================================================== */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Empty, Segmented, Spin } from 'antd'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Alert, Button, Divider, Empty, Popover, Segmented, Spin } from 'antd'
+import { MoreOutlined } from '@ant-design/icons'
 
 import { getPrtgKeyLink } from '../../api'
-import CalcChainNote from '../../components/CalcChainNote'
+import { CalcChainBody } from '../../components/CalcChainNote'
 import { CardBase } from '../../components/cards'
 import { ExplainPopover } from '../../components/MetricExplain'
 import { useI18n } from '../../i18n'
-import { useTheme } from '../../theme'
+import { useTheme, WH } from '../../theme'
 import { NA } from './prtgModels'
 
 export interface KeyLinkPoint {
@@ -268,9 +269,11 @@ function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: stri
   )
 }
 
-export default function PrtgKeyLinkView() {
+export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: ReactNode }) {
   const { t } = useI18n()
   const [span, setSpan] = useState<'2h' | '2d'>('2h')
+  // 「更多」气泡：2026-12-03 起页签行与口径说明都不再常驻，统一收进这里。
+  const [moreOpen, setMoreOpen] = useState(false)
   const [data, setData] = useState<KeyLinkPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -328,25 +331,58 @@ export default function PrtgKeyLinkView() {
   const graphs = Array.isArray(data?.graphs) ? data.graphs : []
   const spanLabel = data?.window === '2d' ? t('prtg.key.span2d') : null
 
+  const noteSections = [
+    { title: t('prtg.key.note.sourceTitle'), lines: [t('prtg.key.note.source')] },
+    { title: t('prtg.key.note.unitTitle'), lines: [t('prtg.key.note.unit')] },
+    { title: t('prtg.key.note.nameTitle'), lines: [t('prtg.key.note.name')] },
+  ]
+
+  const moreContent = (
+    <div style={{ width: 'min(86vw, 24rem)' }}>
+      {viewSwitcher && (
+        <>
+          <div style={{ marginBottom: 'var(--wh-space-sm)' }}>{viewSwitcher}</div>
+          <Divider style={{ margin: '0 0 var(--wh-space-sm)' }} />
+        </>
+      )}
+      <div style={{ fontSize: 13, fontWeight: 600, color: WH.text, marginBottom: 4 }}>
+        {t('prtg.key.note.title')}
+      </div>
+      <div style={{ maxHeight: 'min(60vh, 26rem)', overflowY: 'auto', paddingRight: 4 }}>
+        <CalcChainBody sections={noteSections} />
+      </div>
+    </div>
+  )
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
-      <Segmented
-        className="wh-seg"
-        value={span}
-        onChange={value => setSpan(value as '2h' | '2d')}
-        options={[
-          { label: t('prtg.key.window2h'), value: '2h' },
-          { label: t('prtg.key.window2d'), value: '2d' },
-        ]}
-      />
-      <CalcChainNote
-        title={t('prtg.key.note.title')}
-        sections={[
-          { title: t('prtg.key.note.sourceTitle'), lines: [t('prtg.key.note.source')] },
-          { title: t('prtg.key.note.unitTitle'), lines: [t('prtg.key.note.unit')] },
-          { title: t('prtg.key.note.nameTitle'), lines: [t('prtg.key.note.name')] },
-        ]}
-      />
+      {/* 页签行已整行隐藏：视图切换与口径说明都收进本行最右边的「更多」气泡，平时不占行。 */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <Segmented
+          className="wh-seg"
+          value={span}
+          onChange={value => setSpan(value as '2h' | '2d')}
+          options={[
+            { label: t('prtg.key.window2h'), value: '2h' },
+            { label: t('prtg.key.window2d'), value: '2d' },
+          ]}
+        />
+        <Popover
+          trigger="click"
+          placement="bottomRight"
+          open={moreOpen}
+          onOpenChange={setMoreOpen}
+          content={moreContent}
+        >
+          <Button
+            type="text"
+            shape="circle"
+            aria-label={t('prtg.key.more')}
+            title={t('prtg.key.more')}
+            icon={<MoreOutlined style={{ fontSize: 16 }} />}
+          />
+        </Popover>
+      </div>
       {error && <Alert type="error" showIcon message={t('prtg.key.error')} description={error} />}
       {data?.filling && <Alert type="info" showIcon message={t('prtg.key.filling')} />}
       {data && data.names_available === false && graphs.length > 0 && (

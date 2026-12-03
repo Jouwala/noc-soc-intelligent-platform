@@ -9,7 +9,8 @@
  *   不会盖住图例）；本面板 `order: 100` 排在最下面（最靠近地图底边），图例在它上方。
  * · 随图层出现：覆盖 RSRP → 覆盖页签；用户分布 → 用户页签；2G/3G/LTE/5G NR 小区 → 站点页签（只列已打开的制式）；
  *   人口密度 → 人口页签；综合评估 → 综合页签。没有任何相关图层打开时整块不渲染。
- * · 可折叠（只剩标题条）；列头可点击排序；表体有最大高度，超出滚动，避免把上方图例顶出地图。
+ * · 默认折叠（2026-12-03 用户要求）：只留标题条，点整条标题（或右侧箭头）展开；
+ *   展开后列头可点击排序，表体有最大高度，超出滚动，避免把上方图例顶出地图。
  * ========================================================================== */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -52,7 +53,8 @@ function PanelInner({ open, tabs }: { open: OpenLayers; tabs: StatTab[] }) {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [stats, setStats] = useState<CountyStats | null>(null)
   const [error, setError] = useState('')
-  const [folded, setFolded] = useState(false)
+  /* 默认折叠：整块只留标题条，用户点击标题展开（2026-12-03 用户要求）。 */
+  const [folded, setFolded] = useState(true)
   const [picked, setPicked] = useState<StatTab | null>(null)
   const [sort, setSort] = useState<SortState>({ col: 'name', dir: 'asc' })
 
@@ -84,7 +86,7 @@ function PanelInner({ open, tabs }: { open: OpenLayers; tabs: StatTab[] }) {
   if (!host) return null
 
   const box: CSSProperties = {
-    pointerEvents: 'auto', order: 100, minWidth: 250, maxWidth: 400, padding: '6px 8px', borderRadius: 8,
+    pointerEvents: 'auto', order: 100, minWidth: 250, maxWidth: 'min(400px, calc(100vw - 40px))', padding: '6px 8px', borderRadius: 8,
     background: WH.cardBg, border: WH.cardBorder, boxShadow: '0 2px 8px rgba(0,0,0,0.16)',
     color: WH.text, fontSize: 11, lineHeight: 1.45,
   }
@@ -105,16 +107,26 @@ function PanelInner({ open, tabs }: { open: OpenLayers; tabs: StatTab[] }) {
 
   return createPortal(
     <div ref={boxRef} className="loc-cty-panel" style={box}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <button
+        type="button"
+        onClick={() => setFolded((v) => !v)}
+        title={folded ? t('loc.cty.expand') : t('loc.cty.collapse')}
+        aria-label={`${t('loc.cty.title')} · ${folded ? t('loc.cty.expand') : t('loc.cty.collapse')}`}
+        aria-expanded={!folded}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: 0,
+          border: 0, background: 'transparent', color: WH.text, font: 'inherit',
+          cursor: 'pointer', textAlign: 'left',
+        }}
+      >
         <span style={{ fontWeight: 600, flex: 1 }}>{t('loc.cty.title')}</span>
-        <button
-          type="button" onClick={() => setFolded((v) => !v)} title={folded ? t('loc.cty.expand') : t('loc.cty.collapse')}
-          aria-label={folded ? t('loc.cty.expand') : t('loc.cty.collapse')} aria-expanded={!folded}
-          style={{ padding: '0 6px', fontSize: 11, cursor: 'pointer', border: WH.cardBorder, borderRadius: 4, background: 'transparent', color: WH.text }}
+        <span
+          aria-hidden="true"
+          style={{ padding: '0 6px', fontSize: 11, lineHeight: '16px', border: WH.cardBorder, borderRadius: 4 }}
         >
           {folded ? '▲' : '▼'}
-        </button>
-      </div>
+        </span>
+      </button>
       {!folded && (
         <>
           <div style={{ display: 'flex', gap: 4, margin: '4px 0', flexWrap: 'wrap' }}>

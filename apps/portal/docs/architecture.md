@@ -2918,6 +2918,63 @@ Knowledge Q&A 添加个锁，是对地图生效。同样的参考 GIS Map」。
 **团队门户。** `v3/team_portal/assets/*` 由 `patch_team_portal.py` / `sync_team_assets.py`
 重新生成，不手改。
 
+## 九之三十一、2026-12-03 「关键业务」改为五张卡（去 VLR/Voice/Data，加 5G，VIP FTTH→DWDM，新增 IPCORE）
+
+**需求（用户原话）。**「/v3/olbrportal/ 页面的 Key Business：1，去掉卡片
+VLR Subscribers/Voice Traffic(Erl)/Data Subscribers - 4G。2，在 VIP site alarm
+的右边添加卡片显示 5G 站点数据和当前告警数。5G 告警统计项目里面有。
+3，vip ftth 这个卡片改为 DWDM。4，新增一个 IPCORE 卡片占位」。
+
+**结果。** `#keybiz` 从六卡改为五卡，顺序：
+VIP 站点的告警 → 5G 站点 → VIP 链路状态 → DWDM（占位）→ IPCORE（占位）。
+VLR / Voice / Data 三张 15 分钟卡与它们的整套取数（`loadKeybizCn`、
+`kbCnPoint` / `kbCnMap` / `kbCnCard` / `kbPctText`、`KEYBIZ_CN_MIN` /
+`KEYBIZ_CN_OFFSET`、`keybiz.cnTip` / `boardCs` / `boardPs` 等字典）一并删除，
+不保留兼容分支（AGENTS.md 第三节第 10 条）。
+
+**5G 卡的数据源（两路，互不相加）。**
+
+| 数字 | 来源 | 判据 |
+| --- | --- | --- |
+| 大数字：5G 站点数 | `GET /api/tables/cm_site_summary/data` 的 `total` | `col_filters: {Tech: {op:'equals', value:'5G'}}`；实测 34 |
+| 徽章 / 页脚：当前 5G 告警数 | `GET /api/tables/realtime_alarm/data` 的 `total` | `col_filters: {restypename: {op:'contains', value:'GNODEB'}}`；与 5G 派单任务的 `restype=zte.ran.gnodeb` 同一口径 |
+
+两次请求都带 `page_size=1`，只读 `total`，不拉全表；同一张卡上的两个数
+必须一起成功，任一失败整卡沿用上一次的值并在行内报错（避免出现
+「新的站点数 + 旧的告警数」）。**刻意不把两个数拼成「5G 告警站点」**：
+站点数回答「网络里有多少 5G 站」，告警数回答「现在有多少条 5G 告警」，
+不是同一集合的分子/分母。卡面大数字是站点数，告警数放在徽章与页脚；
+告警 > 0 时只染「当前告警」那一格，不染站点数。
+
+**下钻。** 5G 卡进 `/myapp/?page=alarm`（告警看板，5G 告警统计所在页）；
+VIP 卡仍进 `?page=vip_gis`；VIP 链路仍进 `?page=prtg_links&view=key`。
+DWDM / IPCORE 只占位，`is-static`、无 href。
+
+**布局。** `.qc-grid` 出厂是六列，五张卡会在最右空一格；在 `olbr.css`
+用 `#keybiz .qc-grid` 单独收到五列，并在 1200px / 760px 两档用同样带
+`#keybiz` 的规则覆盖回 3 / 2 列（否则会被通用 `.qc-grid` 媒体规则压回 6 列）。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：`KEYBIZ` 五条、中英字典、
+  删除 15 分钟相关键与导出；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：`state.keybiz` 改三路、
+  `kb5gCard` / `loadKeybiz5g` / `kbTableTotal`、删除 `loadKeybizCn` 等；
+  5G 与 VIP / 链路同挂 5 分钟档（`qcLoopAlarm` / `startHeavy`）；
+- `apps/portal/v3/olbrportal/assets/olbr.css`：五列布局、`.kb-alarms.is-hot`；
+- `apps/portal/v3/olbrportal/index.html`：容器注释；
+- `apps/portal/v3/team_portal/assets/*`：由 `sync_team_assets.py` +
+  `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-03，真浏览器 1600×1000）。** Playwright 打开
+`https://localhost/v3/olbrportal/`，等取数完成后实测：`#keybiz .qc-grid`
+恰好 5 个子项、`grid-template-columns` 为 5 列；卡片依次为
+「VIP 站点的告警 / 5G 站点 / VIP 链路状态 / DWDM / IPCORE」；
+5G 卡大数字 34、页脚「5G 站点 34 个 / 当前告警 0 条 / 下钻 5G 告警看板」、
+徽章「无告警」；DWDM 与 IPCORE 均为「占位 / 下钻暂无数据」。
+`node --check` 两份 JS 通过。**没有改后端、没有重启生产服务**：
+5G 卡只调用既有只读接口。v4 是切换前旧线，本次未动。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |
