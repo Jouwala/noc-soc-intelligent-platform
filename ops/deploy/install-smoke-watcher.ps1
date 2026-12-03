@@ -108,9 +108,22 @@ if ($Uninstall) {
 }
 
 # ---------- 注册 ----------
+# 为什么 Action 不是 powershell.exe 本身（2026-12-03 用户投诉后补）：
+# 本任务的 LogonType 是 InteractiveToken（必须在用户会话里跑），而计划任务
+# 一旦直接拉起控制台程序，Windows 就会在桌面上创建**真实控制台窗口** ——
+# 常驻任务于是一直挂着一个黑框。任务计划器自带的「隐藏」勾选只隐藏任务本身，
+# 不隐藏那个窗口（实测 Hidden=true 的任务仍有非零 MainWindowHandle）。
+# 所以统一经 ops\deploy\run-hidden.vbs（wscript.exe + 窗口样式 0）拉起，
+# 与 nginx_monitor_hidden.vbs / start_ensure_hidden.vbs 是同一套做法。
 $userId = "$env:USERDOMAIN\$env:USERNAME"
-$action = New-ScheduledTaskAction -Execute $PsExe `
-    -Argument ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -PollSeconds {1}' -f $Watcher, $PollSeconds) `
+$ProductionRoot = Split-Path -Parent $Root
+$HiddenVbs = Join-Path $ProductionRoot 'ops\deploy\run-hidden.vbs'
+if (-not (Test-Path -LiteralPath $HiddenVbs)) {
+    throw "找不到隐藏启动器：$HiddenVbs。它随仓库分发（ops\deploy\run-hidden.vbs）；缺了它注册出来就是「常驻黑框」的旧形态，故拒绝注册。"
+}
+$WscriptExe = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$action = New-ScheduledTaskAction -Execute $WscriptExe `
+    -Argument ('"{0}" "{1}" -NoProfile -ExecutionPolicy Bypass -File "{2}" -PollSeconds {3}' -f $HiddenVbs, $PsExe, $Watcher, $PollSeconds) `
     -WorkingDirectory $Root
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
