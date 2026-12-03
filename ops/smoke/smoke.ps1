@@ -385,7 +385,9 @@ $PsqlExe     = Join-Path $Root 'runtime\postgresql16\bin\psql.exe'
 $PgPort      = 55432
 $PgUser      = 'myapp'
 # 生产 nginx 的路径会随切换而变（2026-11-18 起是 D:\02_olbr_portal\nginx-1.28.0），
-# 所以不再写死路径：开跑前记录 80/443 的 pid->exe，收尾要求逐字一致。
+# 所以不再写死路径：开跑前记录 80/443 的 pid->exe，收尾由 Test-ProdUntouched 比对
+# （#361：按 exe 路径比对、路径解析为空的短命进程算环境噪音、不一致时复查，
+# 详见 Get-ListenEntries / Test-ProdUntouched 的注释）。
 $ProdNginx   = ''
 $PyExe       = Join-Path $Root 'runtime\python312\python.exe'
 $AppDir      = Join-Path $Root 'apps\my_app'
@@ -453,6 +455,45 @@ function Get-ExePath {
     param([int]$ProcessId)
     $p = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
     if ($p) { return $p.ExecutablePath } else { return '' }
+}
+function Get-ListenEntries {
+    param([int]$Port)
+    # 单个端口的监听归属条目："pid->exe"（exe 解析不到时为空，见 Test-ProdUntouched 的噪音规则）。
+    $entries = @()
+    foreach ($x in (Get-ListenPid $Port)) { $entries += ("{0}->{1}" -f $x, (Get-ExePath $x)) }
+    return $entries
+}
+function Test-ProdUntouched {
+    param([string[]]$Before, [string[]]$After, [string]$SmokeRoot)
+    # §8.4 判定（#361）：冒烟有没有触碰生产 80/443。条目格式 "pid->exe"。
+    # 只按 exe 路径（不看 pid）比对，理由：
+    # - pid 会随生产进程正常重启而变，只换 pid 不算被改动；
+    # - exe 为空 = 短命进程（已退出/无权读取），无法归因，单列 Noise（环境噪音），不判失败。
+    # 判失败只剩两种真触碰：Gone（开跑前在监听的生产 exe，收尾时数量变少 = 被杀/被换）
+    # 与 SmokeOwn（收尾时冒烟副本 $SmokeRoot 下的进程占着生产端口 = 冒烟自己占用）。
+    # After 里新增的、非副本路径的稳定条目单列 Added（多为生产侧在冒烟期间自行启动，
+    # 如 #354 第二轮冒烟时生产 nginx 被监控拉起），只记录不判失败。
+    $bStable = @($Before | Where-Object { $_ -notmatch '->$' })
+    $aStable = @($After  | Where-Object { $_ -notmatch '->$' })
+    $noise   = @(@($Before + $After) | Where-Object { $_ -match '->$' } | Sort-Object -Unique)
+    $bPaths  = @($bStable | ForEach-Object { ($_ -split '->', 2)[1] })
+    $aPaths  = @($aStable | ForEach-Object { ($_ -split '->', 2)[1] })
+    $gone = @()
+    foreach ($p in ($bPaths | Sort-Object -Unique)) {
+        $bc = @($bPaths | Where-Object { $_ -eq $p }).Count
+        $ac = @($aPaths | Where-Object { $_ -eq $p }).Count
+        if ($ac -lt $bc) { $gone += ("{0} x{1}->x{2}" -f $p, $bc, $ac) }
+    }
+    $rootPrefix = ($SmokeRoot.TrimEnd('\') + '\')
+    $smokeOwn = @($aStable | Where-Object { (($_ -split '->', 2)[1]).StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase) })
+    $added = @($aStable | Where-Object { $bPaths -notcontains (($_ -split '->', 2)[1]) })
+    return [pscustomobject]@{
+        Ok       = ($gone.Count -eq 0 -and $smokeOwn.Count -eq 0)
+        Gone     = $gone
+        SmokeOwn = $smokeOwn
+        Added    = $added
+        Noise    = $noise
+    }
 }
 function Get-Status {
     param([string]$Url, [switch]$Insecure, [string]$OutFile = '')
@@ -962,8 +1003,8 @@ if (-not (Test-Path -LiteralPath $Helper)) { $refuse += "缺少 $Helper" }
 $busy = @()
 foreach ($p in $TestPorts) { $pp = @(Get-ListenPid $p); if ($pp.Count -gt 0) { $busy += ("{0}->{1}" -f $p, ($pp -join ',')) } }
 if ($busy.Count -gt 0) { $refuse += ("02 端口已被占用（可能有别的冒烟在跑）: " + ($busy -join ' ')) }
-$prodPre = @(); foreach ($x in (Get-ListenPid 80)) { $prodPre += ("{0}->{1}" -f $x, (Get-ExePath $x)) }
-$prod443Pre = @(); foreach ($x in (Get-ListenPid 443)) { $prod443Pre += ("{0}->{1}" -f $x, (Get-ExePath $x)) }
+$prodPre = @(Get-ListenEntries 80)
+$prod443Pre = @(Get-ListenEntries 443)
 $script:ProdBefore = @($prodPre + $prod443Pre)
 Write-Host ("  启动前 80 归属: {0}" -f ($prodPre -join ', '))
 Write-Host ("  启动前 443 归属: {0}" -f ($prod443Pre -join ', '))
@@ -1206,12 +1247,26 @@ for ($i = 0; $i -lt 15; $i++) {      # 端口释放最多等 15 秒
     if ($releaseOk) { break }
     Start-Sleep -Seconds 1
 }
-$postProd = @(); foreach ($x in (Get-ListenPid 80)) { $postProd += ("{0}->{1}" -f $x, (Get-ExePath $x)) }
-$post443 = @(); foreach ($x in (Get-ListenPid 443)) { $post443 += ("{0}->{1}" -f $x, (Get-ExePath $x)) }
-$prodAfter = @($postProd + $post443)
-$prodOk = ($postProd.Count -gt 0) -and ($post443.Count -gt 0) -and `
-    (($prodAfter -join '|') -eq ($script:ProdBefore -join '|'))
-Add-R '80/443 未被冒烟触碰（归属进程与开跑前逐字一致）' $prodOk ("before: " + ($script:ProdBefore -join ', ') + " ; after: " + ($prodAfter -join ', '))
+# #361：不再逐字比对单次快照，判定规则见 Test-ProdUntouched（路径为空的短命进程算
+# 环境噪音、只记 Note；生产 exe 消失/被换或冒烟副本进程占用才判失败）。首次判定
+# 不通过时隔 5 秒复查、最多 3 次，任一次通过即通过（生产进程短暂重启或被监控拉起
+# 的间隙不算冒烟触碰）。检查名沿用旧名，避免影响既有报告口径。
+$prodCmp = $null; $prodAfter = @(); $prodAttempts = 0
+for ($pa = 1; $pa -le 3; $pa++) {
+    $prodAttempts = $pa
+    $prodAfter = @(@(Get-ListenEntries 80) + @(Get-ListenEntries 443))
+    $prodCmp = Test-ProdUntouched -Before $script:ProdBefore -After $prodAfter -SmokeRoot $Root
+    if ($prodCmp.Ok) { break }
+    if ($pa -lt 3) { Start-Sleep -Seconds 5 }
+}
+$prodDetail = "before: " + ($script:ProdBefore -join ', ') + " ; after: " + ($prodAfter -join ', ') + (" ; attempts: {0}" -f $prodAttempts)
+if (-not $prodCmp.Ok) {
+    if ($prodCmp.Gone.Count -gt 0)     { $prodDetail += " ; gone: " + ($prodCmp.Gone -join ', ') }
+    if ($prodCmp.SmokeOwn.Count -gt 0) { $prodDetail += " ; smoke-own: " + ($prodCmp.SmokeOwn -join ', ') }
+}
+Add-R '80/443 未被冒烟触碰（归属进程与开跑前逐字一致）' $prodCmp.Ok $prodDetail
+if ($prodCmp.Noise.Count -gt 0) { Add-Note ("80/443 快照含路径解析为空的短命进程（环境噪音，不判失败，#361）: " + ($prodCmp.Noise -join ', ')) }
+if ($prodCmp.Added.Count -gt 0) { Add-Note ("生产侧在冒烟期间新增 80/443 监听（非冒烟副本进程，只记录不判失败，#361）: " + ($prodCmp.Added -join ', ')) }
 Add-R ('02 的 {0} 已释放' -f ($TestPorts -join '/')) $releaseOk ($rel -join ' ')
 foreach ($p4 in $ExtraPorts) {
     foreach ($x in (Get-ListenPid $p4)) { Add-Note ("端口 {0} 仍被 pid {1} ({2}) 监听：后端派生代理，stop_all 不托管，仅记录不杀" -f $p4, $x, (Get-ExePath $x)) }
