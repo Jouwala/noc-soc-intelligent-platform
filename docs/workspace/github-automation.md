@@ -41,8 +41,8 @@ quality 全绿 → D:\02 本机 smoke-watcher 轮询检出 PR head → 跑 ops\s
 Grok 2026-11-14 退役摘除，该工作流待删除，见第二节与第十节）
 ▼
 auto-merge.yml：quality 全绿 + smoke-passed + 无 do-not-merge → 自动合并
-│ 审核门禁分级（2026-11-24）：低风险 PR（改动小、无受保护路径、无 risk:high）
-│ 免独立审核并在 PR 留 review-waived 审计评论；其余仍须 review-result passed
+│ 审核门禁（2026-12-04 #373 起）：全部 PR 都必须有 review-result passed
+│ 标记绑定当前 head；低风险免审已取消，无例外
 │ 其中 update-branches 作业：2026-11-24 起默认不跑，只在人工 dispatch 且
 │ 勾选 update_branches=true 时批量更新落后分支（更新会换 head、CI/冒烟/
 │ 审核记录全部重跑，不再随 main 前进自动触发）
