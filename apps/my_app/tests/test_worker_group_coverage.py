@@ -203,12 +203,39 @@ def test_help_task_docs_match_groups():
     assert not wrong, f"任务帮助里的组名与 GROUP_TASK_MAP 不一致 (task, 帮助, 实际): {wrong}"
 
 
+def test_group_map_source_matches_memory():
+    """spawn 用的「源文件分组表」必须可解析、且与 import 到的内存表一致。
+
+    2026-12-04 事故：改完 GROUP_TASK_MAP 后只重启了 worker，常驻 watchdog 仍用内存
+    旧表下发白名单 → `ran_inventory_device_email` 永远 pending（1 次手动 + 2 次
+    auto_retry 全部「队列 pending 超时无人认领」）。`_resolve_group_task_list()`
+    现在每次 spawn 前用 AST 从源文件读一次分组表，本用例锁住两件事：
+    ① 解析器确实能读懂当前文件（分组表必须保持纯字面量，不能改成拼装表达式）；
+    ② 解析结果与内存表一致、且每个组 resolve 出来的清单与表里一致。
+    """
+    from backend.worker_watchdog import (
+        GROUP_TASK_MAP,
+        _parse_group_task_map_from_source,
+        _resolve_group_task_list,
+    )
+
+    fresh, why = _parse_group_task_map_from_source()
+    assert fresh is not None, (
+        f"无法从源文件解析 GROUP_TASK_MAP（{why}）：分组表必须保持纯字符串字面量，"
+        f"否则 spawn 时只能退回常驻进程的内存副本，改分组会静默不生效"
+    )
+    assert fresh == GROUP_TASK_MAP, "源文件分组表与 import 到的内存表不一致（AST 解析漏了写法？）"
+    for g, tasks in GROUP_TASK_MAP.items():
+        assert _resolve_group_task_list(g) == tasks, f"{g} 组 spawn 用的清单与分组表不一致"
+
+
 CHECKS = [
     test_all_registered_tasks_have_worker_group,
     test_no_task_in_multiple_groups,
     test_group_sets_in_sync_with_launchers,
     test_vmax_8790_tasks_are_one_group,
     test_help_task_docs_match_groups,
+    test_group_map_source_matches_memory,
 ]
 
 

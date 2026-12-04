@@ -15,6 +15,7 @@
 启动（替代原 start.bat 中的 `python -m backend.worker`）：
     python -m backend.worker_watchdog
 """
+import ast
 import os
 import sys
 import time
@@ -857,6 +858,90 @@ def _kill_stale_group_workers(group: str, wait_s: float = 3.0) -> None:
         logger.info(f"worker[{group}] 遗留进程 pid={pid} 已退出")
 
 
+def _split_task_ids(raw: str) -> set:
+    """把 `a,b,c` 形式的任务清单拆成集合（去空白/空项）。"""
+    return {t.strip() for t in (raw or "").split(",") if t.strip()}
+
+
+def _parse_group_task_map_from_source():
+    """从本文件源码解析 `GROUP_TASK_MAP` 的字面量（AST，不执行模块）。
+
+    返回 (map 或 None, 说明)。文件半写 / 语法错 / 改成拼装表达式时返回 None，
+    由调用方退回内存副本 —— 任何解析失败都只降级，绝不拦住 worker 拉起。
+    """
+    path = Path(__file__).resolve()
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - 解析失败只能降级，不能抛出
+        return None, f"读取/解析源文件失败: {exc}"
+    for item in tree.body:
+        if (isinstance(item, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "GROUP_TASK_MAP" for t in item.targets)):
+            try:
+                data = ast.literal_eval(item.value)
+            except Exception as exc:  # noqa: BLE001
+                return None, f"GROUP_TASK_MAP 不是字面量（被改成表达式了？）: {exc}"
+            if not isinstance(data, dict) or not data:
+                return None, "GROUP_TASK_MAP 解析结果不是非空 dict"
+            if not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+                return None, "GROUP_TASK_MAP 的键/值必须是纯字符串字面量"
+            return data, "ok"
+    return None, "源文件里找不到 GROUP_TASK_MAP 赋值"
+
+
+def _group_map_diff(old: dict, new: dict) -> str:
+    """人读的分组表差异（只列有变化的组）。"""
+    parts = []
+    for g in sorted(set(old) | set(new)):
+        a, b = _split_task_ids(old.get(g, "")), _split_task_ids(new.get(g, ""))
+        if a != b:
+            parts.append(f"{g}: 新增{sorted(b - a) or '无'} 移除{sorted(a - b) or '无'}")
+    return "；".join(parts) or "无差异"
+
+
+def _resolve_group_task_list(group: str) -> str:
+    """spawn 前取本组任务清单：优先源文件里的 GROUP_TASK_MAP，内存副本兜底。
+
+    为什么不能直接用内存里的 GROUP_TASK_MAP（2026-12-04 事故）：
+    分组表只存在于**常驻 watchdog 进程的内存**里，而 `restart_workers.py --mode worker`
+    只杀 worker 子进程、不会重新 import 本模块。于是「在 GROUP_TASK_MAP 里加了一条
+    任务、随后只重启 worker」会**静默**沿用旧清单 —— 该任务永远没人认领，队列
+    pending 到 6h 超时。`ran_inventory_device_email` 就是这样连挂 3 次
+    （15:32 拉起 u 组时清单 16 项，16:53 才把任务加进本表，之后从未重启 watchdog）。
+    现在每次 spawn 都从源文件校验一次：有差异就按源文件下发并告警，
+    改分组后 `--mode worker` 即可生效，不必再依赖「必须重启 watchdog」的口头约定。
+
+    安全阀：新表缺当前组、或同一任务落在多个组时**不采用**（否则会退化成
+    「空清单 = 全量认领」或两个 worker 抢同一任务），继续用内存副本。
+    """
+    fresh, why = _parse_group_task_map_from_source()
+    if fresh is None:
+        logger.warning(f"worker[{group}] 无法从源文件读取 GROUP_TASK_MAP（{why}），沿用内存副本")
+        return GROUP_TASK_MAP.get(group, "")
+    if group not in fresh:
+        # 只对「内存里有、源文件里没了」告警；`default` 组本来就不在分组表里
+        # （未设 MY_APP_WORKER_GROUPS 时的单 worker 模式），不应报警。
+        if group in GROUP_TASK_MAP:
+            logger.warning(f"worker[{group}] 源文件 GROUP_TASK_MAP 里没有该组，沿用内存副本")
+        return GROUP_TASK_MAP.get(group, "")
+    owner = {}
+    for g, tasks in fresh.items():
+        for t in _split_task_ids(tasks):
+            if t in owner and owner[t] != g:
+                logger.warning(
+                    f"源文件 GROUP_TASK_MAP 把任务 {t} 同时放进 {owner[t]} 与 {g} 组，"
+                    f"沿用内存副本（多组认领会破坏串行约束）")
+                return GROUP_TASK_MAP.get(group, "")
+            owner[t] = g
+    if fresh != GROUP_TASK_MAP:
+        logger.warning(
+            "GROUP_TASK_MAP 源文件与常驻进程内存不一致，按源文件为准："
+            f"{_group_map_diff(GROUP_TASK_MAP, fresh)}；"
+            f"worker[{group}] 本轮认领 {len(_split_task_ids(fresh.get(group, '')))} 项。"
+            "（常驻 watchdog 建议在下个维护窗口重启，以消除后续告警）")
+    return fresh.get(group, "")
+
+
 def _spawn_worker(group: str):
     """拉起一组 worker 子进程，stdout/stderr 重定向到【本组专属】日志文件（追加）。
     分组 worker 带 MY_APP_WORKER_TASKS（仅认领本组任务）与独立 PID 文件。"""
@@ -896,7 +981,7 @@ def _spawn_worker(group: str):
     # 由本 worker 主循环原子认领后串行执行（与 worker.py 文档声明的"串行执行"一致），
     # 彻底杜绝进程内并发首次导入。
     env["MY_APP_TASK_QUEUE"] = "1"
-    task_list = GROUP_TASK_MAP.get(group, "")
+    task_list = _resolve_group_task_list(group)
     if task_list:
         env["MY_APP_WORKER_TASKS"] = task_list
         env["MY_APP_WORKER_PID"] = str(BACKEND_DIR / f"worker_{group}.pid")

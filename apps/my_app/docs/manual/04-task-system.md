@@ -1286,7 +1286,7 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 1. `backend/task_registry.py` 的 `TASK_SPECS` 追加一条 `dict(task_id, name, name_en, description, description_en, loader|func, default_cron, category)`；
 2. **`worker_watchdog.py` 的 `GROUP_TASK_MAP` 选定归属组**（漏了就会 pending 卡死；新建组则两处同步，见上方分组章）；
 3. 业务函数放 `backend/services/`，抛异常即算失败，不要自己吞异常；
-4. 重启后端（`stop.bat` → `start.bat`）让注册表重载；只改分组清单无需重启后端，`python restart_workers.py --mode watchdog --force`（**需管理员权限**，否则 watchdog 进程杀不掉而静默失败，旧组清单会一直在内存里生效）；
+4. 重启后端（`stop.bat` → `start.bat`）让注册表重载；只改分组清单无需重启后端，`python restart_workers.py --mode worker --reason "重载分组清单"` 即可：watchdog 每次拉起 worker 前会用 AST 从源文件校验 `GROUP_TASK_MAP`，与内存副本有差异就按源文件下发并打 WARNING（2026-12-04 `ran_inventory_device_email` 事故：当时只重启了 worker，常驻 watchdog 内存里仍是旧表，任务无人认领、pending 6h 后连挂 3 次；现在不再依赖「必须重启 watchdog」这条口头约定）。要彻底消除告警日志，再在下个维护窗口跑 `python restart_workers.py --mode watchdog --force`（**需管理员权限**，否则 watchdog 进程杀不掉而静默失败）；
 5. 在任务管理页手动"执行"一次验证链路，再更新本页任务清单表格与前端帮助（`frontend/src/pages/helpTaskDocs.ts`，改完跑 `npm run docs`）。
 
 ### `eflow_fiber_assign` 的口径与上线步骤（2026-10-26 首版）
