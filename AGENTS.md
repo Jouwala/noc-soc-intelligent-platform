@@ -272,7 +272,7 @@
 - `risk:high`（生产库、VMAX 数仓、nginx、生产服务重启、发布/打包、
   数据库迁移与凭据、改 CI/门禁本身）**永远逐次确认**，不适用批次预授权；
 - 禁止直接推 `main`；合并只能走 `auto-merge.yml` 的双门禁
-  （CI 全绿 + `smoke-passed` 绑定当前 head + 审核或低风险免审）；
+  （CI 全绿 + `smoke-passed` 绑定当前 head + 审核记录）；
 - 授权里没明说「到合并」时，合并仍是独立授权动作（见 1c 第 6 条）。
 
 **批次预授权怎么记**：在会话第一条消息、或任务的 Issue 正文里写一句
@@ -293,7 +293,7 @@
 派发（TASK_ASSIGNED）启动的任务，按 `docs/workspace/agent-protocol.md` 执行：
 建分支、提交、推送、开 PR 都在派发授权范围内，不再逐任务等用户确认；
 合并仍由 `auto-merge.yml` 的双门禁裁决（CI 全绿 + `smoke-passed` 绑定当前
-head + 审核记录或低风险免审），Agent 自身不得手动合并。
+head + 审核记录），Agent 自身不得手动合并。
 
 ### 1c. PR 生命周期门禁（PR Lifecycle Gate）
 
