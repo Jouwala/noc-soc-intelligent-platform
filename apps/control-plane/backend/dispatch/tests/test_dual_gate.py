@@ -27,7 +27,7 @@ def test_auto_merge_calls_review_gate_after_smoke_binding() -> None:
     assert "--repo" in text and "--pr" in text and "--head-sha" in text
     smoke_pos = text.index("smoke-passed 已绑定当前 head")
     # 以实际调用行为准（不是头注释 / checkout 步骤里提到的文件名）。
-    # 2026-11-24 起调用结果存进 GATE_OUT，供低风险免审分支落审计评论。
+    # 调用结果存进 GATE_OUT；2026-12-04 #373 起不再有免审分支。
     gate_pos = text.index(
         'GATE_OUT="$(python3 apps/control-plane/backend/dispatch/review_gate.py'
     )
@@ -45,13 +45,20 @@ def test_auto_merge_review_gate_fails_closed() -> None:
     assert "独立审核门禁未通过，跳过" in text
 
 
-def test_auto_merge_waiver_path_is_wired_and_audited() -> None:
-    """低风险免审必须接线：读到 REVIEW_TIER=waived 才写审计评论，不是静默放行。"""
+def test_auto_merge_has_no_waiver_path() -> None:
+    """免审通道已取消（2026-12-04 #373）：auto-merge 里不得残留免审分支
+    或 review-waived 审计评论；门禁脚本也只输出 reviewed 一种放行档位。"""
+    from pathlib import Path as _Path
+
     text = _read(AUTO_MERGE)
-    assert "REVIEW_TIER=waived" in text
-    assert "review-waived: pr-" in text
-    # 免审评论同样绑定 head SHA，事后可复核是哪个 head 免的审
-    assert "sha-$HEAD_SHA" in text
+    assert "REVIEW_TIER=waived" not in text
+    assert "review-waived" not in text
+    assert "WAIVED" not in text
+    assert "waiver" not in text.lower()
+    gate = _read(REPO_ROOT / "apps" / "control-plane" / "backend" / "dispatch" / "review_gate.py")
+    assert "REVIEW_TIER=reviewed" in gate
+    assert "REVIEW_TIER=waived" not in gate
+    assert "waiver_decision" not in gate
 
 
 def test_auto_merge_checks_out_main_for_gate_script() -> None:
