@@ -20,7 +20,8 @@
 #   - PR open、非草稿、base 为 main；
 #   - 无 do-not-merge 标签；
 #   - smoke-passed 标签 + 最后一条 smoke-result passed 标记的 SHA 等于 head；
-#   - review_gate.py（取 main 检出的可信脚本）判定通过（passed 或低风险 waived）；
+#   - review_gate.py（取 main 检出的可信脚本）判定通过（passed 审核标记
+#     绑定当前 head；低风险免审已于 2026-12-04 由 #373 取消，无例外）；
 #   - mergeable 不为 false；
 #   - head 上 quality 的全部运行都完成且 success（至少一次）；
 #   - head 上除 review-gate 与 evaluate 自身外的全部检查都完成且结论为 success / skipped / neutral。
@@ -204,7 +205,7 @@ jobs:
             fi
 
             # 独立审核门禁（与 auto-merge.yml 同一脚本、同一口径）：
-            # passed 或低风险 waived 都算通过；无记录、改判、旧 head 一律不通过。
+            # 只有 passed 审核标记算通过；无记录、改判、旧 head 一律不通过。
             if ! GATE_OUT="$(python3 apps/control-plane/backend/dispatch/review_gate.py --repo "$REPO" --pr "$PR" --head-sha "$HEAD_SHA")"; then
               echo "$GATE_OUT"
               FAILS="${FAILS}- 独立审核门禁未通过"$'\n'
