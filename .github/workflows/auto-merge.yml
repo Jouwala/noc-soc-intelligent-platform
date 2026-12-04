@@ -61,13 +61,9 @@
 #     冲突时 GitHub 的 mergeable=false 会拦住，由作者手动 rebase 或
 #     `gh pr update-branch` 更新一次即可。需要批量更新时手动
 #     `workflow_dispatch` 本工作流并勾选 update_branches=true（见下）。
-#   - **审核门禁分级**：低风险 PR（改动小、无受保护路径、无 risk:high）
-#     由 review_gate.py 判为 `REVIEW_TIER=waived`，免独立审核；仍必须过
-#     CI 全绿 + smoke-passed 双门禁。免审会在 PR 上留一条绑定 head SHA 的
-#     `<!-- review-waived: ... -->` 审计评论，不是静默放行。
-#     **免审尊重最后一条审核结论**：审核者已改判 changes-requested /
-#     blocked 的 PR 不免审（否则推几行小修复就能绕过复审）。审计评论写入
-#     失败时本轮不合并。
+#   - **审核门禁不分级**：全部 PR 都必须有绑定当前 head 的 passed 审核
+#     标记，无例外。低风险免审通道已于 2026-12-04 由 Issue #373 取消
+#     （#371 经免审合入后事后发现 public/manual.html 未同步，见 #372）。
 
 name: auto-merge
 
@@ -209,23 +205,16 @@ jobs:
             if [ "$SMOKE_SHA" != "$HEAD_SHA" ]; then echo "smoke-passed 绑定的是旧 head $SMOKE_SHA，当前 head $HEAD_SHA，结果已过期，跳过"; continue; fi
             echo "smoke-passed 已绑定当前 head（$SMOKE_SHA），继续评估"
 
-            # 独立审核门禁（Phase 2 P2-1 #131 / P2-3 #132；2026-11-24 分级）：
+            # 独立审核门禁（Phase 2 P2-1 #131 / P2-3 #132）：
             # 先取 PR 评论里最后一条 review-result 标记判定；无记录、改判、
-            # 旧 head、pr 不符一律不通过。低风险 PR（改动小、无受保护路径、
-            # 无 risk:high）由门禁脚本直接判 waived 并打印 REVIEW_TIER=waived，
-            # 此时免独立审核，但 CI + 冒烟双门禁仍然生效；免审会落一条绑定
-            # head SHA 的审计评论，不是静默放行。脚本取自 main（可信代码）。
+            # 旧 head、pr 不符一律不通过。全部 PR 都必须有 passed 标记，
+            # 没有免审通道（2026-12-04 #373 取消低风险免审）。
+            # 脚本取自 main（可信代码）。
             if ! GATE_OUT="$(python3 apps/control-plane/backend/dispatch/review_gate.py --repo "$REPO" --pr "$PR" --head-sha "$HEAD_SHA")"; then
               echo "$GATE_OUT"
               echo "独立审核门禁未通过，跳过"; continue
             fi
             echo "$GATE_OUT"
-            # 免审标记先记下，审计评论等全部门禁通过、真正要合并时再写，
-            # 避免「写了免审评论但 CI 后来红了」造成误导。
-            WAIVED=0
-            case "$GATE_OUT" in
-              *REVIEW_TIER=waived*) WAIVED=1 ;;
-            esac
 
             if [ "$MERGEABLE" = "false" ]; then echo "有冲突，跳过"; continue; fi
 
@@ -247,24 +236,6 @@ jobs:
             C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "auto-merge") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
             if [ "$C_TOTAL" = "0" ]; then echo "没有任何检查记录，跳过"; continue; fi
             if [ "$C_BAD" != "0" ]; then echo "有检查未通过或未完成，跳过"; continue; fi
-
-            # 低风险免审：合并前落一条绑定 head SHA 的审计评论（幂等）。
-            if [ "$WAIVED" = "1" ]; then
-              WAIVER_MARKER="<!-- review-waived: pr-$PR sha-$HEAD_SHA reason=low-risk -->"
-              if curl -sS "${AUTH[@]}" "$API/issues/$PR/comments?per_page=100" | grep -qF "review-waived: pr-$PR sha-$HEAD_SHA"; then
-                echo "免审审计评论已存在，不重复写"
-              else
-                WAIVER_BODY="$(printf '%s\n%s' "$WAIVER_MARKER" "低风险免审：改动规模在阈值内、未触及受保护路径、无 risk:high 标签，按 2026-11-24 流程提速批免独立审核；仍须 CI 全绿 + smoke-passed 双门禁。")"
-                if curl -sS -o /dev/null -X POST "${AUTH[@]}" "$API/issues/$PR/comments" \
-                    -H 'Content-Type: application/json' \
-                    --data-binary "$(jq -n --arg b "$WAIVER_BODY" '{body:$b}')"; then
-                  echo "已写入免审审计评论（head $HEAD_SHA）"
-                else
-                  echo "免审审计评论写入失败，本轮不合并（宁可少合一次，不留无审计记录的合并）"
-                  continue
-                fi
-              fi
-            fi
 
             # 合并方式：带 merge-squash 标签用 squash，否则用 merge 提交。
             if has_label 'merge-squash'; then METHOD='squash'; else METHOD='merge'; fi
