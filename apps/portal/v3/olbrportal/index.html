@@ -344,7 +344,7 @@
          页面的地图组件内容」）：本面板由单页 iframe 改为**两个页签**，
          页签条由 olbr.js 的 cchSectionHtml() 生成，这里不加 DOM ——
            · CDR —— 原内容（内嵌 my_app 的 /myapp/?page=vmax_user_query）恒定第一个；
-           · Location —— 内嵌 /myapp/?page=location&maponly=1 的地图画布，
+           · Location —— 内嵌 /myapp/?page=location&locmap=1 的地图画布（2026-12-04 由 maponly=1 改来：只留完整位置页那张地图，不要侧栏和 LAYERS），
              首次点开该页签才加载（懒加载，见 olbr.js 的 cchPaneHtml 注释）。
          槽位、id、矩阵 cch 域、可见范围一律不变。
        ⚠️ 2026-11-04（用户要求「User Feedback 和 OSS Portal Login 的位置互换」＋

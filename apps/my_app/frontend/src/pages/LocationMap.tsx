@@ -6,14 +6,16 @@
  * 经纬度入口：URL、手动、浏览器定位、问答助手（/api/portal-qa/ask）。
  * 口径与交互细节见 docs/manual/11-feature-guide.md 的 11b 节。
  *
- * 两种「只留地图」入口，画布上都只留 LAYER，不画图例、不画 Find subscriber：
- *   · `?maponly=1`（CCH 的 User Location 页签仍走这条）
- *   · `?page=coverage`（GIS Map 的 Coverage&User 页签；App 传入 forceMapOnly）
- * 见下方 mapOnly 分支。
+ * 「只留地图」有两种画布形态，侧栏（查询订阅者、站点/链路列表、控制条、轨迹表、标题卡）都不渲染：
+ *   · `?maponly=1` 或 `?page=coverage`（App 传入 forceMapOnly）：画布上保留 LAYERS，
+ *     覆盖 RSRP 默认开。这是 GIS Map Coverage&User 页签的形态，行为不得被 locmap 改变。
+ *   · `?locmap=1`（2026-12-04，CCH Location 页签）：画布与完整位置页相同（hideChrome：
+ *     无 LAYERS、RSRP 默认关，保留工参 / 县界 / 站点 / 链路 / 轨迹）。
+ * 见下方 canvasOnly 分支。判定在 location/locationEmbed.ts，maponly 与 forceMapOnly 优先于 locmap。
  *
- * 完整页（`?page=location`）2026-12-03 起**画布上不显示左上 LAYERS 与左下站点图例**
- * （用户要求），只保留右上「工参」；LAYERS 的四项数据图层开关只在上面两个只留地图
- * 入口里出现（LocationMapCard 的 `hideChrome`）。
+ * 完整页（`?page=location`，无 maponly / locmap）2026-12-03 起**画布上不显示左上 LAYERS
+ * 与左下站点图例**（用户要求），只保留右上「工参」；侧栏仍在。LAYERS 只在 maponly / coverage
+ * 入口出现。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert } from 'antd'
@@ -41,6 +43,7 @@ import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
 import { useNearestAround } from './location/useNearestAround'
 import { siteFromAnswer } from './location/answerSite'
+import { locationMapCardFlags, readLocationEmbedMode } from './location/locationEmbed'
 import {
   fmtKm, fmtLatLon, isValidLatLon, parseLatLon, type LatLon,
 } from './location/geo'
@@ -57,12 +60,9 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   const { t, locale } = useI18n()
   const data = useLocationData()
   const sub = useVmaxDiagnosis(LEGACY_NS)
-  /* 只留地图画布：?page=coverage 由调用方强制；?maponly=1 给仍嵌入完整位置页的入口。 */
-  const [mapOnly] = useState(() => {
-    if (forceMapOnly) return true
-    const v = new URLSearchParams(window.location.search).get('maponly')
-    return v === '1' || v === 'true'
-  })
+  /* 完整页 / maponly·coverage / locmap：见 locationEmbed.ts。只在首次挂载读 URL。 */
+  const [mode] = useState(() => readLocationEmbedMode(window.location.search, forceMapOnly))
+  const flags = locationMapCardFlags(mode)
 
   /* ---------------- 位置与半径 ---------------- */
   const initial = useMemo<LatLon | null>(() => {
@@ -314,15 +314,13 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   const embedLayout = isEmbedMode()
 
 
-  /* 门户 GIS Map 的 Location 页签（?maponly=1）：只渲染地图卡，不渲染
-     左侧栏（查询订阅者、站点/链路列表、控制条、轨迹表、标题卡）；地图卡内部会切成
-     无卡片壳的 100vh 画布，并隐去图例（2026-11-30 用户要求，见 LocationMapCard 文件头）。
-     完整页则相反：不显示左上 LAYERS 与左下站点图例（2026-12-03 用户要求
-     「LAYERS 和 Legend 隐藏掉」），只保留右上「工参」。 */
-  const renderMapCard = (bare: boolean) => (
+  /* canvasOnly（maponly / coverage / locmap）：只渲染地图卡，不渲染侧栏。
+     bare / hideChrome 按 mode 分开传：maponly 是 bare+显示 LAYERS；locmap 与完整页一样 hideChrome，
+     但 bare 铺满、无侧栏。完整页 bare=false、hideChrome=true。 */
+  const renderMapCard = () => (
     <LocationMapCard
-      bare={bare}
-      hideChrome={!bare}
+      bare={flags.bare}
+      hideChrome={flags.hideChrome}
             center={location}
             radiusKm={ring.radiusKm}
             ringSites={ring.items}
@@ -348,10 +346,10 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
           />
   )
 
-  if (mapOnly) {
+  if (flags.canvasOnly) {
     return (
       <div style={{ width: '100%', height: embedLayout ? '100vh' : 'var(--wh-page-min-height)', margin: 0, padding: 0, overflow: 'hidden' }}>
-        {renderMapCard(true)}
+        {renderMapCard()}
         <SectorKpiDrawer target={sectorKpi} onClose={() => setSectorKpi(null)} />
       </div>
     )
@@ -366,7 +364,7 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
     >
       <div className="loc-split">
         <div className="loc-map">
-          {renderMapCard(false)}
+          {renderMapCard()}
         </div>
         <aside className="loc-side" aria-label={t('nav.location')}>
           <SubscriberSearchCard
