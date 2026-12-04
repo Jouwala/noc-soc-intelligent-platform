@@ -46,7 +46,7 @@
 
 - [ ] **协作流程提速批（2026-11-24，用户定 B 档）。** 已落地：验收模式分级
       （`AGENTS.md` 1b 的 A/B/C + 批次预授权）、低风险免审（`review_gate.py`
-      的 `REVIEW_TIER=waived` + 审计评论）、停掉自动 `update-branches`、
+      的 `REVIEW_TIER=waived` + 审计评论；已于 2026-12-04 由 #373 取消）、停掉自动 `update-branches`、
       `quality` 加超时并新增 `run-watchdog`、常驻 worker 安装器
       （`ops\deploy\install-agent-worker.ps1`，`worker:auto` 显式 opt-in）。
       **待做**：拿 1 批真实任务跑通「批次 → 一个 PR → CI+冒烟 → 自动合并」，

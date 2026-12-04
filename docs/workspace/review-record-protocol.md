@@ -93,40 +93,37 @@ CI 通过不等于代码没问题。用户指令（2026-11-17）：“审核是�
    对不上，不放行——不需要任何人手动摘标记。
 4. **改判覆盖**：审核者事后补一条 `changes-requested` / `blocked`，最后
    一条标记说了算，旧 passed 失效。
-5. **无记录 = 未审**：一条标记都没有，门禁不通过——**但低风险 PR 例外**，
-   见下一节（2026-11-24 流程提速批）。
+5. **无记录 = 未审**：一条标记都没有，门禁不通过——全部 PR 都必须有
+   passed 审核标记，没有例外（低风险免审已于 2026-12-04 由 #373
+   取消，见下一节）。
 6. **格式不对的标记不算数**：解析不到的标记直接跳过，不抛错、不放行。
 
-## 四之二、低风险免审（2026-11-24 流程提速批，用户定 B 档）
+## 四之二、全部 PR 必须有 passed 审核标记（2026-12-04 取消低风险免审）
 
-「每个 PR 都必须有独立审核记录」在单人驱动多 Agent 的现状下会变成串行
-等待：审核者不在场，PR 就挂着，而审核本身只要十几分钟。2026-11-24 起
-按**客观事实**分级（不认作者自打的“低风险”标签）：
+低风险免审通道（2026-11-24 流程提速批，用户定 B 档）已于 2026-12-04
+由 Issue #373 取消，用户当日 10:43 已明确确认收紧。取消原因：#371
+于 2026-12-04 10:34Z 经免审通道（`REVIEW_TIER=waived`）合入，合入时
+没有任何 passed 审核标记；事后人工审核发现 `public/manual.html`
+未同步（见 #372），但 PR 已在 main 里。免审通道让小 PR 可以不经人审
+就合入，与“每个 PR 合入前必须经过代码审核”的要求冲突。
 
-| 门类 | 条件（全部满足） | 结果 |
-| --- | --- | --- |
-| 免审 | 无 `risk:high`；改动 ≤ 15 个文件；增删合计 ≤ 400 行；未触及受保护路径 | 门禁判 `REVIEW_TIER=waived`，PR 留 `<!-- review-waived: pr-N sha-... -->` 审计评论 |
-| 必审 | 其余全部（含任何受保护路径） | 仍按第四节复核 `review-result`，sha 必须等于当前 head |
+取消后的口径（本 PR 自身同样走正常流程 review + smoke + CI，由
+Muse 1 审核）：
 
-**受保护路径**（改到即必审）：`.github/`、`.githooks/`、`.claude/`、`ops/`、
-`runtime/`、`nginx-1.28.0/`、`apps/control-plane/`、`apps/agent-worker/`、
-`apps/my_app/alembic/`、`apps/my_app/monitor_fixes/`、
-`apps/my_app/backend/routers/`（路由层等于鉴权面）、`AGENTS.md`、
-`apps/my_app/backend/main.py`、`apps/my_app/backend/database.py`、
-依赖清单/锁文件、路径含 `auth` / `acl` / `credential` / `secret` 的文件，
-以及本目录的协议文档（`agent-protocol.md`、`dispatch-rules.md`、本文件）。
-
-- **免审不绕过改判**：只要最后一条审核记录是 `changes-requested` /
-  `blocked`，该 PR 一律不放行，必须先重新审——推几行小修复不能靠免审
-  绕过复审（2026-11-24 Muse 1 审核第 1 项阻塞）。
-
-- **免审不等于降低证据要求**：CI 全绿 + `smoke-passed`（绑定当前 head）
-  仍缺一不可，二者才是行为正确性的主要证据；免掉的只是一次跨会话审阅。
-- **审计可复核**：免审评论绑定 head SHA，事后可以回答“哪个 head 免审、
-  为什么免审、改了什么”。
-- **关闭方式**：`review_gate.py --strict` 恢复“一律必审”；阈值常量在
-  `review_gate.py` 顶部（`WAIVER_MAX_FILES` / `WAIVER_MAX_LINES` /
-  `PROTECTED_*`），调小或清空即可收紧。回滚直接 revert 对应提交。
+- **全部 PR 都必须有 passed 审核标记**：标记的 pr 等于本 PR、verdict
+  是 `passed`、sha 等于当前 head，三条同时成立才放行；没有 passed
+  标记的 PR，`review-gate` 必须失败，不能合入——无论改动多小。
+- **免审判定已删除**：`review_gate.py` 里的 `waiver_decision()`、
+  `WAIVER_MAX_FILES` / `WAIVER_MAX_LINES`、受保护路径清单
+  （`PROTECTED_*` / `is_protected_path()`）与 `--strict` 开关已随
+  之清理，不留后门；`REVIEW_TIER=waived` 与 `<!-- review-waived: ... -->`
+  审计评论已不存在，`auto-merge.yml` 里对应的免审分支与审计评论
+  写入逻辑也一并删除。
+- **改判仍阻断**：最后一条审核记录是 `changes-requested` / `blocked`
+  的 PR 一律不放行，必须先重新审——推几行小修复不能绕过复审。
+- **其他门禁不动**：CI 全绿 + `smoke-passed`（绑定当前 head）仍缺一
+  不可。
+- **回滚**：直接 revert 对应提交。
 
 ## 五、谁审、谁不能审
 
@@ -207,7 +204,7 @@ success = 可合入，failure = 阻断。
 
 判定（逐项与 auto-merge 一致）：PR open、非草稿、base 为 main；无
 do-not-merge；smoke-passed 标签 + smoke-result 标记 SHA 等于 head；
-`review_gate.py` 判定通过（passed 或低风险 waived）；mergeable 不为
+`review_gate.py` 判定通过（passed）；mergeable 不为
 false；head 上 quality 全部运行完成且 success；head 上除 review-gate
 与 evaluate 自身外的全部检查完成且结论为 success / skipped / neutral。
 
