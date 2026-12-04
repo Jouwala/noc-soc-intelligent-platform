@@ -14,7 +14,9 @@
  *   不会出现在页签上。完整页 `/myapp/?page=location` 在左侧栏显示搜索卡。
  * ⚠️ 2026-12-03（用户要求「LAYERS 和 Legend 隐藏掉不显示」）：完整页
  *   （`?page=location`，`hideChrome`）连左上 LAYERS 与左下站点图例一起隐去；
- *   右上「工参」保留。Coverage&User / maponly（`bare`）不受影响，仍显示 LAYERS。
+ *   右上「工参」保留。Coverage&User / maponly（`bare` 且非 hideChrome）仍显示 LAYERS。
+ * ⚠️ 2026-12-04：`?locmap=1`（CCH Location 页签）同时传 `bare` 与 `hideChrome`：
+ *   铺满画布、无侧栏，但画布形态与完整页相同（无 LAYERS，RSRP 默认关）。
  * 取数、选中态、抽屉仍由页面持有；本组件只接收 props 并回调。
  * ========================================================================== */
 import { Spin, Typography } from 'antd'
@@ -60,11 +62,11 @@ export default function LocationMapCard({
     onApply: () => void
     error: string
   }
-  /** 门户 GIS Map 的 Location 页签（?maponly=1）：只留地图画布，不套卡片与标题，
-   *  也不渲染画布图例（2026-11-30 用户要求）。查询订阅者不在这张卡上。 */
+  /** 只留地图画布，不套卡片与标题（maponly / coverage / locmap）。
+   *  2026-11-30 起 maponly 还用它隐去左下站点图例。查询订阅者不在这张卡上。 */
   bare?: boolean
-  /** 完整位置页（?page=location）：不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求）。
-   *  传 `!bare` 即「完整页隐、门户页签与 Coverage&User 不隐」。 */
+  /** 不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求）。
+   *  完整页与 locmap=1 为 true；maponly / coverage 为 false（仍显示 LAYERS）。 */
   hideChrome?: boolean
 }) {
   const { t } = useI18n()

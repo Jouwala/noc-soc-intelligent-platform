@@ -169,7 +169,7 @@ export function LocationMapView({
   /** 完整位置页（`?page=location`）：不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求
    *  「LAYERS 和 Legend 隐藏掉」）。右上「工参」（2G / 3G / LTE / 5G NR）不受影响；
    *  Coverage&User（`?page=coverage` / `?maponly=1`）仍保留 LAYERS —— 四类数据图层
-   *  （覆盖 / 用户分布 / 人口 / 综合评估）的开关只在那边。 */
+   *  （覆盖 / 用户分布 / 人口 / 综合评估）的开关只在那边；`?locmap=1` 与完整页一样走 hideChrome。 */
   hideChrome?: boolean
 }) {
   const { t } = useI18n()
@@ -446,7 +446,7 @@ export function LocationMapView({
           小画布，图例占掉左下角后地图更窄。
           ⚠️ 2026-12-03（用户要求「?page=location 地图上把 LAYERS 和 Legend 隐藏掉」）：
           完整位置页同样不画（`hideChrome`）—— 地图只留底图、县界、站点、链路与轨迹；
-          Coverage&User / maponly 保持原样（bare 已隐图例，LAYERS 仍保留）。 */}
+          Coverage&User / maponly 保持原样（bare 已隐图例，LAYERS 仍保留）；`?locmap=1` 走 hideChrome，与完整页画布相同。 */}
       {!isMobile && !bare && !hideChrome && (
         <div
           style={{

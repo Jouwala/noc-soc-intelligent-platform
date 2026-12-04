@@ -5183,13 +5183,14 @@
   function cchSrc() { return qaSrc({ key: 'vmax', item: cchItem() }); }
   /* 位置页（2026-11-30 加）：本面板第二页签「Location」的内容
      （2026-12-01 页签名由 User Location 改为 Location）。
-     取 my_app 的 /myapp/?page=location&maponly=1 —— 与地图栏 Location 页签
-     同一约定（LocationMap.tsx 的 mapOnly 分支只留铺满的 Leaflet 画布），
-     完整页的列表 / 控制条 / 轨迹表都剥掉，嵌进本面板的 .canvas 里正好。
+     2026-12-04：改为 /myapp/?page=location&locmap=1 —— 只留完整位置页那张地图
+     （无侧栏、无 LAYERS、RSRP 默认关，保留工参 / 县界 / 站点 / 链路），不再用
+     maponly=1（那是 Coverage 同款：显示 LAYERS 且默认打开 RSRP）。
+     「打开」按钮仍走完整页 /myapp/?page=location（见 cchOpenHref）。
      ⚠️ embed=1 必须带：my_app 自 2026-10-18 起只看它隐藏 Header 与侧栏，
         否则地图上下会多出 my_app 自己的外壳（与 qaSrc / mapItems 同一口径）。 */
   function cchLocSrc() {
-    return '/myapp/?page=location&maponly=1&embed=1' +
+    return '/myapp/?page=location&locmap=1&embed=1' +
       (state.theme === 'dark' ? '&theme=dark' : '') + langQs();
   }
   /* 页签清单。显示名是用户点名的英文写法（'CDR' / 'Location'，
