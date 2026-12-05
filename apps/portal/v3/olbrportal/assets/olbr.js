@@ -2619,7 +2619,12 @@
        · 去掉 VLR Subscribers / Voice Traffic(Erl) / Data Subscribers · 4G；
        · 在 VIP 站点的告警右边加 5G 卡，显示 5G 站点数与当前告警数；
        · 原 VIP FTTH 占位卡改为 DWDM；
-       · 新增一张 IPCORE 占位卡。
+       · 新增一张 IPCORE 卡。
+     2026-12-05 用户要求：DWDM / IPCORE 两张卡可点，
+       DWDM    → /myapp/?page=ipranTopo&view=weathermap&source=all&layer=dwdm
+       IPCORE  → /myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms
+                 （同日追加确认：改开 NMS 拓扑视图；layout=nms 只在拓扑视图
+                  生效，Weathermap 另有 wmLayout，默认 force）
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点的告警 ② 5G 站点 ③ VIP 链路状态 ④ DWDM ⑤ IPCORE
 
@@ -2635,7 +2640,9 @@
          两个数不是同一集合的分子分母，卡面分开写（大数字 = 站点数，
          徽章/页脚 = 告警数），不要拼成「5G 告警站点」。
        · ③：/api/prtg/key-link 的 count + swing，与 Key Link 页同一份。
-       · ④⑤：占位，无取数、无下钻。
+       · ④⑤：门户不取数（不重复打 UME），点卡进 my_app：
+         ④ DWDM 的 Weathermap 流量视图（page/view/source/layer）；
+         ⑤ IPCORE 的 NMS 拓扑视图（page/layer/layout=nms）。
 
      刷新节奏：三路都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
      不按 1 分钟打 PRTG；5G 告警是实时快照，5 分钟与 eflow_active_alarm 的
@@ -2770,13 +2777,20 @@
       tip: t('keybiz.site5gTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.alarmPageName') })
     });
   }
-  /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带。
+  /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带；
+     source / layer / layout 只在 DWDM / IPCORE 的深链上带
+     （顺序与用户给定的 URL 一致：page → view → source → layer → lang → layout；
+      IPCORE 是 page→layer→lang→layout，即 ?page=ipranTopo&layer=ipcore&lang=zh&layout=nms）。
      用站内相对路径 /myapp/，不要写死 https://localhost —— 生产不是 localhost。 */
   function kbPageHref(spec) {
     if (!spec || !spec.page) return '';
     var href = '/myapp/?page=' + encodeURIComponent(spec.page);
     if (spec.view) href += '&view=' + encodeURIComponent(spec.view);
-    return href + langQs();
+    if (spec.source) href += '&source=' + encodeURIComponent(spec.source);
+    if (spec.layer) href += '&layer=' + encodeURIComponent(spec.layer);
+    href += langQs();
+    if (spec.layout) href += '&layout=' + encodeURIComponent(spec.layout);
+    return href;
   }
   /* Key Link 的时间是 PRTG 时钟末尾加 Z。按 UTC 字段取时分，
      避免浏览器再按本地时区挪一次（与 PrtgKeyLinkView 的 fmtClock 同一条）。 */
@@ -2838,6 +2852,25 @@
            tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
     });
   }
+  /* DWDM / IPCORE（2026-12-05）：从占位卡改成「可点的下钻卡」。
+     门户不取数 —— 层内网元/链路统计只在 my_app 里看，在门户再调一次 UME
+     既重复又慢。卡面因此：大数字保留 —（取不到不写 0），徽章写明打开的是
+     Weathermap 还是 NMS 拓扑，页脚写清「拓扑层 / 下钻目标」。
+     · DWDM：Weathermap 流量视图（page/view/source/layer）
+     · IPCORE：NMS 拓扑视图（page/layer/layout=nms；layout 在拓扑视图才生效）
+     链接由 kbPageHref 按 spec 的字段拼出，与用户给定深链逐参一致。 */
+  function kbTopoCard(spec) {
+    var viewName = t(spec.viewKey || 'keybiz.weathermap');
+    return kbFrame(spec, {
+      href: kbPageHref(spec), na: true, value: '—',
+      asof: t(spec.asofKey || 'keybiz.topoAsOf'),
+      chip: kbChip(viewName, 'neu'),
+      foot: kbFootCell(t('keybiz.topoLayer'), t(spec.name), t('keybiz.topoSource'), 'kb-src') +
+            kbFootCell(t('keybiz.drill'), t('keybiz.open'), viewName, 'kb-drill'),
+      tip: (spec.tipKey ? t(spec.tipKey) + '\n' : '') +
+           tf('keybiz.openTip', { b: viewName })
+    });
+  }
   function kbPlaceholderCard(spec) {
     return kbFrame(spec, {
       static: true, na: true, value: '—',
@@ -2853,6 +2886,7 @@
     if (spec.kind === 'vip') return kbVipCard(spec);
     if (spec.kind === '5g') return kb5gCard(spec);
     if (spec.kind === 'link') return kbLinkCard(spec);
+    if (spec.kind === 'topo') return kbTopoCard(spec);
     return kbPlaceholderCard(spec);
   }
   function renderKeybiz() {

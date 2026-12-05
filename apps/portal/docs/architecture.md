@@ -2948,7 +2948,8 @@ VLR / Voice / Data 三张 15 分钟卡与它们的整套取数（`loadKeybizCn`�
 
 **下钻。** 5G 卡进 `/myapp/?page=alarm`（告警看板，5G 告警统计所在页）；
 VIP 卡仍进 `?page=vip_gis`；VIP 链路仍进 `?page=prtg_links&view=key`。
-DWDM / IPCORE 只占位，`is-static`、无 href。
+DWDM / IPCORE 本次只占位，`is-static`、无 href（2026-12-05 已改为可下钻，
+见九之三十二）。
 
 **布局。** `.qc-grid` 出厂是六列，五张卡会在最右空一格；在 `olbr.css`
 用 `#keybiz .qc-grid` 单独收到五列，并在 1200px / 760px 两档用同样带
@@ -2974,6 +2975,68 @@ DWDM / IPCORE 只占位，`is-static`、无 href。
 徽章「无告警」；DWDM 与 IPCORE 均为「占位 / 下钻暂无数据」。
 `node --check` 两份 JS 通过。**没有改后端、没有重启生产服务**：
 5G 卡只调用既有只读接口。v4 是切换前旧线，本次未动。
+
+## 九之三十二、2026-12-05 「关键业务」DWDM 卡下钻 Weathermap、IPCORE 卡下钻 NMS 拓扑
+
+**需求（用户原话）。**「`/v3/olbrportal/` 的关键业务的 DWDM 卡片点击后打开
+`http://localhost/myapp/?page=ipranTopo&view=weathermap&source=all&layer=dwdm`，
+IPCORE 卡片点击后打开 `...&layer=ipcore`」；
+同日追加：「IP CORE 的用这个 `layer=ipcore&lang=zh&layout=nms`」。
+
+**结果。** 两张卡从 `kind='placeholder'`（`is-static`、无 href）改为
+`kind='topo'`，由新函数 `kbTopoCard` 渲染成 `<a target="_blank">`：
+
+| 卡 | 点开后打开 |
+| --- | --- |
+| DWDM | `/myapp/?page=ipranTopo&view=weathermap&source=all&layer=dwdm` |
+| IPCORE | `/myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms` |
+
+链接由 `kbPageHref(spec)` 统一拼：DWDM 是 `page` → `view` → `source` → `layer`，
+IPCORE 是 `page` → `layer`；末尾照旧 `langQs()` 带 `&lang=zh|en`（与 VIP / 5G /
+Key Link 三张卡同一条，语言选择显式交给 my_app），IPCORE 再把 `layout=nms`
+接在 `lang` 之后。`source=all` 只在 DWDM 的 Weathermap 深链上保留，**原样透传**，
+门户不解释也不重写。my_app 的 `IpranTopo` 本来就读 URL 的 `view` / `layer` 做深链
+（`isLayerKey` 白名单：`ipran|ipcore|metro|dwdm`），2026-12-05 的在途改动又让
+`layout=nms|geo|tier` 可深链 —— 但 `layout` 初始化的是拓扑视图的 `layoutKey`，
+Weathermap 用的是独立的 `wmLayout`（默认 `force`）。所以 **IPCORE 走 NMS 拓扑
+视图、不再带 `view=weathermap`**：否则 `layout=nms` 在 Weathermap 里不生效，
+要等点「返回拓扑」才看到 NMS 布局。这一点 2026-12-05 与用户确认过。
+
+**卡面。** 门户不为这两张卡取数（层内网元/链路统计只在 my_app 里看，
+门户再打一次 UME 是重复负载）。所以大数字保持 `—`（取不到不写 0，
+与门户其余卡同一条），口径行分别写「点击打开 Weathermap 流量视图」/
+「点击打开 NMS 拓扑视图」，徽章 `Weathermap` / `NMS 拓扑`，页脚
+「拓扑层 / DWDM|IPCORE / UME」+「下钻 / 打开 / Weathermap|NMS 拓扑」。
+`kbPlaceholderCard` 保留为未知 kind 的兜底，不再被这两张卡命中。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：`KEYBIZ` 两条改 `kind:'topo'`
+  并加 `source` / `layer` / `layout` / `tipKey` / `viewKey` / `asofKey`；
+  中英字典改 `keybiz.sub` 与两条 Tip，新增 `keybiz.topoAsOf` /
+  `topoNmsAsOf` / `topoLayer` / `topoSource` / `weathermap` / `nmsView` / `open`；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：`kbPageHref` 支持 `source` / `layer` /
+  `layout`，新增 `kbTopoCard`，`kbCardFor` 注册 `kind==='topo'`；
+- `apps/portal/v3/olbrportal/assets/olbr.css`：只改注释（`is-static` 规则保留，
+  给无下钻的兜底卡用）；
+- `apps/portal/v3/olbrportal/index.html`：容器注释；
+- `apps/portal/v3/team_portal/assets/*`：由 `sync_team_assets.py` +
+  `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-05，真浏览器 1600×1000，Playwright；生产 80/443）。**
+- `/v3/olbrportal/` 的 `#keybiz` 仍是五卡；DWDM / IPCORE 卡各 1 个 `<a>`，
+  href 分别为 `...&source=all&layer=dwdm&lang=zh` /
+  `...&layer=ipcore&lang=zh&layout=nms`；实点两卡各弹新窗口，落到对应 URL。
+- DWDM 落页：Weathermap 视图（「返回拓扑」按钮在）、层选中 `DWDM`、
+  地址栏保留 `source=all`；IPCORE 落页：层选中 `IP Core`、布局选中「网管」、
+  出现网管视图图例，地址栏为 `...&layout=nms&view=topo`（my_app 自己补
+  `view=topo`），两页均无 error alert。
+- `node --check` 两份 JS、`npm run lint`、`npm run lint:shells`、`check:i18n`、
+  `check:v3-i18n`、`check:team-scope`、`check:docs` 全通过。
+- **没有改后端、没有重启生产服务**：只改 nginx 直接 alias 的静态资产。
+  IPCORE 的 NMS 视图依赖 my_app 侧的 `layout=nms`（同日随 IP Core 拓扑改动
+  构建，已在 `apps/_fe_dist` 生效）；`source=all` 只出现在 DWDM 的深链上，
+  my_app 当前没有消费方，按用户给定深链原样保留。
 
 ## 十、相关文档
 
