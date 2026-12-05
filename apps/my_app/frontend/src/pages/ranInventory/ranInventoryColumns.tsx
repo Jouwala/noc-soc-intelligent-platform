@@ -22,21 +22,36 @@ export type T = (key: string, params?: Record<string, string | number>) => strin
 
 const mono = { fontSize: 12, fontFamily: 'monospace' } as const
 
-/** 站点 / 类型 / 管理 IP —— 两种视图共用，站点列固定在左侧 */
-function identityColumns(t: T): ColumnsType<NeRow> {
+/** 站点 / 类型 / 管理 IP —— 两种视图共用，站点列固定在左侧。
+ *  siteId：按设备表多一列站点 ID（nbiId）。上面的汇总表仍把 ID 收在站点名下面，不拆列。 */
+function identityColumns(t: T, siteId = false): ColumnsType<NeRow> {
+  const site: ColumnsType<NeRow>[number] = {
+    title: t('ranInv.col.site'),
+    dataIndex: 'site',
+    width: 190,
+    fixed: 'left',
+    render: (_: unknown, r) => (
+      <div style={{ display: 'grid', gap: 1 }}>
+        <Text strong style={{ fontSize: 13 }}>{fmt(r.site)}</Text>
+        {/* 按设备表已有独立的站点 ID 列，这里不再重复一行 #nbi */}
+        {siteId
+          ? null
+          : <Text type="secondary" style={{ fontSize: 11 }}>#{fmt(r.nbi)}</Text>}
+      </div>
+    ),
+  }
+  const idCol: ColumnsType<NeRow>[number] = {
+    title: <>{t('ranInv.col.siteId')}<ExplainIcon text={t('ranInv.explain.siteId')} /></>,
+    dataIndex: 'nbi',
+    key: 'siteId',
+    width: 108,
+    fixed: 'left',
+    sorter: (a, b) => a.nbi.localeCompare(b.nbi, undefined, { numeric: true }),
+    render: (v: string) => <Text style={mono}>{fmt(v)}</Text>,
+  }
   return [
-    {
-      title: t('ranInv.col.site'),
-      dataIndex: 'site',
-      width: 190,
-      fixed: 'left',
-      render: (_: unknown, r) => (
-        <div style={{ display: 'grid', gap: 1 }}>
-          <Text strong style={{ fontSize: 13 }}>{fmt(r.site)}</Text>
-          <Text type="secondary" style={{ fontSize: 11 }}>#{fmt(r.nbi)}</Text>
-        </div>
-      ),
-    },
+    site,
+    ...(siteId ? [idCol] : []),
     {
       title: t('ranInv.col.moc'),
       dataIndex: 'moc',
@@ -81,10 +96,12 @@ export function buildSummaryColumns(p: {
   t: T
   maps: Map<string, ModelMaps>
   defs: Record<string, ModelDef[]>
+  /** 按设备表：站点名右侧加一列站点 ID（nbiId） */
+  siteId?: boolean
 }): ColumnsType<NeRow> {
-  const { t, maps, defs } = p
+  const { t, maps, defs, siteId } = p
   return [
-    ...identityColumns(t),
+    ...identityColumns(t, siteId),
     {
       title: <>{t('ranInv.col.hw')}<ExplainIcon text={t('ranInv.explain.hw')} /></>,
       dataIndex: 'hw',

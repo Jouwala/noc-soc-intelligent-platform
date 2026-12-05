@@ -4,7 +4,9 @@
 与页面 `?page=ran_inventory` 下方「资产台账明细（按设备）」同一口径：
   · 只统计在线网元（connectionState = 1）；
   · 板卡 / 射频 / 天馈各按 vendorunittypename 一列一个细型号；
-  · BP / RRU 两列把该网元的型号压成 `数量*型号+…`。
+  · 站点 ID = 网元 nbiId（显示名括号里的数字）；
+  · BP 只收细型号名含 BP 的板卡，其余板卡进 BBU Other，RRU 仍是射频；
+    三列都把型号压成 `数量*型号+…`。
 Excel 与页面导出 `RAN_Asset_By_Device` 同列同序（含两层表头与分组配色）。
 截图只画到 RRU 列（站点 → RRU），取第一页 20 行；完整数据在附件 Excel。
 
@@ -41,15 +43,17 @@ _MANAGED_VENV_PY = os.environ.get("MY_APP_REPORT_PY") or sys.executable
 
 # 截图只到 RRU 列（站点 → RRU），列宽单位 px
 SHOT_COLS = [
-    ("站点", 150),
+    ("站点", 140),
+    ("站点 ID", 72),
     ("网元类型", 62),
     ("管理 IP", 104),
     ("硬件", 48),
     ("板卡", 48),
     ("射频", 48),
     ("天馈", 48),
-    ("BP", 300),
-    ("RRU", 300),
+    ("BP", 240),
+    ("BBU Other", 240),
+    ("RRU", 240),
 ]
 SHOT_ROWS = 20
 
@@ -62,8 +66,8 @@ CAT_COLOR = {
 CAT_ORDER = ("pack", "RRU", "antenna")
 
 BASE_COLS = [
-    ("站点", 22), ("网元类型", 10), ("管理 IP", 16), ("硬件", 8), ("板卡", 8),
-    ("射频", 8), ("天馈", 8), ("BP", 44), ("RRU", 44),
+    ("站点", 22), ("站点 ID", 12), ("网元类型", 10), ("管理 IP", 16), ("硬件", 8),
+    ("板卡", 8), ("射频", 8), ("天馈", 8), ("BP", 36), ("BBU Other", 36), ("RRU", 44),
 ]
 TAIL_COLS = [("光模块", 10), ("NE 软件版本", 20), ("首台投产", 12), ("机龄", 8)]
 
@@ -76,8 +80,19 @@ BORDER_COLOR = "B4C6E7"
 
 
 # ---------------------------------------------------------------- 数据
-def _summary(dm: dict[int, int], defs: list, cat: str) -> str:
-    """`1*VBPe1p+1*VBPe3p`：按台数降序、型号名升序。"""
+def name_is_bp(name: str) -> bool:
+    """细型号名含 BP（不区分大小写）才进 BP 列，如 VBPe3p / BPK_d / UBPG3。
+
+    与前端 `ranInventoryDevices.ts` 的 `isBpDeviceName()` 同一口径。
+    """
+    return "BP" in (name or "").upper()
+
+
+def _summary(dm: dict[int, int], defs: list, cat: str, pick: str = "all") -> str:
+    """`1*VBPe1p+1*VBPe3p`：按台数降序、型号名升序。
+
+    pick: all 不按名字拆；bp 只留名字含 BP；other 只留名字不含 BP（BBU Other）。
+    """
     items = []
     for idx, n in dm.items():
         if not n:
@@ -85,7 +100,13 @@ def _summary(dm: dict[int, int], defs: list, cat: str) -> str:
         d = defs[idx]
         if (d.get("cat") or "pack") != cat:
             continue
-        items.append((d.get("name") or f"#{idx}", n))
+        name = d.get("name") or f"#{idx}"
+        has_bp = name_is_bp(name)
+        if pick == "bp" and not has_bp:
+            continue
+        if pick == "other" and has_bp:
+            continue
+        items.append((name, n))
     items.sort(key=lambda x: (-x[1], x[0]))
     return "+".join(f"{n}*{name}" for name, n in items)
 
@@ -101,13 +122,15 @@ def _collect(payload: dict) -> tuple[list[dict], list[dict]]:
         u = r.get("u") or {}
         row = {
             "site": r.get("site") or r.get("display") or "",
+            "site_id": r.get("nbi") or "",
             "moc": r.get("moc") or "",
             "ip": r.get("ip") or "",
             "hw": r.get("hw") or 0,
             "pack": u.get("pack") or 0,
             "rru": u.get("RRU") or 0,
             "ant": u.get("antenna") or 0,
-            "bp": _summary(dm, defs, "pack"),
+            "bp": _summary(dm, defs, "pack", "bp"),
+            "bbu_other": _summary(dm, defs, "pack", "other"),
             "rru_txt": _summary(dm, defs, "RRU"),
             "opt": r.get("opt") or 0,
             "ver": (r.get("ver") or "").split("#")[0],
@@ -202,8 +225,9 @@ def build_excel(payload: dict, path: Path) -> Path:
     # 数据
     r = 5
     for i, row in enumerate(rows):
-        vals = [row["site"], row["moc"], row["ip"], row["hw"], row["pack"], row["rru"],
-                row["ant"], row["bp"], row["rru_txt"]]
+        vals = [row["site"], row["site_id"], row["moc"], row["ip"], row["hw"],
+                row["pack"], row["rru"], row["ant"], row["bp"], row["bbu_other"],
+                row["rru_txt"]]
         for g in groups:
             vals.extend(row["dm"].get(idx, 0) for idx, _ in g["cols"])
         vals.extend([row["opt"], row["ver"], row["launch"], row["age"] if row["age"] is not None else ""])
@@ -220,9 +244,9 @@ def build_excel(payload: dict, path: Path) -> Path:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
         r += 1
 
-    # 合计行：BP / RRU 是文本，机龄不求平均，均留空
-    total = ["合计", "", "", sum(x["hw"] for x in rows), sum(x["pack"] for x in rows),
-             sum(x["rru"] for x in rows), sum(x["ant"] for x in rows), "", ""]
+    # 合计行：站点 ID / BP / BBU Other / RRU 是文本，机龄不求平均，均留空
+    total = ["合计", "", "", "", sum(x["hw"] for x in rows), sum(x["pack"] for x in rows),
+             sum(x["rru"] for x in rows), sum(x["ant"] for x in rows), "", "", ""]
     for g in groups:
         total.extend(sum(x["dm"].get(idx, 0) for x in rows) for idx, _ in g["cols"])
     total.extend([sum(x["opt"] for x in rows), "", "", ""])
@@ -331,16 +355,22 @@ def build_screenshot(payload: dict, path: Path, rows: int = SHOT_ROWS) -> Path:
     # 数据行
     right_align = {"硬件", "板卡", "射频", "天馈"}
     for i, row in enumerate(shown):
-        vals = [row["site"], row["moc"], row["ip"], str(row["hw"]), str(row["pack"]),
-                str(row["rru"]), str(row["ant"]), row["bp"] or "—", row["rru_txt"] or "—"]
+        vals = [row["site"], row["site_id"], row["moc"], row["ip"], str(row["hw"]),
+                str(row["pack"]), str(row["rru"]), str(row["ant"]),
+                row["bp"] or "—", row["bbu_other"] or "—", row["rru_txt"] or "—"]
         if i % 2 == 1:
             draw.rectangle([x0, y, x0 + width - 2 * pad - 1, y + row_h - 1], fill="#F2F2F2")
         for j, ((label, w), (cx, _)) in enumerate(zip(SHOT_COLS, xs)):
             text = vals[j]
             if label in right_align:
                 draw.text((cx + w - 8, y + row_h // 2), text, font=f_body, fill="#16233b", anchor="rm")
-            elif label in ("BP", "RRU"):
-                color = "#" + CAT_COLOR["pack" if label == "BP" else "RRU"]["lightFont"]
+            elif label in ("BP", "BBU Other", "RRU"):
+                if label == "BP":
+                    color = "#" + CAT_COLOR["pack"]["lightFont"]
+                elif label == "RRU":
+                    color = "#" + CAT_COLOR["RRU"]["lightFont"]
+                else:
+                    color = "#92400E"
                 lines = _fit(draw, text, f_body, w - 12, 2)
                 ly = y + row_h / 2 - (len(lines) - 1) * 6
                 for k, line in enumerate(lines):
@@ -433,9 +463,11 @@ def run_ran_inventory_device_email(to_override: str | None = None,
         "<p>Dear Team,</p>"
         f"<p>附件是 RAN 资产台账「按设备」明细，共 <b>{len(rows)}</b> 个在线网元，"
         f"上游快照 <b>{payload.get('snapshot') or '—'}</b>。</p>"
-        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 → BP / RRU 摘要 → "
+        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 / 站点 ID → "
+        "BP / BBU Other / RRU 摘要 → "
         "板卡 / 射频 / 天馈细型号（一列一个型号）→ 光模块 / 版本 / 投产 / 机龄。"
-        "BP / RRU 两列是 <code>数量*型号+…</code>，例如 <code>1*VBPe1p+1*VBPe3p</code>。</p>"
+        "BP 只收细型号名含 BP 的板卡，其余板卡在 BBU Other；"
+        "三列都是 <code>数量*型号+…</code>，例如 BP 为 <code>1*VBPe1p+1*VBPe3p</code>。</p>"
         "<p>下方截图只到 RRU 列，且只截第一页 "
         f"{min(SHOT_ROWS, len(rows))} 行；完整数据看附件。</p>"
         "<!-- inline images inserted here -->"

@@ -2,6 +2,7 @@
 """按设备拆列：三类都取 vendorunittypename，板卡 / 射频 / 天馈互不混列。"""
 from datetime import date
 
+from backend.services.ran_inventory.ran_inventory_device_mail import _summary, name_is_bp
 from backend.services.ran_inventory.ran_inventory_service import _aggregate
 
 
@@ -61,3 +62,21 @@ def test_device_columns_use_variant_and_keep_categories_apart():
         "AIMM20M11S0v03": 1,
     }
     assert counts_of(by_id["b"]) == {"VBP": 1}
+
+
+def test_bp_column_keeps_only_names_containing_bp():
+    """与页面 BP / BBU Other 同一口径：名字含 BP 进 BP，其余板卡进 BBU Other。"""
+    defs = [
+        {"cat": "pack", "name": "VBPe3p"},
+        {"cat": "pack", "name": "VSWd1"},
+        {"cat": "pack", "name": "UBPG3"},
+        {"cat": "pack", "name": "vbpd0"},
+        {"cat": "RRU", "name": "R9264 M1821"},
+    ]
+    dm = {0: 1, 1: 1, 2: 2, 3: 1, 4: 3}
+    assert name_is_bp("VBPe3p") and name_is_bp("ubpg3")
+    assert not name_is_bp("VSWd1")
+    assert not name_is_bp("ZXSDR PB1120A")
+    assert _summary(dm, defs, "pack", "bp") == "2*UBPG3+1*VBPe3p+1*vbpd0"
+    assert _summary(dm, defs, "pack", "other") == "1*VSWd1"
+    assert _summary(dm, defs, "RRU") == "3*R9264 M1821"
