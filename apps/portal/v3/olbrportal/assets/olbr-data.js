@@ -326,12 +326,12 @@ window.OLBR_DATA = (function () {
            · VIP 告警取 /api/gis/realtime/sites 里 vip_site 为真的站点；
            · 5G 站点数取 cm_site_summary 中 Tech=5G 的 total，告警数取
              realtime_alarm 中 restypename 含 GNODEB 的 total；
-           · VIP 链路取 /api/prtg/key-link 的 count + swing；
+           · VIP 链路取 /api/prtg/key-link 的 count + p90（7 天同时刻 P90）；
            · DWDM / IPCORE 暂为占位。
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键业务',
-      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，最近连续多个 1 分钟粒度的 Traffic In 相对上一分钟都超过 ±20% 标红；5G 卡显示 5G 站点数与当前告警数；DWDM / IPCORE 暂为占位',
+      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与当前告警数；DWDM / IPCORE 卡点开对应层的 Weathermap 流量视图',
       'keybiz.vip': 'VIP 站点的告警',
       'keybiz.site5g': '5G 站点',
       'keybiz.vipLink': 'VIP 链路状态',
@@ -353,7 +353,6 @@ window.OLBR_DATA = (function () {
       'keybiz.alarmsNow': '当前告警',
       'keybiz.alarmCount': '{n} 条告警',
       'keybiz.site5gFoot': '5G 站点',
-      'keybiz.chgNa': '无从对比',
       'keybiz.drill': '下钻',
       'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
@@ -363,19 +362,23 @@ window.OLBR_DATA = (function () {
       'keybiz.site5gTip': '来源：5G 站点台账（cm_site_summary 中 Tech=5G 的站点数）与实时告警中 5G 网元（GNODEB）的当前告警数，与 5G 告警统计同源。点击打开告警看板。',
       'keybiz.dwdmTip': 'DWDM 暂为占位，下钻数据尚未接入。',
       'keybiz.ipcoreTip': 'IPCORE 暂为占位，下钻数据尚未接入。',
-       'keybiz.linkAsOf': '最新采样 {t} · {g} 秒粒度',
-       'keybiz.linkAsOfMixed': '最新采样 {t} · 混合粒度（各图 60/300 秒）',
-       'keybiz.linkHot': '{n} 条持续波动 >20%',
-       'keybiz.linkOk': '未持续超过 20%',
-       'keybiz.linkSustained': '持续波动',
-       'keybiz.linkSteps': '连续 {n} 个粒度',
-       'keybiz.linkStep': '最新一跳',
-       'keybiz.linkStepNote': '相对上一粒度',
+       /* ---- VIP 链路状态卡（2026-12-05 改为对比 7 天同时刻 P90）----
+          口径在后端 key_link.py，前端只排版：取每条链路最新 Traffic In，
+          与「过去 7 天同一时刻档（±5 分钟，不含今天）」的 P90 比；
+          低于 P90 超过 20%（严格大于）判异常。整段 7 天 P90 会把正常
+          昼夜低谷也算成下降，所以按同一时刻档取。 */
+       'keybiz.linkP90AsOf': '最新采样 {t} · 7 天同时刻 P90',
+       'keybiz.linkP90Hot': '{n} 条低于 7 天 P90 >{p}%',
+       'keybiz.linkP90Ok': '未低于 7 天 P90 >{p}%',
+       'keybiz.linkP90Na': '7 天基线不足',
+       'keybiz.linkAbnormal': '异常链路',
+       'keybiz.linkCompared': '可比链路',
+       'keybiz.linkBelowP90': '低于 7 天 P90',
+       'keybiz.linkP90Note': '7 天同时刻',
        'keybiz.linkPage': '链路页',
        'keybiz.linkPageName': 'Key Link',
-       'keybiz.linkChipTip': '没有可对比上一粒度的链路 {u} 条（缺桶、上一格为 0 或没有采样），不计入。阈值 {p}%，要连续 {n} 步。',
-       'keybiz.linkTip': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。持续波动 = 最近连续 {n} 个 {g} 秒粒度上，Traffic In 相对上一粒度的变化都超过 {p}%。上一格为 0、缺桶或没有采样的不计入。点击打开 Key Link。',
-       'keybiz.linkTipMixed': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。持续波动 = 最近连续 {n} 个粒度上，Traffic In 相对上一粒度的变化都超过 {p}%；各图粒度可能不同（2 小时图 60 秒、24 小时图 300 秒）。上一格为 0、缺桶或没有采样的不计入。点击打开 Key Link。',
+       'keybiz.linkP90ChipTip': '没有可对比的 7 天同时刻基线或最新样本的链路 {u} 条（基线至少 {d} 天、同一时刻档 ±{b} 分钟，不含今天；P90 为 0 也不计入），不计入。阈值 {p}%，严格大于才算。',
+       'keybiz.linkP90Tip': '来源：PRTG 地图 control1 的 Key Link，与打开的页面是同一份 /api/prtg/key-link。大数字是当前链路数。每条链路取最新 Traffic In，与「过去 7 天同一时刻档（±{b} 分钟，不含今天）」的 P90 比较；低于 P90 超过 {p}% 判为异常。样本少于 {d} 天、P90 为 0 或没有最新样本的链路不计入。点击打开 Key Link。',
       'keybiz.openTip': '打开 {b}',
       'keybiz.placeholder': '占位',
       'keybiz.placeholderTip': '下钻数据尚未接入，先占位展示。',
@@ -1153,13 +1156,13 @@ window.OLBR_DATA = (function () {
            · VIP alarms: real-time alarming sites whose master-site VIP flag is set;
            · 5G sites: cm_site_summary rows with Tech=5G (site count) plus
              real-time alarms whose restypename contains GNODEB (alarm count);
-           · VIP link: /api/prtg/key-link count + swing;
+           · VIP link: /api/prtg/key-link count + p90 (7-day same-slot P90);
            · DWDM / IPCORE: placeholders.
          The former VLR / Voice / Data Subscribers 15-minute cards were removed
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Business',
-      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count and turns red when Traffic In stays beyond ±20% versus the previous 1-minute grain for several grains in a row; the 5G card shows the 5G site count and active alarm count; DWDM / IPCORE are placeholders',
+      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarm count; DWDM / IPCORE open the corresponding Weathermap layer',
       'keybiz.vip': 'VIP Site Alarms',
       'keybiz.site5g': '5G Sites',
       'keybiz.vipLink': 'VIP Link Status',
@@ -1178,7 +1181,6 @@ window.OLBR_DATA = (function () {
       'keybiz.alarmsNow': 'Active alarms',
       'keybiz.alarmCount': '{n} alarm(s)',
       'keybiz.site5gFoot': '5G sites',
-      'keybiz.chgNa': 'No baseline',
       'keybiz.drill': 'Drilldown',
       'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
@@ -1188,19 +1190,18 @@ window.OLBR_DATA = (function () {
       'keybiz.site5gTip': 'Source: 5G site ledger (cm_site_summary rows with Tech=5G) and active alarms on 5G NEs (GNODEB) in the real-time feed — the same source as the 5G alarm statistics. Click to open the alarm board.',
       'keybiz.dwdmTip': 'DWDM is a placeholder; drill-down data is not connected yet.',
       'keybiz.ipcoreTip': 'IPCORE is a placeholder; drill-down data is not connected yet.',
-       'keybiz.linkAsOf': 'Latest sample {t} · {g}s grain',
-       'keybiz.linkAsOfMixed': 'Latest sample {t} · mixed grain (60s/300s)',
-       'keybiz.linkHot': '{n} sustained >20%',
-       'keybiz.linkOk': 'No sustained >20%',
-       'keybiz.linkSustained': 'Sustained',
-       'keybiz.linkSteps': '{n} grains in a row',
-       'keybiz.linkStep': 'Latest step',
-       'keybiz.linkStepNote': 'vs previous grain',
+       'keybiz.linkP90AsOf': 'Latest {t} · 7-day same-slot P90',
+       'keybiz.linkP90Hot': '{n} below 7-day P90 by >{p}%',
+       'keybiz.linkP90Ok': 'None below 7-day P90 by >{p}%',
+       'keybiz.linkP90Na': 'Not enough 7-day baseline',
+       'keybiz.linkAbnormal': 'Below P90',
+       'keybiz.linkCompared': 'Compared',
+       'keybiz.linkBelowP90': 'below 7-day P90',
+       'keybiz.linkP90Note': '7-day same slot',
        'keybiz.linkPage': 'Key Link',
        'keybiz.linkPageName': 'Key Link',
-       'keybiz.linkChipTip': '{u} link(s) have no previous grain to compare (gap, previous value 0, or no sample) and are excluded. Threshold {p}%, for {n} steps in a row.',
-       'keybiz.linkTip': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. Sustained means Traffic In moved by more than {p}% versus the previous {g}s grain on each of the last {n} grains. A previous value of 0, a missing bucket, or no sample is excluded. Click to open Key Link.',
-       'keybiz.linkTipMixed': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. Sustained means Traffic In moved by more than {p}% versus the previous grain on each of the last {n} grains; the grain differs per graph (60s for 2-hour graphs, 300s for 24-hour graphs). A previous value of 0, a missing bucket, or no sample is excluded. Click to open Key Link.',
+       'keybiz.linkP90ChipTip': '{u} link(s) have no comparable same-slot 7-day baseline or no latest sample (baseline needs at least {d} days within ±{b} minutes, today excluded; P90 = 0 is also excluded) and are excluded. Threshold {p}%, strictly greater.',
+       'keybiz.linkP90Tip': 'Source: Key Link on PRTG map control1, the same /api/prtg/key-link payload as the page this card opens. The large number is the current link count. The latest Traffic In of each link is compared with its P90 over the same clock slot (±{b} minutes) in the past 7 days, excluding today; a drop of more than {p}% below P90 is abnormal. Links with fewer than {d} days of samples, P90 = 0, or no latest sample are excluded. Click to open Key Link.',
       'keybiz.openTip': 'Open {b}',
       'keybiz.placeholder': 'Placeholder',
       'keybiz.placeholderTip': 'Drilldown data is not available yet; this card is a placeholder.',
@@ -2285,7 +2286,7 @@ window.OLBR_DATA = (function () {
        kind='vip'         /api/gis/realtime/sites 里 vip_site 为真的站点告警
        kind='5g'          cm_site_summary 的 Tech=5G 站点数 +
                           realtime_alarm 里 restypename 含 GNODEB 的当前告警数
-       kind='link'        /api/prtg/key-link 的 count 与 swing（Key Link 页同一份）
+       kind='link'        /api/prtg/key-link 的 count 与 p90（7 天同时刻 P90，Key Link 页同一份）
        kind='placeholder' 只有卡面，没有取数、没有下钻
 
      page：点卡打开的 my_app 页面，必须是 App.tsx 的 PageKey（VALID_PAGES）。
@@ -2306,7 +2307,7 @@ window.OLBR_DATA = (function () {
        告警数走 realtime_alarm（restypename 含 GNODEB 的 total）。 */
     { id: 'site5g', kind: '5g',   name: 'keybiz.site5g', unit: 'keybiz.siteUnit',  page: 'alarm' },
     /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
-       数字只读 /api/prtg/key-link 的 count 与 swing，前端不重算 20%。 */
+       数字只读 /api/prtg/key-link 的 count 与 p90；阈值与基线都在后端算，前端不重算。 */
     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
       page: 'prtg_links', view: 'key' },
     /* 2026-12-03：原 VIP FTTH 占位卡改为 DWDM，仍占位。 */

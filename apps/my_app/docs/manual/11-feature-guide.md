@@ -6607,6 +6607,14 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 - **口径说明**：`CalcChainNote`，默认收起（`AGENTS.md` 三.3b）。
 - **按页刷新**：`App.tsx` 的 `AR_PAGE_DEFAULTS` 登记 `prtg_links: 60`，与采集节拍一致。
 
+### 42b.4 Key Link 页签（`?page=prtg_links&view=key`，2026-12-02 加；2026-12-05 改 7 天）
+
+- **数据**：PRTG 地图 control1（map id 2389，View Map）上的流量图，24 条链路。
+- **「跟地图」**：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，`TOTAL TRAFFIC ON AAA eth12` 是 24 小时；跨度 >3 小时用 5 分钟平均）。请求 `/api/prtg/key-link?window=2h`。
+- **「7 天」**：只读本机 `prtg_keylink_points` 的 5 分钟曲线，请求 `?window=7d`，不再向 PRTG 拉 7 天。后台 `key_link_store.py` 增量补数：首次 / 覆盖不足 / 窗口空洞时拉满 168 小时，其余每次只补最近 1 小时；表保留 180 小时。横轴带 `MM-DD`。
+- **门户 VIP 链路状态卡**：同一份 `/api/prtg/key-link` 的 `p90` 块（`key_link.py` 的 `same_slot_p90()`）。每条链路取最新 Traffic In，与「过去 7 天同一时刻档（±5 分钟，不含今天）」的 5 分钟样本 P90 比较；低于 P90 超过 20%（严格大于）判异常；样本少于 3 天或 P90=0 记 `no_baseline`，卡面显示「—」，不补 0。2026-12-05 起删除原「相对上一分钟持续波动 ±20%」的 `swing` 口径。
+- **已知边界**：P90 基线来自归档表，首次部署 / 新链路需要先跑一轮 7 天补数（后台线程，不阻塞页面）；补数完成前卡片徽章为「7 天基线不足」。
+
 ### 43.4 已知边界
 
 - 只有 25 个传感器；Ping 传感器的通道集与 SNMP Traffic 不同，本页不把它当流量链路解读。

@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-03<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-05<br>含 13 章 · 152 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -3663,7 +3663,7 @@ RAN UME 是 <code>10.100.28.27:28001</code>），账号<strong>不通用</strong
 <li><code>backend/task_registry.py</code> 的 <code>TASK_SPECS</code> 追加一条 <code>dict(task_id, name, name_en, description, description_en, loader|func, default_cron, category)</code>；</li>
 <li><strong><code>worker_watchdog.py</code> 的 <code>GROUP_TASK_MAP</code> 选定归属组</strong>（漏了就会 pending 卡死；新建组则两处同步，见上方分组章）；</li>
 <li>业务函数放 <code>backend/services/</code>，抛异常即算失败，不要自己吞异常；</li>
-<li>重启后端（<code>stop.bat</code> → <code>start.bat</code>）让注册表重载；只改分组清单无需重启后端，<code>python restart_workers.py --mode watchdog --force</code>（<strong>需管理员权限</strong>，否则 watchdog 进程杀不掉而静默失败，旧组清单会一直在内存里生效）；</li>
+<li>重启后端（<code>stop.bat</code> → <code>start.bat</code>）让注册表重载；只改分组清单无需重启后端，<code>python restart_workers.py --mode worker --reason &quot;重载分组清单&quot;</code> 即可：watchdog 每次拉起 worker 前会用 AST 从源文件校验 <code>GROUP_TASK_MAP</code>，与内存副本有差异就按源文件下发并打 WARNING（2026-12-04 <code>ran_inventory_device_email</code> 事故：当时只重启了 worker，常驻 watchdog 内存里仍是旧表，任务无人认领、pending 6h 后连挂 3 次；现在不再依赖「必须重启 watchdog」这条口头约定）。要彻底消除告警日志，再在下个维护窗口跑 <code>python restart_workers.py --mode watchdog --force</code>（<strong>需管理员权限</strong>，否则 watchdog 进程杀不掉而静默失败）；</li>
 <li>在任务管理页手动&quot;执行&quot;一次验证链路，再更新本页任务清单表格与前端帮助（<code>frontend/src/pages/helpTaskDocs.ts</code>，改完跑 <code>npm run docs</code>）。</li>
 </ol>
 <p><a id="ch-04-s26"></a></p>
@@ -7859,7 +7859,7 @@ KPI 卡讲 <strong>FE 人群</strong> —— 32 名 FE（<code>isfe=Yes</code>�
 <li><strong>底图与 <code>?page=gis</code> 完全同源</strong>：本机自托管 PMTiles 离线瓦片（nginx <code>/tiles/liberia.pmtiles</code>），不依赖公网。地名注记与道路<strong>不进「图层」</strong>，与 GIS 共用 <code>AUTO_BASEMAP_DETAIL</code>（<code>gismap/pmtilesPaint.ts</code>）：道路与村镇名 zoom ≥ 10，更小地名 zoom ≥ 12。全国视图（约 7–8 级）两者都不画。底图归档只到 z14：图层用 <code>maxNativeZoom</code> 继续放大同一批 z14 瓦片，不请求空瓦片。右下角 attribution 里的 <code>© OpenStreetMap contributors</code> 是<strong>瓦片数据的署名要求</strong>（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。</li>
 <li><strong>Find subscriber 的时间窗</strong>：默认查<strong>最近 3 小时</strong>（与 VMAX 页同一默认）；右侧栏查询卡里有起止时间选择器，可改开始/结束时间，最多回看 <strong>24 小时</strong>（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是<strong>已执行</strong>的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。</li>
 <li><strong>Coverage&amp;User 地图页（<code>?page=coverage</code>，2026-12-01）</strong>：与本页同一套地图组件（<code>LocationMap</code> 传 <code>forceMapOnly</code>，<code>App.tsx</code> 的 <code>coverage</code> 分支），但页面本身只渲染铺满的 Leaflet 画布。左上角「图层」是覆盖 RSRP / 用户分布 / 人口密度 / 评估四项，<strong>覆盖 RSRP 默认打开</strong>（2026-12-03 用户要求；完整页 <code>hideChrome</code> 时仍默认关闭，因为那边不渲染 LAYERS 开关），右上角「工参」是 2G / 3G / LTE / 5G NR；不渲染右侧栏「查询订阅者」、也不渲染左下角站点图例（<code>LocationMapCard</code> / <code>LocationMapView</code> 的 <code>bare</code>，且不挂 <code>aside.loc-side</code>）。两块浮层共用 <code>PANEL_TOP</code>，右上「工参」与左上「图层」顶边齐平。评估图例（<code>Composite assessment · 200 m grid</code>）的说明默认收起，标题右侧「?」点击展开。不进侧栏（<code>MENU_HIDDEN_PAGES</code>），所以功能页计数不含它。<code>/v3/olbrportal/</code> GIS Map 的 <strong>Coverage&amp;User</strong> 页签内嵌 <code>?page=coverage&amp;embed=1</code>（<code>olbr-data.js</code> 的 <code>MAP_TABS</code>）。直开 <code>/myapp/?page=coverage</code> 也是这张地图。列表、控制条、轨迹与查询订阅者仍只在完整页 <code>/myapp/?page=location</code>（查询卡在右侧栏最上面）；该页的站点图例 2026-12-03 起也不再显示（见上一条「地图浮层」）。</li>
-<li><strong>CCH 的 User Location 页签</strong>仍内嵌 <code>?page=location&amp;maponly=1&amp;embed=1</code>（同样只留地图，以及左上「图层」和右上「工参」）。点该面板的「打开」进的是完整位置页，不是 coverage。</li>
+<li><strong>CCH（客户投诉处理）的 Location 页签</strong>（2026-12-04 起）内嵌 <code>?page=location&amp;locmap=1&amp;embed=1</code>：只留完整位置页那张地图（无侧栏、无左上「图层」，覆盖 RSRP 默认关，保留右上「工参」、县界、站点、链路），不再用 <code>maponly=1</code>（那是 coverage 同款，带「图层」且默认打开 RSRP）。<code>locmap=1</code> 与 <code>maponly=1</code> 同时出现时 <code>maponly</code> 优先；<code>?page=coverage</code>、完整页 <code>?page=location</code> 与 <code>maponly=1</code> 的行为不变。点该面板的「打开」进的是完整位置页，不是 coverage。</li>
 <li><strong>最近一圈站点</strong>：<code>ringOf()</code>（<code>pages/location/geo.ts</code>）先按所选半径筛，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，控制条下方用 <code>loc.warn.widened</code> 写明原因与数字。</li>
 <li><strong>站点配色与下钻与 GIS 完全同源</strong>：
 <ul>
@@ -15486,6 +15486,15 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <li><strong>按页刷新</strong>：<code>App.tsx</code> 的 <code>AR_PAGE_DEFAULTS</code> 登记 <code>prtg_links: 60</code>，与采集节拍一致。</li>
 </ul>
 <p><a id="ch-11-s288"></a></p>
+<h4>42b.4 Key Link 页签（<code>?page=prtg_links&amp;view=key</code>，2026-12-02 加；2026-12-05 改 7 天）</h4>
+<ul>
+<li><strong>数据</strong>：PRTG 地图 control1（map id 2389，View Map）上的流量图，24 条链路。</li>
+<li><strong>「跟地图」</strong>：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，<code>TOTAL TRAFFIC ON AAA eth12</code> 是 24 小时；跨度 &gt;3 小时用 5 分钟平均）。请求 <code>/api/prtg/key-link?window=2h</code>。</li>
+<li><strong>「7 天」</strong>：只读本机 <code>prtg_keylink_points</code> 的 5 分钟曲线，请求 <code>?window=7d</code>，不再向 PRTG 拉 7 天。后台 <code>key_link_store.py</code> 增量补数：首次 / 覆盖不足 / 窗口空洞时拉满 168 小时，其余每次只补最近 1 小时；表保留 180 小时。横轴带 <code>MM-DD</code>。</li>
+<li><strong>门户 VIP 链路状态卡</strong>：同一份 <code>/api/prtg/key-link</code> 的 <code>p90</code> 块（<code>key_link.py</code> 的 <code>same_slot_p90()</code>）。每条链路取最新 Traffic In，与「过去 7 天同一时刻档（±5 分钟，不含今天）」的 5 分钟样本 P90 比较；低于 P90 超过 20%（严格大于）判异常；样本少于 3 天或 P90=0 记 <code>no_baseline</code>，卡面显示「—」，不补 0。2026-12-05 起删除原「相对上一分钟持续波动 ±20%」的 <code>swing</code> 口径。</li>
+<li><strong>已知边界</strong>：P90 基线来自归档表，首次部署 / 新链路需要先跑一轮 7 天补数（后台线程，不阻塞页面）；补数完成前卡片徽章为「7 天基线不足」。</li>
+</ul>
+<p><a id="ch-11-s289"></a></p>
 <h4>43.4 已知边界</h4>
 <ul>
 <li>只有 25 个传感器；Ping 传感器的通道集与 SNMP Traffic 不同，本页不把它当流量链路解读。</li>
@@ -19098,7 +19107,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-03。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-05。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -22286,7 +22295,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li><strong>每个列头都有 ⓘ 讲这一列怎么算，数字悬浮给出这一格的接口字段与采样时间</strong>（2026-11-24）；取不到的字段显示「—」，不补 0；所有时间为 UTC</li>
 <li>按页刷新建议间隔 60 秒（与 PRTG 采集节拍一致），可在顶栏自行开启 / 关闭</li>
 <li><strong>PRTG 日志与异常原因</strong>（2026-11-26）：状态列悬停直接给 PRTG 的原因（Unusual 时是「1 天平均 213 Mbps，低于同星期几常态」这类基线判定，标签带 ↑ / ↓）；「24h Down / ICMP 超时 · MTTR」列来自 PRTG 日志——PRTG 自身只留约 30 天，后端每 5 分钟增量采集并长期保留（默认 730 天）；点链路的详情里有「PRTG 日志」，可按 ICMP 超时 / SNMP 无响应 / 异常偏低 / 偏高筛选</li>
-<li><strong>Key Link 页签</strong>（2026-12-02）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「2 天」读本机已保存的 5 分钟曲线，打开时不再向 PRTG 拉两天，所以不会把页面拖慢。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图 SVG 标题</li>
+<li><strong>Key Link 页签</strong>（2026-12-02，2026-12-05 改为 7 天）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「7 天」读本机已保存的 5 分钟曲线（后台增量补数，打开时不再向 PRTG 拉 7 天），横轴带日期。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图 SVG 标题</li>
 <li><strong>设备事件</strong>：同一设备 120 秒内相继 Down 的传感器合并为一条（例：一台交换机 16 个端口传感器依次 Down 只算 1 次），分「设备不可达 / SNMP 管理面 / 单链路」三类，展开看每个传感器的 Down / 恢复时间；未结束事件显示「未结束」而不是 0；与「异常链路数」口径不同，两者不对账</li>
 </ul>
 <p><a id="ch-15-s149"></a></p>
@@ -23242,7 +23251,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-03 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-05 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

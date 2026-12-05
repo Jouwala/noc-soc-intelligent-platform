@@ -8,7 +8,7 @@
   GET /api/prtg/anomalies?window=...            异常事件（#229 规则 + Ping 状态机）
   GET /api/prtg/logs?sensor_id=&reason=&...     PRTG 日志明细（P0：本地长期保留，PRTG 只留 30 天）
   GET /api/prtg/incidents?window=24h|7d|30d     设备级事件（同设备 120 秒内相继 Down 合并）
-  GET /api/prtg/key-link?window=2h|2d           地图 control1（id 2389）；2d 只读本地 5 分钟曲线
+  GET /api/prtg/key-link?window=2h|7d           地图 control1（id 2389）；7d 只读本地 5 分钟曲线
   GET /api/prtg/collector/status                采集同步状态（排障用）
 
 全部只读；取不到数据返回 null/空数组，前端显示「—」，不补 0。
@@ -149,8 +149,8 @@ def prtg_report(
 
 
 @router.get("/key-link")
-def prtg_key_link(window: str = Query("2h", pattern="^(2h|2d)$")):
-    """地图 control1 的流量图。2h 跟每张图自己的时间窗；2d 只读本地已保存的 5 分钟曲线。"""
+def prtg_key_link(window: str = Query("2h", pattern="^(2h|7d)$")):
+    """地图 control1 的流量图。2h 跟每张图自己的时间窗；7d 只读本地已保存的 5 分钟曲线。"""
     try:
         return fetch_key_link(span=window)
     except PrtgConfigError as exc:
