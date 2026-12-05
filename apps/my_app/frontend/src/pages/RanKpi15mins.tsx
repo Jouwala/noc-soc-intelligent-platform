@@ -280,6 +280,19 @@ export default function RanKpi15mins() {
                   <Text type="secondary" style={{ fontSize: 12 }}>{t('ranKpi15.day7Absent')}</Text>
                 )}
               </Space>
+              {/* 口径说明：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
+                  讲「怎么算的」；算错/算不全的异常才常驻。 */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('ranKpi15.note.title')}
+                sections={[
+                  { title: t('ranKpi15.note.sec.source'), lines: [t('ranKpi15.note.source'), t('ranKpi15.note.templates')] },
+                  { title: t('ranKpi15.note.sec.window'), lines: [t('ranKpi15.note.window'), t('ranKpi15.note.day7')] },
+                  { title: t('ranKpi15.note.sec.pct'), lines: [t('ranKpi15.note.pct'), t('ranKpi15.note.scope')] },
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -304,17 +317,6 @@ export default function RanKpi15mins() {
           style={{ marginBottom: 12 }}
         />
       )}
-
-      {/* 口径说明：默认收起（AGENTS.md 三.3b）。讲「怎么算的」；算错/算不全的异常才常驻 */}
-      <CalcChainNote
-        title={t('ranKpi15.note.title')}
-        style={{ marginBottom: 12 }}
-        sections={[
-          { title: t('ranKpi15.note.sec.source'), lines: [t('ranKpi15.note.source'), t('ranKpi15.note.templates')] },
-          { title: t('ranKpi15.note.sec.window'), lines: [t('ranKpi15.note.window'), t('ranKpi15.note.day7')] },
-          { title: t('ranKpi15.note.sec.pct'), lines: [t('ranKpi15.note.pct'), t('ranKpi15.note.scope')] },
-        ]}
-      />
 
       <Tabs
         activeKey={tech}

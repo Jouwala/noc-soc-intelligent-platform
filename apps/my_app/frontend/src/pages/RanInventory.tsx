@@ -175,21 +175,6 @@ export default function RanInventory() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
 
-      {/* 口径说明：默认收起（AGENTS.md 三.3b） */}
-      <CalcChainNote
-        title={t('ranInv.calc.title')}
-        sections={[
-          { title: t('ranInv.calc.online'), lines: [t('ranInv.calc.onlineLine')] },
-          { title: t('ranInv.calc.join'), lines: [t('ranInv.calc.joinLine')] },
-          { title: t('ranInv.calc.unit'), lines: [t('ranInv.calc.unitLine')] },
-          { title: t('ranInv.calc.model'), lines: [t('ranInv.calc.modelLine')] },
-          { title: t('ranInv.calc.device'), lines: [t('ranInv.calc.deviceLine')] },
-          { title: t('ranInv.calc.age'), lines: [t('ranInv.calc.ageLine')] },
-          { title: t('ranInv.calc.enum'), lines: [t('ranInv.calc.enumLine')] },
-          { title: t('ranInv.calc.source'), lines: [t('ranInv.calc.sourceLine')] },
-        ]}
-      />
-
       {/* 工具条 */}
       <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}>
         <Space wrap>
@@ -254,6 +239,23 @@ export default function RanInventory() {
               {t('ranInv.cacheHint', { snap: data.snapshot || '—', auth: data.auth_source || '—' })}
             </Text>
           )}
+          {/* 口径说明：不再单独占一行，并入工具条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('ranInv.calc.title')}
+            sections={[
+              { title: t('ranInv.calc.online'), lines: [t('ranInv.calc.onlineLine')] },
+              { title: t('ranInv.calc.join'), lines: [t('ranInv.calc.joinLine')] },
+              { title: t('ranInv.calc.unit'), lines: [t('ranInv.calc.unitLine')] },
+              { title: t('ranInv.calc.model'), lines: [t('ranInv.calc.modelLine')] },
+              { title: t('ranInv.calc.device'), lines: [t('ranInv.calc.deviceLine')] },
+              { title: t('ranInv.calc.age'), lines: [t('ranInv.calc.ageLine')] },
+              { title: t('ranInv.calc.enum'), lines: [t('ranInv.calc.enumLine')] },
+              { title: t('ranInv.calc.source'), lines: [t('ranInv.calc.sourceLine')] },
+            ]}
+          />
         </Space>
       </CardBase>
 

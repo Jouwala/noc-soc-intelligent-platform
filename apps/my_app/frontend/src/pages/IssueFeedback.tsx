@@ -382,16 +382,6 @@ export default function IssueFeedback() {
 
   return (
     <div style={{ padding: 'var(--wh-space-sm) var(--wh-space-xs)' }}>
-      {/* 可见范围说明（仅普通用户）：默认收起，点标题展开。
-          「只能看到自己的」是权限口径，按 AGENTS.md 三.3b 收进 CalcChainNote，
-          不做常驻说明条占首屏。 */}
-      {!isAdmin && (
-        <CalcChainNote
-          title={t('fb.scope.title')}
-          sections={[{ lines: [t('fb.scope.myOnly'), t('fb.scope.adminOnly')] }]}
-          style={{ marginBottom: 'var(--wh-space-sm)' }}
-        />
-      )}
       {/* 工具条：页面标题由 App 全局 Header 渲染（菜单名「使用反馈」），页内不再重复 */}
       <div style={{
         display: 'flex', flexWrap: 'wrap', alignItems: 'center',
@@ -401,6 +391,17 @@ export default function IssueFeedback() {
           <div style={{ color: WH.textMuted, fontSize: '0.75rem' }}>
             {t('fb.subtitle')}
           </div>
+          {/* 可见范围说明（仅普通用户）：并入工具条左侧，只留问号（2026-12-05 全站统一）。
+              「只能看到自己的」是权限口径，不做常驻说明条占首屏。 */}
+          {!isAdmin && (
+            <CalcChainNote
+              trigger="icon"
+              placement="bottomLeft"
+              style={{ display: 'inline-flex' }}
+              title={t('fb.scope.title')}
+              sections={[{ lines: [t('fb.scope.myOnly'), t('fb.scope.adminOnly')] }]}
+            />
+          )}
         </div>
         <Space>
           <Button icon={<DownloadOutlined />} onClick={exportList} disabled={!items.length}>

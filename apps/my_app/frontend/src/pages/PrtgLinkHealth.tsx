@@ -245,6 +245,21 @@ export default function PrtgLinkHealth() {
             <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
               {t('common.refresh')}
             </Button>
+            {/* 口径说明：不再沉在页面底部占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一） */}
+            <CalcChainNote
+              trigger="icon"
+              placement="bottomLeft"
+              style={{ display: 'inline-flex' }}
+              title={t('prtg.note.title')}
+              sections={[
+                { title: t('prtg.note.sourceTitle'), lines: [t('prtg.note.source')] },
+                { title: t('prtg.note.pollTitle'), lines: [t('prtg.note.poll')] },
+                { title: t('prtg.note.rateTitle'), lines: [t('prtg.note.rate')] },
+                { title: t('prtg.note.utilTitle'), lines: [t('prtg.note.util')] },
+                { title: t('prtg.note.tzTitle'), lines: [t('prtg.note.tz')] },
+                { title: t('prtg.note.qualityTitle'), lines: [t('prtg.note.quality')] },
+              ]}
+            />
           </Space>
           <Space wrap size="middle">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
@@ -322,19 +337,8 @@ export default function PrtgLinkHealth() {
         onOpenDetail={openDetail}
       />
 
-      {/* ⑥ 次要内容下沉：设备事件 + 口径说明（默认收起） */}
+      {/* ⑥ 次要内容下沉：设备事件（口径说明已并入顶部工具条的问号） */}
       <PrtgIncidents refreshToken={refreshToken} />
-      <CalcChainNote
-        title={t('prtg.note.title')}
-        sections={[
-          { title: t('prtg.note.sourceTitle'), lines: [t('prtg.note.source')] },
-          { title: t('prtg.note.pollTitle'), lines: [t('prtg.note.poll')] },
-          { title: t('prtg.note.rateTitle'), lines: [t('prtg.note.rate')] },
-          { title: t('prtg.note.utilTitle'), lines: [t('prtg.note.util')] },
-          { title: t('prtg.note.tzTitle'), lines: [t('prtg.note.tz')] },
-          { title: t('prtg.note.qualityTitle'), lines: [t('prtg.note.quality')] },
-        ]}
-      />
 
       {/* ⑦ 详情弹窗：内容不改，仅标题用清洗名 */}
       <DraggableClickModal

@@ -283,6 +283,21 @@ export default function CnKpiBoard({ board }: { board: 'cs' | 'ps' }) {
                   {t('cnkpiSplit.staleTag', { age: Math.round(data.meta.age_s ?? 0) })}
                 </Tag>
               )}
+              {/* 整页口径：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
+                  空态/失败是「状态」，仍常驻在卡片里。 */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('cnkpiSplit.note.title')}
+                sections={[
+                  { title: t('cnkpiSplit.note.secSource'), lines: [t('cnkpiSplit.note.source1'), t('cnkpiSplit.note.source2'), t('cnkpiSplit.note.source3')] },
+                  { title: t('cnkpiSplit.note.secGroup'), lines: [t('cnkpiSplit.note.group1'), t('cnkpiSplit.note.group2')] },
+                  { title: t('cnkpiSplit.note.secGran'), lines: [t('cnkpiSplit.note.gran1'), t('cnkpiSplit.note.gran2'), t('cnkpiSplit.note.gran3')] },
+                  { title: t('cnkpiSplit.note.secCarrier'), lines: [t('cnkpiSplit.note.cap1'), t('cnkpiSplit.note.cap2')] },
+                  { title: t('cnkpiSplit.note.secMissing'), lines: [t('cnkpiSplit.note.dns1')] },
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -307,20 +322,6 @@ export default function CnKpiBoard({ board }: { board: 'cs' | 'ps' }) {
           style={{ marginBottom: 12 }}
         />
       )}
-
-      {/* 整页口径：默认收起（AGENTS.md 三.3b）；空态/失败是「状态」，仍常驻在卡片里 */}
-      <div style={{ marginBottom: 12 }}>
-        <CalcChainNote
-          title={t('cnkpiSplit.note.title')}
-          sections={[
-            { title: t('cnkpiSplit.note.secSource'), lines: [t('cnkpiSplit.note.source1'), t('cnkpiSplit.note.source2'), t('cnkpiSplit.note.source3')] },
-            { title: t('cnkpiSplit.note.secGroup'), lines: [t('cnkpiSplit.note.group1'), t('cnkpiSplit.note.group2')] },
-            { title: t('cnkpiSplit.note.secGran'), lines: [t('cnkpiSplit.note.gran1'), t('cnkpiSplit.note.gran2'), t('cnkpiSplit.note.gran3')] },
-            { title: t('cnkpiSplit.note.secCarrier'), lines: [t('cnkpiSplit.note.cap1'), t('cnkpiSplit.note.cap2')] },
-            { title: t('cnkpiSplit.note.secMissing'), lines: [t('cnkpiSplit.note.dns1')] },
-          ]}
-        />
-      </div>
 
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>

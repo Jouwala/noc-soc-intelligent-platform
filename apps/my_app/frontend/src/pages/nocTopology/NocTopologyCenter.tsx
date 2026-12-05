@@ -20,7 +20,7 @@
  * 后静默重取，不重建地图/画布（见 hooks/useTopologyRefresh.ts）。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Empty, Spin } from 'antd'
+import { Alert, Empty, Space, Spin } from 'antd'
 
 import { WH } from '../../theme'
 import { useI18n } from '../../i18n'
@@ -284,7 +284,19 @@ export default function NocTopologyCenter() {
       }}>
         <CardBase
           title={t(canvasTitleKey(view))}
-          extra={<ExplainIcon text={t('nocTopo.canvas.hint')} placement="bottomLeft" icon="question" />}
+          extra={(
+            <Space size={2}>
+              <ExplainIcon text={t('nocTopo.canvas.hint')} placement="bottomLeft" icon="question" />
+              {/* 口径说明：不再在页面底部占一行，并入画布卡头只留问号（2026-12-05 全站统一） */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('nocTopo.calc.title')}
+                sections={calcSections}
+              />
+            </Space>
+          )}
           style={{
             flex: '2 1 620px', minWidth: 0, minHeight: 400,
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -355,10 +367,6 @@ export default function NocTopologyCenter() {
           message={t('nocTopo.allFailed')}
         />
       )}
-
-      <div style={{ flexShrink: 0 }}>
-        <CalcChainNote title={t('nocTopo.calc.title')} sections={calcSections} />
-      </div>
 
       <EntityListDrawer
         open={listKind !== null}

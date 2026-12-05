@@ -379,6 +379,23 @@ export default function CnHourlyKpi() {
               {data?.meta && data.meta.failed > 0 && (
                 <Tag color="error">{t('cnkpi.failed', { n: data.meta.failed })}</Tag>
               )}
+              {/* 口径说明：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一） */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('cnhourly.note.title')}
+                sections={[
+                  {
+                    title: t('cnhourly.note.sec.source'),
+                    lines: [t('cnhourly.note.source1'), t('cnhourly.note.source2')],
+                  },
+                  {
+                    title: t('cnhourly.note.sec.scope'),
+                    lines: [t('cnhourly.note.scope1'), t('cnhourly.note.scope2')],
+                  },
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -408,22 +425,6 @@ export default function CnHourlyKpi() {
           style={{ marginBottom: 12 }}
         />
       )}
-
-      {/* 口径说明：默认收起（AGENTS.md 三.3 全站约定）；异常仍走常驻错误条 */}
-      <CalcChainNote
-        title={t('cnhourly.note.title')}
-        style={{ marginBottom: 12 }}
-        sections={[
-          {
-            title: t('cnhourly.note.sec.source'),
-            lines: [t('cnhourly.note.source1'), t('cnhourly.note.source2')],
-          },
-          {
-            title: t('cnhourly.note.sec.scope'),
-            lines: [t('cnhourly.note.scope1'), t('cnhourly.note.scope2')],
-          },
-        ]}
-      />
 
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>

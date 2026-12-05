@@ -346,26 +346,24 @@ export default function AvailCounty() {
           >
             {t('common.exportExcel')}
           </Button>
+          {/* 口径说明：不再单独占一行，并入筛选条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('availCounty.caliberTitle')}
+            sections={[
+              { lines: [t('availCounty.caliberNote')] },
+              ...(matrix?.meta.has_unmatched
+                ? [{ title: t('availCounty.note.unmatchedTitle'), lines: [t('availCounty.unmatchedWhy')] }]
+                : []),
+            ]}
+          />
         </Space>
       </CardBase>
 
       {/* ② 失败态：接口出错时必须显式说出来，不能只显示「暂无数据」 */}
       {error && <Alert type="error" showIcon message={t('availCounty.warn.loadFailed')} description={error} />}
-
-      {/* ③ 口径说明：与 avail_ms / avail_flm 口径不同，必须显式说明。
-          默认收起（AGENTS.md 三.3b：解释「怎么算的」→ 收起；「算错了/算不全」→ 常驻）。
-          这段是纯口径解释，常驻要占 4 行，故收进 CalcChainNote。 */}
-      <CalcChainNote
-        title={t('availCounty.caliberTitle')}
-        sections={[
-          { lines: [t('availCounty.caliberNote')] },
-          // 「未归属站点」那行是口径问题（为什么有一行不属于任何县），
-          // 原先挤在 Tag 的括号里，常驻且难读 —— 挪进说明，Tag 只留短标签。
-          ...(matrix?.meta.has_unmatched
-            ? [{ title: t('availCounty.note.unmatchedTitle'), lines: [t('availCounty.unmatchedWhy')] }]
-            : []),
-        ]}
-      />
 
       {/* ④ 数据覆盖提示：本月只同步了 N 天 / 截至某日 */}
       {matrix && (

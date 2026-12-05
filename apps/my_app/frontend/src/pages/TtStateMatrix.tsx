@@ -295,6 +295,14 @@ export default function TtStateMatrix() {
             {t('common.exportExcel')}
           </Button>
           <Text type="secondary" style={{ fontSize: 12 }}>{windowLabel(data?.meta, t)}</Text>
+          {/* ⑤ 口径说明：不再沉在矩阵下面占一行，并入筛选条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('ttState.calc.title')}
+            sections={calcSections}
+          />
         </Space>
       </CardBase>
 
@@ -386,9 +394,6 @@ export default function TtStateMatrix() {
           />
         </Spin>
       </CardBase>
-
-      {/* ⑤ 口径说明（默认收起） */}
-      <CalcChainNote title={t('ttState.calc.title')} sections={calcSections} />
 
       {/* ⑥ 下钻明细 */}
       <TtStateDrillModal

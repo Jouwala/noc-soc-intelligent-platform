@@ -541,6 +541,29 @@ export default function CnKpi5mins() {
                   <Text type="secondary" style={{ fontSize: 12 }}>{t('cnkpi5.day7Absent')}</Text>
                 )}
               </Space>
+              {/* 口径说明：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
+                  ① 粒度混用（5 分钟 / 15 分钟）② 空卡片原因；真正的口径异常仍走常驻告警条。 */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('cnkpi5.note.title')}
+                sections={[
+                  {
+                    title: t('cnkpi5.note.sec.granularity'),
+                    lines: [t('cnkpi5.mixedGranularity'), t('cnkpi5.mixedGranularityHint')],
+                  },
+                  ...((data?.meta?.empty ?? 0) > 0
+                    ? [{
+                        title: t('cnkpi5.note.sec.empty'),
+                        lines: [
+                          t('cnkpi5.emptyBanner', { n: data?.meta?.empty ?? 0 }),
+                          t('cnkpi5.emptyWhy'),
+                        ],
+                      }]
+                    : []),
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -570,31 +593,6 @@ export default function CnKpi5mins() {
           style={{ marginBottom: 12 }}
         />
       )}
-
-      {/* 口径说明：默认收起（AGENTS.md 三.3 全站约定「口径说明一律默认隐藏、点击展开」）。
-          原先两条 Alert 常驻占 4~6 行，只在第一次看不懂时有用；现合并成一条可展开的说明：
-           ① 粒度混用（5 分钟 / 15 分钟）—— 否则 15 分钟组件的稀疏点会被误读成「数据缺失」；
-           ② 空卡片原因 —— 避免被当成故障。
-          注意：真正的**口径异常/数据错误**仍要常驻（CalcChainNote 的 warning 口），不能藏进收起区。 */}
-      <CalcChainNote
-        title={t('cnkpi5.note.title')}
-        style={{ marginBottom: 12 }}
-        sections={[
-          {
-            title: t('cnkpi5.note.sec.granularity'),
-            lines: [t('cnkpi5.mixedGranularity'), t('cnkpi5.mixedGranularityHint')],
-          },
-          ...((data?.meta?.empty ?? 0) > 0
-            ? [{
-                title: t('cnkpi5.note.sec.empty'),
-                lines: [
-                  t('cnkpi5.emptyBanner', { n: data?.meta?.empty ?? 0 }),
-                  t('cnkpi5.emptyWhy'),
-                ],
-              }]
-            : []),
-        ]}
-      />
 
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>

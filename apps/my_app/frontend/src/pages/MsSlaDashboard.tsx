@@ -11,7 +11,7 @@ import { useI18n } from '../i18n'
 import { formatDateTime } from '../datetime'
 import { useTheme, WH, WH_COLORS, useIsMobile, darkTooltip, axisLabel, axisLine, splitLine } from '../theme'
 import DraggableClickModal from '../components/DraggableClickModal'
-import NurCalcChainNote, { type WarningDetail } from '../components/NurCalcChainNote'
+import NurCalcChainNote, { NurWarningsAlert, type WarningDetail } from '../components/NurCalcChainNote'
 // 数字级悬浮口径说明（AGENTS.md 三.3c）：每个数字都能问到「这个数怎么算」
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 
@@ -794,6 +794,15 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
           <Button size="small" icon={<DownloadOutlined />} onClick={exportPageExcel} disabled={!data}>
             {t('common.exportExcel')}
           </Button>
+          {/* NUR 口径说明：不再单独占一行，并入工具条末尾只留问号（2026-12-05 全站统一）。
+              只在显示 NUR 时出现：ms_sla_only（only='sla'）不出 NUR，挂上去只会误导。 */}
+          {showNur && (
+            <NurCalcChainNote
+              withSla={showSla}
+              showWarning={false}
+              style={{ display: 'inline-flex' }}
+            />
+          )}
         </Space>
       </Card>
 
@@ -810,16 +819,11 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
         <Alert type="warning" showIcon message={t('msSla.noData')} style={{ marginBottom: 'var(--wh-space-md)' }} />
       )}
 
-      {/* ---------- NUR 计算链路说明（默认收起，点击展开） ----------
+      {/* ---------- NUR 口径异常：常驻整行（口径说明本身已并入工具条的问号） ----------
           本页也渲染 KPI List NUR（与 NurDashboard 同源同口径），故共用同一份说明，
-          避免同一个口径在两页各写一套、日后再分叉。
-          只在显示 NUR 时出现：ms_sla_only（only='sla'）不出 NUR，挂上去只会误导。 */}
+          避免同一个口径在两页各写一套、日后再分叉。 */}
       {showNur && (
-        <NurCalcChainNote
-          warnings={data?.warnings}
-          warningDetails={data?.warning_details}
-          withSla={showSla}
-        />
+        <NurWarningsAlert warnings={data?.warnings} details={data?.warning_details} />
       )}
 
       <Spin spinning={loading}>

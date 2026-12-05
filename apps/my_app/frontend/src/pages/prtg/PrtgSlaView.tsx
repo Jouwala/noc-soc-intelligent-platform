@@ -270,19 +270,22 @@ export default function PrtgSlaView() {
             {t('prtg.sla.target', { target: TARGET })}
           </Text>
           <Tag>{t('prtg.sla.rows', { n: summary?.links ?? NA, d: summary?.sla_days_recorded ?? NA })}</Tag>
+          {/* 口径说明：不再单独占一行，并入筛选条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('prtg.sla.note.title')}
+            sections={[
+              { title: t('prtg.sla.note.denominatorTitle'), lines: [t('prtg.sla.note.denominator')] },
+              { title: t('prtg.sla.note.downtimeTitle'), lines: [t('prtg.sla.note.downtime')] },
+              { title: t('prtg.sla.note.capacityTitle'), lines: [t('prtg.sla.note.capacity')] },
+            ]}
+          />
         </Space>
       </CardBase>
 
       {error && <Alert type="error" showIcon message={t('prtg.sla.error')} description={error} />}
-
-      <CalcChainNote
-        title={t('prtg.sla.note.title')}
-        sections={[
-          { title: t('prtg.sla.note.denominatorTitle'), lines: [t('prtg.sla.note.denominator')] },
-          { title: t('prtg.sla.note.downtimeTitle'), lines: [t('prtg.sla.note.downtime')] },
-          { title: t('prtg.sla.note.capacityTitle'), lines: [t('prtg.sla.note.capacity')] },
-        ]}
-      />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         {kpi.map(card => (

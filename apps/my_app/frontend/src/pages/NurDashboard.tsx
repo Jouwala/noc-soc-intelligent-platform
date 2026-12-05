@@ -10,7 +10,7 @@ import api from '../api'
 import { useI18n } from '../i18n'
 import { useTheme, WH, useIsMobile, darkTooltip, axisLabel, axisLine, splitLine } from '../theme'
 import DraggableClickModal from '../components/DraggableClickModal'
-import NurCalcChainNote, { type WarningDetail } from '../components/NurCalcChainNote'
+import NurCalcChainNote, { NurWarningsAlert, type WarningDetail } from '../components/NurCalcChainNote'
 // 数字悬浮口径说明（AGENTS.md 三.3c）。口径键复用 msSla.explain.*：本页与 ms_sla
 // 跑的是**同一个** nur_calc.compute_overview，文案各写一份必然分叉（两个真相源）。
 import { ExplainPopover } from '../components/MetricExplain'
@@ -730,16 +730,10 @@ export default function NurDashboard({ only }: { only?: 'nur' | 'sla' } = {}) {
 
   return (
     <div style={{ padding: 'var(--wh-space-md)' }}>
-      {/* NUR 计算链路说明（默认收起，点击展开；含后端 warnings 常驻告警）。
-          内容与 page=ms_sla 共用 NurCalcChainNote，避免同口径两处各写一套后分叉。
-          只在显示 NUR 时出现：ms_sla_only 不出 NUR，挂上去只会误导。 */}
+      {/* NUR 口径异常：常驻整行（口径说明本身已并入筛选条的问号）。
+          内容与 page=ms_sla 共用 NurCalcChainNote，避免同口径两处各写一套后分叉。 */}
       {showNur && (
-        <NurCalcChainNote
-          warnings={data?.warnings}
-          warningDetails={data?.warning_details}
-          withSla={showSla}
-          style={{ marginBottom: 'var(--wh-space-md)' }}
-        />
+        <NurWarningsAlert warnings={data?.warnings} details={data?.warning_details} />
       )}
 
       {/* ---------- 筛选条 ---------- */}
@@ -818,6 +812,15 @@ export default function NurDashboard({ only }: { only?: 'nur' | 'sla' } = {}) {
           <Button icon={<DownloadOutlined />} onClick={exportPageExcel} disabled={!data}>
             {t('common.exportExcel')}
           </Button>
+          {/* NUR 口径说明：不再单独占一行，并入筛选条末尾只留问号（2026-12-05 全站统一）。
+              只在显示 NUR 时出现：ms_sla_only 不出 NUR，挂上去只会误导。 */}
+          {showNur && (
+            <NurCalcChainNote
+              withSla={showSla}
+              showWarning={false}
+              style={{ display: 'inline-flex' }}
+            />
+          )}
         </Space>
       </Card>
 
