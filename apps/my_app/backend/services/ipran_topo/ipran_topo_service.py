@@ -15,7 +15,7 @@ UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑�
 | 4 | `POST /api/res/v1/tree/children/{lid}/links?operation=…` | 层内链路（sourceId / destId） |
 | 5 | `POST /api/res/v1/common/query?includeAttr=…`（links） | 链路属性（displayName / connectionState） |
 | 6 | `POST /api/fm-active/v1/north/statistic/me?visible=1&maintainstatus=0` | 网元活动告警计数 |
-| 7 | `POST /api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0` | 链路活动告警计数 |
+| 7 | `POST /api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0` | 链路活动告警计数（>200 条按 200 分片，见 `_link_alarms`） |
 | 8 | `POST /api/res/v1/common/query?includeAttr=displayName,moc,id,ipAddress,connectionState` | 层外端点名称 |
 
 调用方法原始记录见同目录四个 `url_*.txt`（含浏览器会话头，仅作参考，**代码不读它们**；
@@ -80,6 +80,13 @@ CACHE_TTL_SEC = 120
 # 带流量利用率的缓存槽后缀（见 _cache_key）
 TRAFFIC_SLOT_SUFFIX = "|traffic"
 
+# fm-active 的链路告警查询有硬上限：一次最多 200 条链路，超出直接 499
+# （实测 IP Core 220 条 → "The number of links can not be greater than 200"，
+#  DWDM 同样超限）。超限时按 200 分片再拼接；≤200 仍走单次，
+#  保证 IP RAN 层的请求与改造前完全一致。
+ALARM_LINK_BATCH = 200
+ALARM_LINKS_PATH = "/api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0"
+
 # 站点名 -> 坐标的索引来源（由 services/mw_ume/mw_links_store.py 从 KML 写入）
 SITE_TABLE = "kml_mw_links"
 
@@ -142,6 +149,26 @@ def _call(client: UmeSessionClient, method: str, path: str, payload=None, timeou
     return resp.json()
 
 
+def _link_alarms(client: UmeSessionClient, link_ids: list[str]) -> list:
+    """链路活动告警计数：超过 200 条时按 200 分片查询，拼回单次调用的形状。
+
+    为什么必须分片：UME 的 fm-active 对 `links` 数组有 200 条硬上限，超限返回
+    499（`The number of links can not be greater than 200`），而 `fetch_raw` 里
+    这一步失败会让整层取数失败、页面空图。IP Core 实测 220 条、DWDM 同样超限。
+
+    每批仍是同一端点的原子查询，按 `link` 字段合并后与单次查询逐行等价：
+    IP RAN 170 条用「单次 vs 73/批」比对过，行数、唯一 id、内容完全一致。
+    ≤200 条仍走单次，IP RAN 层请求与改造前逐字节相同。
+    """
+    if len(link_ids) <= ALARM_LINK_BATCH:
+        return _call(client, "POST", ALARM_LINKS_PATH, {"links": link_ids})
+    rows: list = []
+    for i in range(0, len(link_ids), ALARM_LINK_BATCH):
+        rows.extend(_call(client, "POST", ALARM_LINKS_PATH,
+                          {"links": link_ids[i:i + ALARM_LINK_BATCH]}))
+    return rows
+
+
 def fetch_raw(spec: layers.LayerSpec) -> dict:
     """跑完 8 组 UME 调用，返回原始响应（不落盘）。"""
     lid = spec.lid
@@ -171,8 +198,7 @@ def fetch_raw(spec: layers.LayerSpec) -> dict:
                        {"id": link_ids, "moc": ["wl.link"]})
     alarm_me = _call(client, "POST", "/api/fm-active/v1/north/statistic/me?visible=1&maintainstatus=0",
                      [{"dn": "", "me": i} for i in node_ids])
-    alarm_links = _call(client, "POST", "/api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0",
-                        {"links": link_ids})
+    alarm_links = _link_alarms(client, link_ids)
 
     ext_ids = sorted({e[s] for e in links_topo for s in ("sourceId", "destId")} - set(node_ids))
     ext_attr = []

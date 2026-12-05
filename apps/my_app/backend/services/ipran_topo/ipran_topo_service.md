@@ -38,6 +38,16 @@
   前端只传 layer key，**不接受任意 lid**，映射在 `layers.LAYERS` 白名单里；
   分层 / 站名清洗 / 带宽解析按层配置在 `layers.py`，聚合逻辑里不堆 if-else。
   除 ipran 外三层的口径都是合理默认，待探层校准（第 7 节）。
+
+  四层取数量级（2026-12-05 实测，`build_graph` 直连 UME）：
+
+  | 层 | 网元 | 层外 | 原始链路 | 折叠后边 |
+  | --- | --- | --- | --- | --- |
+  | ipran | 94 | 7 | 170 | 144 |
+  | ipcore | 70 | 3 | 220 | 126 |
+  | metro | 10 | 36 | 73 | 51 |
+  | dwdm | 10 | 0 | 498 | 23 |
+
 - 鉴权复用 `backend/services/ipran/ipran_ume_kpi_service.py::UmeSessionClient`，凭据组 `ipran_ume`。
 - 站点坐标取 PG/SQLite 的 `kml_mw_links`（`kind='site'`）。它是
   `frontend/public/mw_ume_orange_links.geojson` 的源表，由
@@ -47,6 +57,12 @@
 
 1. `forgerydefense` 请求头**不带 `-28001` 后缀**，带后缀一律 403。
 2. 共享会话探活**不能打 `LOGIN_PORTAL`**（那里恒 200，会得到假绿），必须打真实业务端点。
+3. `POST /api/fm-active/v1/north/statistic/links` 的 `links` 数组**一次最多 200 条**，
+   超出返回 499（`The number of links can not be greater than 200`）。IP Core（220 条）
+   与 DWDM（498 条）都会超限，而这一步失败会让**整层取数失败、页面空图**。
+   `_link_alarms()` 因此按 200 分片再按 `link` 字段拼回单次调用的形状；
+   ≤200 条仍走单次请求，IP RAN 层的请求与改造前一致。分片结果的完整性已在
+   IP RAN 上对过「单次 vs 73 条/批」逐行相同（170/170），IP Core 220 条为 200+20 两批。
 
 同目录的 `url_*.txt`（fiber / dwdm / ipcore / metro_ring）是取数方法的一手抓包留档，
 **含有效会话 cookie，已由 `.gitignore` 挡在版本库外**（AGENTS.md 四.2）；修改取数逻辑时照着它核对接口与参数，不要把它复制进任何文档或代码。
