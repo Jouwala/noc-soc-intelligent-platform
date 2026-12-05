@@ -27,7 +27,7 @@ import type { Site, DrilldownData, DrilldownAnalytics, TopologyLink, LegendKey, 
 // KML_LINK_COLORS 已不在本模块使用：利用率叠加恒开（showUtil 恒真），
 // 于是「按 kml_mw_links 原色分组」的那份图例成了不可达分支，2026-09-28 随图例迁移一并删除。
 // 该常量仍留在 gismap/types.ts（链路数据自带 color，那里的注释是它的说明处）。
-import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
+import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, VIP_PAGE_SITE_COLOR, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
 import { BASEMAP_PMTILES_URL, BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM } from './gismap/basemap'
 import { PmtilesLayer } from './gismap/PmtilesLayer'
 import { AUTO_BASEMAP_DETAIL } from './gismap/pmtilesPaint'
@@ -373,8 +373,14 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
   /* MW 链路与利用率叠加：2026-09-28 按用户要求**去掉两个开关，恒为开启**。
      保留 state 而非常量：`showTopology` / `showUtil` 在渲染与请求依赖里被引用了十余处，
      改成常量要动一大片且以后想加回开关还得再拆一遍；保持可变状态成本更低，
-     且语义不变（当前没有任何 UI 能把它改成 false）。 */
-  const [showTopology] = useState(true)
+     且语义不变（当前没有任何 UI 能把它改成 false）。
+
+     ⚠️ 2026-12-05 例外：VIP 专页（?page=vip_gis）初始为 false —— 用户要求
+        「地图上的 MW 链路默认不显示」。本页画的是**全网** 844 条链路，与「只看 VIP 站点」
+        的口径本来就不一致，而且本页没有图层入口可以关掉它们，故直接不画；
+        下方取数 effect 以 showTopology 为门，本页也**不会**再请求 /gis/topology。
+        GIS / 实时页仍为 true（2026-09-25 的「只显示实时告警 + MW 链路」默认不变）。 */
+  const [showTopology] = useState(!isVipScoped)
   const [showUtil] = useState(true)
   /* 人员图层开关（2026-10-16）。只在 mode==='all'（gis 页）可用 ——
      realtime_alarm 页不挂该图层（用户明确要求「只在 gis 页」）。
@@ -1466,8 +1472,17 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
 
   /* 站点圆点色 —— **必须走 colorFor()**，与图例同一份色表（2026-10-17）。
      改配色时若只改了图例、没改这里，就会出现「图例红、地图黄」这种最难排查的
-     不一致；集中到 colorFor 后只有一个真相源。 */
-  const getMarkerColor = (site: Site) => colorFor(getSiteCategory(site))
+     不一致；集中到 colorFor 后只有一个真相源。
+
+     ⚠️ 唯一例外：VIP 专页（?page=vip_gis）的 VIP 档改深绿（2026-12-05 用户要求）。
+        本页不渲染图例（2026-12-03 只留地图），所以不存在「图例与圆点不同色」的问题；
+        只改「无实时告警的 VIP 站」这一档，告警站仍按告警色（红）——「默认深绿」指的就是默认态。
+        色值与理由见 gismap/types.ts 的 VIP_PAGE_SITE_COLOR。 */
+  const getMarkerColor = (site: Site) => {
+    const key = getSiteCategory(site)
+    if (isVipScoped && key === 'vip') return VIP_PAGE_SITE_COLOR
+    return colorFor(key)
+  }
 
   /* 站点圆点描边色（2026-10-02 用户反馈「地图上的圆点不好看」）。
      ── 为什么不写死 #fff（原实现）：
