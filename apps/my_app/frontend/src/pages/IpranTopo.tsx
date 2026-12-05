@@ -36,6 +36,7 @@ import { exportReport } from '../utils/excelReport'
 import { formatDateTime } from '../datetime'
 import { getIpranTopoGraph, getIpranTopoLayout, resetIpranTopoLayout, saveIpranTopoLayout } from '../api'
 import TopoCanvas from './ipranTopo/TopoCanvas'
+import NmsTopoCanvas from './ipranTopo/NmsTopoCanvas'
 import WeathermapCanvas from './ipranTopo/WeathermapCanvas'
 import TopoDrillModal, { type DrillKind } from './ipranTopo/TopoDrillModal'
 import TopoGeoMap from './ipranTopo/TopoGeoMap'
@@ -81,7 +82,11 @@ export default function IpranTopo() {
   const [resp, setResp] = useState<TopoResp | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [layoutKey, setLayoutKey] = useState<LayoutKey>('force')
+  /* 布局：地址栏 `&layout=nms|geo|tier` 可深链；默认力导向 */
+  const [layoutKey, setLayoutKey] = useState<LayoutKey>(() => {
+    const v = new URLSearchParams(window.location.search).get('layout')
+    return v === 'geo' || v === 'tier' || v === 'nms' ? v : 'force'
+  })
   /* Weathermap 视图单独记布局：在那边切分层/地理不该改掉拓扑视图的选择 */
   const [wmLayout, setWmLayout] = useState<LayoutKey>('force')
   /* 默认画全量（100 个点）保持 Weathermap 的密度；关掉只看骨干 22 个点 */
@@ -109,8 +114,12 @@ export default function IpranTopo() {
   // 快速连切页签时先发的请求可能后返回，只认最后一次请求的响应
   const reqSeq = useRef(0)
   /* 是否要端口流量：用 ref 而不是 state，避免切回别的着色时又白取一次 UME。
-     切到流量模式时由下面的 effect 触发一次带 traffic=1 的请求。 */
+     切到流量模式时由下面的 effect 触发一次带 traffic=1 的请求；
+     点链路看详情时也会按需打开（见下方的 selectedEdge effect）。 */
   const wantTraffic = useRef(false)
+  /* 用户点开链路时要现场取一次端口流量；按层记账，同一层只自动试一次 */
+  const trafficTried = useRef<Record<string, boolean>>({})
+  const [trafficLoading, setTrafficLoading] = useState(false)
 
   /* 取数：silent 供原地自动刷新（不清 loading、失败保留旧数据），force 绕过后端 120s 缓存 */
   const load = useCallback(async (opts?: { silent?: boolean; force?: boolean }) => {
@@ -143,6 +152,18 @@ export default function IpranTopo() {
   useEffect(() => {
     if (view === 'weathermap' && colorMode !== 'traffic') setColorMode('traffic')
   }, [view, colorMode])
+  /* 点链路看详情时才去读端口流量：拓扑视图默认不带 traffic=1（读 6 张 KPI 表），
+     用户真要问「这条链路现在跑多少」时再取；后端对带流量/不带流量各占一个缓存槽，
+     同一层只自动尝试一次，来回切换不会反复付钱。失败仍可点工具条刷新重试。 */
+  useEffect(() => {
+    if (selectedEdge < 0 || !resp) return
+    if (resp.meta?.traffic) return
+    if (trafficTried.current[layer]) return
+    trafficTried.current[layer] = true
+    wantTraffic.current = true
+    setTrafficLoading(true)
+    void load({ silent: true }).finally(() => setTrafficLoading(false))
+  }, [selectedEdge, resp, layer, load])
   useEffect(() => {
     const onInplaceRefresh = () => { void load({ silent: true }) }
     document.addEventListener('myapp-refresh', onInplaceRefresh)
@@ -154,8 +175,14 @@ export default function IpranTopo() {
     const url = new URL(window.location.href)
     url.searchParams.set('layer', layer)
     url.searchParams.set('view', view)
+    url.searchParams.set('layout', layoutKey)
     window.history.replaceState(window.history.state, '', url)
-  }, [layer, view])
+  }, [layer, view, layoutKey])
+
+  /* 该层没有网管布局时退回力导向，避免切层后停在空画布 */
+  useEffect(() => {
+    if (layoutKey === 'nms' && resp && !resp.meta?.nms?.available) setLayoutKey('force')
+  }, [layoutKey, resp])
 
   const changeLayer = (k: LayerKey) => {
     if (k === layer) return
@@ -260,6 +287,8 @@ export default function IpranTopo() {
 
   /* ---- 统计（卡片与下钻弹窗取同一份数组，口径不会对不上） ---- */
   const meta = resp?.meta
+  /* 网管视图：只有后端给出布局坐标（meta.nms.available）时才画；否则退回普通画布 */
+  const nmsMode = layoutKey === 'nms' && !!meta?.nms?.available
   const ne = meta?.ne ?? 0
   const ext = meta?.ext ?? 0
   const rawLinks = meta?.rawLinks ?? 0
@@ -296,9 +325,10 @@ export default function IpranTopo() {
     if (ne && critNe / ne > 0.5) {
       foot.push(t('ipranTopo.warn.alarmSaturated', { crit: critNe, ne, pct: critPct }))
     }
-    const miss = meta.geo?.miss ?? 0
+    // 地理告警只在「地理布局」下有解释力；网管布局不关心站点坐标，不要顶一条黄条
+    const miss = layoutKey === 'nms' ? 0 : (meta.geo?.miss ?? 0)
     if (miss) foot.push(t('ipranTopo.warn.geoMiss', { n: miss }))
-    const fuzzy = meta.geo?.fuzzy ?? 0
+    const fuzzy = layoutKey === 'nms' ? 0 : (meta.geo?.fuzzy ?? 0)
     if (fuzzy) foot.push(t('ipranTopo.warn.geoFuzzy', { n: fuzzy }))
     for (const w of meta.warnings || []) {
       if (/^(alarm_saturated|geo_miss|geo_fuzzy|upstream_unreachable):/.test(w)) continue
@@ -307,7 +337,7 @@ export default function IpranTopo() {
       foot.push(w)
     }
     return { topWarns: top, footWarns: foot }
-  }, [meta, ne, critNe, critPct, t])
+  }, [meta, ne, critNe, critPct, t, layoutKey])
 
   const tierName = (tier: Tier) => {
     switch (tier) {
@@ -440,7 +470,7 @@ export default function IpranTopo() {
     const out = calcSectionKeys(layer).map((s) => ({
       title: t(s.title), lines: s.lines.map((k) => t(k)),
     }))
-    const tm = colorMode === 'traffic' ? meta?.traffic : undefined
+    const tm = meta?.traffic
     if (tm) {
       const m = tm.matchedEdges
       const n = tm.totalEdges
@@ -459,7 +489,7 @@ export default function IpranTopo() {
       })
     }
     return out
-  }, [layer, t, meta, colorMode])
+  }, [layer, t, meta])
 
   const openDrill = (kind: DrillKind) => (e: ReactMouseEvent<HTMLDivElement>) =>
     setDrill({ kind, anchor: { x: e.clientX, y: e.clientY } })
@@ -485,7 +515,17 @@ export default function IpranTopo() {
           <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Empty description={t('ipranTopo.empty')} />
           </div>
-        ) : (
+        ) : nmsMode ? (
+            <NmsTopoCanvas
+              fill
+              nodes={nodes} edges={edges} idx={idx} layout={layout}
+              focus={focusSafe} dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
+              viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
+              onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
+              onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
+              onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
+            />
+          ) : (
           <TopoCanvas
             fill
             nodes={nodes} edges={edges} idx={idx} layout={layout}
@@ -501,7 +541,9 @@ export default function IpranTopo() {
           />
         )}
         <div style={{ position: 'absolute', left: 12, right: 56, bottom: 8, zIndex: 2, pointerEvents: 'none' }}>
-          <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />
+          {nmsMode
+            ? <div style={{ color: WH.textMuted, fontSize: 12 }}>{t('ipranTopo.nms.legend')}</div>
+            : <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />}
         </div>
         <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', flexDirection: 'column', gap: 4, zIndex: 2 }}>
           <button type="button" style={zoomBtn} title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</button>
@@ -522,6 +564,7 @@ export default function IpranTopo() {
             <TopologyDetails
               nodes={nodes} edges={edges} idx={idx} fault={fault}
               focus={focusSafe} selectedEdge={selectedEdge}
+              traffic={meta?.traffic} trafficLoading={trafficLoading}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
             />
           )}
@@ -681,6 +724,7 @@ export default function IpranTopo() {
             <TopologyDetails
               nodes={nodes} edges={edges} idx={idx} fault={fault}
               focus={focusSafe} selectedEdge={selectedEdge}
+              traffic={meta?.traffic} trafficLoading={trafficLoading}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
             />
           )}
@@ -701,6 +745,8 @@ export default function IpranTopo() {
       <TopologyControls
         layer={layer} onLayer={changeLayer}
         layoutKey={layoutKey} onLayout={setLayoutKey}
+        nmsAvailable={!!meta?.nms?.available}
+        nmsMode={nmsMode}
         colorMode={colorMode} onColor={setColorMode}
         showAllLabels={showAllLabels} onAllLabels={setShowAllLabels}
         foldParallel={foldParallel} onFold={setFoldParallel}
@@ -756,6 +802,17 @@ export default function IpranTopo() {
                     flex 分到的高度对百分比是不确定的，画布会塌成 0。 */}
                 <div style={{ flex: '1 1 0%', minHeight: 0, position: 'relative' }}>
                   <div style={{ position: 'absolute', inset: 0 }}>
+                    {nmsMode ? (
+                      <NmsTopoCanvas
+                        fill
+                        nodes={nodes} edges={edges} idx={idx} layout={layout}
+                        focus={focusSafe} dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
+                        viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
+                        onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
+                        onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
+                        onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
+                      />
+                    ) : (
                     <TopoCanvas
                       fill
                       nodes={nodes} edges={edges} idx={idx} layout={layout}
@@ -769,10 +826,13 @@ export default function IpranTopo() {
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
                       onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
                     />
+                    )}
                   </div>
                 </div>
                 <div style={{ flexShrink: 0 }}>
-                  <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />
+                  {nmsMode
+                    ? <div style={{ color: WH.textMuted, fontSize: 12, padding: '2px 2px 0' }}>{t('ipranTopo.nms.legend')}</div>
+                    : <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />}
                 </div>
               </>
             )}
@@ -886,6 +946,7 @@ export default function IpranTopo() {
           <TopologyDetails
             nodes={nodes} edges={edges} idx={idx} fault={fault}
             focus={focusSafe} selectedEdge={selectedEdge}
+            traffic={meta?.traffic} trafficLoading={trafficLoading}
             onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
           />
         )}

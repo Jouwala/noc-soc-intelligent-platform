@@ -3607,8 +3607,9 @@ html.dark {
 /* 5G 告警 > 0 时只把「当前告警」那一格染红，不染站点数：
    站点数是量级，不是本次要判断的对象。 */
 #keybiz .qc-ext > div.kb-alarms.is-hot b { color: var(--crit); }
-/* 占位卡（DWDM / IPCORE）：没有下钻，不做可点手势。
-   VIP 链路状态已可点，持续波动的页脚数字单独染红，不染链路总数。 */
+/* 占位卡（无下钻的兜底卡 kind='placeholder'）：不可点，去掉 .qc-card
+   默认的 pointer 与 hover 抬升。DWDM / IPCORE 自 2026-12-05 起可下钻，
+   不再走这条；VIP 链路状态可点，持续波动的页脚数字单独染红，不染链路总数。 */
 #keybiz .qc-ext > div.kb-swing.is-hot b { color: var(--crit); }
 .qc-card.is-static { cursor: default; }
 .qc-card.is-static:hover {

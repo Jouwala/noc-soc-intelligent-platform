@@ -437,6 +437,24 @@ export const LEGEND_COLORS: Record<string, string> = {
    未知 key 回落到 SITE_COLORS.normal（与改动前一致，不臆造颜色）。 */
 export const colorFor = (key: string): string => LEGEND_COLORS[key] || SITE_COLORS.normal
 
+/* VIP 专页（?page=vip_gis）上「无实时告警的 VIP 站点」的默认圆点色（2026-12-05 用户要求）。
+ *
+ * 用户原话：「VIP 站点默认是深绿色」。本页站点集合已固定在 VIP 上（见 isVipScoped），
+ * 圆点若仍走 colorFor('vip') 会是一色紫，与「告警站红点」并列时看不出这是 VIP 专页；
+ * 深绿让默认态与告警红形成一对稳定的「正常 / 异常」对照。
+ *
+ * ⚠️ **只用于 VIP 专页**，不写进 LEGEND_COLORS：
+ *     GIS / 位置 / 人员页的图例与圆点必须同源（见 LEGEND_COLORS 段头），
+ *     而 VIP 专页按 2026-12-03 的要求**不渲染图例**，所以本页可以单独定色。
+ *     代价是同一批 VIP 站在 VIP 专页是深绿、在 ?page=gis 是紫色 —— 这是用户点名接受的
+ *     局部例外；若以后要求全站统一，改 LEGEND_COLORS.vip 并删掉本常量即可。
+ *
+ * ⚠️ 值必须是十六进制实值：最终喂给 Leaflet 的 SVG fillColor，解析不了 CSS 变量。
+ *    取 green-700 `#15803d`：浅色底图上对比足够，深色底图（#0a1428）上也读得出；
+ *    与 MW 链路利用率的青绿 `#0bc78c` 不是同一种绿，不会被误读成「链路健康」。
+ *    语义上「深绿 = 默认正常态」，与告警红互为对照 —— 这正是用户要的「默认」含义。 */
+export const VIP_PAGE_SITE_COLOR = '#15803d'
+
 /**
  * VIP 站点判定的**唯一真相源**（2026-11-30 新增）。
  *

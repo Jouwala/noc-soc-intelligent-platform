@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Key Link 的两天曲线：后台写入，页面只读库。
+"""Key Link 的七天曲线：后台写入，页面只读库。
 
-两天 × 24 张图如果跟实时图一样在请求里问 PRTG，冷启动会从现在的约 10 秒
+七天 × 24 张图如果跟实时图一样在请求里问 PRTG，冷启动会从现在的约 10 秒
 变成几十秒。所以：
 
 - 「跟地图」的实时请求仍然只拉每张图自己的时间窗（2 小时或 24 小时）；
-- 拉完后顺手在后台把 5 分钟粒度的最近 2 天补进 prtg_keylink_points；
-- 「2 天」开关只读这张表，请求路径不再打 historicdata。
+- 拉完后顺手在后台把 5 分钟粒度的最近 7 天补进 prtg_keylink_points；
+  已经覆盖到最近的链路只补最近 1 小时（增量），不再每次重拉 7 天；
+- 「7 天」开关只读这张表，请求路径不再打 historicdata；
+- 同一张表同时给门户「VIP 链路状态」卡提供 7 天同时刻 P90 基线。
 """
 from __future__ import annotations
 
@@ -22,28 +24,35 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.database import DB_MODE, SessionLocal
 from backend.models.prtg_keylink import PrtgKeylinkPoint
 from backend.services.prtg.key_link import (
+    P90_MIN_DAYS,
+    P90_WINDOW_HOURS,
     _build_key_link,
     assemble_key_link,
-    inbound_swing_flags,
+    same_slot_p90,
     series_stats,
-    swing_summary,
 )
 
 logger = logging.getLogger(__name__)
 
-ARCHIVE_HOURS = 48
+ARCHIVE_HOURS = 168
 ARCHIVE_AVG_SECONDS = 300
-KEEP_HOURS = 54
+# 归档留 7.5 天：7 天窗口之外再给 12 小时余量，避免窗口左端的同一时刻档
+# 在下一轮补数前被裁掉。
+KEEP_HOURS = 180
 FILL_OK_SECONDS = 600
 FILL_RETRY_SECONDS = 90
-# 最近一条样本的最大年龄。停止上报的传感器不能因为「历史跨度够 48 小时」
+# 已经覆盖到最近的链路，每次补数只回看 1 小时，覆盖 PRTG 的 5 分钟取整
+# 和迟到数据；不再每次重拉整个 7 天。
+INCREMENTAL_HOURS = 1
+# 最近一条样本的最大年龄。停止上报的传感器不能因为「历史跨度够 7 天」
 # 就算已覆盖：那样页面会一直显示停更前的数据，还不会触发补数。
 # Key Link 当前粒度是 60 / 300 秒；若以后接入 >30 分钟一条的低频传感器，
 # 需要同步评估这个阈值，否则正常低频链路会被误判成停更。
 MAX_SAMPLE_AGE_SECONDS = 30 * 60
-# 48 小时 / 5 分钟 = 576 个应有桶。低于 80% 视为窗口内有明显空洞。
+# 7 天 / 5 分钟 = 2016 个应有桶。低于 80% 视为窗口内有明显空洞。
 EXPECTED_ARCHIVE_BUCKETS = ARCHIVE_HOURS * 3600 // ARCHIVE_AVG_SECONDS
 HOLE_MIN_RATIO = 0.8
+
 
 _state_lock = threading.Lock()
 _fill_thread: threading.Thread | None = None
@@ -110,11 +119,9 @@ def overlay_saved(
     for points in by_sensor.values():
         points.sort(key=lambda item: item["t"])
     graphs = []
-    flags = []
     for graph in structure.get("graphs") or []:
         sensor_id = int(graph["sensor_id"])
         points = by_sensor.get(sensor_id) or []
-        flags.append(inbound_swing_flags(points, grain_seconds=ARCHIVE_AVG_SECONDS))
         item = dict(graph)
         item["points"] = points
         item.update(series_stats(points))
@@ -123,28 +130,29 @@ def overlay_saved(
         graphs.append(item)
     payload = dict(structure)
     payload["graphs"] = graphs
-    payload["window"] = "2d"
+    payload["window"] = "7d"
     payload["window_hours"] = ARCHIVE_HOURS
     payload["filling"] = filling
     payload["generated_at"] = generated_at.isoformat() + "Z"
-    payload["swing"] = swing_summary(flags)
     payload["count"] = len(graphs)
     return payload
 
 
-def schedule_refresh(sensor_ids: list[int]) -> bool:
-    """后台补最近 2 天。已在跑或刚成功过就不再打 PRTG。
+def schedule_refresh(sensor_ids: list[int], *, full: bool = False) -> bool:
+    """后台补最近 7 天。已在跑或刚成功过就不再打 PRTG。
 
+    `full=True` 重拉整个 7 天窗口（首次铺装、覆盖不足或窗口内有空洞）；
+    否则只补最近 `INCREMENTAL_HOURS`，避免每 10 分钟重拉 7 天。
     返回**本轮是否真的新起了填充**；调用方用它决定要不要向前端报「补数中」
     （节流期返回 False，页面不应继续轮询）。
     """
     if not sensor_ids:
         return False
-    return _ensure_fill([int(sid) for sid in sensor_ids])
+    return _ensure_fill([int(sid) for sid in sensor_ids], full=full)
 
 
-def load_two_day() -> dict[str, Any]:
-    """2 天视图：地图结构可缓存，曲线只读库。库还空着就后台补，不让请求等 PRTG。"""
+def load_seven_day() -> dict[str, Any]:
+    """7 天视图：地图结构可缓存，曲线只读库。库还空着就后台补，不让请求等 PRTG。"""
     structure = _cached_structure()
     sensor_ids = [int(g["sensor_id"]) for g in structure.get("graphs") or []]
     now = datetime.now().replace(microsecond=0)
@@ -154,12 +162,17 @@ def load_two_day() -> dict[str, Any]:
     with _state_lock:
         new_holes = holes - _hole_retried
     started = False
-    if sensor_ids and (covered < ARCHIVE_HOURS - 6 or new_holes):
-        started = schedule_refresh(sensor_ids)
-        if started and new_holes:
-            # 空洞只额外补一次；补不回来（上游缺桶）就让它如实断着。
-            with _state_lock:
-                _hole_retried.update(new_holes)
+    if sensor_ids:
+        if covered < ARCHIVE_HOURS - 6 or new_holes:
+            started = schedule_refresh(sensor_ids, full=True)
+            if started and new_holes:
+                # 空洞只额外补一次；补不回来（上游缺桶）就让它如实断着。
+                with _state_lock:
+                    _hole_retried.update(new_holes)
+        else:
+            # 覆盖已满时也补最近 1 小时：只开 7 天页、没开门户卡片时，
+            # 归档不能停在首次铺装那一刻（节流由 schedule_refresh 管）。
+            started = schedule_refresh(sensor_ids)
     with _state_lock:
         # 已经补满 / 不再有空洞的链路，下次出现新空洞时允许再补一次
         _hole_retried.intersection_update(holes)
@@ -185,7 +198,7 @@ def _cached_structure() -> dict[str, Any]:
     try:
         # 只要地图和标题。skip_history 不拉 historicdata，名字仍走图题缓存。
         payload = _build_key_link(skip_history=True)
-    except Exception:  # noqa: BLE001 — 地图失败时 2 天开关不能 500
+    except Exception:  # noqa: BLE001 — 地图失败时 7 天开关不能 500
         logger.warning("Key Link 读取地图结构失败", exc_info=True)
         payload = empty_structure()
     with _state_lock:
@@ -193,7 +206,7 @@ def _cached_structure() -> dict[str, Any]:
     return copy.deepcopy(payload)
 
 
-def _ensure_fill(sensor_ids: list[int]) -> bool:
+def _ensure_fill(sensor_ids: list[int], *, full: bool = False) -> bool:
     global _fill_thread
     with _state_lock:
         if _fill_thread is not None and _fill_thread.is_alive():
@@ -205,14 +218,15 @@ def _ensure_fill(sensor_ids: list[int]) -> bool:
             return False
         ids = list(dict.fromkeys(sensor_ids))
         thread = threading.Thread(
-            target=_fill, args=(ids,), name="prtg-keylink-2d", daemon=True,
+            target=_fill, args=(ids,), kwargs={"full": full},
+            name="prtg-keylink-7d", daemon=True,
         )
         _fill_thread = thread
         thread.start()
         return True
 
 
-def _fill(sensor_ids: list[int]) -> None:
+def _fill(sensor_ids: list[int], *, full: bool = False) -> None:
     global _last_attempt, _last_success
     with _state_lock:
         _last_attempt = time.monotonic()
@@ -225,9 +239,30 @@ def _fill(sensor_ids: list[int]) -> None:
 
         config = load_settings().config
         end = datetime.now().replace(microsecond=0)
-        start = end - timedelta(hours=ARCHIVE_HOURS)
+        window_start = end - timedelta(hours=ARCHIVE_HOURS)
+        latest: dict[int, datetime] = {}
+        counts: dict[int, int] = {}
+        if not full:
+            for row in _read_rows(window_start):
+                try:
+                    sensor_id = int(row[0])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                moment = row[1]
+                if not isinstance(moment, datetime):
+                    continue
+                counts[sensor_id] = counts.get(sensor_id, 0) + 1
+                if sensor_id not in latest or moment > latest[sensor_id]:
+                    latest[sensor_id] = moment
+        # 连 P90 最少天数都不到的链路（首次铺装 / 新链路）直接拉满 7 天，
+        # 否则「增量」只会补最近 1 小时，P90 永远攒不够 3 天。
+        min_buckets = P90_MIN_DAYS * (24 * 3600 // ARCHIVE_AVG_SECONDS)
         wrote = False
         for sensor_id in sensor_ids:
+            start = window_start
+            last = latest.get(sensor_id)
+            if last is not None and counts.get(sensor_id, 0) >= min_buckets:
+                start = max(start, last - timedelta(hours=INCREMENTAL_HOURS))
             try:
                 with PrtgClient(config, max_retries=1, backoff_seconds=0.3, read_timeout=40) as client:
                     text = client.historicdata_csv(
@@ -235,7 +270,7 @@ def _fill(sensor_ids: list[int]) -> None:
                     )
                 points = points_from_historic(parse_historic_csv(text))
             except Exception:  # noqa: BLE001 — 单张失败不影响其它
-                logger.warning("Key Link 2 天补数失败 sensor_id=%s", sensor_id, exc_info=True)
+                logger.warning("Key Link 7 天补数失败 sensor_id=%s", sensor_id, exc_info=True)
                 continue
             batch = points_to_rows(sensor_id, points)
             if not batch:
@@ -244,7 +279,7 @@ def _fill(sensor_ids: list[int]) -> None:
             wrote = True
         ok = wrote
     except Exception:  # noqa: BLE001
-        logger.warning("Key Link 2 天补数整体失败", exc_info=True)
+        logger.warning("Key Link 7 天补数整体失败", exc_info=True)
     with _state_lock:
         # 从**填充结束**开始算重试间隔：单轮超过 FILL_RETRY_SECONDS 时，
         # 若仍按开始时间算，结束后会立刻再起一轮，前端一直轮询。
@@ -276,6 +311,50 @@ def _read_rows(since: datetime) -> list[Any]:
         return []
     finally:
         db.close()
+
+
+def load_p90_baselines(
+    sensor_ids: list[int],
+    latest_by_sensor: dict[int, datetime] | None = None,
+) -> dict[int, dict[str, Any]]:
+    """每条链路「过去 7 天同一时刻档」的 Traffic In P90。
+
+    `latest_by_sensor` 是实时接口里每条链路最后一个有值的样本时刻；基线必须
+    对着**当前样本的时刻**取同一档，不能统一用 now —— 各链路最新样本可能差
+    几分钟，跨过 5 分钟档就会取错桶。
+    读库失败 / 样本不足 / P90=0 的链路直接不返回，由调用方记成 no_baseline
+    （卡片显示「—」，不补 0）。
+    """
+    wanted = [int(sensor_id) for sensor_id in sensor_ids]
+    if not wanted:
+        return {}
+    latest_by_sensor = latest_by_sensor or {}
+    anchor = max(latest_by_sensor.values(), default=None) or datetime.now()
+    try:
+        rows = _read_rows(anchor - timedelta(hours=P90_WINDOW_HOURS))
+    except Exception:  # noqa: BLE001 — 基线读不到时链路数照常显示
+        logger.warning("Key Link 读取 7 天基线失败", exc_info=True)
+        return {}
+    by_sensor: dict[int, list[tuple[datetime, float]]] = {}
+    for row in rows:
+        try:
+            sensor_id = int(row[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        moment = row[1]
+        value = _num(row[2])
+        if not isinstance(moment, datetime) or value is None:
+            continue
+        by_sensor.setdefault(sensor_id, []).append((moment, value))
+    result: dict[int, dict[str, Any]] = {}
+    for sensor_id in wanted:
+        target = latest_by_sensor.get(sensor_id)
+        if target is None:
+            continue
+        found = same_slot_p90(sorted(by_sensor.get(sensor_id) or []), target)
+        if found:
+            result[sensor_id] = found
+    return result
 
 
 def _write_rows(rows: list[dict[str, Any]], cutoff: datetime) -> None:

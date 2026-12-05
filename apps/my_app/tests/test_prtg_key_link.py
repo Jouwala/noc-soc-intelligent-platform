@@ -6,18 +6,16 @@ from datetime import datetime, timedelta
 
 from backend.services.prtg.client import PrtgConfig
 from backend.services.prtg.key_link import (
-    HISTORIC_AVG_SECONDS,
-    SWING_SUSTAINED_STEPS,
+    P90_THRESHOLD_PCT,
     assemble_key_link,
     fetch_key_link,
-    inbound_swing_flags,
     kbit_s_from_channel,
     parse_map_graphs,
     parse_sensor_labels,
     parse_chart_title,
     points_from_historic,
+    same_slot_p90,
     series_stats,
-    swing_summary,
 )
 from backend.services.prtg.parsing import parse_historic_csv
 
@@ -176,121 +174,118 @@ def test_assemble_puts_min_max_only_on_inbound():
     )
     assert payload["graphs"][0]["in_min_kbit_s"] == 5
     assert payload["count"] == 1
-    # 只有一个点，没有「上一个粒度」可比
-    assert payload["swing"]["sustained_count"] == 0
-    assert payload["swing"]["uncompared"] == 1
-    assert payload["swing"]["threshold_pct"] == 20
+    # 没有传基线：这次调用不做 P90 判定，不能显示成「未超过 20%」
+    assert payload["p90"] is None
+    assert payload["graphs"][0]["p90_abnormal"] is None
 
 
-def _minute_points(values):
-    """从 13:00 起每 60 秒一个 Traffic In。"""
-    points = []
-    for index, value in enumerate(values):
-        minute = index
-        points.append({
-            "t": f"2026-12-01T13:{minute:02d}:00Z",
-            "in_kbit_s": value,
-            "out_kbit_s": 1,
-        })
-    return points
+def _slot_samples(day_values):
+    """[(日, 时, 分, 值), ...] → same_slot_p90 的输入。"""
+    return [
+        (datetime(2026, 12, day, hour, minute), value)
+        for day, hour, minute, value in day_values
+    ]
 
 
-def test_swing_needs_three_consecutive_steps_over_20_percent():
-    # 100 → 130 → 170 → 230：三步都超过 20%，算持续
-    hot = inbound_swing_flags(_minute_points([100, 130, 170, 230]))
-    assert hot["sustained"] is True
-    assert hot["latest"] is True
-    # 正好 20%（100 → 120）不算「超过」；121 才算
-    exact = inbound_swing_flags(_minute_points([100, 120]))
-    assert exact["comparable"] is True
-    assert exact["latest"] is False
-    assert inbound_swing_flags(_minute_points([100, 121]))["latest"] is True
-    # 只有最后一步超过 20%：最新一跳计入，持续不计入
-    spike = inbound_swing_flags(_minute_points([100, 100, 100, 130]))
-    assert spike["latest"] is True
-    assert spike["sustained"] is False
-    # 上一点为 0：这一步不是比值，连续被打断
-    zero = inbound_swing_flags(_minute_points([0, 100, 140, 200]))
-    assert zero["comparable"] is True
-    assert zero["sustained"] is False
-    assert SWING_SUSTAINED_STEPS == 3
-    assert HISTORIC_AVG_SECONDS == 60
+def test_same_slot_p90_uses_previous_days_at_the_same_slot():
+    target = datetime(2026, 12, 8, 10, 5)
+    samples = _slot_samples([
+        (1, 10, 0, 100.0),
+        (2, 10, 0, 200.0),
+        (3, 10, 5, 300.0),
+        (4, 10, 10, 400.0),
+        (5, 18, 0, 9999.0),  # 不同时刻档，不能进
+        (6, 10, 30, 8888.0),  # 超出 ±5 分钟
+        (8, 10, 0, 0.0),     # 今天，不能进（会把下跌稀释掉）
+    ])
+    got = same_slot_p90(samples, target)
+    assert got is not None
+    assert got["days"] == 4
+    assert got["samples"] == 4
+    # 100/200/300/400 的最近秩 P90 = 400
+    assert got["p90"] == 400.0
 
 
-def test_swing_breaks_when_the_previous_bucket_is_missing():
-    points = _minute_points([100, 140, 200, 280])
-    # 最后一格跳到 13:05，距上一格 3 分钟，不能当成「上一个 1 分钟」
-    points[-1]["t"] = "2026-12-01T13:05:00Z"
-    flags = inbound_swing_flags(points)
-    assert flags["comparable"] is False
-    assert flags["latest"] is False
-    assert flags["sustained"] is False
+def test_same_slot_p90_needs_three_days_and_a_positive_baseline():
+    target = datetime(2026, 12, 8, 10, 5)
+    two_days = _slot_samples([(6, 10, 0, 100.0), (7, 10, 0, 200.0)])
+    assert same_slot_p90(two_days, target) is None
+    idle = _slot_samples([(5, 10, 0, 0.0), (6, 10, 0, 0.0), (7, 10, 0, 0.0)])
+    assert same_slot_p90(idle, target) is None
+    assert same_slot_p90([], target) is None
 
 
-def _five_minute_points(values):
-    """从 13:00 起每 300 秒一个 Traffic In（24 小时图 / 2 天归档的粒度）。"""
-    points = []
-    for index, value in enumerate(values):
-        points.append({
-            "t": f"2026-12-01T13:{index * 5:02d}:00Z",
-            "in_kbit_s": value,
-            "out_kbit_s": 1,
-        })
-    return points
+def test_same_slot_p90_handles_midnight_band():
+    target = datetime(2026, 12, 8, 0, 2)
+    samples = _slot_samples([
+        (5, 23, 58, 10.0),
+        (6, 0, 0, 20.0),
+        (7, 23, 59, 30.0),
+    ])
+    got = same_slot_p90(samples, target)
+    assert got is not None
+    assert got["days"] == 3
 
 
-def test_swing_uses_the_graph_own_grain_for_long_windows():
-    # 24 小时图是 5 分钟平均：不能拿 60 秒的 1.5 倍阈值去判，否则全部不可比较
-    long_labels = {
-        1: {"name": "AAA eth12", "group_name": None, "device_name": None, "window_hours": 24},
+def _graph(sensor_id: int, top: int) -> dict:
+    return {"sensor_id": sensor_id, "graph_id": 0, "top": top, "left": 0}
+
+
+def _labels(count: int) -> dict:
+    return {
+        sensor_id: {"name": f"L{sensor_id}", "group_name": None, "device_name": None}
+        for sensor_id in range(1, count + 1)
+    }
+
+
+def test_assemble_p90_flags_only_drops_over_20_percent():
+    graphs = [_graph(1, 0), _graph(2, 10), _graph(3, 20)]
+    points = {
+        1: [{"t": "2026-12-08T10:00:00Z", "in_kbit_s": 70, "out_kbit_s": 0}],
+        2: [{"t": "2026-12-08T10:00:00Z", "in_kbit_s": 80, "out_kbit_s": 0}],
+        3: [{"t": "2026-12-08T10:00:00Z", "in_kbit_s": 90, "out_kbit_s": 0}],
+    }
+    baselines = {
+        sensor_id: {"p90": 100.0, "samples": 18, "days": 6}
+        for sensor_id in (1, 2, 3)
     }
     payload = assemble_key_link(
-        [{"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0}],
-        {1: _five_minute_points([100, 130, 170, 230])},
-        long_labels,
-        names_checked=True,
-        generated_at=datetime(2026, 12, 1, 15, 0, 0),
+        graphs, points, _labels(3),
+        names_checked=True, generated_at=datetime(2026, 12, 8, 10, 5),
+        baselines=baselines,
     )
-    assert payload["graphs"][0]["window_hours"] == 24
-    assert payload["swing"]["grain_seconds"] == 300
-    assert payload["swing"]["sustained_count"] == 1
-    assert payload["swing"]["uncompared"] == 0
+    assert payload["p90"]["abnormal_count"] == 1
+    assert payload["p90"]["compared"] == 3
+    assert payload["p90"]["no_baseline"] == 0
+    assert payload["p90"]["threshold_pct"] == 20
+    assert P90_THRESHOLD_PCT == 20.0
+    assert payload["p90"]["baseline_days"] == 6
+    assert payload["p90"]["latest_at"] == "2026-12-08T10:00:00Z"
+    rows = {graph["sensor_id"]: graph for graph in payload["graphs"]}
+    assert rows[1]["p90_drop_pct"] == 30.0 and rows[1]["p90_abnormal"] is True
+    # 正好 20% 不算「超过」
+    assert rows[2]["p90_drop_pct"] == 20.0 and rows[2]["p90_abnormal"] is False
+    assert rows[3]["p90_drop_pct"] == 10.0 and rows[3]["p90_abnormal"] is False
 
 
-def test_swing_summary_marks_mixed_grain_as_none():
-    hourly = inbound_swing_flags(_minute_points([100, 130, 170, 230]))
-    long_window = inbound_swing_flags(
-        _five_minute_points([100, 130, 170, 230]), grain_seconds=300,
-    )
-    assert hourly["grain_seconds"] == 60
-    assert long_window["grain_seconds"] == 300
-    assert swing_summary([hourly, long_window])["grain_seconds"] is None
-    assert swing_summary([long_window])["grain_seconds"] == 300
-
-
-def test_assemble_counts_links_and_sustained_swings():
-    graphs = [
-        {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0},
-        {"sensor_id": 2, "graph_id": 0, "top": 10, "left": 0},
-    ]
-    calm = _minute_points([100, 101, 102, 103])
-    hot = _minute_points([100, 130, 170, 230])
+def test_assemble_marks_links_without_baseline_as_unknown():
+    graphs = [_graph(1, 0), _graph(2, 10)]
+    points = {
+        1: [{"t": "2026-12-08T10:00:00Z", "in_kbit_s": 70, "out_kbit_s": 0}],
+        2: [{"t": "2026-12-08T10:00:00Z", "in_kbit_s": 70, "out_kbit_s": 0}],
+    }
     payload = assemble_key_link(
-        graphs,
-        {1: calm, 2: hot},
-        {
-            1: {"name": "A", "group_name": None, "device_name": None},
-            2: {"name": "B", "group_name": None, "device_name": None},
-        },
-        names_checked=True,
-        generated_at=datetime(2026, 12, 1, 15, 0, 0),
+        graphs, points, _labels(2),
+        names_checked=True, generated_at=datetime(2026, 12, 8, 10, 5),
+        baselines={1: {"p90": 100.0, "samples": 9, "days": 3}},
     )
-    assert payload["count"] == 2
-    assert payload["swing"]["sustained_count"] == 1
-    assert payload["swing"]["latest_count"] == 1
-    assert payload["swing"]["uncompared"] == 0
-    assert payload["swing"]["latest_at"] == "2026-12-01T13:03:00Z"
-    assert payload["swing"]["series"] == "in"
+    assert payload["p90"]["abnormal_count"] == 1
+    assert payload["p90"]["compared"] == 1
+    assert payload["p90"]["no_baseline"] == 1
+    rows = {graph["sensor_id"]: graph for graph in payload["graphs"]}
+    assert rows[2]["p90_drop_pct"] is None
+    assert rows[2]["p90_abnormal"] is None
+    assert rows[2]["p90_in_kbit_s"] is None
 
 
 # ---------------- 图题取名（chart.svg） ----------------
@@ -399,11 +394,11 @@ def test_fetch_key_link_single_flight(monkeypatch):
     calls: list[int] = []
     lock = threading.Lock()
 
-    def fake_build():
+    def fake_build(**_kwargs):
         with lock:
             calls.append(1)
         time.sleep(0.2)
-        return {"generated_at": "test", "graphs": [], "count": 0, "swing": {}}
+        return {"generated_at": "test", "graphs": [], "count": 0, "p90": None}
 
     monkeypatch.setattr(K, "_build_key_link", fake_build)
     monkeypatch.setattr(K, "_cache", {})
@@ -426,7 +421,7 @@ def test_fetch_key_link_single_flight(monkeypatch):
     assert all(item is results[0] for item in results), "并发请求应复用同一份 payload"
 
 
-def test_two_day_overlay_uses_saved_points_without_inventing_zeros():
+def test_seven_day_overlay_uses_saved_points_without_inventing_zeros():
     from datetime import datetime as dt
 
     from backend.services.prtg.key_link_store import bucket_time, overlay_saved, points_to_rows
@@ -461,25 +456,25 @@ def test_two_day_overlay_uses_saved_points_without_inventing_zeros():
         filling=False,
         generated_at=dt(2026, 12, 2, 10, 10),
     )
-    assert payload["window"] == "2d"
+    assert payload["window"] == "7d"
     assert payload["filling"] is False
     assert payload["graphs"][0]["points"][0]["in_kbit_s"] == 1_700_000
-    assert payload["graphs"][0]["window_hours"] == 48
+    assert payload["graphs"][0]["window_hours"] == 168
     assert payload["graphs"][0]["name"] == "TOTAL TRAFFIC ON AAA eth12"
 
 
-def test_two_day_coverage_uses_the_shortest_sensor():
-    """覆盖度必须按每条链路算：一条写满 48h 不能掩盖另一条只写了 6h。"""
+def test_seven_day_coverage_uses_the_shortest_sensor():
+    """覆盖度必须按每条链路算：一条写满 168h 不能掩盖另一条只写了 6h。"""
     from backend.services.prtg.key_link_store import _covered_hours
 
     now = datetime(2026, 12, 2, 12, 0, 0)
     rows = [
-        (1, datetime(2026, 11, 30, 12, 0, 0), 1.0, 1.0),
+        (1, datetime(2026, 11, 25, 12, 0, 0), 1.0, 1.0),
         (1, datetime(2026, 12, 2, 11, 55, 0), 1.0, 1.0),
         (2, datetime(2026, 12, 2, 6, 0, 0), 1.0, 1.0),
         (2, datetime(2026, 12, 2, 11, 58, 0), 1.0, 1.0),
     ]
-    assert _covered_hours(rows, now, [1]) == 48.0
+    assert _covered_hours(rows, now, [1]) == 168.0
     assert _covered_hours(rows, now, [1, 2]) == 6.0
     # 目标里混进一条没有数据的链路 → 整体视为未覆盖
     assert _covered_hours(rows, now, [1, 2, 3]) == 0.0
@@ -487,11 +482,11 @@ def test_two_day_coverage_uses_the_shortest_sensor():
     # 结构拿不到（没有目标）时不能算成已覆盖
     assert _covered_hours(rows, now, []) == 0.0
     # 只有旧样本（上游已停更）不算覆盖：否则页面会一直显示停更前的数据
-    stale = [(1, datetime(2026, 11, 30, 12, 0, 0), 1.0, 1.0)]
+    stale = [(1, datetime(2026, 11, 25, 12, 0, 0), 1.0, 1.0)]
     assert _covered_hours(stale, now, [1]) == 0.0
 
 
-def test_two_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
+def test_seven_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
     """没有结构 / 没有新起填充时不能报 filling，否则前端会无限轮询。"""
     from backend.services.prtg import key_link_store as K
 
@@ -503,27 +498,27 @@ def test_two_day_filling_only_while_a_fill_is_actually_running(monkeypatch):
     monkeypatch.setattr(K, "_cached_structure", lambda: structure)
     monkeypatch.setattr(K, "_read_rows", lambda _since: [])
     monkeypatch.setattr(K, "fill_running", lambda: False)
-    monkeypatch.setattr(K, "schedule_refresh", lambda _ids: False)
-    assert K.load_two_day()["filling"] is False
+    monkeypatch.setattr(K, "schedule_refresh", lambda _ids, **_kw: False)
+    assert K.load_seven_day()["filling"] is False
     # 已有填充在跑
     monkeypatch.setattr(K, "fill_running", lambda: True)
-    assert K.load_two_day()["filling"] is True
+    assert K.load_seven_day()["filling"] is True
     # 本轮刚起填充、线程还没登记
     monkeypatch.setattr(K, "fill_running", lambda: False)
-    monkeypatch.setattr(K, "schedule_refresh", lambda _ids: True)
-    assert K.load_two_day()["filling"] is True
+    monkeypatch.setattr(K, "schedule_refresh", lambda _ids, **_kw: True)
+    assert K.load_seven_day()["filling"] is True
     # 结构拿不到（sensor_ids 为空）不能报 filling
     monkeypatch.setattr(K, "_cached_structure", lambda: K.empty_structure())
-    assert K.load_two_day()["filling"] is False
+    assert K.load_seven_day()["filling"] is False
 
 
-def test_two_day_retries_a_mid_window_hole_only_once(monkeypatch):
-    """窗口内有明显空洞时补一次；同一空洞不再每轮都打 PRTG。"""
+def test_seven_day_retries_a_mid_window_hole_only_once(monkeypatch):
+    """窗口内有明显空洞时补一次全量；之后的刷新退回增量，不再每次重拉 7 天。"""
     from backend.services.prtg import key_link_store as K
 
     base = datetime.now().replace(microsecond=0)
     rows = [
-        (1, base - timedelta(hours=48), 1.0, 1.0),
+        (1, base - timedelta(hours=168), 1.0, 1.0),
         (1, base - timedelta(minutes=1), 1.0, 1.0),
     ]
     structure = K.empty_structure()
@@ -534,22 +529,22 @@ def test_two_day_retries_a_mid_window_hole_only_once(monkeypatch):
     monkeypatch.setattr(K, "_cached_structure", lambda: structure)
     monkeypatch.setattr(K, "_read_rows", lambda _since: rows)
     monkeypatch.setattr(K, "fill_running", lambda: False)
-    calls: list[list[int]] = []
+    calls: list[tuple[list[int], bool]] = []
 
-    def fake_schedule(ids):
-        calls.append(list(ids))
+    def fake_schedule(ids, *, full=False):
+        calls.append((list(ids), full))
         return True
 
     monkeypatch.setattr(K, "schedule_refresh", fake_schedule)
-    assert K.load_two_day()["filling"] is True
-    assert calls == [[1]]
-    # 第二次：空洞已被标记补过，不再触发填充，也不该继续报 filling
-    assert K.load_two_day()["filling"] is False
-    assert calls == [[1]], "同一空洞不应每轮都打 PRTG"
+    assert K.load_seven_day()["filling"] is True
+    assert calls == [([1], True)]
+    # 第二次：空洞已被标记补过，不再触发全量；退回「只补最近 1 小时」。
+    assert K.load_seven_day()["filling"] is True
+    assert calls == [([1], True), ([1], False)], "同一空洞不应每轮都拉满 7 天"
 
 
 def test_holes_threshold_is_strictly_below_eighty_percent():
-    """576 桶的 80% 是 460.8：460 桶算空洞，461 桶不算。"""
+    """2016 桶的 80% 是 1612.8：1612 桶算空洞，1613 桶不算。"""
     from backend.services.prtg.key_link_store import _sensor_holes
 
     base = datetime(2026, 12, 2, 12, 0, 0)
@@ -560,5 +555,5 @@ def test_holes_threshold_is_strictly_below_eighty_percent():
             for index in range(count)
         ]
 
-    assert _sensor_holes(rows_with(460), [1]) == {1}
-    assert _sensor_holes(rows_with(461), [1]) == set()
+    assert _sensor_holes(rows_with(1612), [1]) == {1}
+    assert _sensor_holes(rows_with(1613), [1]) == set()

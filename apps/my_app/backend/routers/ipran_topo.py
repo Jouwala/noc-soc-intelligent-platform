@@ -16,6 +16,8 @@
 + `meta.traffic`），多读 6 张 15 分钟表（实测 +0.5s）。它**单独占一个缓存槽**：
 不传 traffic 的老调用方取到的响应与加这个参数之前逐字段一致。口径见
 `backend/services/ipran_topo/topo_traffic.py` 模块 docstring。
+`nodes[].nms` 是网管人工布局坐标（`meta.nms` 给可用性与覆盖数，缺失时为 null），
+前端「网管」布局直接用它；层外设备没有布局条目，由服务层按邻居质心兜底。
 取数口径、折叠规则、坐标来源与告警饱和度的说明见
 `backend/services/ipran_topo/ipran_topo_service.py` 模块 docstring；层清单与
 每层口径见同目录 `layers.py`。
