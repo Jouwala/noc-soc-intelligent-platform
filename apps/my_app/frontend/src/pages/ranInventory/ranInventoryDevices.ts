@@ -26,24 +26,58 @@ export function deviceCount(map: Map<number, number> | undefined, idx: number): 
   return map ? (map.get(idx) || 0) : 0
 }
 
-/** 「1*VBPe1p+1*VBPe3p」：某网元某类细型号的台数摘要，按台数降序、型号名升序。
- *  BP 列取 pack，RRU 列取 RRU；没有该类设备时返回空串（页面显示 —）。 */
-export function deviceSummaryText(
+/** 细型号名含 BP（不区分大小写）才进 BP 列，如 VBPe3p / BPK_d / UBPG3。 */
+export function isBpDeviceName(name: string): boolean {
+  return (name || '').toUpperCase().includes('BP')
+}
+
+/** all = 该类全部；bp = 名字含 BP；other = 名字不含 BP（BBU Other）。 */
+export type DeviceNamePick = 'all' | 'bp' | 'other'
+
+function summaryItems(
   map: Map<number, number> | undefined,
   defs: DeviceDef[],
   cat: DeviceCat,
-): string {
-  if (!map) return ''
+  pick: DeviceNamePick,
+): { name: string; n: number }[] {
+  if (!map) return []
   const items: { name: string; n: number }[] = []
   for (const [idx, n] of map) {
     if (!n) continue
     const def = defs[idx]
     if (!def || (def.cat || 'pack') !== cat) continue
-    items.push({ name: def.name || `#${idx}`, n })
+    const name = def.name || `#${idx}`
+    const bp = isBpDeviceName(name)
+    if (pick === 'bp' && !bp) continue
+    if (pick === 'other' && bp) continue
+    items.push({ name, n })
   }
-  if (!items.length) return ''
   items.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
+  return items
+}
+
+/** 「1*VBPe1p+1*VBPe3p」：某网元某类细型号的台数摘要，按台数降序、型号名升序。
+ *  BP 列取 pack 里名字含 BP 的；BBU Other 取 pack 里其余的；RRU 列取 RRU。
+ *  没有该类设备时返回空串（页面显示 —）。 */
+export function deviceSummaryText(
+  map: Map<number, number> | undefined,
+  defs: DeviceDef[],
+  cat: DeviceCat,
+  pick: DeviceNamePick = 'all',
+): string {
+  const items = summaryItems(map, defs, cat, pick)
+  if (!items.length) return ''
   return items.map(x => `${x.n}*${x.name}`).join('+')
+}
+
+/** 与 deviceSummaryText 同一筛选下的台数，供列头排序，不在页面上重算口径文字。 */
+export function deviceSummaryCount(
+  map: Map<number, number> | undefined,
+  defs: DeviceDef[],
+  cat: DeviceCat,
+  pick: DeviceNamePick = 'all',
+): number {
+  return summaryItems(map, defs, cat, pick).reduce((s, x) => s + x.n, 0)
 }
 
 /** 当前筛选结果里数量 > 0 的细型号，按 板卡 / 射频 / 天馈 分组，组内按数量降序。 */

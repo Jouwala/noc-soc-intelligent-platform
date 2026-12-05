@@ -165,14 +165,16 @@ export async function exportDevice(p: {
   const { t, rows, groups, deviceIndex, deviceDefs, generatedAt } = p
   if (!rows.length) return
   const base = [
-    t('ranInv.col.site'), t('ranInv.col.moc'), t('ranInv.col.ip'), t('ranInv.col.hw'),
+    t('ranInv.col.site'), t('ranInv.col.siteId'), t('ranInv.col.moc'), t('ranInv.col.ip'),
+    t('ranInv.col.hw'),
     t('ranInv.col.pack'), t('ranInv.col.rru'), t('ranInv.col.ant'),
-    t('ranInv.col.bpStat'), t('ranInv.col.rruStat'),
+    t('ranInv.col.bpStat'), t('ranInv.col.bbuOther'), t('ranInv.col.rruStat'),
     t('ranInv.col.opt'), t('ranInv.col.ver'), t('ranInv.col.launch'), t('ranInv.col.age'),
   ]
   const head1: HeaderCell[] = base.map(text => ({ text, rowSpan: 2 }))
   const head2: HeaderCell[] = []
-  const numericCols = [3, 4, 5, 6, 9]
+  // 硬件 / 板卡 / 射频 / 天馈 / 光模块（站点 ID 与三列摘要是文本）
+  const numericCols = [4, 5, 6, 7, 11]
   for (const g of groups) {
     const color = DEVICE_CAT_COLOR[g.cat] || DEVICE_CAT_COLOR.pack
     head1.push({
@@ -189,9 +191,10 @@ export async function exportDevice(p: {
   const body = rows.map(r => {
     const dm = deviceIndex.get(r.id)
     const cells: (string | number)[] = [
-      r.site, r.moc, r.ip, r.hw,
+      r.site, r.nbi, r.moc, r.ip, r.hw,
       r.u.pack || 0, r.u.RRU || 0, r.u.antenna || 0,
-      deviceSummaryText(dm, deviceDefs, 'pack'),
+      deviceSummaryText(dm, deviceDefs, 'pack', 'bp'),
+      deviceSummaryText(dm, deviceDefs, 'pack', 'other'),
       deviceSummaryText(dm, deviceDefs, 'RRU'),
       r.opt, (r.ver || '').split('#')[0], r.launch, r.age ?? '',
     ]
@@ -212,7 +215,7 @@ export async function exportDevice(p: {
     header: head2.length ? [head1, head2] : head1.map(h => h.text),
     rows: body,
     totalRow: total,
-    numericCols: [...numericCols, 12],
+    numericCols: [...numericCols, 14],
     tabColor: 'FF843C0C',
   }], `RAN_Asset_By_Device_${day(generatedAt)}.xlsx`)
 }

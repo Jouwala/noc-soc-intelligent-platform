@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildDeviceGroups, buildDeviceIndex, deviceSummaryText } from '../ranInventoryDevices'
+import {
+  buildDeviceGroups, buildDeviceIndex, deviceSummaryCount, deviceSummaryText,
+} from '../ranInventoryDevices'
 import type { DeviceDef, NeRow } from '../ranInventoryTypes'
 
 const defs: DeviceDef[] = [
@@ -42,6 +44,21 @@ describe('buildDeviceGroups', () => {
     expect(deviceSummaryText(m, defs, 'RRU')).toBe('1*R9242E M8090')
     expect(deviceSummaryText(m, defs, 'antenna')).toBe('1*AIMM20M11S0v03')
     expect(deviceSummaryText(new Map(), defs, 'pack')).toBe('')
+  })
+
+  it('BP 只收名字含 BP 的板卡，其余进 BBU Other', () => {
+    const extra: DeviceDef[] = [
+      ...defs,
+      { cat: 'pack', name: 'UBPG3', family: 'UBPG', n: 1 },
+      { cat: 'pack', name: 'vbpd0', family: 'VBP', n: 1 },
+    ]
+    const m = new Map<number, number>([[0, 1], [1, 2], [2, 1], [5, 2], [6, 1]])
+    // 同台数时按 localeCompare：小写 v 排在大写 V 前面
+    expect(deviceSummaryText(m, extra, 'pack', 'bp')).toBe('2*UBPG3+2*VBPe2+1*vbpd0+1*VBPe3p')
+    expect(deviceSummaryText(m, extra, 'pack', 'other')).toBe('1*VSWd1')
+    expect(deviceSummaryCount(m, extra, 'pack', 'bp')).toBe(6)
+    expect(deviceSummaryCount(m, extra, 'pack', 'other')).toBe(1)
+    expect(deviceSummaryText(m, extra, 'RRU', 'bp')).toBe('')
   })
 
   it('没有 dc 时不造列', () => {

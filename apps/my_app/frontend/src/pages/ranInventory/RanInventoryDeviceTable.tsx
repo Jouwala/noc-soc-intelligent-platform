@@ -1,5 +1,6 @@
 /* RAN 资产台账 —— 「资产台账明细（按设备）」。
  *
+ * 站点名右侧是站点 ID（nbiId）。BP 只收细型号名含 BP 的板卡，其余板卡在 BBU Other。
  * 汇总列里的「板卡型号 / 射频型号 / 天馈型号」三列各按 vendorunittypename 拆成子列
  * （Board models ▸ VBPe3p | VSWd1…），单元格只放该型号台数，不并入「其他」。
  *
@@ -13,12 +14,12 @@ import { DownloadOutlined } from '@ant-design/icons'
 
 import { CardBase } from '../../components/cards'
 import { ExplainIcon, ExplainPopover } from '../../components/MetricExplain'
-import { useTheme } from '../../theme'
+import { WH, useTheme } from '../../theme'
 import { buildSummaryColumns, type T } from './ranInventoryColumns'
 import { exportDevice } from './ranInventoryExport'
 import {
-  buildDeviceGroups, buildDeviceIndex, deviceCount, deviceSummaryText,
-  type DeviceGroup,
+  buildDeviceGroups, buildDeviceIndex, deviceCount, deviceSummaryCount, deviceSummaryText,
+  type DeviceGroup, type DeviceNamePick,
 } from './ranInventoryDevices'
 import { int, type DeviceCat, type DeviceDef, type ModelDef, type NeRow } from './ranInventoryTypes'
 import type { ModelMaps } from './ranInventoryModels'
@@ -134,31 +135,35 @@ export default function RanInventoryDeviceTable(p: {
     () => buildDeviceGroups(rows, deviceIndex, deviceDefs || []),
     [rows, deviceIndex, deviceDefs],
   )
-  // BP / RRU：把该网元的板卡 / 射频按「数量*型号」压成一行，例如 1*VBPe1p+1*VBPe3p
+  // BP 只收细型号名含 BP 的板卡；其余板卡进 BBU Other；RRU 仍是射频。
+  // 例：1*VBPe1p+1*VBPe3p ｜ 1*VSWd1+1*VFC1+1*VPDc1
   const statColumns = useMemo(() => {
     const make = (
-      cat: DeviceCat, titleKey: string, explainKey: string,
-      color: string, unit: 'pack' | 'RRU',
+      key: string, titleKey: string, explainKey: string, color: string,
+      cat: DeviceCat, pick: DeviceNamePick,
     ) => ({
       title: <>{t(titleKey)}<ExplainIcon text={t(explainKey)} /></>,
-      key: `${cat}Stat`,
+      key,
       width: 240,
-      sorter: (a: NeRow, b: NeRow) => (a.u[unit] || 0) - (b.u[unit] || 0),
+      sorter: (a: NeRow, b: NeRow) =>
+        deviceSummaryCount(deviceIndex.get(a.id), deviceDefs || [], cat, pick)
+        - deviceSummaryCount(deviceIndex.get(b.id), deviceDefs || [], cat, pick),
       render: (_: unknown, r: NeRow) => {
-        const text = deviceSummaryText(deviceIndex.get(r.id), deviceDefs || [], cat)
+        const text = deviceSummaryText(deviceIndex.get(r.id), deviceDefs || [], cat, pick)
         return text
           ? <Tooltip title={text}><Text style={{ ...statStyle, color }}>{text}</Text></Tooltip>
           : <Text type="secondary">—</Text>
       },
     })
     return [
-      make('pack', 'ranInv.col.bpStat', 'ranInv.explain.bpStat', catColors.pack, 'pack'),
-      make('RRU', 'ranInv.col.rruStat', 'ranInv.explain.rruStat', catColors.RRU, 'RRU'),
+      make('bpStat', 'ranInv.col.bpStat', 'ranInv.explain.bpStat', catColors.pack, 'pack', 'bp'),
+      make('bbuOther', 'ranInv.col.bbuOther', 'ranInv.explain.bbuOther', WH.warn, 'pack', 'other'),
+      make('rruStat', 'ranInv.col.rruStat', 'ranInv.explain.rruStat', catColors.RRU, 'RRU', 'all'),
     ]
   }, [t, deviceIndex, deviceDefs, catColors])
 
   const columns = useMemo(() => {
-    const base = buildSummaryColumns({ t, maps: modelIndex, defs: modelDefs })
+    const base = buildSummaryColumns({ t, maps: modelIndex, defs: modelDefs, siteId: true })
     // 旧接口 / 当前筛选里没有设备：保持原来的三列型号文本，别把表拆空
     if (!deviceReady || !groups.length) return base
     const head = base.slice(0, base.findIndex((c: any) => c.key === 'modelPack'))
@@ -172,8 +177,9 @@ export default function RanInventoryDeviceTable(p: {
   }, [t, modelIndex, modelDefs, deviceReady, statColumns, deviceIndex, groups, catColors])
 
   const groupCols = groups.reduce((s, g) => s + g.cols.length, 0)
-  // 站点/类型/IP/数量列 + BP/RRU 摘要 + 右半段（光模块、版本、投产、机龄）
-  const scrollX = groups.length ? 1192 + 480 + groupCols * COL_W : 1800
+  // 站点/站点ID/类型/IP/数量列 + BP/BBU Other/RRU 摘要 + 右半段（光模块、版本、投产、机龄）
+  // 1192 是不含摘要列的固定宽；+108 是站点 ID；三列摘要各 240
+  const scrollX = groups.length ? 1192 + 108 + 720 + groupCols * COL_W : 1800
 
   useEffect(() => {
     const root = regionRef.current
