@@ -2975,6 +2975,54 @@ DWDM / IPCORE 只占位，`is-static`、无 href。
 `node --check` 两份 JS 通过。**没有改后端、没有重启生产服务**：
 5G 卡只调用既有只读接口。v4 是切换前旧线，本次未动。
 
+## 九之三十二、2026-12-05 Key Link 改 7 天；VIP 链路状态卡改对比 7 天同时刻 P90
+
+**需求（用户原话）。**「…2 天的页签能改成 7 天的数据吗。…关键业务的 VIP 链路状态卡，
+里面的内容改为跟 7 天的样本的 P90 对比。下降超过 20% 的时候判为异常」。
+
+**口径选择（2026-12-05 与用户确认）。** 用「同一时刻档」而不是整段 7 天的 P90：
+拿当时 7 天真实数据试算，整段 P90 会把 18/24 条判成下降 >20%（夜间几乎必然越线），
+同一时刻档只有 8/24 条。用户选择同一时刻档。
+
+**7 天曲线（my_app）。**
+- `key_link_store.py`：`ARCHIVE_HOURS` 48→168、`KEEP_HOURS` 54→180、
+  `EXPECTED_ARCHIVE_BUCKETS` 576→2016；`load_two_day`→`load_seven_day`，
+  载荷 `window: "7d"`、`window_hours: 168`。
+- 补数：首次铺装 / 覆盖不足 / 窗口内有空洞时 `full=True` 拉满 168 小时；其余每次
+  只补最近 1 小时（`INCREMENTAL_HOURS`），不再每 10 分钟重拉 7 天。
+- `/api/prtg/key-link` 的 `window` 枚举由 `2h|2d` 改为 `2h|7d`；前端页签
+  「2 天」→「7 天」，7 天横轴带 `MM-DD`（只写时刻跨天看不出来）。
+- 表 `prtg_keylink_points` 保留 180 小时，供 7 天曲线与 P90 共用。
+
+**VIP 链路状态卡。**
+- 后端 `assemble_key_link(..., baselines=...)` 新增 `p90` 块与每图
+  `p90_in_kbit_s` / `p90_drop_pct` / `p90_abnormal` / `p90_samples` / `p90_days`。
+- 基线 `same_slot_p90()`：与当前样本同一分钟档 ±5 分钟、过去 7 天（**不含今天**）
+  的 5 分钟 Traffic In 的 P90；至少 3 个不同日期、且 P90>0 才下结论。
+- 判定 `(P90 − 最新 Traffic In) / P90 × 100 > 20`；正好 20% 不算。无基线或
+  无最新样本记 `no_baseline`，卡片显示「—」，不补 0。
+- 卡面：大数字仍是当前链路数；徽章「{n} 条低于 7 天 P90 >{p}%」/「未低于…」；
+  页脚「异常链路 / 可比链路 / 下钻」。`p90` 缺失（旧后端）时徽章为红「读取失败」，
+  不显示成「未低于」。
+- **删除** `swing` / `inbound_swing_flags` / `swing_summary` 及其字典键：
+  门户不再消费，留着就是第二套口径（AGENTS 三.10「删除优于兼容」）。
+
+**刷新。** 沿用 VIP 告警的 5 分钟档；P90 读本机 `prtg_keylink_points`，不额外打 PRTG。
+
+**改动文件。**
+- my_app：`backend/services/prtg/key_link.py`、`key_link_store.py`、
+  `backend/routers/prtg.py`、`frontend/src/api.ts`、
+  `frontend/src/pages/prtg/PrtgKeyLinkView.tsx`、`frontend/src/i18n.tsx`、
+  `frontend/src/pages/helpContent.ts`、`tests/test_prtg_key_link.py`；
+- 门户：`v3/olbrportal/assets/olbr.js`、`v3/olbrportal/assets/olbr-data.js`；
+  `v3/team_portal/assets/*` 由 `scripts/sync_team_assets.py` +
+  `patch_team_portal.py` 重新生成，不手改；
+- 文档：本记录、my_app `docs/manual/11-feature-guide.md` 42b.4、
+  帮助生成物（`npm run docs`）。
+
+**验证。** 见 PR 正文（pytest、i18n/docs 守卫、门户构建、实机 `?page=prtg_links&view=key`
+与 `/v3/olbrportal/` 两张卡）。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

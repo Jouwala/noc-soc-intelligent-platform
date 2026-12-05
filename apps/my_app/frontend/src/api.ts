@@ -1401,7 +1401,7 @@ export function getPrtgCapacity() {
 }
 
 /** Key Link 页签。2h 跟地图上每张图自己的时间窗；2d 只读本地已保存的 5 分钟曲线。 */
-export function getPrtgKeyLink(window: '2h' | '2d' = '2h') {
+export function getPrtgKeyLink(window: '2h' | '7d' = '2h') {
   return api.get('/prtg/key-link', { params: { window } })
 }
 

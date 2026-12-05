@@ -2620,6 +2620,9 @@
        · 在 VIP 站点的告警右边加 5G 卡，显示 5G 站点数与当前告警数；
        · 原 VIP FTTH 占位卡改为 DWDM；
        · 新增一张 IPCORE 占位卡。
+     2026-12-05 用户要求：VIP 链路状态卡不再看「相对上一分钟」的波动，
+     改为跟每条链路过去 7 天同一时刻档的 P90 比，低于 P90 超过 20% 判异常。
+     口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点的告警 ② 5G 站点 ③ VIP 链路状态 ④ DWDM ⑤ IPCORE
 
@@ -2634,7 +2637,7 @@
              5G 告警」。与 5G 派单任务用的 restype=zte.ran.gnodeb 同一口径。
          两个数不是同一集合的分子分母，卡面分开写（大数字 = 站点数，
          徽章/页脚 = 告警数），不要拼成「5G 告警站点」。
-       · ③：/api/prtg/key-link 的 count + swing，与 Key Link 页同一份。
+       · ③：/api/prtg/key-link 的 count + p90（7 天同时刻 P90），与 Key Link 页同一份。
        · ④⑤：占位，无取数、无下钻。
 
      刷新节奏：三路都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
@@ -2797,42 +2800,43 @@
       return kbFrame(spec, {
         href: href, na: true, value: '—', asof: t('keybiz.noData'),
         chip: kbChip(failed ? t('keybiz.err') : t('keybiz.noData'), failed ? 'is-hot' : 'neu'),
-        foot: kbFootCell(t('keybiz.linkSustained'), '—', '—', 'kb-swing') +
-              kbFootCell(t('keybiz.linkStep'), '—', t('keybiz.linkStepNote'), 'kb-step') +
+        foot: kbFootCell(t('keybiz.linkAbnormal'), '—', t('keybiz.linkBelowP90'), 'kb-swing') +
+              kbFootCell(t('keybiz.linkCompared'), '—', t('keybiz.linkP90Note'), 'kb-step') +
               drill,
         tip: tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
       });
     }
-    var hot = v.sustained > 0;
-    /* 各图粒度可能不同（2 小时图 60 秒、24 小时图 300 秒）：后端在混合时
-       返回 null。空值不能直接塞进 {g}，否则界面出现「·  秒粒度」。 */
-    var grain = v.grain == null ? null : v.grain;
-    var asof = v.at
-      ? (grain == null
-          ? tf('keybiz.linkAsOfMixed', { t: v.at })
-          : tf('keybiz.linkAsOf', { t: v.at, g: grain }))
-      : t('keybiz.noData');
-    var linkTip = grain == null
-      ? tf('keybiz.linkTipMixed', { p: v.threshold, n: v.steps })
-      : tf('keybiz.linkTip', { p: v.threshold, n: v.steps, g: grain });
-    var chipTip = tf('keybiz.linkChipTip', {
-      u: kbNumText(v.uncompared, 0), p: v.threshold, n: v.steps
+    /* p90 是 2026-12-05 加上的字段。旧进程没有它时只展示链路数，
+       异常格保持 —，并在行内报错，不能显示成「未低于 P90」。 */
+    var p = v.p90;
+    var p90Ok = !!(p && p.abnormal != null);
+    var threshold = p90Ok ? p.threshold : 20;
+    var minDays = p90Ok ? p.minDays : 3;
+    var band = p90Ok ? p.bandMinutes : 5;
+    var asof = p90Ok && v.at ? tf('keybiz.linkP90AsOf', { t: v.at }) : t('keybiz.noData');
+    var chipTip = tf('keybiz.linkP90ChipTip', {
+      u: p90Ok ? kbNumText(p.noBaseline, 0) : '—',
+      p: threshold, d: minDays, b: band
     });
+    var hot = p90Ok && p.abnormal > 0;
     var chip;
-    if (v.sustained == null) chip = kbChip(t('keybiz.err'), 'is-hot', chipTip);
+    if (!p90Ok) chip = kbChip(t('keybiz.err'), 'is-hot', chipTip);
     else if (!v.links) chip = kbChip(t('keybiz.noData'), 'neu', chipTip);
-    else if (v.uncompared === v.links) chip = kbChip(t('keybiz.chgNa'), 'neu', chipTip);
-    else if (hot) chip = kbChip(tf('keybiz.linkHot', { n: kbNumText(v.sustained, 0) }), 'is-hot', chipTip);
-    else chip = kbChip(t('keybiz.linkOk'), 'is-ok', chipTip);
+    else if (p.compared === 0) chip = kbChip(t('keybiz.linkP90Na'), 'neu', chipTip);
+    else if (hot) chip = kbChip(tf('keybiz.linkP90Hot', { n: kbNumText(p.abnormal, 0), p: threshold }), 'is-hot', chipTip);
+    else chip = kbChip(tf('keybiz.linkP90Ok', { p: threshold }), 'is-ok', chipTip);
+    var linkTip = tf('keybiz.linkP90Tip', { p: threshold, d: minDays, b: band });
     return kbFrame(spec, {
       href: href,
       value: kbNumText(v.links, 0),
       asof: asof,
       chip: chip,
       foot: kbFootCell(
-          t('keybiz.linkSustained'), kbNumText(v.sustained, 0),
-          (v.steps == null ? '—' : tf('keybiz.linkSteps', { n: v.steps })), hot ? 'kb-swing is-hot' : 'kb-swing') +
-            kbFootCell(t('keybiz.linkStep'), kbNumText(v.latest, 0), t('keybiz.linkStepNote'), 'kb-step') +
+          t('keybiz.linkAbnormal'), p90Ok ? kbNumText(p.abnormal, 0) : '—',
+          t('keybiz.linkBelowP90'), hot ? 'kb-swing is-hot' : 'kb-swing') +
+            kbFootCell(
+              t('keybiz.linkCompared'), p90Ok ? kbNumText(p.compared, 0) : '—',
+              t('keybiz.linkP90Note'), 'kb-step') +
             drill,
       tip: linkTip + '\n' +
            tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
@@ -7561,7 +7565,7 @@
   }
   /* Key Link 跟 VIP 告警同一档（5 分钟），不进首屏的全量查询：它要打 PRTG，
      冷加载时并行会把 LCP 拖长。失败不清空上一次的 link：保留旧数字 +
-     行内红字，不把「没刷新」伪装成 0。没有 swing 字段时直接失败，
+     行内红字，不把「没刷新」伪装成 0。没有 p90 字段时直接失败，
      不在前端补一个 20% 的数。 */
   var kbLinkBusy = false;
   function loadKeybizLink() {
@@ -7570,22 +7574,24 @@
     kbLinkBusy = true;
     state.keybiz.linkLoading = true;
     api('/api/prtg/key-link').then(function (d) {
-      var swing = d && d.swing;
       if (!d || d.count == null) throw new Error('key-link count missing');
-      /* swing 是这次加上的字段。旧进程没有它时只展示链路数，
-         波动格保持 —，并在行内报错，不能显示成「未超过 20%」。 */
-      var swingOk = swing && swing.sustained_count != null;
+      /* p90 是 2026-12-05 加上的字段。旧进程没有它时只展示链路数，
+         异常格保持 —，并在行内报错，不能显示成「未低于 P90」。 */
+      var p90 = d.p90;
+      var p90Ok = p90 && p90.abnormal_count != null;
       state.keybiz.link = {
         links: Number(d.count),
-        sustained: swingOk ? Number(swing.sustained_count) : null,
-        latest: swingOk && swing.latest_count != null ? Number(swing.latest_count) : null,
-        uncompared: swingOk && swing.uncompared != null ? Number(swing.uncompared) : null,
-        threshold: swingOk ? swing.threshold_pct : null,
-        steps: swingOk ? swing.sustained_steps : null,
-        grain: swingOk ? swing.grain_seconds : null,
-        at: swingOk && swing.latest_at ? kbPrtgClock(swing.latest_at) : ''
+        at: p90Ok && p90.latest_at ? kbPrtgClock(p90.latest_at) : '',
+        p90: p90Ok ? {
+          abnormal: Number(p90.abnormal_count),
+          compared: p90.compared == null ? 0 : Number(p90.compared),
+          noBaseline: p90.no_baseline == null ? 0 : Number(p90.no_baseline),
+          threshold: p90.threshold_pct == null ? 20 : Number(p90.threshold_pct),
+          minDays: p90.min_days == null ? 3 : Number(p90.min_days),
+          bandMinutes: p90.band_minutes == null ? 5 : Number(p90.band_minutes)
+        } : null
       };
-      state.keybiz.linkErr = swingOk ? '' : 'key-link swing missing';
+      state.keybiz.linkErr = p90Ok ? '' : 'key-link p90 missing';
     }).catch(function (e) {
       state.keybiz.linkErr = (e && e.message) || String(e);
     }).then(function () {

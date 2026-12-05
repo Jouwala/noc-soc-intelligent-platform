@@ -276,11 +276,29 @@ def _finite(points: list[dict[str, Any]], key: str) -> list[int | float]:
     return values
 
 
-# 门户 Key Business「VIP 链路状态」与这一页共用下面三个数，不要在前端再算一遍。
-# 「超过 20%」用严格大于：正好 20% 不算。持续看最近连续 3 步，单步尖峰不算。
-SWING_THRESHOLD_PCT = 20.0
-SWING_SUSTAINED_STEPS = 3
-_SWING_GAP_FACTOR = 1.5
+# 门户 Key Business「VIP 链路状态」与这一页共用这些数，不在前端重算。
+# 基准 = 过去 7 天里「与当前样本同一时刻档（±5 分钟，不含今天）」的 5 分钟
+# Traffic In 的 P90；比 P90 低超过 20% 判为异常（严格大于：正好 20% 不算）。
+# 用同一时刻档而不是整段 7 天的 P90：核心链路有正常的昼夜波动，拿全段 P90
+# 当基线会让夜间几乎每条链路都「下降」，那不是异常，是正常的低谷。
+P90_WINDOW_HOURS = 168
+P90_GRAIN_SECONDS = 300
+P90_BAND_MINUTES = 5
+P90_MIN_DAYS = 3
+P90_THRESHOLD_PCT = 20.0
+
+
+def _percentile(values: list[float], q: float) -> float | None:
+    """最近秩百分位，与 anomaly.py / sla.py 同一个算法（不引入 numpy）。"""
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, int(round(q * (len(ordered) - 1)))))
+    return float(ordered[index])
+
+
+def _minute_of_day(clock: datetime) -> int:
+    return clock.hour * 60 + clock.minute
 
 
 def _point_clock(value: Any) -> datetime | None:
@@ -295,92 +313,89 @@ def _point_clock(value: Any) -> datetime | None:
         return None
 
 
-def _grain_for_hours(hours: int) -> int:
-    """该图 historicdata 的 avg 粒度：2 小时 60 秒，更长的图 5 分钟。
-
-    与 `_avg_seconds_for_span` 同一个分界（跨度 > 3 小时），
-    24 小时图和 2 天归档都是 300 秒。
-    """
-    return 300 if hours > 3 else HISTORIC_AVG_SECONDS
-
-
-def inbound_swing_flags(
-    points: list[dict[str, Any]], *, grain_seconds: int = HISTORIC_AVG_SECONDS,
-) -> dict[str, Any]:
-    """一条链路相对上一个时间粒度是否在持续波动。
-
-    粒度由调用方按该图自己的 historicdata avg 传入（2 小时图 60 秒、
-    24 小时图与 2 天归档 300 秒），**不能一律写死 60 秒**：否则 5 分钟
-    间隔的点全部超出 1.5 倍阈值，每张 24 小时图都被判成「不可比较」。
-    只看 Traffic In：Key Link 页的 Min/Max 也只标这一条曲线。
-    一步 = 相邻两个有值的 In 样本，且间隔在 (0, 1.5 个粒度] 内。
-    超过阈值：上一点 > 0 且 |当前 − 上一点| / 上一点 × 100 > 20。
-    上一点为 0、缺值、或缺桶都打断连续 —— 基数为 0 时百分比没有意义，
-    缺桶也不能拿更早的点冒充「上一个粒度」。
-    「持续」= 最近连续 SWING_SUSTAINED_STEPS 步全部超过阈值。
-    两小时里更早的尖峰不算：卡片要的是现在还在抖。
-    """
-    samples: list[tuple[datetime, int]] = []
-    for point in points or []:
-        clock = _point_clock(point.get("t"))
-        value = point.get("in_kbit_s")
-        if clock is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+def _last_value(points: list[dict[str, Any]], key: str) -> int | float | None:
+    """最后一个有值的样本。缺值不补 0。"""
+    for point in reversed(points or []):
+        value = point.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        samples.append((clock, value))
-    steps: list[bool | None] = []
-    limit = grain_seconds * _SWING_GAP_FACTOR
-    for (t0, v0), (t1, v1) in zip(samples, samples[1:]):
-        gap = (t1 - t0).total_seconds()
-        if gap <= 0 or gap > limit or v0 <= 0:
-            steps.append(None)
+        return value
+    return None
+
+
+def _last_value_clock(
+    points: list[dict[str, Any]], key: str = "in_kbit_s",
+) -> datetime | None:
+    """最后一个**有值**样本的时刻；缺值点不能拿来当「最新采样」。"""
+    for point in reversed(points or []):
+        value = point.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        pct = abs(v1 - v0) / v0 * 100
-        steps.append(pct > SWING_THRESHOLD_PCT)
-    tail = steps[-SWING_SUSTAINED_STEPS:]
-    sustained = (
-        len(tail) == SWING_SUSTAINED_STEPS and all(step is True for step in tail)
-    )
-    return {
-        "sustained": sustained,
-        "latest": bool(steps) and steps[-1] is True,
-        "comparable": bool(steps) and steps[-1] is not None,
-        "grain_seconds": grain_seconds,
-        "latest_at": samples[-1][0].isoformat() + "Z" if samples else None,
-    }
+        return _point_clock(point.get("t"))
+    return None
 
 
-def swing_summary(flags: list[dict[str, Any]]) -> dict[str, Any]:
-    """把每条链路的判定收成门户卡片直接展示的计数字段。
+def same_slot_p90(
+    samples: list[tuple[datetime, float]], target: datetime | None,
+) -> dict[str, Any] | None:
+    """过去 7 天同一时刻档的 Traffic In P90。
 
-    每张图的粒度可能不同（2 小时 60 秒、24 小时 300 秒）。汇总里
-    只在所有图同粒度时给出 `grain_seconds`，混合粒度给 `None`，
-    避免门户拿一个假粒度去解释另一张图的曲线。
+    `samples` 是调用方已裁到 7 天窗口的 5 分钟归档点，`target` 是当前样本的
+    时刻。只取与 target 同一分钟档 ±5 分钟、且**不是同一天**的样本：今天的
+    样本就是当前值本身，放进基线会把下跌稀释掉。跨零点按环形的分钟档算。
+    至少 P90_MIN_DAYS 个不同日期、且 P90 > 0 才下结论；否则这条链路没有基线
+    （空闲链路 P90=0，百分比没有意义）。
     """
-    sustained = latest = uncompared = 0
-    newest = ""
-    grains = set()
-    for row in flags:
-        if row.get("sustained"):
-            sustained += 1
-        if row.get("latest"):
-            latest += 1
-        if not row.get("comparable"):
-            uncompared += 1
-        grain = row.get("grain_seconds")
-        if isinstance(grain, int) and grain > 0:
-            grains.add(grain)
-        at = str(row.get("latest_at") or "")
-        if at > newest:
-            newest = at
+    if target is None or not samples:
+        return None
+    target_minute = _minute_of_day(target)
+    today = target.date()
+    values: list[float] = []
+    days: set = set()
+    for clock, value in samples:
+        if clock is None or clock.date() == today or clock > target:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        delta = abs(_minute_of_day(clock) - target_minute)
+        delta = min(delta, 24 * 60 - delta)  # 跨零点
+        if delta > P90_BAND_MINUTES:
+            continue
+        values.append(float(value))
+        days.add(clock.date())
+    if len(days) < P90_MIN_DAYS:
+        return None
+    p90 = _percentile(values, 0.9)
+    if p90 is None or p90 <= 0:
+        return None
+    return {"p90": p90, "samples": len(values), "days": len(days)}
+
+
+def p90_summary(items: list[dict[str, Any]], *, latest_at: str | None = None) -> dict[str, Any]:
+    """把每条链路的判定收成门户卡片直接展示的计数字段。"""
+    abnormal = compared = no_baseline = 0
+    days: list[int] = []
+    for row in items:
+        if row.get("p90_drop_pct") is None:
+            no_baseline += 1
+            continue
+        compared += 1
+        if row.get("p90_abnormal"):
+            abnormal += 1
+        if isinstance(row.get("p90_days"), int):
+            days.append(row["p90_days"])
     return {
         "series": "in",
-        "grain_seconds": grains.pop() if len(grains) == 1 else None,
-        "threshold_pct": int(SWING_THRESHOLD_PCT),
-        "sustained_steps": SWING_SUSTAINED_STEPS,
-        "sustained_count": sustained,
-        "latest_count": latest,
-        "uncompared": uncompared,
-        "latest_at": newest or None,
+        "window_hours": P90_WINDOW_HOURS,
+        "sample_seconds": P90_GRAIN_SECONDS,
+        "band_minutes": P90_BAND_MINUTES,
+        "min_days": P90_MIN_DAYS,
+        "threshold_pct": int(P90_THRESHOLD_PCT),
+        "abnormal_count": abnormal,
+        "compared": compared,
+        "no_baseline": no_baseline,
+        "baseline_days": min(days) if days else None,
+        "latest_at": latest_at,
     }
 
 
@@ -565,11 +580,17 @@ def assemble_key_link(
     *,
     names_checked: bool,
     generated_at: datetime,
+    baselines: dict[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """把地图位置、时序和名字合成接口载荷。纯函数，测试走这里。"""
+    """把地图位置、时序和名字合成接口载荷。纯函数，测试走这里。
+
+    `baselines` 为 None 表示这次调用没有做 P90 判定（测试 / 没接库的调用），
+    载荷里 `p90` 也是 None，前端显示「—」而不是「未超过 20%」。传空字典
+    则表示「判定做了，但没有任何链路有基线」，与前者区分得开。
+    """
     ordered = sorted(graphs, key=_sort_key)
     items = []
-    flags = []
+    latest_clock: datetime | None = None
     missing_name = False
     for graph in ordered:
         sensor_id = int(graph["sensor_id"])
@@ -579,9 +600,15 @@ def assemble_key_link(
         if not name:
             missing_name = True
         window_hours = _hours_from_label(labels.get("window_hours"))
-        flags.append(
-            inbound_swing_flags(points, grain_seconds=_grain_for_hours(window_hours))
-        )
+        baseline = (baselines or {}).get(sensor_id) if baselines is not None else None
+        p90 = baseline.get("p90") if baseline else None
+        current = _last_value(points, "in_kbit_s")
+        drop_pct = None
+        if isinstance(p90, (int, float)) and p90 > 0 and current is not None:
+            drop_pct = (p90 - current) / p90 * 100
+        clock = _last_value_clock(points)
+        if clock is not None and (latest_clock is None or clock > latest_clock):
+            latest_clock = clock
         items.append({
             "sensor_id": sensor_id,
             "graph_id": graph.get("graph_id"),
@@ -594,6 +621,11 @@ def assemble_key_link(
             "window_label": labels.get("window_label"),
             "points": points,
             **series_stats(points),
+            "p90_in_kbit_s": p90 if isinstance(p90, (int, float)) else None,
+            "p90_drop_pct": round(drop_pct, 1) if drop_pct is not None else None,
+            "p90_abnormal": (drop_pct > P90_THRESHOLD_PCT) if drop_pct is not None else None,
+            "p90_samples": baseline.get("samples") if baseline else None,
+            "p90_days": baseline.get("days") if baseline else None,
         })
     return {
         "map_id": MAP_ID,
@@ -604,10 +636,46 @@ def assemble_key_link(
         "generated_at": generated_at.isoformat() + "Z",
         "names_available": names_checked and not missing_name,
         "count": len(items),
-        # 门户 VIP 链路状态卡只读这一份，不在前端重算 20% / 连续步数。
-        "swing": swing_summary(flags),
+        # 门户 VIP 链路状态卡只读这一份，不在前端重算 P90 / 20% 阈值。
+        "p90": (
+            p90_summary(
+                items,
+                latest_at=latest_clock.isoformat() + "Z" if latest_clock else None,
+            )
+            if baselines is not None
+            else None
+        ),
         "graphs": items,
     }
+
+
+def _load_baselines(
+    fetcher: Callable[[list[int], dict[int, datetime]], dict[int, dict[str, Any]]] | None,
+    sensor_ids: list[int],
+    points_by_sensor: dict[int, list[dict[str, Any]]],
+) -> dict[int, dict[str, Any]] | None:
+    """取每条链路的 7 天同时刻 P90；取不到时返回空字典（卡片显示「—」）。"""
+    if fetcher is None:
+        return None
+    latest_by_sensor: dict[int, datetime] = {}
+    for sensor_id, points in points_by_sensor.items():
+        clock = _last_value_clock(points)
+        if clock is not None:
+            latest_by_sensor[sensor_id] = clock
+    try:
+        return fetcher(sensor_ids, latest_by_sensor)
+    except Exception:  # noqa: BLE001 — 基线读不到时链路数照常显示
+        logger.warning("Key Link 7 天基线读取失败", exc_info=True)
+        return {}
+
+
+def _p90_baselines(
+    sensor_ids: list[int], latest_by_sensor: dict[int, datetime],
+) -> dict[int, dict[str, Any]]:
+    """延迟导入，避免 key_link ↔ key_link_store 的循环依赖。"""
+    from backend.services.prtg.key_link_store import load_p90_baselines
+
+    return load_p90_baselines(sensor_ids, latest_by_sensor)
 
 
 def _build_key_link(
@@ -621,10 +689,14 @@ def _build_key_link(
         Callable[[PrtgConfig, list[tuple[int, dict[str, str]]]], dict[int, dict[str, Any]]] | None
     ) = None,
     skip_history: bool = False,
+    baseline_fetcher: (
+        Callable[[list[int], dict[int, datetime]], dict[int, dict[str, Any]]] | None
+    ) = None,
 ) -> dict[str, Any]:
     """真正取数：地图 HTML、每张图的对象名、各自时间窗的历史。**不碰缓存**，由调用方决定。
 
-    skip_history 只拿地图和图题（2 天视图用），不打 historicdata。
+    skip_history 只拿地图和图题（7 天视图用），不打 historicdata。
+    baseline_fetcher 是门户卡片的 7 天同时刻 P90 取数口；测试不传就不读库。
     """
     owns_client = client is None
     if client is None or (config is None and point_fetcher is None):
@@ -683,6 +755,7 @@ def _build_key_link(
         payload = assemble_key_link(
             graphs, points_by_sensor, labels,
             names_checked=True, generated_at=end,
+            baselines=_load_baselines(baseline_fetcher, sensor_ids, points_by_sensor),
         )
     finally:
         if owns_client and client is not None:
@@ -720,7 +793,7 @@ def fetch_key_link(
 ) -> dict[str, Any]:
     """拉地图和各图自己的历史。client 只用于地图 HTML 与对象名；历史各开自己的连接。
 
-    span=2d 只读本地已保存的 5 分钟曲线，不在这次请求里向 PRTG 拉两天。
+    span=7d 只读本地已保存的 5 分钟曲线，不在这次请求里向 PRTG 拉 7 天。
 
     冷缓存时做 single-flight：并发请求只让一个线程真正打 PRTG（一轮是 1 次
     mapview + 24 次 historicdata + 至多 24 次 chart.svg，实测约 10 秒），其余
@@ -728,10 +801,10 @@ def fetch_key_link(
     放大。传了测试替身（client / point_fetcher / 固定 now 等）的调用不走这把锁：
     那些调用各自独立，串行化没有意义，还可能串数据。
     """
-    if span == "2d" and client is None and point_fetcher is None and chart_name_fetcher is None:
-        from backend.services.prtg.key_link_store import load_two_day
+    if span == "7d" and client is None and point_fetcher is None and chart_name_fetcher is None:
+        from backend.services.prtg.key_link_store import load_seven_day
 
-        return load_two_day()
+        return load_seven_day()
 
     if use_cache:
         cached = _read_cached_payload()
@@ -764,18 +837,18 @@ def fetch_key_link(
             cached = _read_cached_payload()
             if cached is not None:
                 return cached
-        payload = _build_key_link()
-        _kick_two_day_archive(payload)
+        payload = _build_key_link(baseline_fetcher=_p90_baselines)
+        _kick_archive(payload)
         if use_cache:
             _store_cached_payload(payload)
         return payload
 
 
-def _kick_two_day_archive(payload: dict[str, Any]) -> None:
-    """实时图返回之后再后台补 2 天，不占这次页面请求。"""
+def _kick_archive(payload: dict[str, Any]) -> None:
+    """实时图返回之后再后台补 7 天（增量），不占这次页面请求。"""
     try:
         from backend.services.prtg.key_link_store import schedule_refresh
 
         schedule_refresh([int(item["sensor_id"]) for item in payload.get("graphs") or []])
     except Exception:  # noqa: BLE001
-        logger.warning("Key Link 2 天归档调度失败", exc_info=True)
+        logger.warning("Key Link 7 天归档调度失败", exc_info=True)

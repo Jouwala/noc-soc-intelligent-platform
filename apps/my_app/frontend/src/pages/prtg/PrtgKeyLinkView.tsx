@@ -5,6 +5,10 @@
  * 图的样子对齐 PRTG Live Graph（2 小时）：白底、青色面积 = Traffic In、
  * 粉色线 = Traffic Out、Min/Max 只标在 In 上。纵轴上下界用接口的
  * y_min_kbit_s / y_max_kbit_s，前端不另算口径。
+ *
+ * 2026-12-05 用户要求：原来「2 天」的归档页签改为「7 天」（5 分钟粒度，
+ * 只读本机 prtg_keylink_points，不在这条请求里向 PRTG 拉 7 天历史）。
+ * 7 天窗口的横轴带 MM-DD 日期，否则只会显示同一串时刻、跨天看不出来。
  * ========================================================================== */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -95,6 +99,18 @@ function fmtClock(iso: string): string {
   return `${hour}:${minute} ${suffix}`
 }
 
+/** 7 天窗口的横轴必须带日期：只写 10:05 AM 会让人以为是同一天的多个时刻。 */
+function fmtTick(iso: string, withDate: boolean): string {
+  if (!withDate) return fmtClock(iso)
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  const hour = String(date.getUTCHours()).padStart(2, '0')
+  const minute = String(date.getUTCMinutes()).padStart(2, '0')
+  return `${month}-${day} ${hour}:${minute}`
+}
+
 function tickIndexes(count: number): number[] {
   if (count <= 1) return [0]
   const slots = Math.min(6, count)
@@ -117,6 +133,8 @@ function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: stri
     : t('prtg.key.sensorId', { id: graph.sensor_id })
   const pathLabel = [graph.group_name, graph.device_name].filter(Boolean).join(' / ') || NA
   const caption = spanLabel || graph.window_label || t('prtg.key.live')
+  // 7 天归档的 window_hours 被后端统一写成 168；横轴要带上日期。
+  const showDate = (graph.window_hours ?? 0) > 24
   const hasScale = yMin != null && yMax != null && yMax > yMin
     && points.some(p => p.in_kbit_s != null || p.out_kbit_s != null)
 
@@ -242,16 +260,16 @@ function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: stri
               fill={color.axis}
               fontSize={11}
             >
-              {fmtClock(points[index].t)}
+              {fmtTick(points[index].t, showDate)}
             </text>
           ))}
           {points.map((point, index) => {
-            // 2 天约 576 个点，每点一个圆会让 24 张图的 DOM 过重。最多留约 80 个悬停点。
+            // 7 天约 2016 个点，每点一个圆会让 24 张图的 DOM 过重。最多留约 80 个悬停点。
             const step = Math.max(1, Math.ceil(points.length / 80))
             if (index !== points.length - 1 && index % step !== 0) return null
             return (
               <circle key={`${point.t}-${index}`} cx={xAt(index)} cy={yAt(point.in_kbit_s ?? yMin as number)} r={point.in_kbit_s == null ? 0 : 6} fill="transparent">
-                <title>{`${fmtClock(point.t)} · In ${fmtKbit(point.in_kbit_s)} · Out ${fmtKbit(point.out_kbit_s)} ${t('prtg.key.unit')}`}</title>
+                <title>{`${fmtTick(point.t, showDate)} · In ${fmtKbit(point.in_kbit_s)} · Out ${fmtKbit(point.out_kbit_s)} ${t('prtg.key.unit')}`}</title>
               </circle>
             )
           })}
@@ -271,14 +289,14 @@ function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: stri
 
 export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: ReactNode }) {
   const { t } = useI18n()
-  const [span, setSpan] = useState<'2h' | '2d'>('2h')
+  const [span, setSpan] = useState<'2h' | '7d'>('2h')
   // 「更多」气泡：2026-12-03 起页签行与口径说明都不再常驻，统一收进这里。
   const [moreOpen, setMoreOpen] = useState(false)
   const [data, setData] = useState<KeyLinkPayload | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   // 每次请求一个序号：只让**最新**那次响应写 state。
-  // 2 天轮询（每 5 秒一次）与切回 2 小时可能同时在途；旧响应晚到若直接
+  // 7 天补数（每 5 秒一次）与切回 2 小时可能同时在途；旧响应晚到若直接
   // setData，会把用户刚切到的窗口又盖回旧窗口。
   const requestRef = useRef(0)
   // 卸载后任何响应都不再写 state（含 silent 轮询，它的 cleanup 不一定被调用）。
@@ -321,15 +339,15 @@ export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: React
 
   useEffect(() => load(false), [load])
 
-  // 2 天还在后台补数时，只轮询本地接口（不再打 PRTG），补齐后停。
+  // 7 天还在后台补数时，只轮询本地接口（不再打 PRTG），补齐后停。
   useEffect(() => {
-    if (span !== '2d' || !data?.filling) return undefined
+    if (span !== '7d' || !data?.filling) return undefined
     const timer = window.setInterval(() => { load(true) }, 5000)
     return () => window.clearInterval(timer)
   }, [span, data?.filling, load])
 
   const graphs = Array.isArray(data?.graphs) ? data.graphs : []
-  const spanLabel = data?.window === '2d' ? t('prtg.key.span2d') : null
+  const spanLabel = data?.window === '7d' ? t('prtg.key.span7d') : null
 
   const noteSections = [
     { title: t('prtg.key.note.sourceTitle'), lines: [t('prtg.key.note.source')] },
@@ -361,10 +379,10 @@ export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: React
         <Segmented
           className="wh-seg"
           value={span}
-          onChange={value => setSpan(value as '2h' | '2d')}
+          onChange={value => setSpan(value as '2h' | '7d')}
           options={[
             { label: t('prtg.key.window2h'), value: '2h' },
-            { label: t('prtg.key.window2d'), value: '2d' },
+            { label: t('prtg.key.window7d'), value: '7d' },
           ]}
         />
         <Popover

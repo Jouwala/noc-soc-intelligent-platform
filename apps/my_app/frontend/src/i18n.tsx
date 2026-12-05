@@ -8296,7 +8296,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.key.note.unitTitle': '单位和曲线',
 
     'prtg.incidents.col.flaps': '抖动',
-    'prtg.key.note.source': '传感器清单是 PRTG 地图 control1（map id 2389，View Map）上的流量图，顺序按地图从上到下、从左到右。每张图的时间窗跟 PRTG 那张图自己的标题走（多数是 Live Graph 2 小时，个别是 24 小时）。「2 天」读本机已保存的 5 分钟曲线，打开页面时不再向 PRTG 拉两天历史。',
+    'prtg.key.note.source': '传感器清单是 PRTG 地图 control1（map id 2389，View Map）上的流量图，顺序按地图从上到下、从左到右。每张图的时间窗跟 PRTG 那张图自己的标题走（多数是 Live Graph 2 小时，个别是 24 小时）。「7 天」读本机已保存的 5 分钟曲线，打开页面时不再向 PRTG 拉 7 天历史。',
 
     'prtg.incidents.colExplain.start': '事件里第一个传感器进入 Down 的时间（PRTG 日志秒级时间）。',
     'prtg.key.note.sourceTitle': '数据从哪来',
@@ -8350,9 +8350,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.key.loading': '正在读取地图上的流量…',
     'prtg.key.more': '更多',
     'prtg.key.window2h': '跟地图',
-    'prtg.key.window2d': '2 天',
-    'prtg.key.span2d': '2 days, 5 min',
-    'prtg.key.filling': '正在把最近 2 天的 5 分钟曲线存到本机，好了会自动出现。这一步不占页面打开时间。',
+    'prtg.key.window7d': '7 天',
+    'prtg.key.span7d': '7 天，5 分钟',
+    'prtg.key.filling': '正在把最近 7 天的 5 分钟曲线存到本机，好了会自动出现。这一步不占页面打开时间。',
 
     'prtg.incidents.note': '数据来自 PRTG 日志（只读）；当前账号只能看到 25 个传感器所在的 3 台设备。',
     'prtg.tab.key': 'Key Link',
@@ -16516,7 +16516,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.key.note.unitTitle': 'Unit and series',
 
     'prtg.incidents.col.flaps': 'Flaps',
-    'prtg.key.note.source': 'The sensor list is the traffic graphs on PRTG map control1 (map id 2389, View Map), ordered top to bottom then left to right. Each chart uses the window printed on that PRTG graph (mostly Live Graph, 2 hours; a few are 24 hours). "2 days" reads 5-minute samples already saved locally, so opening the page does not pull two days from PRTG.',
+    'prtg.key.note.source': 'The sensor list is the traffic graphs on PRTG map control1 (map id 2389, View Map), ordered top to bottom then left to right. Each chart uses the window printed on that PRTG graph (mostly Live Graph, 2 hours; a few are 24 hours). "7 days" reads 5-minute samples already saved locally, so opening the page does not pull seven days from PRTG.',
 
     'prtg.incidents.colExplain.start': 'When the first sensor in the incident went Down (PRTG log time, to the second).',
     'prtg.key.note.sourceTitle': 'Where the data comes from',
@@ -16570,9 +16570,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'prtg.key.loading': 'Loading the traffic graphs from the map…',
     'prtg.key.more': 'More',
     'prtg.key.window2h': 'Match map',
-    'prtg.key.window2d': '2 days',
-    'prtg.key.span2d': '2 days, 5 min',
-    'prtg.key.filling': 'Saving the last 2 days of 5-minute samples locally. Charts appear on their own when ready. This does not slow down opening the page.',
+    'prtg.key.window7d': '7 days',
+    'prtg.key.span7d': '7 days, 5 min',
+    'prtg.key.filling': 'Saving the last 7 days of 5-minute samples locally. Charts appear on their own when ready. This does not slow down opening the page.',
 
     'prtg.incidents.note': 'Built from PRTG logs (read-only); this account can only see the 3 devices that host the 25 sensors.',
     'prtg.tab.key': 'Key Link',
