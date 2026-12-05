@@ -2625,6 +2625,9 @@
        IPCORE  → /myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms
                  （同日追加确认：改开 NMS 拓扑视图；layout=nms 只在拓扑视图
                   生效，Weathermap 另有 wmLayout，默认 force）
+     2026-12-05 用户要求：VIP 链路状态卡不再看「相对上一分钟」的波动，
+     改为跟每条链路过去 7 天同一时刻档的 P90 比，低于 P90 超过 20% 判异常。
+     口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点的告警 ② 5G 站点 ③ VIP 链路状态 ④ DWDM ⑤ IPCORE
 
@@ -2634,12 +2637,15 @@
        · ②：两路各自计数，**不相加**：
            - 5G 站点数：/api/tables/cm_site_summary/data 的 total
              （col_filters: Tech = 5G）；回答「网络里有多少 5G 站」。
-           - 5G 当前告警数：/api/tables/realtime_alarm/data 的 total
-             （col_filters: restypename contains GNODEB）；回答「现在有多少条
-             5G 告警」。与 5G 派单任务用的 restype=zte.ran.gnodeb 同一口径。
+           - 5G 当前告警数：/api/alarm-dashboard/realtime-drilldown 的当前告警，
+             按 /api/ngi-coverage/nr-cells 的 5G 工参站点（site_id / 站名）
+             命中后计数；回答「现在有多少条 5G 站上的告警」。
+             与 my_app ?page=site5g 地图同一口径，不再按 restypename 筛。
          两个数不是同一集合的分子分母，卡面分开写（大数字 = 站点数，
          徽章/页脚 = 告警数），不要拼成「5G 告警站点」。
-       · ③：/api/prtg/key-link 的 count + swing，与 Key Link 页同一份。
+       · ② 的下钻：点卡进 /myapp/?page=site5g（5G 站点告警与指标页），
+         不再是告警看板。
+       · ③：/api/prtg/key-link 的 count + p90（7 天同时刻 P90），与 Key Link 页同一份。
        · ④⑤：门户不取数（不重复打 UME），点卡进 my_app：
          ④ DWDM 的 Weathermap 流量视图（page/view/source/layer）；
          ⑤ IPCORE 的 NMS 拓扑视图（page/layer/layout=nms）。
@@ -2745,9 +2751,11 @@
       tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.vipMap') })
     });
   }
-  /* 5G 卡（2026-12-03 加）：大数字 = 5G 站点数，徽章/页脚 = 当前 5G 告警数。
+  /* 5G 卡（2026-12-03 加；2026-12-05 告警口径与下钻页修正）：
+     大数字 = 5G 站点数，徽章/页脚 = 命中 NGI 5G 工参站点的当前实时告警数
+     （与 my_app ?page=site5g 地图同源）。点卡进 ?page=site5g，不再进告警看板。
      ⚠️ 两个数来自两张表，**不是**同一集合的分子/分母：站点数回答「有多少
-        5G 站」，告警数回答「现在有几条 5G 告警」。不要把站点数换成
+        5G 站」，告警数回答「现在有几条 5G 站上的告警」。不要把站点数换成
         「有告警的 5G 站」—— 没有告警时那张卡会显示 0 站，与网络现状不符。
      告警 > 0 时只把徽章与告警格染红，站点数（量级）不染。 */
   function kb5gCard(spec) {
@@ -2774,7 +2782,8 @@
             kbFootCell(t('keybiz.alarmsNow'), kbNumText(v.alarms, 0), t('keybiz.unitAlarm'),
               hot ? 'kb-alarms is-hot' : 'kb-alarms') +
             kbFootCell(t('keybiz.drill'), '5G', t('keybiz.alarmPage'), 'kb-drill'),
-      tip: t('keybiz.site5gTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.alarmPageName') })
+      tip: t('keybiz.site5gTip') + (v.truncated ? '\n' + t('keybiz.truncated') : '') +
+        '\n' + tf('keybiz.openTip', { b: t('keybiz.alarmPageName') })
     });
   }
   /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带；
@@ -2811,42 +2820,43 @@
       return kbFrame(spec, {
         href: href, na: true, value: '—', asof: t('keybiz.noData'),
         chip: kbChip(failed ? t('keybiz.err') : t('keybiz.noData'), failed ? 'is-hot' : 'neu'),
-        foot: kbFootCell(t('keybiz.linkSustained'), '—', '—', 'kb-swing') +
-              kbFootCell(t('keybiz.linkStep'), '—', t('keybiz.linkStepNote'), 'kb-step') +
+        foot: kbFootCell(t('keybiz.linkAbnormal'), '—', t('keybiz.linkBelowP90'), 'kb-swing') +
+              kbFootCell(t('keybiz.linkCompared'), '—', t('keybiz.linkP90Note'), 'kb-step') +
               drill,
         tip: tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
       });
     }
-    var hot = v.sustained > 0;
-    /* 各图粒度可能不同（2 小时图 60 秒、24 小时图 300 秒）：后端在混合时
-       返回 null。空值不能直接塞进 {g}，否则界面出现「·  秒粒度」。 */
-    var grain = v.grain == null ? null : v.grain;
-    var asof = v.at
-      ? (grain == null
-          ? tf('keybiz.linkAsOfMixed', { t: v.at })
-          : tf('keybiz.linkAsOf', { t: v.at, g: grain }))
-      : t('keybiz.noData');
-    var linkTip = grain == null
-      ? tf('keybiz.linkTipMixed', { p: v.threshold, n: v.steps })
-      : tf('keybiz.linkTip', { p: v.threshold, n: v.steps, g: grain });
-    var chipTip = tf('keybiz.linkChipTip', {
-      u: kbNumText(v.uncompared, 0), p: v.threshold, n: v.steps
+    /* p90 是 2026-12-05 加上的字段。旧进程没有它时只展示链路数，
+       异常格保持 —，并在行内报错，不能显示成「未低于 P90」。 */
+    var p = v.p90;
+    var p90Ok = !!(p && p.abnormal != null);
+    var threshold = p90Ok ? p.threshold : 20;
+    var minDays = p90Ok ? p.minDays : 3;
+    var band = p90Ok ? p.bandMinutes : 5;
+    var asof = p90Ok && v.at ? tf('keybiz.linkP90AsOf', { t: v.at }) : t('keybiz.noData');
+    var chipTip = tf('keybiz.linkP90ChipTip', {
+      u: p90Ok ? kbNumText(p.noBaseline, 0) : '—',
+      p: threshold, d: minDays, b: band
     });
+    var hot = p90Ok && p.abnormal > 0;
     var chip;
-    if (v.sustained == null) chip = kbChip(t('keybiz.err'), 'is-hot', chipTip);
+    if (!p90Ok) chip = kbChip(t('keybiz.err'), 'is-hot', chipTip);
     else if (!v.links) chip = kbChip(t('keybiz.noData'), 'neu', chipTip);
-    else if (v.uncompared === v.links) chip = kbChip(t('keybiz.chgNa'), 'neu', chipTip);
-    else if (hot) chip = kbChip(tf('keybiz.linkHot', { n: kbNumText(v.sustained, 0) }), 'is-hot', chipTip);
-    else chip = kbChip(t('keybiz.linkOk'), 'is-ok', chipTip);
+    else if (p.compared === 0) chip = kbChip(t('keybiz.linkP90Na'), 'neu', chipTip);
+    else if (hot) chip = kbChip(tf('keybiz.linkP90Hot', { n: kbNumText(p.abnormal, 0), p: threshold }), 'is-hot', chipTip);
+    else chip = kbChip(tf('keybiz.linkP90Ok', { p: threshold }), 'is-ok', chipTip);
+    var linkTip = tf('keybiz.linkP90Tip', { p: threshold, d: minDays, b: band });
     return kbFrame(spec, {
       href: href,
       value: kbNumText(v.links, 0),
       asof: asof,
       chip: chip,
       foot: kbFootCell(
-          t('keybiz.linkSustained'), kbNumText(v.sustained, 0),
-          (v.steps == null ? '—' : tf('keybiz.linkSteps', { n: v.steps })), hot ? 'kb-swing is-hot' : 'kb-swing') +
-            kbFootCell(t('keybiz.linkStep'), kbNumText(v.latest, 0), t('keybiz.linkStepNote'), 'kb-step') +
+          t('keybiz.linkAbnormal'), p90Ok ? kbNumText(p.abnormal, 0) : '—',
+          t('keybiz.linkBelowP90'), hot ? 'kb-swing is-hot' : 'kb-swing') +
+            kbFootCell(
+              t('keybiz.linkCompared'), p90Ok ? kbNumText(p.compared, 0) : '—',
+              t('keybiz.linkP90Note'), 'kb-step') +
             drill,
       tip: linkTip + '\n' +
            tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
@@ -7544,13 +7554,50 @@
       renderKeybiz();
     });
   }
-  /* 5G 卡（2026-12-03 加）：两次通用表 API 的 total，互不相加。
-     统一构造 col_filters：{列: {op:'equals'|'contains', value}}，与
-     tables.py::_build_column_filter_clause 的结构一致。
-     ⚠️ 只取 total 不取 data（page_size=1），一次请求只回一行；
-        5G 站点数 34 行、告警 0~N 行，没必要为此拉全表。
+  /* 5G 卡（2026-12-03 加；2026-12-05 改告警口径）：
+     大数字 = 5G 站点数（cm_site_summary 的 Tech=5G total），徽章/页脚 =
+     **命中 NGI 5G 工参站点**的当前实时告警数。告警匹配与 my_app
+     ?page=site5g 地图完全同源：
+       · /api/ngi-coverage/nr-cells 的 enodeb_id / enodeb_name 建站点集合；
+       · /api/alarm-dashboard/realtime-drilldown 取当前未清除告警；
+       · 告警的 site_id / site_name 归一化后命中站点集合才计数。
+     ⚠️ 不按 restypename / type 里的 5G 字样筛：realtime_alarm 的
+        restypename 经常为空或 OTHER，会把 5G 站点上的告警静默漏掉
+        （2026-12-05 实测门户卡 0 条、地图 2 条，就是旧口径造成的）。
      ⚠️ 两路任一失败就整卡报错并保留旧值：站点数与告警数是同一张卡上的
         两个数，只更新一半会造出「34 个站 + 上一轮的告警数」这种新数字。 */
+  function kbSiteKey(v) {
+    return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+  }
+  function kb5gSiteIndex(payload) {
+    var cols = (payload && payload.columns) || [];
+    var rows = (payload && payload.rows) || [];
+    if (!cols.length || !rows.length) throw new Error('5G 工参为空');
+    var iId = cols.indexOf('enodeb_id');
+    var iName = cols.indexOf('enodeb_name');
+    if (iId < 0 && iName < 0) throw new Error('5G 工参缺站点列');
+    var byId = {}, byName = {};
+    rows.forEach(function (r) {
+      var id = iId >= 0 ? kbSiteKey(r[iId]) : '';
+      var name = iName >= 0 ? kbSiteKey(r[iName]) : '';
+      if (id) byId[id] = true;
+      if (name) byName[name] = true;
+    });
+    return { byId: byId, byName: byName };
+  }
+  function kb5gAlarmCount(payload, idx) {
+    var data = (payload && payload.data) || [];
+    var n = 0;
+    data.forEach(function (a) {
+      var sid = kbSiteKey(a && a.site_id);
+      var sname = kbSiteKey(a && a.site_name);
+      if ((sid && idx.byId[sid]) || (sname && idx.byName[sname]) || (sid && idx.byName[sid])) n += 1;
+    });
+    return n;
+  }
+  /* 通用表 total：col_filters 结构与 tables.py::_build_column_filter_clause 一致。
+     只取 total 不取 data（page_size=1），一次请求只回一行；5G 站点数 34 行，
+     没必要为此拉全表。 */
   function kbTableTotal(table, col, op, value) {
     var f = {};
     f[col] = { op: op, value: value };
@@ -7566,7 +7613,7 @@
     if (!kbWantRow()) return;
     kb5gBusy = true;
     state.keybiz.s5gLoading = true;
-    var left = 2, sites = null, alarms = null, failMsg = '';
+    var left = 2, sites = null, alarms = null, truncated = false, failMsg = '';
     function done() {
       if (--left > 0) return;
       kb5gBusy = false;
@@ -7575,7 +7622,7 @@
         state.keybiz.s5gErr = failMsg;
       } else {
         state.keybiz.s5g = {
-          sites: sites, alarms: alarms,
+          sites: sites, alarms: alarms, truncated: truncated,
           at: qcClock(new Date().toISOString())
         };
         state.keybiz.s5gErr = '';
@@ -7587,15 +7634,20 @@
     }).catch(function (e) {
       failMsg = (e && e.message) || String(e);
     }).then(done);
-    kbTableTotal('realtime_alarm', 'restypename', 'contains', 'GNODEB').then(function (n) {
-      alarms = n;
+    Promise.all([
+      api('/api/ngi-coverage/nr-cells'),
+      api('/api/alarm-dashboard/realtime-drilldown?dimension=all&limit=5000')
+    ]).then(function (r) {
+      var idx = kb5gSiteIndex(r[0]);
+      alarms = kb5gAlarmCount(r[1], idx);
+      truncated = Number(r[1] && r[1].total) > ((r[1] && r[1].data) || []).length;
     }).catch(function (e) {
       if (!failMsg) failMsg = (e && e.message) || String(e);
     }).then(done);
   }
   /* Key Link 跟 VIP 告警同一档（5 分钟），不进首屏的全量查询：它要打 PRTG，
      冷加载时并行会把 LCP 拖长。失败不清空上一次的 link：保留旧数字 +
-     行内红字，不把「没刷新」伪装成 0。没有 swing 字段时直接失败，
+     行内红字，不把「没刷新」伪装成 0。没有 p90 字段时直接失败，
      不在前端补一个 20% 的数。 */
   var kbLinkBusy = false;
   function loadKeybizLink() {
@@ -7604,22 +7656,24 @@
     kbLinkBusy = true;
     state.keybiz.linkLoading = true;
     api('/api/prtg/key-link').then(function (d) {
-      var swing = d && d.swing;
       if (!d || d.count == null) throw new Error('key-link count missing');
-      /* swing 是这次加上的字段。旧进程没有它时只展示链路数，
-         波动格保持 —，并在行内报错，不能显示成「未超过 20%」。 */
-      var swingOk = swing && swing.sustained_count != null;
+      /* p90 是 2026-12-05 加上的字段。旧进程没有它时只展示链路数，
+         异常格保持 —，并在行内报错，不能显示成「未低于 P90」。 */
+      var p90 = d.p90;
+      var p90Ok = p90 && p90.abnormal_count != null;
       state.keybiz.link = {
         links: Number(d.count),
-        sustained: swingOk ? Number(swing.sustained_count) : null,
-        latest: swingOk && swing.latest_count != null ? Number(swing.latest_count) : null,
-        uncompared: swingOk && swing.uncompared != null ? Number(swing.uncompared) : null,
-        threshold: swingOk ? swing.threshold_pct : null,
-        steps: swingOk ? swing.sustained_steps : null,
-        grain: swingOk ? swing.grain_seconds : null,
-        at: swingOk && swing.latest_at ? kbPrtgClock(swing.latest_at) : ''
+        at: p90Ok && p90.latest_at ? kbPrtgClock(p90.latest_at) : '',
+        p90: p90Ok ? {
+          abnormal: Number(p90.abnormal_count),
+          compared: p90.compared == null ? 0 : Number(p90.compared),
+          noBaseline: p90.no_baseline == null ? 0 : Number(p90.no_baseline),
+          threshold: p90.threshold_pct == null ? 20 : Number(p90.threshold_pct),
+          minDays: p90.min_days == null ? 3 : Number(p90.min_days),
+          bandMinutes: p90.band_minutes == null ? 5 : Number(p90.band_minutes)
+        } : null
       };
-      state.keybiz.linkErr = swingOk ? '' : 'key-link swing missing';
+      state.keybiz.linkErr = p90Ok ? '' : 'key-link p90 missing';
     }).catch(function (e) {
       state.keybiz.linkErr = (e && e.message) || String(e);
     }).then(function () {
