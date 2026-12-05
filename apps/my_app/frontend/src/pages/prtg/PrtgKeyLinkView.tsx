@@ -238,7 +238,17 @@ function LiveGraph({ graph, spanLabel }: { graph: KeyLinkGraph, spanLabel?: stri
           {minMark && (
             <g>
               <circle cx={xAt(minMark.index)} cy={yAt(minMark.value)} r={2.5} fill={color.inLine} />
-              <text x={xAt(minMark.index)} y={Math.min(yAt(minMark.value) + 16, H - 6)} textAnchor="middle" fill={color.axis} fontSize={11}>
+              {/* 7 天窗口里 Min 常常贴底：默认标签会压住横轴日期，
+                  贴底时改画在点上方。 */}
+              <text
+                x={xAt(minMark.index)}
+                y={yAt(minMark.value) + 16 > pad.t + plotH - 6
+                  ? yAt(minMark.value) - 8
+                  : Math.min(yAt(minMark.value) + 16, H - 6)}
+                textAnchor="middle"
+                fill={color.axis}
+                fontSize={11}
+              >
                 {t('prtg.key.min')}: {fmtKbit(minMark.value)} {t('prtg.key.unit')}
               </text>
             </g>
