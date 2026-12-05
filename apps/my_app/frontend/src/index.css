@@ -2241,6 +2241,46 @@ button.gis-rank-more {
 .ant-card-body,
 .ant-card-head,
 .wh-stat-card > * { position: relative; z-index: 1; }
+/* 统计卡大数字下钻：原生 button，去掉浏览器默认边距，但保留 focus-visible 轮廓。
+ * 父级 .wh-stat-card 是 overflow:hidden，轮廓用内缩，避免被裁掉。 */
+.wh-stat-value-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1;
+  min-height: 0;
+}
+.wh-stat-value-btn:hover .ant-statistic-content-value {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wh-stat-value-btn:focus-visible {
+  outline: 2px solid var(--wh-teal);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+/* 下钻表里的站点名：原生 button，外观是链接，键盘焦点仍可见。 */
+.wh-drill-link {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--wh-teal);
+  cursor: pointer;
+  text-align: left;
+}
+.wh-drill-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.wh-drill-link:focus-visible {
+  outline: 2px solid var(--wh-teal);
+  outline-offset: 2px;
+}
 
 /* ---------- 卡片悬浮与发光动画 ---------- *
  * 浅色档对齐 olbr .qc-card:hover：上浮 2px + 描边转为 accent 线 + 内发光加深

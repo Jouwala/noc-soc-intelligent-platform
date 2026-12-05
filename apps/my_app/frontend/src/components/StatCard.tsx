@@ -26,6 +26,11 @@ interface StatCardProps {
   align?: 'left' | 'center'
   /** subText 默认常驻在数字下方。click = 不占高度，点数字才弹出，且不冒泡到卡片 onClick。 */
   subTextTrigger?: 'always' | 'click'
+  /** 只让大数字本身可点（下钻）。用原生 button，键盘 Enter/Space 直接生效。
+   *  与整卡 onClick 分开：标题上的 ⓘ 不会变成第二个点击目标。 */
+  onValueClick?: (e: React.MouseEvent<HTMLButtonElement>) => void
+  /** 数字按钮的无障碍名称（含指标名与当前值）。不传则退回数字本身的文本。 */
+  valueButtonLabel?: string
 }
 
 export default function StatCard({
@@ -42,21 +47,38 @@ export default function StatCard({
   dense = false,
   align = 'left',
   subTextTrigger = 'always',
+  onValueClick,
+  valueButtonLabel,
 }: StatCardProps) {
   const centered = !dense && align === 'center'
+  const statistic = (
+    <Statistic
+      value={value}
+      suffix={suffix}
+      valueStyle={{
+        color: accentColor,
+        fontWeight: 700,
+        fontSize: dense ? '1rem' : '1.625rem',
+        lineHeight: 1.2,
+      }}
+    />
+  )
   const number = (
     <ExplainPopover text={explainText || ''} placement="bottom">
       <span style={{ display: 'block', textAlign: centered ? 'center' : undefined }}>
-        <Statistic
-          value={value}
-          suffix={suffix}
-          valueStyle={{
-            color: accentColor,
-            fontWeight: 700,
-            fontSize: dense ? '1rem' : '1.625rem',
-            lineHeight: 1.2,
-          }}
-        />
+        {onValueClick ? (
+          <button
+            type="button"
+            className="wh-stat-value-btn"
+            aria-label={valueButtonLabel}
+            onClick={(e) => {
+              e.stopPropagation()
+              onValueClick(e)
+            }}
+          >
+            {statistic}
+          </button>
+        ) : statistic}
       </span>
     </ExplainPopover>
   )
