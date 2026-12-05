@@ -15520,6 +15520,15 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <li><strong>按页刷新</strong>：<code>App.tsx</code> 的 <code>AR_PAGE_DEFAULTS</code> 登记 <code>prtg_links: 60</code>，与采集节拍一致。</li>
 </ul>
 <p><a id="ch-11-s289"></a></p>
+<h4>42b.4 Key Link 页签（<code>?page=prtg_links&amp;view=key</code>，2026-12-02 加；2026-12-05 改 7 天）</h4>
+<ul>
+<li><strong>数据</strong>：PRTG 地图 control1（map id 2389，View Map）上的流量图，24 条链路。</li>
+<li><strong>「跟地图」</strong>：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，<code>TOTAL TRAFFIC ON AAA eth12</code> 是 24 小时；跨度 &gt;3 小时用 5 分钟平均）。请求 <code>/api/prtg/key-link?window=2h</code>。</li>
+<li><strong>「7 天」</strong>：只读本机 <code>prtg_keylink_points</code> 的 5 分钟曲线，请求 <code>?window=7d</code>，不再向 PRTG 拉 7 天。后台 <code>key_link_store.py</code> 增量补数：首次 / 覆盖不足 / 窗口空洞时拉满 168 小时，其余每次只补最近 1 小时；表保留 180 小时。横轴带 <code>MM-DD</code>。</li>
+<li><strong>门户 VIP 链路状态卡</strong>：同一份 <code>/api/prtg/key-link</code> 的 <code>p90</code> 块（<code>key_link.py</code> 的 <code>same_slot_p90()</code>）。每条链路取最新 Traffic In，与「过去 7 天同一时刻档（±5 分钟，不含今天）」的 5 分钟样本 P90 比较；低于 P90 超过 20%（严格大于）判异常；样本少于 3 天或 P90=0 记 <code>no_baseline</code>，卡面显示「—」，不补 0。2026-12-05 起删除原「相对上一分钟持续波动 ±20%」的 <code>swing</code> 口径。</li>
+<li><strong>已知边界</strong>：P90 基线来自归档表，首次部署 / 新链路需要先跑一轮 7 天补数（后台线程，不阻塞页面）；补数完成前卡片徽章为「7 天基线不足」。</li>
+</ul>
+<p><a id="ch-11-s290"></a></p>
 <h4>43.4 已知边界</h4>
 <ul>
 <li>只有 25 个传感器；Ping 传感器的通道集与 SNMP Traffic 不同，本页不把它当流量链路解读。</li>
