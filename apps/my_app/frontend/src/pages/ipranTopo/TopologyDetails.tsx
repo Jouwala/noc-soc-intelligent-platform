@@ -1,12 +1,13 @@
 /* 设备 / 链路详情。告警名、发生时间、流量利用率接口没给时显示 N/A，不编造。 */
 import { useMemo } from 'react'
-import { Empty, Table, Tabs } from 'antd'
+import { Empty, Spin, Table, Tabs } from 'antd'
 
 import { WH } from '../../theme'
 import { useI18n } from '../../i18n'
+import { formatDateTime } from '../../datetime'
 import { analyzeNode, type GraphFault } from './faultAnalysis'
 import { linkStateOf } from './graphAlgorithms'
-import type { TopoEdge, TopoIndex, TopoNode, Tier } from './types'
+import type { TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
 
 interface Props {
   nodes: TopoNode[]
@@ -15,6 +16,10 @@ interface Props {
   focus: number
   selectedEdge: number
   fault: GraphFault
+  /** 本层端口流量取数结果（点链路时按需取；未取过为 undefined） */
+  traffic?: TrafficMeta | null
+  /** 正在为本层取端口流量 */
+  trafficLoading?: boolean
   onFocus: (i: number) => void
 }
 
@@ -23,7 +28,7 @@ function trafficText(v: number | null | undefined, na: string): string {
 }
 
 export default function TopologyDetails({
-  nodes, edges, idx, focus, selectedEdge, fault, onFocus,
+  nodes, edges, idx, focus, selectedEdge, fault, traffic, trafficLoading, onFocus,
 }: Props) {
   const { t } = useI18n()
   const na = t('ipranTopo.detail.na')
@@ -78,6 +83,58 @@ export default function TopologyDetails({
           })}</div>
           <div>{t('ipranTopo.detail.capacity', { gb: edge.gb == null ? na : `${edge.gb}G` })}</div>
           <div>{t('ipranTopo.detail.util', { rx: trafficText(edge.rxUtil, na), tx: trafficText(edge.txUtil, na) })}</div>
+          {/* 端口流量是点链路时按需取的：取到之前显示加载中，取完把本层覆盖数与
+              每条物理链路的方向利用率一起摊开。覆盖不足是「算不全」，常驻可见。 */}
+          {trafficLoading && !traffic && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Spin size="small" />
+              <span>{t('ipranTopo.detail.trafficLoading')}</span>
+            </div>
+          )}
+          {traffic && (
+            <div style={{ color: traffic.matchedEdges ? WH.textDim : WH.warn }}>
+              {traffic.matchedEdges
+                ? t('ipranTopo.detail.trafficCoverage', {
+                  m: traffic.matchedEdges, n: traffic.totalEdges,
+                  at: traffic.sampledAt ? formatDateTime(traffic.sampledAt) : na,
+                })
+                : t('ipranTopo.detail.trafficNone')}
+            </div>
+          )}
+          {traffic && edge.rxUtil == null && edge.txUtil == null && (
+            <div style={{ color: WH.warn }}>{t('ipranTopo.detail.trafficEdgeNone')}</div>
+          )}
+          {(edge.utilPorts?.length ?? 0) > 0 && (
+            <Table
+              size="small"
+              pagination={false}
+              style={{ marginTop: 6 }}
+              dataSource={edge.utilPorts!.map((p, i) => ({ key: i, ...p }))}
+              columns={[
+                {
+                  title: t('ipranTopo.col.port'), dataIndex: 'port', ellipsis: true,
+                  render: (v: string, r) => <span title={`${r.me} / ${v}`}>{v}</span>,
+                },
+                {
+                  title: t('ipranTopo.col.gb'), dataIndex: 'gb', width: 62,
+                  render: (v: number | null) => (v == null ? na : `${v}G`),
+                },
+                {
+                  title: t('ipranTopo.detail.utilSide'), dataIndex: 'side', width: 92,
+                  render: (v: string) => (v === 'dst'
+                    ? t('ipranTopo.detail.sideDst') : t('ipranTopo.detail.sideSrc')),
+                },
+                {
+                  title: t('ipranTopo.col.rxUtil'), dataIndex: 'rx', width: 92,
+                  render: (v: number | null) => trafficText(v, na),
+                },
+                {
+                  title: t('ipranTopo.col.txUtil'), dataIndex: 'tx', width: 92,
+                  render: (v: number | null) => trafficText(v, na),
+                },
+              ]}
+            />
+          )}
           <div style={{ whiteSpace: 'pre-line', color: WH.textDim }}>{edge.ports.slice(0, 6).join('\n') || na}</div>
         </div>
       )}

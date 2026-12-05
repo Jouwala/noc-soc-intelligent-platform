@@ -16,6 +16,10 @@ interface Props {
   onLayer: (k: LayerKey) => void
   layoutKey: LayoutKey
   onLayout: (k: LayoutKey) => void
+  /** 当前层是否有 UME 网管布局（没布局时禁用「网管」选项） */
+  nmsAvailable?: boolean
+  /** 网管视图下「着色 / 全量标签 / 折叠平行链路」不适用，置灰避免误以为能切 */
+  nmsMode?: boolean
   colorMode: ColorMode
   onColor: (k: ColorMode) => void
   showAllLabels: boolean
@@ -71,9 +75,10 @@ export default function TopologyControls(p: Props) {
               { label: t('ipranTopo.layout.force'), value: 'force' },
               { label: t('ipranTopo.layout.geo'), value: 'geo' },
               { label: t('ipranTopo.layout.tier'), value: 'tier' },
+              { label: t('ipranTopo.layout.nms'), value: 'nms', disabled: !p.nmsAvailable },
             ]} />
           <span style={{ color: WH.textMuted, fontSize: 13 }}>{t('ipranTopo.toolbar.color')}</span>
-          <Segmented className="wh-seg" size="small" value={p.colorMode}
+          <Segmented className="wh-seg" size="small" value={p.colorMode} disabled={p.nmsMode}
             onChange={(v) => p.onColor(v as ColorMode)}
             options={[
               { label: t('ipranTopo.color.tier'), value: 'tier' },
@@ -81,9 +86,9 @@ export default function TopologyControls(p: Props) {
               { label: t('ipranTopo.color.sev'), value: 'sev' },
               { label: t('ipranTopo.color.traffic'), value: 'traffic' },
             ]} />
-          <Switch size="small" checked={p.showAllLabels} onChange={p.onAllLabels}
+          <Switch size="small" checked={p.showAllLabels} onChange={p.onAllLabels} disabled={p.nmsMode}
             checkedChildren={t('ipranTopo.opt.allLabels')} unCheckedChildren={t('ipranTopo.opt.allLabels')} />
-          <Switch size="small" checked={p.foldParallel} onChange={p.onFold}
+          <Switch size="small" checked={p.foldParallel} onChange={p.onFold} disabled={p.nmsMode}
             checkedChildren={t('ipranTopo.opt.fold')} unCheckedChildren={t('ipranTopo.opt.fold')} />
           <Button size="small" onClick={p.onZoomIn}>{t('ipranTopo.btn.zoomIn')}</Button>
           <Button size="small" onClick={p.onZoomOut}>{t('ipranTopo.btn.zoomOut')}</Button>

@@ -333,13 +333,45 @@ export function layoutGeo(nodes: TopoNode[]): LayoutResult {
   }
 }
 
+/* ---------------------------- 布局 4：网管 ---------------------------- */
+/**
+ * 网管布局：直接用 UME `global-topo-layout` 的坐标（后端已换算成屏幕坐标），
+ * 只做等比缩放/居中，**不做力导向、不做去重叠** —— 用户要的就是网管上那个摆位，
+ * 推一下就不再是它了。层外设备没有布局条目，后端已用邻居质心兜底。
+ * 画布逻辑尺寸 1900×1050，x/y 分别缩放：等比缩会把 1765×1250 的网管画布
+ * 压成左右大片空白；横向铺开后标签重叠更少，设备图标本身不缩放、不变形。
+ */
+export function layoutNms(nodes: TopoNode[], idx: TopoIndex, edges: TopoEdge[]): LayoutResult {
+  const pts = nodes.map((v) => v.nms).filter((p): p is [number, number] => !!p)
+  if (pts.length < 2) return layoutForce(nodes, idx, edges, { cluster: true })
+
+  const xs = pts.map((p) => p[0])
+  const ys = pts.map((p) => p[1])
+  const minX = Math.min(...xs)
+  const minY = Math.min(...ys)
+  const w = Math.max(1, Math.max(...xs) - minX)
+  const h = Math.max(1, Math.max(...ys) - minY)
+  const W = 1900
+  const H = 1050
+  const pad = 50
+  // x/y 分别缩放（不锁等比）：网管原始画布 1.41 比画布行更“方”，等比缩会在左右
+  // 留出大片空白；横向铺开只改变相对间距，设备图标本身不变形。
+  const sx = (W - pad * 2) / w
+  const sy = (H - pad * 2) / h
+  const pos: Pt[] = nodes.map((v) => (v.nms
+    ? { x: pad + (v.nms[0] - minX) * sx, y: pad + (v.nms[1] - minY) * sy }
+    : { x: -9999, y: -9999 }))
+  return { pos, bands: [] }
+}
+
 export const LAYOUT_FNS: Record<
-  'tier' | 'geo' | 'force',
+  'tier' | 'geo' | 'force' | 'nms',
   (nodes: TopoNode[], idx: TopoIndex, edges: TopoEdge[]) => LayoutResult
 > = {
   tier: (nodes, idx) => layoutTier(nodes, idx),
   force: (nodes, idx, edges) => layoutForce(nodes, idx, edges, { cluster: true }),
   geo: (nodes) => layoutGeo(nodes),
+  nms: (nodes, idx, edges) => layoutNms(nodes, idx, edges),
 }
 
 /** 节点半径（核心最大、层外用方块）。 */

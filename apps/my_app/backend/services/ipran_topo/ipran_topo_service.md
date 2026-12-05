@@ -6,7 +6,7 @@
 
 ## 1. 它做什么
 
-一次请求完成「调 UME 8 次 → 折叠平行链路 → 分层 → 匹配站点坐标 → 汇总告警」，
+一次请求完成「调 UME 8 次 + 1 次网管布局 → 折叠平行链路 → 分层 → 匹配站点坐标 → 汇总告警」，
 把结果作为一张图的 `nodes` / `edges` / `meta` 返回。前端只负责布局与绘制，不再逐条查。
 
 四层（IP RAN 光纤 / IP Core / Metro Ring / DWDM）**共用同一份聚合实现**，差别只有
@@ -48,6 +48,11 @@
   | metro | 10 | 36 | 73 | 51 |
   | dwdm | 10 | 0 | 498 | 23 |
 
+- 网管人工布局：`GET /api/topo/v1/layer/global-topo-layout/{lid}`，返回
+  `{scale, translateX, translateY, <节点 lid>: {x, y}}`。服务层按 `x*scale+translateX`
+  （y 同理）换算，并用 children 的 `lid → id` 映射挂到 `nodes[].nms`；该请求单独缓存
+  600 秒，缺失时只把 `meta.nms.available` 置 false，不影响取数。层外设备在布局里没有
+  条目，用邻居坐标均值兜底并给节点标 `nmsFallback`（前端悬停会说明是估算位置）。
 - 鉴权复用 `backend/services/ipran/ipran_ume_kpi_service.py::UmeSessionClient`，凭据组 `ipran_ume`。
 - 站点坐标取 PG/SQLite 的 `kml_mw_links`（`kind='site'`）。它是
   `frontend/public/mw_ume_orange_links.geojson` 的源表，由
@@ -91,6 +96,8 @@
     "lat": 6.31, "lon": -10.8,    // 未命中为 null
     "geo": "exact",       // exact / fuzzy / miss / ext
     "geoName": "…",       // 命中的库内站名（fuzzy 时用于人工核对）
+    "nms": [941.4, 396.1],// 网管人工布局坐标（无布局/层外设备可能为 null 或邻居兜底）
+    "nmsFallback": true,  // 仅层外设备兜底时出现
     "deg": 4              // 端口级度数（折叠前）
   }],
   "edges": [{
@@ -115,6 +122,7 @@
     "geoMissSites": ["…"], "geoFuzzyPairs": [{"site": "Goodride", "matched": "Goodridge"}],
     "critNe": 75,
     "warnings": ["alarm_saturated: …", "geo_miss: …", "geo_fuzzy: …"],
+    "nms": {"available": true, "count": 70, "fallback": 3},  // 网管布局可用性与覆盖数
     // 只有 ?traffic=1 时有
     "traffic": {"sampledAt": "2026-11-19T10:30:00+00:00", "tables": ["…"], "rows": 1290,
                  "totalEdges": 141, "matchedEdges": 50, "totalPorts": 167,
@@ -168,11 +176,61 @@
 - **折叠边**：组内取**最大**利用率（与带宽取最小同一取向：让最先拥塞的那条浮现）。
 - **实测覆盖（2026-11-19 生产 PG + 生产 UME 拓扑）**：ipran 层 50/141 条边、
   70/167 个端口有流量；metro 40/51；ipcore 6/109（该层设备大多不在 KPI 采集配置里）。
-  采样时刻 `2026-11-19T10:30:00+00:00`。KPI 采集配置里只有 13 个网元，
-  **其余端口天然没有数据**，这是覆盖范围问题，不是 bug。
+  2026-12-05 复核（IP Core 220 条物理链路折叠成 126 条边）：仍只有 6/126 条边、
+  23/216 个端口有数据，采样时刻 `2026-12-05T09:30:00+00:00`。KPI 采集配置里只有
+  13 个网元，**其余端口天然没有数据**，这是覆盖范围问题，不是 bug。
 - **排障**：切到「按流量负载」后整张图都是灰虚线 → 看页面底部常驻的 `traffic_*` 提示，
   区分「KPI 库读不到」「采集没跑」「命名对不上」；`meta.traffic.sampledAt` 是数据时间，
   与 `meta.fetchedAt` 不是一回事（前者 15 分钟粒度，后者是本次取拓扑的时间）。
+- **点链路按需取（2026-12-05）**：拓扑视图默认不带 `traffic=1`；用户点开某条链路时前端
+  才补发一次带流量的请求（每层只自动试一次，后端 `<layer>|traffic` 缓存命中后不再读库）。
+  抽屉里先显示「正在加载端口流量…」，拿到后给出本层覆盖 `matchedEdges/totalEdges`、
+  采样时刻和 `utilPorts` 明细（取数端 / 带宽 / 收发利用率）。本层没有匹配时明确写
+  「采集未覆盖，显示 N/A（不是 0%）」，不静默。实现见 `pages/IpranTopo.tsx` 的
+  `selectedEdge` effect 与 `ipranTopo/TopologyDetails.tsx`。
+
+## 5c. 把一层纳入端口流量采集（2026-12-05）
+
+`topo_traffic` 不猜数据源：表清单来自 `ipran_ume_kpi_service.IPRAN_KPI_QUERY_CONFIGS`
+的 `table_name`。所以「让某层能看流量」= 往 `ipran_kpi_config.json` 的 `query_configs`
+加一条**端口级**查询，再等一次 `ipran_kpi_sync` 写库。
+
+在项目 Python 环境下（`apps/my_app`，只读 UME，不建查询）：
+
+    # 1) 生成条目：用该层 children 的 (id, moc) 直接拼 uilocations
+    python -m backend.services.ipran_topo.port_kpi_config --layer ipcore --out TMP/_ipcore_kpi.json
+
+    # 2) 先让 UME 确认条件可接受（创建一条探针查询后立即删除；exit 0 = 接受）
+    python -m backend.services.ipran_topo.port_kpi_config --layer ipcore --check
+
+    # 3) 合并进配置（自动备份成 *.bak_<时间>_port_kpi；worker 重载/重启后生效）
+    python -m backend.services.ipran_topo.port_kpi_config --layer ipcore \
+        --merge backend/services/ipran_kpi_config.json
+
+配置形状与已验证的 `Metro_ring` 一致：`filterlayer=me`、`grouplayer=me,bnctp`、
+`gr=900`、`motid=BNCTN.PMP`、`items=C019901990,C019911991`、`uilocations` 每个网元一项
+（`id` 是 children 的 UUID、`moc` 是 `bn.me.<型号>`、`model=wlme`），`table_name`
+如 `IPCORE_ALL_me_15mins`。**注意**：条目里的 `items`/`itemsposition` 写逗号串
+（与文件里其它条目一致，导入时由 `normalize_query_configs` 归一）；直接拼 payload
+时必须先归一，否则 UME 报 `499 Json conversion failed`。
+
+⚠ **不是所有 NE 类型都能采**（2026-12-05 实测 UME，IP Core 70 个网元）：
+
+| NE 类型 | `BNCTN.PMP` 收发速率 | 说明 |
+| --- | --- | --- |
+| `bn.me.ZXR10.15K-M6000-8S-Plus` | 接受 | IP Core 4 台，涉及 27/126 条折叠边 |
+| `bn.me.ZXCTN.15K-9000-8EA` | 接受 | 3 台（2 台已在 Metro_ring 表里） |
+| `bn.me.ZXR10.5960X-56QU-HF` / `5960-56QU-HC` / `5950-36TM-E` / `9904S` / `8902E` / `5928E` / `5952G` 等交换机型号 | **拒绝** | 499 `Granularity is invalid`；换 60/300/600/900/1800/3600/86400 粒度都一样 |
+
+交换机型号是**已知类型但当前网管不提供这组性能数据**（同为 2 段式的
+`bn.me.ZXR10.5960`、`bn.me.ZXR10.FOO` 这类未知类型反而被忽略接受）。结论：
+**IP Core 的「全部链路流量」不是改本项目的配置就能补齐的** —— 剩下 99 条边是
+ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或另接 SNMP / 其它采集源），
+之后再用 `port_kpi_config.py --types <新类型>` 生成并 `--check` 验证。
+
+数据量参考：Metro 层 8 个网元、306 个 Measure Object → 每次采样 ~1150 行、4 个月
+3.4 GB；IP Core 若按 70 个网元全量采，稳态约为其 9 倍。先确认 UME 查询耗时与
+本机 PG 增长可接受，再长期开启。
 
 ## 6. 排障
 

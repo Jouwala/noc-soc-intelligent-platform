@@ -5,7 +5,7 @@ r"""UME 拓扑图：取数 + 聚合成一次响应的图数据（四层共用的
 ------
 UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑拓扑层，
 端点序列与请求体结构完全一致，只有 `lid` 不同；层清单、lid 与每层口径的
-真相源是同目录 `layers.py`。每层 8 组 REST 调用：
+真相源是同目录 `layers.py`。每层 8 组 REST 调用（另取 1 次网管人工布局）：
 
 | # | 端点 | 作用 |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑�
 | 6 | `POST /api/fm-active/v1/north/statistic/me?visible=1&maintainstatus=0` | 网元活动告警计数 |
 | 7 | `POST /api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0` | 链路活动告警计数（>200 条按 200 分片，见 `_link_alarms`） |
 | 8 | `POST /api/res/v1/common/query?includeAttr=displayName,moc,id,ipAddress,connectionState` | 层外端点名称 |
+| 9 | `GET  /api/topo/v1/layer/global-topo-layout/{lid}` | 网管人工布局坐标（单独缓存 10 分钟；缺失只影响「网管布局」，不影响取数） |
 
 调用方法原始记录见同目录四个 `url_*.txt`（含浏览器会话头，仅作参考，**代码不读它们**；
 其凭据不得进入代码、日志或响应）。抓包对应的层：
@@ -46,6 +47,10 @@ UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑�
 - **层外设备名从第 8 次查询取**，不从链路名切分：链路名形如
   `设备名-板卡:端口--设备名-板卡:端口`，而设备名自身含下划线、板卡名也用 `-`，
   字符串切分必错。
+- **网管布局直接复用 UME 的 `global-topo-layout`**，不按截图硬摆：布局键是节点的
+  `lid`（不是 `id`），坐标要套 `x*scale+translateX`；层外设备没有条目，用邻居坐标
+  均值兜底并在节点上标 `nmsFallback`。缺布局的层只少一种摆法（`meta.nms.available=false`），
+  取数本身不受影响。
 
 四层与口径
 ----------
@@ -61,6 +66,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import math
 import re
 import threading
 import time
@@ -86,6 +92,12 @@ TRAFFIC_SLOT_SUFFIX = "|traffic"
 #  保证 IP RAN 层的请求与改造前完全一致。
 ALARM_LINK_BATCH = 200
 ALARM_LINKS_PATH = "/api/fm-active/v1/north/statistic/links?visible=1&maintainstatus=0"
+
+# UME 网管自己的「逻辑视图」人工布局：GET 返回 {scale, translateX, translateY, <node lid>: {x,y,...}}，
+# 屏幕坐标 = x*scale + translateX（y 同理）。它是网管页面上那张图的原始摆位，
+# 用来给前端提供「网管布局」；布局变化很少，单独缓存 10 分钟，不必跟着 120s 图缓存重取。
+NMS_LAYOUT_PATH = "/api/topo/v1/layer/global-topo-layout/{lid}"
+NMS_LAYOUT_TTL_SEC = 600
 
 # 站点名 -> 坐标的索引来源（由 services/mw_ume/mw_links_store.py 从 KML 写入）
 SITE_TABLE = "kml_mw_links"
@@ -115,6 +127,9 @@ _cache: dict[str, dict] = {}
 _client: UmeSessionClient | None = None
 _site_index: dict | None = None
 _site_lock = threading.Lock()
+# 网管布局缓存：lid -> {ts, raw}（单独 TTL，与图缓存解耦）
+_nms_layout_cache: dict[str, dict] = {}
+_nms_layout_lock = threading.Lock()
 
 
 def _cache_key(layer: str, with_traffic: bool) -> str:
@@ -169,8 +184,62 @@ def _link_alarms(client: UmeSessionClient, link_ids: list[str]) -> list:
     return rows
 
 
+def _nms_layout_raw(client: UmeSessionClient, lid: str) -> dict:
+    """取网管人工布局原文（带 10 分钟缓存；没有布局的层返回空 dict）。
+
+    失败不抛：布局只是「多一种摆法」，缺了不能拖垮整层取数。
+    """
+    now = time.time()
+    with _nms_layout_lock:
+        hit = _nms_layout_cache.get(lid)
+        if hit and now - hit["ts"] < NMS_LAYOUT_TTL_SEC:
+            return hit["raw"]
+    try:
+        raw = _call(client, "GET", NMS_LAYOUT_PATH.format(lid=lid), timeout=60)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("[IPRAN-TOPO] 层 %s 没有可用的网管布局：%s", lid, str(exc)[:140])
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    with _nms_layout_lock:
+        _nms_layout_cache[lid] = {"ts": now, "raw": raw}
+    return raw
+
+
+def _project_nms_layout(raw: dict, children: list) -> dict:
+    """把网管布局换算成画布坐标：{节点 id: [x, y]}。
+
+    布局的键是节点的 `lid`（不是 `id`），所以要用 children 的 lid→id 映射；
+    x/y 是网管逻辑坐标，套上 scale/translateX/translateY 才是它页面上的屏幕位置。
+    层外设备不在 children 里、也就没有坐标（由 `_aggregate` 用邻居质心兜底）。
+    """
+    if not raw:
+        return {}
+    try:
+        scale = float(raw.get("scale") or 1)
+        tx = float(raw.get("translateX") or 0)
+        ty = float(raw.get("translateY") or 0)
+    except (TypeError, ValueError):
+        scale, tx, ty = 1.0, 0.0, 0.0
+    by_lid = {str(c["lid"]): str(c["id"]) for c in children
+              if isinstance(c, dict) and c.get("lid") and c.get("id")}
+    out: dict[str, list[float]] = {}
+    for key, val in raw.items():
+        if key in ("scale", "translateX", "translateY") or not isinstance(val, dict):
+            continue
+        nid = by_lid.get(str(key))
+        x, y = val.get("x"), val.get("y")
+        if not nid or x is None or y is None:
+            continue
+        try:
+            out[nid] = [round(float(x) * scale + tx, 1), round(float(y) * scale + ty, 1)]
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def fetch_raw(spec: layers.LayerSpec) -> dict:
-    """跑完 8 组 UME 调用，返回原始响应（不落盘）。"""
+    """跑完 8 组 UME 调用 + 1 次网管布局，返回原始响应（不落盘）。"""
     lid = spec.lid
     client = _client_instance()
     client.login()
@@ -184,6 +253,8 @@ def fetch_raw(spec: layers.LayerSpec) -> dict:
         f"&dataType=tree&expandDepth=1&structureFlag=0&LogTracking=true"
         f"&rm%3AresponseError=true&rm:aboveMe=0")
     node_ids = [n["id"] for n in children]
+    # 网管人工布局（键是节点 lid）：给前端「网管布局」用；失败只影响这一种摆法
+    nms = _project_nms_layout(_nms_layout_raw(client, lid), children)
     # 探层前不保证四层 children 都带 moc，缺 moc 的节点跳过而不是让整层取数失败
     node_mocs = sorted({n["moc"] for n in children if n.get("moc")})
     nodes_attr = _call(client, "POST", f"/api/res/v1/common/query?includeAttr={NODE_ATTRS}",
@@ -212,7 +283,7 @@ def fetch_raw(spec: layers.LayerSpec) -> dict:
         "topo": topo, "children": children, "nodes_attr": nodes_attr,
         "links_topo": links_topo, "links_attr": links_attr,
         "alarm_me": alarm_me, "alarm_links": alarm_links, "ext_attr": ext_attr,
-        "ext_ids": ext_ids,
+        "ext_ids": ext_ids, "nms": nms,
     }
 
 
@@ -367,6 +438,7 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
     nodes = {n["id"]: n for n in nodes_attr}
     ext_attr = {x["id"]: x for x in (raw["ext_attr"] or []) if x.get("id")}
     site_index = _load_site_index()
+    nms = raw.get("nms") or {}
 
     # ---- 节点 ----
     out_nodes = []
@@ -397,6 +469,7 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
             "warn": stat.get("warningcount", 0) or 0,
             "sev": _sev(stat),
             "lat": lat, "lon": lon, "geo": how, "geoName": geo_name or "",
+            "nms": nms.get(nid),
         })
 
     # 层外设备名来自 UME（不靠链路名切分，见模块 docstring）
@@ -412,6 +485,7 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
             "up": 1 if _is_up(xa.get("connectionState")) else 0,
             "crit": 0, "major": 0, "minor": 0, "warn": 0, "sev": "ok",
             "lat": None, "lon": None, "geo": "ext", "geoName": "",
+            "nms": nms.get(fid),
         })
 
     known = {v["id"] for v in out_nodes}
@@ -445,6 +519,40 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
         deg[e["t"]] += e["n"]
     for v in out_nodes:
         v["deg"] = deg.get(v["id"], 0)
+
+    # 网管布局只覆盖层内网元（键是 children 的 lid）；层外设备（9000-8EA 等）
+    # 没有坐标，用「邻居坐标均值」兜底，保证网管视图里不丢点、链路不悬空。
+    nms_fallback = 0
+    if nms:
+        by_id = {v["id"]: v for v in out_nodes}
+        neighbor_pts: dict[str, list] = {}
+        for e in out_edges:
+            a, b = by_id.get(e["s"]), by_id.get(e["t"])
+            if not a or not b:
+                continue
+            if a.get("nms"):
+                neighbor_pts.setdefault(b["id"], []).append(a["nms"])
+            if b.get("nms"):
+                neighbor_pts.setdefault(a["id"], []).append(b["nms"])
+        # 同一片邻居的层外设备会算出同一个质心；按确定性角度散开，
+        # 否则 3 台设备会叠成一个图标，36 台的 Metro 层更会糊成一团。
+        groups: dict[tuple, list] = {}
+        for v in out_nodes:
+            if v.get("nms"):
+                continue
+            pts = neighbor_pts.get(v["id"]) or []
+            if not pts:
+                continue
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            groups.setdefault((round(cx), round(cy)), []).append(v)
+        for (cx, cy), group in groups.items():
+            for k, v in enumerate(group):
+                ang = math.radians(35 + 360 * k / max(1, len(group)))
+                v["nms"] = [round(cx + 58 * math.cos(ang), 1),
+                            round(cy + 58 * math.sin(ang), 1)]
+                v["nmsFallback"] = True
+                nms_fallback += 1
 
     ne_nodes = [v for v in out_nodes if v["tier"] != TIER_EXT]
     crit_ne = sum(1 for v in ne_nodes if v["crit"] > 0)
@@ -481,6 +589,11 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
             "geoFuzzyPairs": fuzzy_pairs,
             "critNe": crit_ne,
             "warnings": warnings,
+            "nms": {
+                "available": bool(nms),
+                "count": sum(1 for v in out_nodes if v.get("nms") and not v.get("nmsFallback")),
+                "fallback": nms_fallback,
+            },
         },
     }
 

@@ -29,6 +29,10 @@ export interface TopoNode {
   lon: number | null
   geo: GeoHow
   geoName: string
+  /** 网管人工布局坐标（后端按 UME global-topo-layout 换算）；无布局的层为 null */
+  nms?: [number, number] | null
+  /** true = 层外设备没有布局条目，坐标由邻居质心兜底 */
+  nmsFallback?: boolean
   /** 端口级度数（折叠前） */
   deg: number
 }
@@ -89,6 +93,8 @@ export interface TopoMeta {
   geoFuzzyPairs: { site: string; matched: string }[]
   critNe: number
   warnings: string[]
+  /** 网管人工布局：available=false 表示该层 UME 没存布局，界面应禁用「网管」布局 */
+  nms?: { available: boolean; count: number; fallback: number }
   /** 流量负载模式的取数情况（仅 `?traffic=1`）；无此字段表示本次响应没带流量数据 */
   traffic?: TrafficMeta
 }
@@ -133,7 +139,8 @@ export interface LayoutResult {
   geoBoxH?: number
 }
 
-export type LayoutKey = 'force' | 'geo' | 'tier'
+/** 布局：力导向 / 地理 / 分层 / 网管（UME 人工布局，2026-12-05 新增） */
+export type LayoutKey = 'force' | 'geo' | 'tier' | 'nms'
 /** 着色：层级 / 在线状态 / 告警级 / 流量负载（Weathermap，2026-11-19 新增） */
 export type ColorMode = 'tier' | 'up' | 'sev' | 'traffic'
 
