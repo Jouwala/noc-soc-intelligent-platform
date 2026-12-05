@@ -71,6 +71,7 @@
 | 42 | 丢包看板 | `packet_loss` | React |
 | 42b | PRTG 核心链路健康度 | `prtg_links` | React |
 | 42c | 站点 KPI 实时查询 | `site_kpi_rt` | React |
+| 42d | 5G 站点告警与指标 | `site5g` | React |
 | 43 | 电池看板 | `battery` | React |
 | 44 | IP 链路探测 | `ip_trace` | **iframe** |
 | 45 | VMAX 智能诊断 | `vmax_user_cca` | React |
@@ -6567,6 +6568,23 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 - **接口**：`GET /api/site-kpi-rt/sites`（站点搜索）、`POST /api/site-kpi-rt/query`（起异步任务，返回 `job_id`）、`GET /api/site-kpi-rt/jobs/{job_id}`（轮询进度/结果）、`POST /api/site-kpi-rt/cache/clear`、`GET /api/site-kpi-rt/health`。仍用异步：单网元路径约 8s，但回退全网时 8 天窗口可达数分钟，超过前端 axios 的 120s 超时。
 - **按页刷新**：`App.tsx` 的 `AR_PAGE_DEFAULTS` 登记 `site_kpi_rt: 300`，并进 `AR_INPLACE_REFRESH_PAGES`（图多，整页重挂载会闪白）。
 - **从位置页小区进来（2026-12-01）**：打开 LTE / NR 图层后点扇面，先在右侧抽屉里只看该扇区 PRB。抽屉链接在**新标签页**打开 `?page=site_kpi_rt&site=<站名>&siteId=<eNodeB 或 gNB ID>&tech=4G|5G`（保留原有 `lang`）。`SiteKpiRt` 挂载时读这三个参数：搜索框填站名，`GET /sites` 的结果里按 `siteId` 点名那一站（同名前缀不会点错），然后 `POST /query` 自动开查。只跑一次；直接打开本页且不带 `site` / `siteId` 时仍是空表，不会自己查。
+
+## 42d. 5G 站点告警与指标（`?page=site5g`，2026-12-05 新增）
+
+**一句话**：左地图画 NGI 5G 工参里的全部 5G 小区（与位置页「工参 → 5G 小区」同一份数据），右栏是该批 5G 站点的**当前告警**与**全网 5G 指标**（全部 9 项，Day0/Day1/Day7 三条 15 分钟曲线）。点地图上的扇面或站点圆点，弹窗按扇区展示该站点的全部指标——实时查 RAN UME，不落库。
+
+- **默认视图**：地图默认画全部站点；右栏直接给「全部指标（ALL）」的 9 张全网曲线卡，不需要先选站点。指标 id 与 `?page=site_kpi_rt` 的 5G 指标一一对应（`dl_prb / ul_prb / dl_traffic_gb / ul_traffic_gb / dl_thr_mbps / ul_thr_mbps / active_ues / dl_user_thr_mbps / ul_user_thr_mbps`）。
+- **四个数据源都是既有接口，本页不新增后端路由**：
+  - 工参小区 `GET /api/ngi-coverage/nr-cells`（`app.ngi_nr_cell_param`，约 101 小区 / 34 站），前端复用 `location/useLteCells.ts::useNrCells` 与 `location/LteCellLayer kind="nr"`；
+  - 全网指标 `GET /api/ran-kpi-15mins/overview?tech=5G`（`ran_kpi_15mins` 的 5G 页签，Object Group=all，即全部 5G 站点汇总；与 `?page=ran_kpi_15mins` 同一份数据、同一个 `buildDayOption`）；
+  - 站点/扇区指标 `POST /api/site-kpi-rt/query`（tech=5G；与 `?page=site_kpi_rt` 同一接口、同一套扇区/载波映射，图表构造共用 `frontend/src/pages/siteKpiRt/chart.ts`）；
+  - 告警 `GET /api/alarm-dashboard/realtime-drilldown?dimension=all&limit=5000`，取 `realtime_alarm` 当前未清除告警。
+- **5G 站点判定**：告警的 `site_id` 或 `site_name` 归一化后命中 5G 工参站点即算该站告警。**不按告警看板的 `tech` 字段筛**——`backend/routers/alarm_dashboard.py::_tech_from_record` 由 `type` / `restypename` 推断，5G 消息常常没有 `type`，会被落到 `OTHER` / `4G`（实测当前 33 条实时告警里 5G 为 0 条，但站点匹配仍按工参做，避免假阴性）。匹配逻辑在 `frontend/src/pages/site5g/model.ts::indexAlarms`。
+- **单位换算（只在展示层）**：PRB 原始值是 0~1 的比例，图上 ×100；5G 业务量模板原始单位 MByte，图上 ÷1024 换成 GB。换算表在 `frontend/src/pages/site5g/model.ts::METRICS`。
+- **点站点**：`LteCellLayer` 的 `claimSectorClick` 交给本页注册的 handler（与位置页打开 PRB 抽屉同一机制），按 gNB ID / 站名找回站点后打开 `components/DraggableClickModal`。弹窗内走 `POST /api/site-kpi-rt/query`（tech=5G），默认近 2 天、可改 1/2/3/7/8 天；按扇区分页、每扇区铺全部 9 项指标，载波配色与 `?page=site_kpi_rt` 完全一致。站点当前告警在弹窗顶部常驻（状态 / 异常，不收起）。
+- **站点圆点**：红 = 有 Critical/Major 告警，黄 = 只有 Minor/Warning/Event，绿 = 无当前告警；点圆点同样打开弹窗。右下角是 `LteCellLayer` 自带的频点图例，可逐个勾选显隐。
+- **截断暴露**：告警明细接口上限 5000 条，取回条数小于 `total` 时页面顶部常驻黄色告警（`site5g.alarm.truncated`），不静默截断。
+- **按页刷新**：`App.tsx` 的 `AR_PAGE_DEFAULTS` 登记 `site5g: 60`（告警随 eFlow 分钟级同步），并进 `AR_INPLACE_REFRESH_PAGES`——到点只重取告警与全网指标，不重建 Leaflet 地图、不把视野打回国界（实现见 `frontend/src/pages/Site5gAlarmKpi.tsx` 的 `myapp-refresh` 监听）。
 
 ## 42b. PRTG 核心链路健康度看板（`?page=prtg_links`，2026-11-24 新增）
 

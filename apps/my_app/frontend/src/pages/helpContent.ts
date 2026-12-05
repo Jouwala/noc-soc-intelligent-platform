@@ -59,6 +59,7 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'packet_loss' },
   { key: 'prtg_links' },
   { key: 'site_kpi_rt' },
+  { key: 'site5g' },
   { key: 'battery' },
   { key: 'ume_in_kpi' },
   { key: 'cn_kpi' },
@@ -147,6 +148,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   ran_inventory: 'nav.ranInventory',
   packet_loss: 'nav.packetLoss',
   prtg_links: 'nav.prtgLinks',
+  site5g: 'nav.site5g',
   battery: 'nav.battery',
   ume_in_kpi: 'nav.umeInKpi',
   cn_kpi: 'nav.cnKpi',
@@ -183,7 +185,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -598,6 +600,17 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '**指标**：DL/UL PRB 利用率、活跃用户数、DL/UL 业务量、DL/UL 小区吞吐、DL/UL 单用户速率（= 小区 IP 吞吐 ÷ 活跃用户数，网络侧估算值，不是终端实测速率）。默认勾选「四项常用」，可自由增减',
         '**清空缓存**：换站点排查时如果不想等旧结果过期，点「清空缓存」立即释放内存（不影响任何持久化数据）',
         '**从地图进来**：位置页打开 LTE / 5G NR 图层后点扇面，右侧抽屉只显示 PRB；点抽屉里的链接才在新标签页打开本页。地址形如 `?page=site_kpi_rt&site=<站名>&siteId=<ID>&tech=4G`（5G 扇面 tech=5G），搜索框自动填站名并马上开始查询',
+      ],
+    },
+    site5g: {
+      desc: '5G 站点告警与指标：左侧地图显示 NGI 5G 工参里的**全部 5G 小区**（与位置页「工参 → 5G 小区」同一份数据，65° 扇面 + 频点配色），右侧是 5G 站点当前告警（`realtime_alarm`，按站点命中 5G 工参）与**全网 5G 指标**（`ran_kpi_15mins` 的 5G 页签，Object Group=all，即全部 5G 站点汇总）。点地图上的扇面或站点圆点，弹窗按扇区展示该站点的**全部 9 项指标**——数据实时取自 RAN UME，不落库。',
+      usage: [
+        '**默认视图**：地图画全部 5G 站点，右侧直接给出「全部指标（ALL）」的 9 张全网曲线卡，不需要先选站点。每张卡画今天（Day0）/ 昨天（Day1）/ 7 天前（Day7）三条 15 分钟曲线，卡头标签给出今日与昨日同时段的环比',
+        '**告警口径**：右栏告警取 `realtime_alarm` 当前未清除告警，按 `site_id` / 站点名命中 5G 工参站点后聚合；**不按告警看板的 tech 字段筛**——该字段由 type / restypename 推断，5G 消息常常没有 type，会被落到 OTHER / 4G。当前没有 5G 告警时显示空态，不显示 0 张图',
+        '**点站点**：点扇面或站点圆点打开弹窗，走 `POST /api/site-kpi-rt/query`（tech=5G）实时查 RAN UME，按扇区分页展示全部指标；默认近 2 天，可改 1/2/3/7/8 天。窗口越大取数越慢（UME 不支持单站过滤时按天切片拉全网再本地过滤）',
+        '**指标单位**：PRB 利用率原始值是 0~1 的比例，图上 ×100；业务量原始单位 MByte，图上 ÷1024 换成 GB。全网卡与站点弹窗使用同一份指标清单与同一套图表构造，曲线名 / 载波配色一致',
+        '**地图操作**：滚轮缩放、拖动平移；工参频点图例在右下角，可逐个勾选显隐；站点圆点颜色表示当前告警等级（红 = Critical/Major，黄 = 其他等级，绿 = 无告警）',
+        '**按页刷新**：建议间隔 60 秒（告警随 eFlow 分钟级同步），已登记为原地刷新——到点只重取告警与指标，不重建地图、不把视野打回全国',
       ],
     },
     prtg_links: {
@@ -1486,6 +1499,17 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '**Metrics**: DL/UL PRB utilization, active users, DL/UL traffic volume, DL/UL cell throughput, DL/UL per-user throughput (= cell IP throughput / active users, a network-side estimate rather than a handset measurement). The four common ones are selected by default',
         '**Clear cache**: when moving to another site, "Clear cache" frees the memory immediately (no persisted data involved)',
         '**From the map**: with the LTE or 5G NR layer on, clicking a sector opens a right-hand drawer that shows only PRB. The link in that drawer opens this page in a new tab. The URL looks like `?page=site_kpi_rt&site=<name>&siteId=<id>&tech=4G` (tech=5G for an NR sector); the search box is filled with the site name and the query starts at once',
+      ],
+    },
+    site5g: {
+      desc: '5G site alarms and KPIs: the left map shows **every 5G cell** in the NGI 5G parameters (the same data as the location page "Project Parameter -> 5G cells", 65° sectors colored by frequency). The right column shows active 5G site alarms (`realtime_alarm`, matched to 5G parameter sites) and **network-wide 5G KPIs** (the 5G tab of `ran_kpi_15mins`, Object Group = all, i.e. every 5G site combined). Clicking a sector or a site dot opens a popup with **all nine metrics** for that site, grouped by sector — queried live from RAN UME and never persisted.',
+      usage: [
+        '**Default view**: the map draws every 5G site and the right column immediately shows the nine "All metrics (ALL)" network cards — no site needs to be picked first. Each card overlays today (Day0) / yesterday (Day1) / seven days ago (Day7) on a 15-minute axis, and the header tag gives today-vs-yesterday at the same time of day',
+        '**Alarm caliber**: the right column reads currently uncleared `realtime_alarm` rows and keeps those whose `site_id` / site name hits a 5G parameter site. The alarm board tech field is **not** used — it is inferred from type / restypename and 5G messages often have no type, so they land in OTHER / 4G. With no active 5G alarms the panel shows an empty state rather than a chart of zeros',
+        '**Clicking a site**: a sector or site dot opens the popup, which calls `POST /api/site-kpi-rt/query` (tech=5G) against RAN UME and shows every metric grouped by sector. The default window is two days and can be 1/2/3/7/8 days; longer windows take longer because UME cannot filter by a single site and the service falls back to day-by-day network-wide pulls with local filtering',
+        '**Units**: PRB utilization is stored as a 0–1 ratio and multiplied by 100 on the chart; traffic is stored in MByte and divided by 1024 to GB. The network cards and the site popup share the same metric list and chart builder, so curve names and carrier colours match',
+        '**Map controls**: wheel zoom and drag to pan. The frequency legend sits in the bottom-right corner and each entry can be toggled. Site dot color shows the current alarm level (red = Critical/Major, amber = other severities, green = none)',
+        '**Per-page refresh**: the suggested interval is 60 seconds (alarms sync from eFlow on a minute cadence). It is registered as an in-place refresh, so a refresh only re-reads alarms and KPIs without rebuilding the map or resetting the view',
       ],
     },
     prtg_links: {
