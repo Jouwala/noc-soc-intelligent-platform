@@ -4,8 +4,12 @@ import { ClearOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons
 import ReactECharts from '../components/ECharts'
 import { CardBase } from '../components/cards'
 import { useI18n } from '../i18n'
-import { useTheme, darkTooltip, axisLabel, axisLine } from '../theme'
+import { useTheme } from '../theme'
 import { siteKpiRtSites, siteKpiRtQuery, siteKpiRtJob, siteKpiRtCacheClear } from '../api'
+import {
+  buildMetricOption, carrierColorMap, metricLabelKey,
+  type CellMeta, type MetricMeta,
+} from './siteKpiRt/chart'
 
 const { Text } = Typography
 
@@ -14,21 +18,6 @@ interface SiteRow {
   name: string
   cells?: number
   sectors?: number
-}
-
-interface CellMeta {
-  cell_name: string
-  cell_id?: string | null
-  sector: number
-  carrier_mhz?: number | null
-  carrier_label: string
-  source: string
-}
-
-interface MetricMeta {
-  key: string
-  label: string
-  unit: string
 }
 
 interface SiteKpiResult {
@@ -46,96 +35,7 @@ interface SiteKpiResult {
   warnings: string[]
 }
 
-/** 指标文案键：显式列举，避免动态拼键被 check:i18n 判为缺失。 */
-function metricLabelKey(key: string) {
-  switch (key) {
-    case 'dl_prb': return 'siteKpiRt.m.dlPrb'
-    case 'ul_prb': return 'siteKpiRt.m.ulPrb'
-    case 'active_users': return 'siteKpiRt.m.users'
-    case 'active_ues': return 'siteKpiRt.m.activeUes'
-    case 'dl_traffic_gb': return 'siteKpiRt.m.dlTraffic'
-    case 'ul_traffic_gb': return 'siteKpiRt.m.ulTraffic'
-    case 'dl_thr_mbps': return 'siteKpiRt.m.dlThr'
-    case 'ul_thr_mbps': return 'siteKpiRt.m.ulThr'
-    case 'dl_user_thr_mbps': return 'siteKpiRt.m.dlUserThr'
-    case 'ul_user_thr_mbps': return 'siteKpiRt.m.ulUserThr'
-    default: return ''
-  }
-}
-
 const DEFAULT_METRICS = ['dl_prb', 'active_users', 'dl_traffic_gb', 'dl_user_thr_mbps']
-
-/** 同扇区多载波：一条曲线一个小区，颜色按频点固定（同一站点内稳定，切换指标不变）。 */
-function carrierColorMap(cells: CellMeta[], colors: string[]) {
-  const uniq = Array.from(new Set(cells.map(c => c.carrier_label))).sort()
-  const map = new Map<string, string>()
-  uniq.forEach((label, i) => map.set(label, colors[i % colors.length]))
-  return map
-}
-
-function buildOption(
-  metric: MetricMeta,
-  cells: CellMeta[],
-  result: SiteKpiResult,
-  isDark: boolean,
-  colorOf: (label: string) => string,
-) {
-  const cats = result.grid.map(g => g.slice(5, 16))
-  const dense = cats.length > 240
-  const series = cells.map(c => {
-    const raw = result.series[c.cell_name]?.[metric.key] || []
-    const lookup = new Map(raw.map(p => [p[0], p[1]]))
-    return {
-      name: `${c.cell_name}${c.carrier_mhz != null ? ` · ${c.carrier_label}` : ''}`,
-      type: 'line' as const,
-      smooth: false,
-      showSymbol: false,
-      connectNulls: true,
-      sampling: dense ? ('lttb' as const) : undefined,
-      lineStyle: { width: 1.6, color: colorOf(c.carrier_label) },
-      itemStyle: { color: colorOf(c.carrier_label) },
-      emphasis: { focus: 'series' as const },
-      data: result.grid.map(g => {
-        const v = lookup.get(g)
-        return v === undefined ? null : v
-      }),
-    }
-  })
-  const unit = metric.unit
-  return {
-    backgroundColor: 'transparent',
-    tooltip: {
-      ...darkTooltip(isDark),
-      trigger: 'axis' as const,
-      valueFormatter: (v: unknown) =>
-        v === null || v === undefined || v === '' ? '—' : `${Number(v).toFixed(2)}${unit ? ` ${unit}` : ''}`,
-    },
-    legend: {
-      top: 0,
-      type: 'scroll' as const,
-      icon: 'roundRect',
-      itemWidth: 14,
-      itemHeight: 8,
-      textStyle: { ...axisLabel(isDark), fontSize: 10 },
-    },
-    grid: { left: 10, right: 14, top: 30, bottom: 8, containLabel: true },
-    xAxis: {
-      type: 'category' as const,
-      data: cats,
-      boundaryGap: false,
-      axisLabel: { ...axisLabel(isDark), hideOverlap: true, fontSize: 10 },
-      axisLine: axisLine(isDark),
-      axisTick: { show: false },
-    },
-    yAxis: {
-      type: 'value' as const,
-      scale: true,
-      splitLine: { show: false },
-      axisLabel: { ...axisLabel(isDark), fontSize: 10 },
-    },
-    series,
-  }
-}
 
 export default function SiteKpiRt() {
   const { t } = useI18n()
@@ -456,7 +356,7 @@ export default function SiteKpiRt() {
                         {t(metricLabelKey(m.key))}{m.unit ? ` (${m.unit})` : ''}
                       </Text>
                       <ReactECharts
-                        option={buildOption(m, sec.cells, result, isDark, colorOf)}
+                        option={buildMetricOption(m, sec.cells, result, isDark, colorOf)}
                         style={{ height: 220 }}
                         notMerge
                         opts={{ renderer: 'canvas' }}

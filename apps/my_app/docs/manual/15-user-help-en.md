@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-03.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-05.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -2531,6 +2531,17 @@ PRTG core link health board: reads the 25 PRTG sensors (24 SNMP Traffic 64bit + 
 - **PRTG logs and anomaly reasons** (2026-11-26): hovering the status shows PRTG's own reason (for Unusual, its baseline check such as "1-day average 213 Mbps, unusually low for this weekday"; the tag carries ↑ / ↓). The "24h Down / ICMP timeouts · MTTR" column comes from PRTG logs — PRTG keeps only ~30 days, so the backend collects them every 5 minutes and keeps them (730 days by default). The link detail has a "PRTG log" section filterable by ICMP timeout / SNMP no response / unusually low / high
 - **Key Link tab** (2026-12-02): the traffic graphs on PRTG map control1 (id 2389, View Map). "Match map" uses each graph's own PRTG window (mostly Live Graph, 2 hours; TOTAL TRAFFIC ON AAA eth12 is 24 hours, drawn from 5-minute averages so empty 1-minute buckets are not plotted as zero). "2 days" reads 5-minute samples already saved locally and does not pull two days from PRTG when the page opens, so it stays fast. The cyan area is Traffic In, the pink line is Traffic Out, in kbit/s; Min/Max mark In only. Open it with `?page=prtg_links&view=key`. Titles come from the map chart SVG
 - **Device incidents**: sensors on one device that go Down within 120 seconds of each other become one incident (e.g. 16 port sensors on one switch going Down in sequence count once), typed Device unreachable / SNMP management / Single link; expand a row for each sensor's Down / recovery time. Open incidents show "Open", not 0. This is a different measure from "Links with anomalies" and is not reconciled with it
+
+#### site5g（`site5g`）
+
+5G site alarms and KPIs: the left map shows **every 5G cell** in the NGI 5G parameters (the same data as the location page "Project Parameter -> 5G cells", 65° sectors colored by frequency). The right column shows active 5G site alarms (`realtime_alarm`, matched to 5G parameter sites) and **network-wide 5G KPIs** (the 5G tab of `ran_kpi_15mins`, Object Group = all, i.e. every 5G site combined). Clicking a sector or a site dot opens a popup with **all nine metrics** for that site, grouped by sector — queried live from RAN UME and never persisted.
+
+- **Default view**: the map draws every 5G site and the right column immediately shows the nine "All metrics (ALL)" network cards — no site needs to be picked first. Each card overlays today (Day0) / yesterday (Day1) / seven days ago (Day7) on a 15-minute axis, and the header tag gives today-vs-yesterday at the same time of day
+- **Alarm caliber**: the right column reads currently uncleared `realtime_alarm` rows and keeps those whose `site_id` / site name hits a 5G parameter site. The alarm board tech field is **not** used — it is inferred from type / restypename and 5G messages often have no type, so they land in OTHER / 4G. With no active 5G alarms the panel shows an empty state rather than a chart of zeros
+- **Clicking a site**: a sector or site dot opens the popup, which calls `POST /api/site-kpi-rt/query` (tech=5G) against RAN UME and shows every metric grouped by sector. The default window is two days and can be 1/2/3/7/8 days; longer windows take longer because UME cannot filter by a single site and the service falls back to day-by-day network-wide pulls with local filtering
+- **Units**: PRB utilization is stored as a 0–1 ratio and multiplied by 100 on the chart; traffic is stored in MByte and divided by 1024 to GB. The network cards and the site popup share the same metric list and chart builder, so curve names and carrier colours match
+- **Map controls**: wheel zoom and drag to pan. The frequency legend sits in the bottom-right corner and each entry can be toggled. Site dot color shows the current alarm level (red = Critical/Major, amber = other severities, green = none)
+- **Per-page refresh**: the suggested interval is 60 seconds (alarms sync from eFlow on a minute cadence). It is registered as an in-place refresh, so a refresh only re-reads alarms and KPIs without rebuilding the map or resetting the view
 
 #### Battery Dashboard（`battery`）
 
