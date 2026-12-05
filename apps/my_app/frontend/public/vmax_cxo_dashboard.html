@@ -64,6 +64,29 @@ html[data-theme="light"] .op-table th,html[data-theme="light"] .op-table td{bord
   .bottom-center>div{display:flex;flex-direction:column;min-height:0}
   /* #facebook 的 270px 高度写在 HTML 的 style 属性里，只有 !important 能盖住 */
   .bottom-center .chart{flex:1 1 auto;height:auto!important;min-height:0}
+
+  /* ---- 2026-12-05：Network / Service 两个页签同样按视口高度铺满 ----
+     问题（用户实测，2560×1440）：Summary 已在 2026-11-16 改为认领视口高度，
+     但 Network / Service 仍沿用固定像素 —— .op-map 760、.op-indicator 244、
+     .op-analysis 370 / .op-table 383，整页恒为 906px；屏越高底部空白越大
+     （2560×1440 下实测空 401px，1920×1080 下也还有 41px）。
+     另外 .op-center 原先没有 overflow 约束：只有 3 个指标时剩余高度留在列底，
+     指标多于 4 个时又被 flex 压扁。两套高度逻辑与 Summary 并排切换时一眼可见。
+     修法：与 Summary 同一口径，桌面断点内把 .op-grid 高度改为
+     calc(100vh - 154px)（154 = mast 70 + nav 50 + 次级页签 26 + 底部 8），
+     左右中三列按 flex 分配；指标卡改成 flex 分配并保底 244px，
+     指标多于可用高度时只在中间列内滚动 —— 不压缩图表，也不把右列两张卡拉长。
+     · 保留 min-height:760px：矮视口照旧整页滚动，图表不压成一条缝；
+     · 只在 >1200px 生效，<=1200px 的单列/堆叠断点行为不变。 */
+  .op-grid{height:calc(100vh - 154px);min-height:760px;grid-template-rows:minmax(0,1fr)}
+  .op-map{height:auto;min-height:0;display:flex;flex-direction:column}
+  .op-map .liberia{flex:1 1 auto;height:auto;min-height:0}
+  .op-center{min-height:0;overflow-y:auto;overflow-x:hidden}
+  .op-indicator{height:auto;flex:1 1 244px;min-height:244px;display:flex;flex-direction:column}
+  .op-indicator .chart{flex:1 1 auto;height:auto;min-height:0}
+  .op-analysis{height:auto;flex:1 1 370px;min-height:370px;display:flex;flex-direction:column}
+  .op-analysis .chart{flex:1 1 auto;height:auto;min-height:0}
+  .op-table{height:auto;flex:1 1 383px;min-height:383px;display:flex;flex-direction:column}
 }
 </style>
 </head>
