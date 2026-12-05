@@ -40,6 +40,17 @@ interface Props {
 
 interface Box { x: number; y: number; w: number; h: number }
 
+/**
+ * 滚轮放大靠缩小 viewBox，用户单位会一起变大。
+ * 返回 ≤1：放大时把线宽和备注的用户单位按同样比例缩小，屏幕尺寸就停在
+ * 「适应窗口」时的大小；缩小视图时不补偿（返回 1），备注跟着变小，
+ * 避免缩略图上字叠成一团。适应窗口时 vb≈home，系数为 1，默认样子不变。
+ */
+function fitCap(vb: Box, home: Box): number {
+  if (!(home.w > 0) || !(vb.w > 0)) return 1
+  return Math.min(1, vb.w / home.w)
+}
+
 /** 网管链路绿；断链红、部分故障黄（与 NMS 导出一致） */
 const LINK_OK = '#2EB240'
 const LINK_BAD = '#de4040'
@@ -203,6 +214,9 @@ export default function NmsTopoCanvas({
 
   const tipNode = tip?.node != null ? nodes[tip.node] : null
   const tipEdge = tip?.edge != null ? edges[tip.edge] : null
+  /* cap：可见线宽 / 备注。hit：点选热区，两个方向都保持适应窗口时的屏幕宽度，放大后仍点得中。 */
+  const cap = fitCap(vb, home)
+  const hit = home.w > 0 && vb.w > 0 ? vb.w / home.w : 1
 
   return (
     <div ref={wrapRef} style={{
@@ -254,13 +268,16 @@ export default function NmsTopoCanvas({
             const picked = i === selectedEdge
             const mx = (a.x + b.x) / 2
             const my = (a.y + b.y) / 2
+            const sw = (picked ? widthOf(e.gb) + 1.4 : widthOf(e.gb) * 1.2) * cap
+            const dash = state === 'failed' ? `${6 * cap} ${4 * cap}`
+              : state === 'partial' ? `${10 * cap} ${4 * cap}` : undefined
             return (
               <g key={i}>
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                  stroke={stroke} strokeWidth={picked ? widthOf(e.gb) + 1.4 : widthOf(e.gb) * 1.2}
+                  stroke={stroke} strokeWidth={sw}
                   strokeOpacity={active ? (state === 'normal' ? 0.9 : 0.95) : 0.08}
-                  strokeDasharray={state === 'failed' ? '6 4' : state === 'partial' ? '10 4' : undefined} />
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12}
+                  strokeDasharray={dash} />
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 * hit}
                   style={{ cursor: 'pointer' }}
                   onPointerDown={(ev) => ev.stopPropagation()}
                   onMouseEnter={(ev) => showTip(ev, { edge: i })}
@@ -268,10 +285,10 @@ export default function NmsTopoCanvas({
                   onMouseLeave={() => setTip(null)}
                   onClick={(ev) => { ev.stopPropagation(); onSelectEdge?.(i) }} />
                 {e.n > 1 && active && (
-                  <g pointerEvents="none">
-                    <rect x={mx - 13} y={my - 8} width={26} height={16} rx={8}
+                  <g pointerEvents="none" transform={`translate(${mx} ${my}) scale(${cap})`}>
+                    <rect x={-13} y={-8} width={26} height={16} rx={8}
                       fill={WH.mapBg} stroke={LINK_OK} strokeWidth={1} />
-                    <text x={mx} y={my + 3.5} fontSize={10} textAnchor="middle" fill={WH.text}>
+                    <text x={0} y={3.5} fontSize={10} textAnchor="middle" fill={WH.text}>
                       +{e.n}
                     </text>
                   </g>
@@ -311,17 +328,22 @@ export default function NmsTopoCanvas({
                 {impacted?.has(i) && i !== focus && (
                   <circle cx={p.x} cy={p.y} r={32} fill="none" stroke={WH.sev.Major} strokeWidth={1.2} />
                 )}
-                <text x={p.x} y={p.y - 27} fontSize={12} textAnchor="middle" fill={WH.textMuted}
-                  stroke={WH.mapBg} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
-                  {shortModel(v.model)}
-                </text>
-                {lines.map((line, k) => (
-                  <text key={k} x={p.x} y={p.y + 36 + k * 15} fontSize={14} textAnchor="middle"
-                    fill={WH.text} fontWeight={v.tier === 1 ? 600 : 400}
+                {/* 锚点留在地图坐标上（贴着会变大的图标），字形按 cap 缩回屏幕尺寸 */}
+                <g transform={`translate(${p.x} ${p.y - 27}) scale(${cap})`}>
+                  <text x={0} y={0} fontSize={12} textAnchor="middle" fill={WH.textMuted}
                     stroke={WH.mapBg} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
-                    {line}
+                    {shortModel(v.model)}
                   </text>
-                ))}
+                </g>
+                <g transform={`translate(${p.x} ${p.y + 36}) scale(${cap})`}>
+                  {lines.map((line, k) => (
+                    <text key={k} x={0} y={k * 15} fontSize={14} textAnchor="middle"
+                      fill={WH.text} fontWeight={v.tier === 1 ? 600 : 400}
+                      stroke={WH.mapBg} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">
+                      {line}
+                    </text>
+                  ))}
+                </g>
                 <rect x={p.x - 26} y={p.y - 24} width={52} height={64} fill="transparent" />
               </g>
             )

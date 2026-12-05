@@ -25,9 +25,11 @@ export default function LocationIntroCard({ layerErrors }: { layerErrors: string
         <EnvironmentOutlined style={{ fontSize: 18 }} />
         <span style={{ fontSize: 16, fontWeight: 700, color: WH.text }}>{t('loc.title')}</span>
         <span style={{ fontSize: 12, color: WH.textMuted }}>{t('loc.subtitle')}</span>
-      </div>
-      <div style={{ marginTop: 'var(--wh-space-sm)' }}>
+        {/* 口径说明：不再单独占一行，挂在标题行只留问号（2026-12-05 全站统一） */}
         <CalcChainNote
+          trigger="icon"
+          placement="topRight"
+          style={{ display: 'inline-flex' }}
           title={t('loc.calc.title')}
           sections={[
             { title: t('loc.calc.posTitle'), lines: [t('loc.calc.pos')] },
@@ -35,15 +37,16 @@ export default function LocationIntroCard({ layerErrors }: { layerErrors: string
             { title: t('loc.calc.linkTitle'), lines: [t('loc.calc.link')] },
             { title: t('loc.calc.subTitle'), lines: [t('loc.calc.sub')] },
           ]}
-          warning={layerErrors.length ? (
-            <Alert
-              type="warning" showIcon style={{ marginBottom: 6 }}
-              message={t('loc.warn.layers')}
-              description={layerErrors.join('；')}
-            />
-          ) : undefined}
         />
       </div>
+      {/* 图层加载失败是「异常」不是「解释」，必须常驻可见（AGENTS 三.3b 的唯一例外） */}
+      {layerErrors.length > 0 && (
+        <Alert
+          type="warning" showIcon style={{ marginTop: 'var(--wh-space-sm)' }}
+          message={t('loc.warn.layers')}
+          description={layerErrors.join('；')}
+        />
+      )}
     </CardBase>
   )
 }

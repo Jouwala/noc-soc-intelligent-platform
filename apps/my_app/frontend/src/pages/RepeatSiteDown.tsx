@@ -115,6 +115,19 @@ const exportRows = (rows: any[], name: string) => {
           <Input allowClear placeholder={t('rsd.ph.site')} value={site} onChange={e => setSite(e.target.value)} style={{ width: 180 }} />
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>{t('rsd.btn.refresh')}</Button>
           <Button icon={<DownloadOutlined />} onClick={() => exportRows(data?.sites || [], 'repeat_site_down_sites')} disabled={!data?.sites?.length}>{t('rsd.btn.export')}</Button>
+          {/* 口径说明：不再单独占一行，并入筛选条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('rsd.calcNote.title')}
+            sections={[
+              { title: t('rsd.calcNote.secSource'), lines: [t('rsd.calcNote.src1'), t('rsd.calcNote.src2', { occur: occurCol, outage: outageCol })] },
+              { title: t('rsd.calcNote.secWindow'), lines: [t('rsd.calcNote.window1', win), t('rsd.calcNote.window2')] },
+              { title: t('rsd.calcNote.secDedupe'), lines: [t('rsd.calcNote.dedupe1'), t('rsd.calcNote.dedupe2')] },
+              { title: t('rsd.calcNote.secRule'), lines: [data?.meta?.counting_rule ? t('rsd.calcNote.rule', { rule: data.meta.counting_rule }) : t('rsd.calcNote.ruleMissing')] },
+            ]}
+          />
         </Space>
       </CardBase>
 
@@ -122,16 +135,6 @@ const exportRows = (rows: any[], name: string) => {
       {data?.meta?.warnings?.map(w => <Alert key={w} type="warning" showIcon message={w} />)}
       {/* 时间格式不对的行被后端丢掉 → 卡片数字会比库里少，属「这次算不全」，必须常驻可见 */}
       {malformed > 0 && <Alert type="warning" showIcon message={t('rsd.warn.malformed', { n: malformed })} />}
-
-      <CalcChainNote
-        title={t('rsd.calcNote.title')}
-        sections={[
-          { title: t('rsd.calcNote.secSource'), lines: [t('rsd.calcNote.src1'), t('rsd.calcNote.src2', { occur: occurCol, outage: outageCol })] },
-          { title: t('rsd.calcNote.secWindow'), lines: [t('rsd.calcNote.window1', win), t('rsd.calcNote.window2')] },
-          { title: t('rsd.calcNote.secDedupe'), lines: [t('rsd.calcNote.dedupe1'), t('rsd.calcNote.dedupe2')] },
-          { title: t('rsd.calcNote.secRule'), lines: [data?.meta?.counting_rule ? t('rsd.calcNote.rule', { rule: data.meta.counting_rule }) : t('rsd.calcNote.ruleMissing')] },
-        ]}
-      />
 
       <Row gutter={12}>
         <Col xs={24} sm={12} lg={6}>

@@ -606,6 +606,14 @@ export default function IpranTopo() {
             onClick={() => setWmEdit((v) => !v)}>
             {t('ipranTopo.wm.edit')}
           </Button>
+          {/* 口径说明：不再在页面底部占一行，并入工具条只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('ipranTopo.calc.title')}
+            sections={calcSections}
+          />
           {(wmEdit || Object.keys(wmPos).length > 0) && (
             <Popconfirm
               title={t('ipranTopo.wm.resetConfirm')}
@@ -706,9 +714,6 @@ export default function IpranTopo() {
             </div>
           } />
         )}
-        <div style={{ flexShrink: 0 }}>
-          <CalcChainNote title={t('ipranTopo.calc.title')} sections={calcSections} />
-        </div>
 
         <Drawer
           placement="right"
@@ -787,7 +792,19 @@ export default function IpranTopo() {
           display: 'flex', flexDirection: 'column',
         }}>
           <CardBase title={t('ipranTopo.canvas.title')}
-            extra={<ExplainIcon text={t('ipranTopo.canvas.hint')} placement="bottomLeft" icon="question" />}
+            extra={(
+              <Space size={2}>
+                <ExplainIcon text={t('ipranTopo.canvas.hint')} placement="bottomLeft" icon="question" />
+                {/* 口径说明：不再在页面底部占一行，并入画布卡头只留问号（2026-12-05 全站统一） */}
+                <CalcChainNote
+                  trigger="icon"
+                  placement="bottomLeft"
+                  style={{ display: 'inline-flex' }}
+                  title={t('ipranTopo.calc.title')}
+                  sections={calcSections}
+                />
+              </Space>
+            )}
             style={{
               flex: 1, minHeight: 360, minWidth: 0,
               display: 'flex', flexDirection: 'column', overflow: 'hidden',
@@ -918,8 +935,9 @@ export default function IpranTopo() {
         </div>
       </div>
 
-      {/* 缺坐标、近似匹配、告警饱和和口径说明都是解释，不是本次取数失败。
-          放在画布下面，避免占掉工具条和地图之间的高度。内容仍常驻，不收进折叠区。 */}
+      {/* 缺坐标、近似匹配、告警饱和是解释，不是本次取数失败。
+          放在画布下面，避免占掉工具条和地图之间的高度。内容仍常驻。
+          口径说明已并入画布卡头的问号（2026-12-05 全站统一），不再单独占一行。 */}
       <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         {footWarns.length > 0 && (
           <Alert type="warning" showIcon style={{ padding: '4px 12px' }} message={
@@ -928,7 +946,6 @@ export default function IpranTopo() {
             </div>
           } />
         )}
-        <CalcChainNote title={t('ipranTopo.calc.title')} sections={calcSections} />
       </div>
 
       {/* 点节点 / 点链路后从右侧滑出，不占分栏。宽度与微波实时页、GIS 下钻抽屉一致。 */}

@@ -161,13 +161,54 @@ export function alarmStats(index: AlarmIndex): AlarmStats {
   return out
 }
 
-/** 告警数最多的 5G 站点（地图/右侧条形图用）。 */
-export function topAlarmSites(index: AlarmIndex, sites: Site5gSite[], limit = 8) {
-  return sites
-    .map(s => ({ site: s, count: index.bySite.get(s.id)?.length || 0 }))
-    .filter(x => x.count > 0)
-    .sort((a, b) => b.count - a.count || a.site.name.localeCompare(b.site.name))
-    .slice(0, limit)
+export type AlarmDrillKind = 'total' | 'affected' | 'severe' | 'inventory'
+
+/** 下钻里的一条告警，带上它落到的工参站点，避免弹窗里再匹配一次。 */
+export type AlarmDrillRow = Alarm5gRow & { siteKey: string }
+
+export type SiteDrillRow = {
+  site: Site5gSite
+  alarms: number
+  severe: number
+}
+
+function isSevere(a: Alarm5gRow): boolean {
+  const k = severityKey(a.severity)
+  return k === 'critical' || k === 'major'
+}
+
+/**
+ * 告警卡下钻的行。行数必须等于卡片上的数字：
+ *   total = 命中 5G 站点的全部告警；severe = 其中 Critical + Major。
+ */
+export function drillAlarms(index: AlarmIndex, kind: 'total' | 'severe'): AlarmDrillRow[] {
+  const rows: AlarmDrillRow[] = []
+  for (const [siteKey, list] of index.bySite) {
+    for (const a of list) {
+      if (kind === 'severe' && !isSevere(a)) continue
+      rows.push({ ...a, siteKey })
+    }
+  }
+  const rank = (a: AlarmDrillRow) => SEV_INT[severityKey(a.severity) || 'event'] || 9
+  return rows.sort((a, b) => rank(a) - rank(b) || String(a.site_name || '').localeCompare(String(b.site_name || '')))
+}
+
+/**
+ * 站点卡下钻的行。affected 一行一站，行数 = alarmStats().affected；
+ * inventory 是工参里的全部 5G 站点，行数 = sites.length。
+ */
+export function drillSites(index: AlarmIndex, sites: Site5gSite[], kind: 'affected' | 'inventory'): SiteDrillRow[] {
+  const rows = sites.map((site) => {
+    const list = index.bySite.get(site.id) || []
+    return { site, alarms: list.length, severe: list.filter(isSevere).length }
+  })
+  const picked = kind === 'affected' ? rows.filter(r => r.alarms > 0) : rows
+  if (kind === 'inventory') {
+    picked.sort((a, b) => a.site.name.localeCompare(b.site.name))
+  } else {
+    picked.sort((a, b) => b.alarms - a.alarms || a.site.name.localeCompare(b.site.name))
+  }
+  return picked
 }
 
 /** 站点的告警按严重度排序（Critical 在前）。 */

@@ -123,7 +123,23 @@ export default function Site5gAlarmKpi() {
       {/* 页头：标题 + 数据新鲜度 + 站点跳转 + 刷新 */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
-          <Title level={4} style={{ margin: 0, fontSize: '1.0625rem' }}>{t('site5g.title')}</Title>
+          {/* 标题 + 口径说明问号：口径说明不再单独占一行（2026-12-05 如意要求），
+              改成标题右侧一个问号，点开在气泡里读；载体仍是 CalcChainNote（AGENTS 三.3b）。 */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <Title level={4} style={{ margin: 0, fontSize: '1.0625rem' }}>{t('site5g.title')}</Title>
+            <CalcChainNote
+              trigger="icon"
+              placement="bottomLeft"
+              style={{ display: 'inline-flex' }}
+              title={t('site5g.note.title')}
+              sections={[
+                { title: t('site5g.note.sec.sites'), lines: [t('site5g.note.sites')] },
+                { title: t('site5g.note.sec.alarm'), lines: [t('site5g.note.alarm')] },
+                { title: t('site5g.note.sec.kpi'), lines: [t('site5g.note.kpi'), t('site5g.note.kpiUnits')] },
+                { title: t('site5g.note.sec.site'), lines: [t('site5g.note.site')] },
+              ]}
+            />
+          </div>
           <Space size={6} wrap style={{ marginTop: 4 }}>
             <Tag color="purple">5G</Tag>
             <Tag>{t('site5g.meta.sites', { n: siteCount })}</Tag>
@@ -152,17 +168,10 @@ export default function Site5gAlarmKpi() {
         </Space>
       </div>
 
-      {/* 口径说明：默认收起（AGENTS 三.3b）；告警取数失败等「异常」常驻 */}
-      <CalcChainNote
-        title={t('site5g.note.title')}
-        warning={alarmError ? <Alert type="error" showIcon message={t('site5g.alarm.failed')} description={alarmError} /> : null}
-        sections={[
-          { title: t('site5g.note.sec.sites'), lines: [t('site5g.note.sites')] },
-          { title: t('site5g.note.sec.alarm'), lines: [t('site5g.note.alarm')] },
-          { title: t('site5g.note.sec.kpi'), lines: [t('site5g.note.kpi'), t('site5g.note.kpiUnits')] },
-          { title: t('site5g.note.sec.site'), lines: [t('site5g.note.site')] },
-        ]}
-      />
+      {/* 告警取数失败属于「异常」而非「解释」，必须常驻可见（AGENTS 三.3b 的唯一例外） */}
+      {alarmError && (
+        <Alert type="error" showIcon message={t('site5g.alarm.failed')} description={alarmError} />
+      )}
 
       {truncated && (
         <Alert
@@ -209,6 +218,7 @@ export default function Site5gAlarmKpi() {
             alarms={alarms}
             sites={sites}
             onOpenSite={setSelected}
+            alarmTruncation={truncated ? { shown: alarmRows.length, total: alarmTotal } : null}
           />
         </div>
       </div>

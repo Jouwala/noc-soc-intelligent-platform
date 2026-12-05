@@ -2,74 +2,31 @@
  * site5g/NetworkKpiPanel —— 右栏：5G 站点告警汇总 + 全网 5G 指标（全部 9 项）
  * ============================================================================
  * 数据来源见 model.ts 顶部的四个接口。这里只做展示：
- *   · 告警汇总 / Top 站点条形图：`realtime_alarm` 里落到 5G 工参站点上的行；
+ *   · 告警汇总：四张统计卡。数字可点，下钻行数与卡片数字一致（AlarmStatDrill）；
  *   · 全网指标：`ran_kpi_15mins` 的 5G 页签（Object Group = all），
  *     每张卡画 Day0（今天）/ Day1（昨天）/ Day7（7 天前）三条 15 分钟曲线，
  *     与 `?page=ran_kpi_15mins` 的 5G 页签同一份数据、同一个 `buildDayOption`。
  * 指标清单与「站点 KPI 实时查询」的 5G 指标一一对应（METRICS）。
  * ========================================================================== */
-import { useMemo } from 'react'
-import { Alert, Col, Empty, Row, Select, Space, Tag, Typography } from 'antd'
+import { useMemo, useState, type MouseEvent } from 'react'
+import { Alert, Col, Empty, Row, Space, Tag, Typography } from 'antd'
 import ReactECharts from '../../components/ECharts'
 import { CardBase, StatCard } from '../../components/cards'
 import { ExplainLabel, ExplainPopover } from '../../components/MetricExplain'
 import { useI18n } from '../../i18n'
-import { axisLabel, axisLine, darkTooltip, useTheme } from '../../theme'
+import { useTheme } from '../../theme'
 import type { Overview15 } from '../ranKpi15m/helpers'
 import { buildDayOption, compareDay0Day1, fmtVsPct } from '../ranKpi15m/helpers'
+import AlarmStatDrill from './AlarmStatDrill'
 import {
-  alarmStats, metricTitle, networkMetricWidget, topAlarmSites,
-  METRICS, type AlarmIndex, type Site5gSite,
+  alarmStats, metricTitle, networkMetricWidget,
+  METRICS, type AlarmDrillKind, type AlarmIndex, type Site5gSite,
 } from './model'
 
 const { Text } = Typography
 
-function AlarmSitesChart({
-  index, sites, isDark,
-}: {
-  index: AlarmIndex
-  sites: Site5gSite[]
-  isDark: boolean
-}) {
-  const { t } = useI18n()
-  const { palette } = useTheme()
-  const rows = useMemo(() => topAlarmSites(index, sites, 8), [index, sites])
-  const option = useMemo(() => {
-    const cats = rows.map(r => `${r.site.name} (${r.site.id})`)
-    return {
-      backgroundColor: 'transparent',
-      tooltip: { ...darkTooltip(isDark), trigger: 'axis' as const, axisPointer: { type: 'shadow' as const } },
-      grid: { left: 8, right: 24, top: 8, bottom: 6, containLabel: true },
-      xAxis: {
-        type: 'value' as const,
-        minInterval: 1,
-        splitLine: { show: false },
-        axisLabel: { ...axisLabel(isDark), fontSize: 10 },
-        axisLine: axisLine(isDark),
-      },
-      yAxis: {
-        type: 'category' as const,
-        data: cats,
-        inverse: true,
-        axisLabel: { ...axisLabel(isDark), fontSize: 10, width: 150, overflow: 'truncate' as const },
-        axisLine: axisLine(isDark),
-        axisTick: { show: false },
-      },
-      series: [{
-        type: 'bar' as const,
-        name: t('site5g.alarm.cardTotal'),
-        data: rows.map(r => r.count),
-        barMaxWidth: 14,
-        itemStyle: { color: palette.sev.Critical, borderRadius: [0, 3, 3, 0] },
-      }],
-    }
-  }, [rows, isDark, palette, t])
-
-  return <ReactECharts option={option} notMerge style={{ height: 200 }} opts={{ renderer: 'canvas' }} />
-}
-
 export default function NetworkKpiPanel({
-  overview, overviewError, overviewLoading, alarms, sites, onOpenSite,
+  overview, overviewError, overviewLoading, alarms, sites, onOpenSite, alarmTruncation,
 }: {
   overview: Overview15 | null
   overviewError: string
@@ -77,15 +34,22 @@ export default function NetworkKpiPanel({
   alarms: AlarmIndex
   sites: Site5gSite[]
   onOpenSite: (site: Site5gSite) => void
+  /** 告警明细被接口上限截断时传入，下钻弹窗里常驻说明。 */
+  alarmTruncation?: { shown: number; total: number } | null
 }) {
   const { t } = useI18n()
   const { isDark, palette } = useTheme()
   const stats = useMemo(() => alarmStats(alarms), [alarms])
   const severe = stats.critical + stats.major
+  const [drill, setDrill] = useState<{ kind: AlarmDrillKind; anchor: { x: number; y: number } } | null>(null)
+  const openDrill = (kind: AlarmDrillKind) => (e: MouseEvent<HTMLButtonElement>) => {
+    setDrill({ kind, anchor: { x: e.clientX, y: e.clientY } })
+  }
+  const valueLabel = (name: string, n: number) => t('site5g.alarm.drillValue', { name, n })
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
-      {/* 当前 5G 站点告警（realtime_alarm） */}
+      {/* 当前 5G 站点告警（realtime_alarm）：只要四张卡，数字点开下钻 */}
       <CardBase
         size="small"
         title={(
@@ -99,60 +63,39 @@ export default function NetworkKpiPanel({
         <Row gutter={[8, 8]}>
           <Col span={6}>
             <StatCard dense title={t('site5g.alarm.cardTotal')} value={stats.total} accentColor={palette.sev.Critical}
-              explainText={t('site5g.alarm.explainTotal')} />
+              explainText={t('site5g.alarm.explainTotal')}
+              onValueClick={openDrill('total')}
+              valueButtonLabel={valueLabel(t('site5g.alarm.cardTotal'), stats.total)} />
           </Col>
           <Col span={6}>
             <StatCard dense title={t('site5g.alarm.cardSites')} value={stats.affected} accentColor={palette.sev.Warning}
-              explainText={t('site5g.alarm.explainSites', { n: sites.length })} />
+              explainText={t('site5g.alarm.explainSites', { n: sites.length })}
+              onValueClick={openDrill('affected')}
+              valueButtonLabel={valueLabel(t('site5g.alarm.cardSites'), stats.affected)} />
           </Col>
           <Col span={6}>
             <StatCard dense title={t('site5g.alarm.cardSevere')} value={severe} accentColor={palette.zteOrange}
-              explainText={t('site5g.alarm.explainSevere')} />
+              explainText={t('site5g.alarm.explainSevere')}
+              onValueClick={openDrill('severe')}
+              valueButtonLabel={valueLabel(t('site5g.alarm.cardSevere'), severe)} />
           </Col>
           <Col span={6}>
             <StatCard dense title={t('site5g.alarm.card5gSites')} value={sites.length} accentColor={palette.teal}
-              explainText={t('site5g.alarm.explain5gSites')} />
+              explainText={t('site5g.alarm.explain5gSites')}
+              onValueClick={openDrill('inventory')}
+              valueButtonLabel={valueLabel(t('site5g.alarm.card5gSites'), sites.length)} />
           </Col>
         </Row>
-
-        <div style={{ marginTop: 10 }}>
-          {stats.total > 0 ? (
-            <>
-              <Text style={{ fontSize: 12 }}>{t('site5g.alarm.bySite')}</Text>
-              <AlarmSitesChart index={alarms} sites={sites} isDark={isDark} />
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {t('site5g.alarm.listHint')}
-              </Text>
-              <div style={{ marginTop: 6 }}>
-                <Select
-                  showSearch
-                  allowClear
-                  size="small"
-                  style={{ width: '100%' }}
-                  placeholder={t('site5g.alarm.pickSite')}
-                  optionFilterProp="label"
-                  onChange={(v) => {
-                    const s = sites.find(x => x.id === v)
-                    if (s) onOpenSite(s)
-                  }}
-                  options={sites
-                    .filter(s => (alarms.bySite.get(s.id)?.length || 0) > 0)
-                    .map(s => ({
-                      value: s.id,
-                      label: `${s.name} (${s.id}) · ${alarms.bySite.get(s.id)?.length || 0}`,
-                    }))}
-                />
-              </div>
-            </>
-          ) : (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              style={{ margin: '8px 0' }}
-              description={<span style={{ fontSize: 12 }}>{t('site5g.alarm.none', { n: sites.length })}</span>}
-            />
-          )}
-        </div>
       </CardBase>
+      <AlarmStatDrill
+        kind={drill?.kind ?? null}
+        anchor={drill?.anchor ?? null}
+        alarms={alarms}
+        sites={sites}
+        truncation={alarmTruncation ?? null}
+        onClose={() => setDrill(null)}
+        onOpenSite={onOpenSite}
+      />
 
       {/* 全网 5G 指标：全部指标，不提供勾选 */}
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>

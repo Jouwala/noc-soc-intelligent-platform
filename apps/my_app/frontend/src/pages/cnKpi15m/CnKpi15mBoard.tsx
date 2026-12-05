@@ -254,6 +254,33 @@ export default function CnKpi15mBoard({ board }: { board: 'cs' | 'ps' }) {
               {data?.meta && data.meta.failed > 0 && (
                 <Tag color="error">{t('cnkpiSplit.failed', { n: data.meta.failed })}</Tag>
               )}
+              {/* 整页口径：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
+                  空态/失败是「状态」，仍常驻在卡片里。 */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('cnkpi15.note.title')}
+                sections={[
+                  { title: t('cnkpi15.note.secSource'), lines: [t('cnkpi15.note.source1'), t('cnkpi15.note.source2')] },
+                  { title: t('cnkpi15.note.secWindow'), lines: [t('cnkpi15.note.window1'), t('cnkpi15.note.window2'), t('cnkpi15.note.window3')] },
+                  {
+                    title: t('cnkpi15.note.secGran'),
+                    lines: board === 'ps'
+                      ? [t('cnkpi15.note.gran1'), t('cnkpi15.note.gran2'), t('cnkpi15.note.gran3')]
+                      : [t('cnkpi15.note.granCs1'), t('cnkpi15.note.granCs2')],
+                  },
+                  {
+                    title: t('cnkpi15.note.secAgg'),
+                    lines: board === 'ps'
+                      ? [t('cnkpi15.note.agg1'), t('cnkpi15.note.agg2'), t('cnkpi15.note.agg3'), t('cnkpi15.note.aggFlow')]
+                      : [t('cnkpi15.note.agg1'), t('cnkpi15.note.agg2'), t('cnkpi15.note.agg3')],
+                  },
+                  ...(board === 'ps'
+                    ? [{ title: t('cnkpi15.note.secMissing'), lines: [t('cnkpi15.note.missing1'), t('cnkpi15.note.missing2')] }]
+                    : []),
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -297,36 +324,6 @@ export default function CnKpi15mBoard({ board }: { board: 'cs' | 'ps' }) {
           description={t('cnkpi15.stale.why')}
         />
       )}
-
-      {/* 整页口径：默认收起（AGENTS.md 三.3b）；空态/失败是「状态」，仍常驻在卡片里 */}
-      <div style={{ marginBottom: 12 }}>
-        <CalcChainNote
-          title={t('cnkpi15.note.title')}
-          sections={[
-            { title: t('cnkpi15.note.secSource'), lines: [t('cnkpi15.note.source1'), t('cnkpi15.note.source2')] },
-            { title: t('cnkpi15.note.secWindow'), lines: [t('cnkpi15.note.window1'), t('cnkpi15.note.window2'), t('cnkpi15.note.window3')] },
-            {
-              title: t('cnkpi15.note.secGran'),
-              // CS 页没有 PS 专属的 15 分钟原生卡/吞吐卡，说明按看板分开写，
-              // 免得用户在 CS 页看到一堆本页不存在的组件名。
-              lines: board === 'ps'
-                ? [t('cnkpi15.note.gran1'), t('cnkpi15.note.gran2'), t('cnkpi15.note.gran3')]
-                : [t('cnkpi15.note.granCs1'), t('cnkpi15.note.granCs2')],
-            },
-            {
-              title: t('cnkpi15.note.secAgg'),
-              // 「流量桶必须采满」只对 PS 的 RG / 4G FDD 生效（CS 页没有 SUM 流量卡），
-              // 所以这条说明只挂在 PS 页，免得 CS 用户去找不存在的卡。
-              lines: board === 'ps'
-                ? [t('cnkpi15.note.agg1'), t('cnkpi15.note.agg2'), t('cnkpi15.note.agg3'), t('cnkpi15.note.aggFlow')]
-                : [t('cnkpi15.note.agg1'), t('cnkpi15.note.agg2'), t('cnkpi15.note.agg3')],
-            },
-            ...(board === 'ps'
-              ? [{ title: t('cnkpi15.note.secMissing'), lines: [t('cnkpi15.note.missing1'), t('cnkpi15.note.missing2')] }]
-              : []),
-          ]}
-        />
-      </div>
 
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>

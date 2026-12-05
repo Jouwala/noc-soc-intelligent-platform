@@ -1043,18 +1043,26 @@ export default function EflowFlow() {
           />
 
           {/* ⑦ 全流程图 */}
-          <CalcChainNote
-            title={t('eflowFlow.calcNote.title')}
-            sections={[
-              { title: t('eflowFlow.calcNote.secGraph'), lines: [t('eflowFlow.calcNote.graph1'), t('eflowFlow.calcNote.graph2')] },
-              { title: t('eflowFlow.calcNote.secAttach'), lines: [t('eflowFlow.calcNote.attach1'), t('eflowFlow.calcNote.attach2'), t('eflowFlow.calcNote.attach3')] },
-              { title: t('eflowFlow.calcNote.secRelated'), lines: [t('eflowFlow.calcNote.related1'), t('eflowFlow.calcNote.related2'), t('eflowFlow.calcNote.related3'), t('eflowFlow.calcNote.related4')] },
-              { title: t('eflowFlow.calcNote.secReached'), lines: [t('eflowFlow.calcNote.reached1'), t('eflowFlow.calcNote.reached2'), t('eflowFlow.calcNote.reached3')] },
-              { title: t('eflowFlow.calcNote.secCaveat'), lines: [t('eflowFlow.calcNote.caveat1'), t('eflowFlow.calcNote.caveat2')] },
-            ]}
-          />
           <CardBase
-            title={<ExplainLabel label={t('eflowFlow.graph.title')} text={t('eflowFlow.explain.graph')} />}
+            title={
+              <Space size={2} align="center">
+                <ExplainLabel label={t('eflowFlow.graph.title')} text={t('eflowFlow.explain.graph')} />
+                {/* ⑦ 全流程图口径：不再单独占一行，挂在图卡标题旁只留问号（2026-12-05 全站统一） */}
+                <CalcChainNote
+                  trigger="icon"
+                  placement="bottomLeft"
+                  style={{ display: 'inline-flex' }}
+                  title={t('eflowFlow.calcNote.title')}
+                  sections={[
+                    { title: t('eflowFlow.calcNote.secGraph'), lines: [t('eflowFlow.calcNote.graph1'), t('eflowFlow.calcNote.graph2')] },
+                    { title: t('eflowFlow.calcNote.secAttach'), lines: [t('eflowFlow.calcNote.attach1'), t('eflowFlow.calcNote.attach2'), t('eflowFlow.calcNote.attach3')] },
+                    { title: t('eflowFlow.calcNote.secRelated'), lines: [t('eflowFlow.calcNote.related1'), t('eflowFlow.calcNote.related2'), t('eflowFlow.calcNote.related3'), t('eflowFlow.calcNote.related4')] },
+                    { title: t('eflowFlow.calcNote.secReached'), lines: [t('eflowFlow.calcNote.reached1'), t('eflowFlow.calcNote.reached2'), t('eflowFlow.calcNote.reached3')] },
+                    { title: t('eflowFlow.calcNote.secCaveat'), lines: [t('eflowFlow.calcNote.caveat1'), t('eflowFlow.calcNote.caveat2')] },
+                  ]}
+                />
+              </Space>
+            }
             extra={
               <Space size={12} wrap>
                 <Text type="secondary" style={{ fontSize: 12 }}>

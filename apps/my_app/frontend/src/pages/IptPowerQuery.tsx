@@ -536,6 +536,21 @@ export default function IptPowerQuery() {
           <Button icon={<DownloadOutlined />} onClick={exportRows} disabled={!rows.length}>
             {t('common.exportExcel')}
           </Button>
+          {/* ③ 全页数据口径说明：并入筛选条末尾，只留问号（2026-12-05 全站统一）。
+              放在页面而不是弹窗里，没打开任何站点详情时也能查口径；
+              说「这次采集失败」的异常横幅仍常驻。 */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('ipt.note.title')}
+            sections={[
+              { title: t('ipt.note.source'), lines: [t('ipt.note.sourceBody')] },
+              { title: t('ipt.note.watch'), lines: [t('ipt.note.watchBody')] },
+              { title: t('ipt.note.retention'), lines: [t('ipt.note.retentionBody')] },
+              { title: t('ipt.note.county'), lines: [t('ipt.note.countyBody')] },
+            ]}
+          />
         </Space>
       </CardBase>
 
@@ -548,19 +563,6 @@ export default function IptPowerQuery() {
       {!statusInfo.last_run && (
         <Alert type="warning" showIcon message={t('ipt.statusNever')} style={{ flexShrink: 0 }} />
       )}
-
-      {/* ③ 全页数据口径说明：默认收起（AGENTS.md 3b）。放在页面而不是弹窗里，
-          这样没打开任何站点详情时也能查口径；说「这次采集失败」的异常横幅仍常驻。 */}
-      <CalcChainNote
-        style={{ flexShrink: 0 }}
-        title={t('ipt.note.title')}
-        sections={[
-          { title: t('ipt.note.source'), lines: [t('ipt.note.sourceBody')] },
-          { title: t('ipt.note.watch'), lines: [t('ipt.note.watchBody')] },
-          { title: t('ipt.note.retention'), lines: [t('ipt.note.retentionBody')] },
-          { title: t('ipt.note.county'), lines: [t('ipt.note.countyBody')] },
-        ]}
-      />
 
       {/* ④ 数字卡 */}
       <Row gutter={[12, 12]} style={{ flexShrink: 0 }}>

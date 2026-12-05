@@ -61,6 +61,19 @@ export default function VmaxCrossCheck({
               {ref.kind === 'cca' ? t('vmaxq.ws.evidence.cca') : t('vmaxq.ws.evidence.radio')}
             </Button>
           ))}
+          {/* 口径说明：不再在卡片底部占一行，并入卡头操作区只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomRight"
+            style={{ display: 'inline-flex' }}
+            title={t('vmaxq.ws.cross.note.title')}
+            sections={[
+              { title: t('vmaxq.ws.cross.note.srcTitle'), lines: [t('vmaxq.ws.cross.note.src')] },
+              { title: t('vmaxq.ws.cross.note.primaryTitle'), lines: [t('vmaxq.ws.cross.note.primary')] },
+              { title: t('vmaxq.ws.cross.note.matchTitle'), lines: [t('vmaxq.ws.cross.note.match')] },
+              { title: t('vmaxq.ws.cross.note.kpiTitle'), lines: [t('vmaxq.ws.cross.note.kpi')] },
+            ]}
+          />
         </Space>
       )}
     >
@@ -107,17 +120,6 @@ export default function VmaxCrossCheck({
 
       {/* 同小区 KPI 并列对照：只摆数字，不判好坏（阈值唯一出处是 THRESHOLDS） */}
       <VmaxCrossCheckKpiTable cellKpis={cc.cellKpis} />
-
-      <CalcChainNote
-        style={{ marginTop: 12 }}
-        title={t('vmaxq.ws.cross.note.title')}
-        sections={[
-          { title: t('vmaxq.ws.cross.note.srcTitle'), lines: [t('vmaxq.ws.cross.note.src')] },
-          { title: t('vmaxq.ws.cross.note.primaryTitle'), lines: [t('vmaxq.ws.cross.note.primary')] },
-          { title: t('vmaxq.ws.cross.note.matchTitle'), lines: [t('vmaxq.ws.cross.note.match')] },
-          { title: t('vmaxq.ws.cross.note.kpiTitle'), lines: [t('vmaxq.ws.cross.note.kpi')] },
-        ]}
-      />
     </CardBase>
   )
 }

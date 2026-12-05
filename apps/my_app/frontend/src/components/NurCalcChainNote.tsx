@@ -39,20 +39,37 @@ interface Props {
   /** 是否包含 SLA 小节（page=nur / ms_sla 全量时给出；ms_nur_only 只有 NUR 则省略） */
   withSla?: boolean
   style?: React.CSSProperties
+  /** 入口形态：icon = 只留问号（2026-12-05 全站统一，不占行）；alert = 旧的整行说明条 */
+  trigger?: 'alert' | 'icon'
+  /** icon 形态下气泡方向 */
+  placement?: 'top' | 'topLeft' | 'topRight' | 'bottom' | 'bottomLeft' | 'bottomRight'
+  /** 是否在本组件内渲染常驻 warnings；并进工具条时要关掉，改由页面单独整行渲染 */
+  showWarning?: boolean
+}
+
+/** 常驻告警单独导出：并进工具条后它不能跟着挤进那一行，必须仍占整行。 */
+export function NurWarningsAlert({ warnings, details }: {
+  warnings?: string[]
+  details?: WarningDetail[]
+}) {
+  if (!warnings || warnings.length === 0) return null
+  return <UnmatchedSitesAlert warnings={warnings} details={details} />
 }
 
 export default function NurCalcChainNote({
   warnings, warningDetails, withSla = false, style,
+  trigger = 'icon', placement = 'bottomLeft', showWarning = true,
 }: Props) {
   const { t } = useI18n()
   return (
-    <CalcChainNote
-      style={style}
-      title={t('nur.calcNote.title')}
-      warning={warnings && warnings.length > 0
-        ? <UnmatchedSitesAlert warnings={warnings} details={warningDetails} />
-        : undefined}
-      sections={[
+    <>
+      {showWarning && <NurWarningsAlert warnings={warnings} details={warningDetails} />}
+      <CalcChainNote
+        trigger={trigger}
+        placement={placement}
+        style={style}
+        title={t('nur.calcNote.title')}
+        sections={[
         {
           title: t('nur.calcNote.sec.source'),
           lines: [
@@ -105,7 +122,8 @@ export default function NurCalcChainNote({
           ],
         },
       ]}
-    />
+      />
+    </>
   )
 }
 

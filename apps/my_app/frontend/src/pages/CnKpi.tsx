@@ -575,6 +575,23 @@ export default function CnKpi() {
                   <Tag color="error" style={{ cursor: 'help' }}>{t('cnkpi.failed', { n: data.meta.failed })}</Tag>
                 </ExplainPopover>
               )}
+              {/* 整页口径：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
+                  降级与月粒度属「这次的数不是主表日值」，仍由下方常驻告警条与卡片角标说。 */}
+              <CalcChainNote
+                trigger="icon"
+                placement="bottomLeft"
+                style={{ display: 'inline-flex' }}
+                title={t('cnkpi.calc.title')}
+                sections={[
+                  { title: t('cnkpi.calc.secSource'), lines: [t('cnkpi.calc.src1'), t('cnkpi.calc.src2')] },
+                  { title: t('cnkpi.calc.secTier'), lines: [t('cnkpi.calc.tier1'), t('cnkpi.calc.tier2')] },
+                  { title: t('cnkpi.calc.secGran'), lines: [t('cnkpi.calc.gran1'), t('cnkpi.calc.gran2')] },
+                  { title: t('cnkpi.calc.secMix'), lines: [t('cnkpi.calc.mix1'), t('cnkpi.calc.mix2')] },
+                  { title: t('cnkpi.calc.secData'), lines: [t('cnkpi.calc.data1'), t('cnkpi.calc.data2')] },
+                  { title: t('cnkpi.calc.secCall'), lines: [t('cnkpi.calc.call1'), t('cnkpi.calc.call2')] },
+                  { title: t('cnkpi.calc.secMouResource'), lines: [t('cnkpi.calc.mou1'), t('cnkpi.calc.mou2'), t('cnkpi.calc.mou3'), t('cnkpi.calc.cap1'), t('cnkpi.calc.cap2')] },
+                ]}
+              />
             </Space>
           </Col>
           <Col>
@@ -616,28 +633,6 @@ export default function CnKpi() {
           </div>
         )}
       </Card>
-
-      {/* 整页口径：默认收起，点标题展开（AGENTS.md 三.3b）。
-          降级与月粒度属「这次的数不是主表日值」，仍由下方常驻告警条与卡片角标说。 */}
-      <CalcChainNote
-        title={t('cnkpi.calc.title')}
-        sections={[
-          { title: t('cnkpi.calc.secSource'), lines: [t('cnkpi.calc.src1'), t('cnkpi.calc.src2')] },
-          { title: t('cnkpi.calc.secTier'), lines: [t('cnkpi.calc.tier1'), t('cnkpi.calc.tier2')] },
-          { title: t('cnkpi.calc.secGran'), lines: [t('cnkpi.calc.gran1'), t('cnkpi.calc.gran2')] },
-          // 2026-11-18：VLR / Voice 混源的来龙去脉（异常本身由上方常驻告警条说）
-          { title: t('cnkpi.calc.secMix'), lines: [t('cnkpi.calc.mix1'), t('cnkpi.calc.mix2')] },
-          // 2026-11-18：Data Subscribers 改制式命名（2G/3G/4G）并新增 5G(NSA) 序列。
-          // 「5G 为什么不进 Total」是**口径解释**（不是异常），按三.3b 放这个收起块里。
-          { title: t('cnkpi.calc.secData'), lines: [t('cnkpi.calc.data1'), t('cnkpi.calc.data2')] },
-          // 2026-11-20：呼入 / 呼出应答率。「没有孪生表/月表、停导就空」是**口径解释**
-          // （不是异常），按三.3b 放这个收起块里，不占首屏。
-          { title: t('cnkpi.calc.secCall'), lines: [t('cnkpi.calc.call1'), t('cnkpi.calc.call2')] },
-          // 2026-11-20：国际 MOU + MGW32 资源利用率。两张图都只有人工导出的 _EMS 一张表；
-          // MGW32 是「小时数据按天取平均」，这些都属于「这个数怎么算的」→ 放收起块（三.3b）。
-          { title: t('cnkpi.calc.secMouResource'), lines: [t('cnkpi.calc.mou1'), t('cnkpi.calc.mou2'), t('cnkpi.calc.mou3'), t('cnkpi.calc.cap1'), t('cnkpi.calc.cap2')] },
-        ]}
-      />
 
       {err && (
         <Alert

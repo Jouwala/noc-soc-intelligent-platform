@@ -687,16 +687,7 @@ export default function BmMeta() {
 
   return (
     <div style={{ padding: 16 }}>
-      {/* 口径提示：本表同时含两家 PK 与网络侧 KPI，两组含义不同，必须说清。
-          默认**收起**（AGENTS.md 三.3b），点标题展开；载体统一用 CalcChainNote，
-          不再各页自写 useState + Alert。 */}
-      <CalcChainNote
-        title={t('bmm.banner.title')}
-        style={{ marginBottom: 12 }}
-        sections={[{
-          lines: [t('bmm.banner.pk'), t('bmm.banner.network'), t('bmm.banner.relative')],
-        }]}
-      />
+      {/* 口径说明已并入筛选条末尾的问号（2026-12-05 全站统一），不再单独占一行 */}
 
       {error && (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={error}
@@ -734,6 +725,16 @@ export default function BmMeta() {
             {t('bmm.filter.dataRange')}: {fmt(data?.meta.data_min_date)} ~ {fmt(data?.meta.data_max_date)}
             {' · '}{t('bmm.filter.rows')} {fmt(data?.meta.row_count)}
           </Text>
+          {/* 口径说明：不再单独占一行，并入筛选条末尾，只留问号（2026-12-05 全站统一） */}
+          <CalcChainNote
+            trigger="icon"
+            placement="bottomLeft"
+            style={{ display: 'inline-flex' }}
+            title={t('bmm.banner.title')}
+            sections={[{
+              lines: [t('bmm.banner.pk'), t('bmm.banner.network'), t('bmm.banner.relative')],
+            }]}
+          />
         </Space>
       </CardBase>
 
