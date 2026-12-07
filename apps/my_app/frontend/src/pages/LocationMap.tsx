@@ -43,7 +43,7 @@ import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
 import { useNearestAround } from './location/useNearestAround'
 import { siteFromAnswer } from './location/answerSite'
-import { locationMapCardFlags, readLocationEmbedMode } from './location/locationEmbed'
+import { locationMapCardFlags, readLocationEmbedMode, locationInitialZoomDelta, locationShowsPhoneSearch } from './location/locationEmbed'
 import {
   fmtKm, fmtLatLon, isValidLatLon, parseLatLon, type LatLon,
 } from './location/geo'
@@ -63,6 +63,10 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   /* 完整页 / maponly·coverage / locmap：见 locationEmbed.ts。只在首次挂载读 URL。 */
   const [mode] = useState(() => readLocationEmbedMode(window.location.search, forceMapOnly))
   const flags = locationMapCardFlags(mode)
+  /* CCH Location 页签（locmap）专属：全国取景 +1 级、地图左上补「搜索电话」。
+     判定在 location/locationEmbed.ts，其余入口（完整页 / coverage / maponly）保持原样。 */
+  const initialZoomDelta = locationInitialZoomDelta(mode)
+  const showsPhoneSearch = locationShowsPhoneSearch(mode)
 
   /* ---------------- 位置与半径 ---------------- */
   const initial = useMemo<LatLon | null>(() => {
@@ -316,11 +320,28 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
 
   /* canvasOnly（maponly / coverage / locmap）：只渲染地图卡，不渲染侧栏。
      bare / hideChrome 按 mode 分开传：maponly 是 bare+显示 LAYERS；locmap 与完整页一样 hideChrome，
-     但 bare 铺满、无侧栏。完整页 bare=false、hideChrome=true。 */
+     但 bare 铺满、无侧栏。完整页 bare=false、hideChrome=true。
+     `?locmap=1`（CCH Location 页签）额外两件事（2026-12-06 用户要求）：
+       · 全国取景再放大一级（initialZoomDelta=1，等价于点一次 +），这块画布只有约 730×410；
+       · 地图左上角补「搜索电话」浮层 —— 该形态不渲染左侧栏，完整页的
+         SubscriberSearchCard 不在，没有它就无法按号码查驻留小区。
+     两个行为只给 locmap，完整页 / Coverage&User / maponly 的取景与入口不变。 */
   const renderMapCard = () => (
     <LocationMapCard
       bare={flags.bare}
       hideChrome={flags.hideChrome}
+      initialZoomDelta={initialZoomDelta}
+      phoneSearch={showsPhoneSearch ? {
+        msisdn: sub.msisdn,
+        onMsisdnChange: sub.setMsisdn,
+        onSearch: submitSubscriber,
+        loading: sub.loading,
+        searched: sub.searched,
+        hasResult: !!sub.result,
+        cellCount: track.cells.length,
+        missing: track.missing,
+        error: sub.error,
+      } : undefined}
             center={location}
             radiusKm={ring.radiusKm}
             ringSites={ring.items}
