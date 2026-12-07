@@ -5,6 +5,7 @@ import { WH, useTheme } from '../../theme'
 import { useI18n } from '../../i18n'
 import type { ColorMode, Tier } from './types'
 import { TRAFFIC_BINS, TRAFFIC_NA_COLOR } from './trafficScale'
+import { OPTICAL_NA_COLOR, opticalBinsForLegend } from './opticalScale'
 
 interface Props {
   colorMode: ColorMode
@@ -64,6 +65,23 @@ export default function TopologyLegend({ colorMode, tierCounts }: Props) {
           </span>
           <span style={{ color: WH.textDim }}>{t('ipranTopo.legend.trafficDir')}</span>
         </>
+      ) : colorMode === 'optical' ? (
+        <>
+          <span style={{ color: WH.text, fontWeight: 600 }}>{t('ipranTopo.legend.optical')}</span>
+          {opticalBinsForLegend().map((b) => (
+            <span key={b.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ width: 14, height: 9, background: b.color,
+                border: `1px solid ${WH.cardBorder}`, display: 'inline-block' }} />
+              {b.label}
+            </span>
+          ))}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 14, height: 0, borderTop: `2px dashed ${OPTICAL_NA_COLOR}`,
+              display: 'inline-block' }} />
+            {t('ipranTopo.legend.opticalNa')}
+          </span>
+          <span style={{ color: WH.textDim }}>{t('ipranTopo.legend.opticalHint')}</span>
+        </>
       ) : items.map((it, i) => (
         <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span style={{ width: 10, height: 10, borderRadius: 5, background: it.c,
@@ -71,7 +89,7 @@ export default function TopologyLegend({ colorMode, tierCounts }: Props) {
           {it.label}
         </span>
       ))}
-      {colorMode !== 'traffic' && (
+      {colorMode !== 'traffic' && colorMode !== 'optical' && (
         <span style={{ color: WH.textDim }}>{t('ipranTopo.legend.line')}</span>
       )}
     </div>

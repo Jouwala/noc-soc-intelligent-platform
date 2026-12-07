@@ -7,11 +7,13 @@
  * 本页只负责「怎么画得好看、点得动」：
  *
  *   布局 3 种（力导向默认且带主归属聚类 / 地理 / 分层），原力导向留在 layoutForceClassic。
- *   着色 4 种：按层级（默认）/ 按在线状态 / 按最高告警级 / 按流量负载（Weathermap）。
+ *   着色 5 种：按层级（默认）/ 按在线状态 / 按最高告警级 / 按流量负载（Weathermap）/
+ *     按收光功率（光功率，2026-12-07 新增）。
  *     前三种里告警色**不是默认**：实测 80% 网元都带紧急告警，按告警级填色会全红、
- *     失去区分度（后端 warnings 也会说明）。第四种是唯一让连线颜色表达业务量的模式，
- *     只在用户主动切过去时**额外取一次流量**（`?traffic=1`），不切就不付这份钱；
- *     端口流量只有 KPI 采集覆盖的那几个网元有，其余显示 N/A（不是 0%）。
+ *     失去区分度（后端 warnings 也会说明）。后两种是仅有的「让连线颜色表达业务量」的
+ *     模式，只在用户主动切过去时各**额外取一次**（`?traffic=1` / `?optical=1`），
+ *     不切就不付这份钱；端口流量只有 KPI 采集覆盖的那几个网元有，光功率只有
+ *     OSS 报表里出现的端口有，其余显示 N/A（不是 0% / 0 dBm）。
  *   告警只做节点右上角小红点；带宽只做线宽；断链红色虚线。颜色全部服务于故障态。
  *
  * 交互：点节点聚焦（其余变暗、只显示一跳邻居），详情从右侧滑出；
@@ -117,6 +119,8 @@ export default function IpranTopo() {
      切到流量模式时由下面的 effect 触发一次带 traffic=1 的请求；
      点链路看详情时也会按需打开（见下方的 selectedEdge effect）。 */
   const wantTraffic = useRef(false)
+  /* 光功率同理：切到光功率模式才读 `ipran_optical_power`（~0.1s），切走不重取 */
+  const wantOptical = useRef(false)
   /* 用户点开链路时要现场取一次端口流量；按层记账，同一层只自动试一次 */
   const trafficTried = useRef<Record<string, boolean>>({})
   const [trafficLoading, setTrafficLoading] = useState(false)
@@ -127,7 +131,9 @@ export default function IpranTopo() {
     const silent = !!opts?.silent
     if (!silent) { setLoading(true); setError('') }
     try {
-      const r = await getIpranTopoGraph(layer, opts?.force ? 1 : 0, wantTraffic.current ? 1 : 0)
+      const r = await getIpranTopoGraph(
+        layer, opts?.force ? 1 : 0, wantTraffic.current ? 1 : 0, wantOptical.current ? 1 : 0,
+      )
       if (seq !== reqSeq.current) return
       setResp(r.data as TopoResp)
       if (!silent) setError('')
@@ -147,6 +153,14 @@ export default function IpranTopo() {
     if (on === wantTraffic.current) return
     wantTraffic.current = on
     if (on && !resp?.meta?.traffic) void load()
+  }, [colorMode, resp, load])
+  /* 光功率同理：切到「光功率」才去读报表表，已有这份数据就不重复取。
+     报表是人工导入的单日快照，`meta.optical.sampledAt` 会在图例/详情里标出来。 */
+  useEffect(() => {
+    const on = colorMode === 'optical'
+    if (on === wantOptical.current) return
+    wantOptical.current = on
+    if (on && !resp?.meta?.optical) void load()
   }, [colorMode, resp, load])
   /* Weathermap 视图就是流量视图：进来自动切 traffic（并触发一次 traffic=1 取数） */
   useEffect(() => {
@@ -311,6 +325,17 @@ export default function IpranTopo() {
     if (w.startsWith('traffic_no_bandwidth')) {
       return t('ipranTopo.warn.trafficNoBandwidth', { n: tm?.noBandwidthPorts ?? 0 })
     }
+    const om = meta?.optical
+    if (w.startsWith('optical_no_data')) return t('ipranTopo.warn.opticalNoData')
+    if (w.startsWith('optical_unreadable')) return t('ipranTopo.warn.opticalUnreadable')
+    if (w.startsWith('optical_unmatched')) {
+      return t('ipranTopo.warn.opticalUnmatched', { n: om?.totalEdges ?? 0 })
+    }
+    if (w.startsWith('optical_partial')) {
+      const m = om?.matchedEdges ?? 0
+      const n = om?.totalEdges ?? 0
+      return t('ipranTopo.warn.opticalPartial', { m, n, pct: n ? Math.round((m * 100) / n) : 0 })
+    }
     return null
   }
 
@@ -438,6 +463,7 @@ export default function IpranTopo() {
       resp.nodes[idx.byId[e.t]]?.name ?? e.t,
       e.n, e.gb ?? '', e.down, e.crit, e.major, e.ports.join(' | '),
       e.rxUtil ?? '', e.txUtil ?? '',
+      e.rxDbm ?? '', e.lossDb ?? '',
     ])
     void exportReport([
       {
@@ -457,9 +483,10 @@ export default function IpranTopo() {
           t('ipranTopo.col.gb'), t('ipranTopo.col.downLinks'), t('ipranTopo.col.crit'),
           t('ipranTopo.col.major'), t('ipranTopo.col.ports'),
           t('ipranTopo.col.rxUtil'), t('ipranTopo.col.txUtil'),
+          t('ipranTopo.col.rxDbm'), t('ipranTopo.col.lossDb'),
         ],
-        rows: linkRows, numericCols: [2, 3, 4, 5, 6, 8, 9], autoWidth: false,
-        columnWidths: [26, 26, 10, 10, 10, 9, 9, 52, 10, 10],
+        rows: linkRows, numericCols: [2, 3, 4, 5, 6, 8, 9, 10, 11], autoWidth: false,
+        columnWidths: [26, 26, 10, 10, 10, 9, 9, 52, 10, 10, 10, 10],
       },
     ], `UME_Topo_${layer}_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`)
   }, [resp, idx, t, layer])
@@ -485,6 +512,27 @@ export default function IpranTopo() {
           t('ipranTopo.calc.traffic.l3'),
           t('ipranTopo.calc.traffic.l4'),
           t('ipranTopo.calc.traffic.l5', { m, n, pct: n ? Math.round((m * 100) / n) : 0 }),
+        ],
+      })
+    }
+    /* 光功率口径：报表是人工导入的快照，不是实时采集；上色只用日均收光的最差值，
+       Max/Min 只进详情 —— 这两点是用户最容易误读的地方，必须写进口径说明。 */
+    const om = meta?.optical
+    if (om) {
+      const m = om.matchedEdges
+      const n = om.totalEdges
+      out.push({
+        title: t('ipranTopo.calc.optical.title'),
+        lines: [
+          t('ipranTopo.calc.optical.l1', {
+            at: om.sampledAt ? formatDateTime(om.sampledAt) : t('ipranTopo.detail.na'),
+            me: om.meCount,
+            rows: om.rows,
+          }),
+          t('ipranTopo.calc.optical.l2'),
+          t('ipranTopo.calc.optical.l3'),
+          t('ipranTopo.calc.optical.l4'),
+          t('ipranTopo.calc.optical.l5', { m, n, pct: n ? Math.round((m * 100) / n) : 0 }),
         ],
       })
     }
@@ -535,6 +583,7 @@ export default function IpranTopo() {
             viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
             markGeo={layoutKey === 'geo'}
             trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
+            opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
             onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
             onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
             onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
@@ -564,7 +613,7 @@ export default function IpranTopo() {
             <TopologyDetails
               nodes={nodes} edges={edges} idx={idx} fault={fault}
               focus={focusSafe} selectedEdge={selectedEdge}
-              traffic={meta?.traffic} trafficLoading={trafficLoading}
+              traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
             />
           )}
@@ -729,7 +778,7 @@ export default function IpranTopo() {
             <TopologyDetails
               nodes={nodes} edges={edges} idx={idx} fault={fault}
               focus={focusSafe} selectedEdge={selectedEdge}
-              traffic={meta?.traffic} trafficLoading={trafficLoading}
+              traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
             />
           )}
@@ -838,6 +887,7 @@ export default function IpranTopo() {
                       dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
                       markGeo={layoutKey === 'geo'}
                       trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
+                      opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
                       viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
                       onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
@@ -963,7 +1013,7 @@ export default function IpranTopo() {
           <TopologyDetails
             nodes={nodes} edges={edges} idx={idx} fault={fault}
             focus={focusSafe} selectedEdge={selectedEdge}
-            traffic={meta?.traffic} trafficLoading={trafficLoading}
+            traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
             onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
           />
         )}

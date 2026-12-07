@@ -16,6 +16,10 @@
 + `meta.traffic`），多读全部端口 KPI 表（当前 7 张，实测 ~2.1s）。它**单独占一个缓存槽**：
 不传 traffic 的老调用方取到的响应与加这个参数之前逐字段一致。口径见
 `backend/services/ipran_topo/topo_traffic.py` 模块 docstring。
+
+`optical=1` 额外把导入的端口光功率贴到边上（`rxDbm` / `lossDb` / `opticalPorts`
++ `meta.optical`），读 `ipran_optical_power` 表最新一天（实测 ~0.1s），同样单独占槽；
+与 `traffic` 互不依赖。口径与数据来源见 `backend/services/ipran_topo/topo_optical.py`。
 `nodes[].nms` 是网管人工布局坐标（`meta.nms` 给可用性与覆盖数，缺失时为 null），
 前端「网管」布局直接用它；层外设备没有布局条目，由服务层按邻居质心兜底。
 取数口径、折叠规则、坐标来源与告警饱和度的说明见
@@ -47,6 +51,7 @@ def graph(
     layer: str = Query(DEFAULT_LAYER, description="拓扑层 key，见 /layers"),
     refresh: int = Query(0, ge=0, le=1, description="1 = 绕过缓存重新取数"),
     traffic: int = Query(0, ge=0, le=1, description="1 = 附带端口流量利用率（多读 KPI 库）"),
+    optical: int = Query(0, ge=0, le=1, description="1 = 附带端口光功率（读 ipran_optical_power）"),
 ):
     if layers.resolve_layer(layer) is None:
         raise HTTPException(status_code=400, detail=f"未知拓扑层: {layer}")
@@ -54,7 +59,8 @@ def graph(
         if refresh:
             svc.clear_cache(layer)
             svc.refresh_site_index()
-        return svc.build_graph(layer=layer, force=bool(refresh), with_traffic=bool(traffic))
+        return svc.build_graph(layer=layer, force=bool(refresh),
+                               with_traffic=bool(traffic), with_optical=bool(optical))
     except Exception as exc:
         logger.exception("[ipran-topo/graph] layer=%s failed: %s", layer, exc)
         return {

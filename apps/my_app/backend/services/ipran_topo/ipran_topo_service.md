@@ -111,7 +111,14 @@
     "rxUtil": 12.38,      // 宿→源方向利用率（%）；无数据为 null
     "txUtil": 2.71,       // 源→宿方向利用率（%）
     "utilPorts": [{ "port": "…-10GE:2", "me": "9000-8EA_SPE02", "side": "src",
-                    "gb": 10, "rx": 12.38, "tx": 2.71 }]   // 命中的物理链路明细，最多 12 条
+                    "gb": 10, "rx": 12.38, "tx": 2.71 }],   // 命中的物理链路明细，最多 12 条
+    // 以下三项只有 ?optical=1 的响应才有（见第 5d 节）
+    "rxDbm": -8.3,        // 该边最差一端的收光（dBm）；无数据为 null
+    "lossDb": 12.4,       // 各物理链路「本端发光 − 对端收光」的最大值（dB）
+    "opticalPorts": [{ "port": "…-10GE:2", "me": "9000-8EA_SPE02", "side": "src",
+                       "peerPort": "…", "peerMe": "…",
+                       "outDbm": -3.4, "inDbm": -9.8, "minInDbm": -13.2,
+                       "peerInDbm": -9.8, "lossDb": 6.4 }]    // 每条物理链路两端各一行，最多 24 行
   }],
   "meta": {
     "layer": "ipran", "layerName": "IP RAN 光纤",
@@ -126,7 +133,11 @@
     // 只有 ?traffic=1 时有
     "traffic": {"sampledAt": "2026-11-19T10:30:00+00:00", "tables": ["…"], "rows": 1290,
                  "totalEdges": 141, "matchedEdges": 50, "totalPorts": 167,
-                 "matchedPorts": 70, "noBandwidthPorts": 0}
+                 "matchedPorts": 70, "noBandwidthPorts": 0},
+    // 只有 ?optical=1 时有
+    "optical": {"table": "ipran_optical_power", "sampledAt": "2026-12-06 00:00:00",
+                 "rows": 7029, "meCount": 93, "totalEdges": 144, "matchedEdges": 138,
+                 "totalLinks": 171, "matchedLinks": 157, "totalPorts": 314, "matchedPorts": 287}
   }
 }
 ```
@@ -138,6 +149,9 @@
 `traffic_unmatched`（本层一条都没匹配上）、`traffic_partial`（只覆盖一部分链路）、
 `traffic_no_bandwidth`（采到了流量但端口速率解析不出）；前端的处理是把它们换成
 中英双语常驻提示（口径类说明走收起的说明条，这几条属于「这次算不全」所以常驻）。
+带 `?optical=1` 时追加四种 `optical_*` 前缀，语义同上：`optical_no_data`（表空/没导入）、
+`optical_unreadable`（表不存在或库不可用）、`optical_unmatched`（本层一条都没匹配上）、
+`optical_partial`（只覆盖一部分链路）。
 
 ## 5. 口径要点（都有实测依据，勿凭直觉改）
 
@@ -238,6 +252,42 @@ ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或�
 数据量参考：Metro 层 8 个网元、306 个 Measure Object → 每次采样 ~1150 行、4 个月
 3.4 GB；IP Core 若按 70 个网元全量采，稳态约为其 9 倍。先确认 UME 查询耗时与
 本机 PG 增长可接受，再长期开启。
+
+## 5d. 光功率（`?optical=1`，2026-12-07 新增）
+
+给拓扑边补上「这条链路收到的光有多弱」，供前端「按收光功率」着色。
+仅当请求带 `optical=1` 时计算：读 `ipran_optical_power` 表**最新一个 `Begin Time`**
+（当前 7029 行，实测 ~0.1s），**单独占一个缓存槽**（`<layer>|optical`），不带这个参数
+的响应与改动前逐字段一致。口径真相源是 `topo_optical.py` 模块 docstring，这里只列结论。
+
+**数据从哪来**：不是 UME 实时采集，也不是定时任务，而是 OSS
+「Performance Management-History Query」导出的端口光功率报表（xlsx，8 列 EAV），
+由人工导入：
+
+    # 预览（只解析不写库）
+    python -m backend.services.ipran_topo.optical_import <xlsx> --dry-run
+    # 导入（幂等覆盖写；--replace 先删同一 Begin Time 的旧行）
+    python -m backend.services.ipran_topo.optical_import <xlsx>
+
+表 `ipran_optical_power` 在 PG schema `ipran_ume`（便携/回退为
+`data/ipran_ume/ipran_ume_kpi.sqlite3`），主键 `(Begin Time, ME, Measure Object, Counter)`。
+**不要把它并进既有 15 分钟 KPI 表**：`topo_traffic.read_snapshot` 按每个网元各自最新的
+`Begin Time` 取流量，单日光功率混进去会把流量整层顶没。
+
+**口径**（改之前先读 `topo_optical.py`）：
+
+1. 链路名两端各取 `(网元名, 端口名)`，与报表 `ME` / `Measure Object` 大小写不敏感精确匹配。
+2. `rxDbm` = 该边所有物理链路、两端 `Input Optical Power(dBm)` **日均值的最小值**（最差一端）；
+   折叠边取组内最差、不展开。
+3. **只用日均值上色**；Max/Min 只进详情（当日最差收光）—— 瞬时 -40 dBm 抖动会把整图染红。
+4. `lossDb` = 本端发光 − 对端收光（两方向各算、边取最大）；负值是端口配对/计数器口径
+   问题，照实显示不截断。
+5. 色阶阈值 -6/-10/-14/-18 dBm 在 `frontend/src/pages/ipranTopo/opticalScale.ts`，只改那一处。
+
+**实测覆盖（2026-12-06 报表）**：ipran **138/144** 条边（287 个端口有收光 / 1474 个有发光）、
+metro 45/51、ipcore 0/126、dwdm 0/23 —— 报表里的 93 个 ME 全是 IP RAN 网元
+（与 ipran 层 93/93 同名同 IP），不含 DWDM 的 ZXONE 9700；要 DWDM 光功率需另导
+9700 的 OCH/OMS 端口报表。
 
 ## 6. 排障
 

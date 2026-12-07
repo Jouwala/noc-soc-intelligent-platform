@@ -61,6 +61,11 @@ UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑�
 合理默认，待 `probe_layers.py` 实测后只改 `layers.py` 即可校准。
 
 注意：这是**只读**链路，不向 UME 写任何东西。
+
+光功率叠加是**第二条独立链路**：`?optical=1` 时由 `topo_optical.annotate_edges()`
+读 `ipran_optical_power`（人工导入的 OSS 报表快照）贴边，与 UME 取数互不依赖；
+口径与覆盖见同目录 `topo_optical.py`。报表里的 ME 目前全是 IP RAN 网元（93 个），
+不含 DWDM 的 ZXONE 9700。
 """
 from __future__ import annotations
 
@@ -74,7 +79,7 @@ from datetime import datetime, timezone
 
 from backend.database import get_raw_connection
 from backend.services.ipran.ipran_ume_kpi_service import HOST, PORT, UmeSessionClient
-from backend.services.ipran_topo import layers, topo_traffic
+from backend.services.ipran_topo import layers, topo_optical, topo_traffic
 from backend.services.ipran_topo.layers import DEFAULT_LAYER, TIER_EXT
 
 logger = logging.getLogger("ipran_topo")
@@ -83,8 +88,9 @@ logger = logging.getLogger("ipran_topo")
 # 避免每个用户每次刷新都把 NMS 打一遍。
 CACHE_TTL_SEC = 120
 
-# 带流量利用率的缓存槽后缀（见 _cache_key）
+# 附加数据（流量 / 光功率）的缓存槽后缀，见 _cache_key
 TRAFFIC_SLOT_SUFFIX = "|traffic"
+OPTICAL_SLOT_SUFFIX = "|optical"
 
 # fm-active 的链路告警查询有硬上限：一次最多 200 条链路，超出直接 499
 # （实测 IP Core 220 条 → "The number of links can not be greater than 200"，
@@ -132,13 +138,16 @@ _nms_layout_cache: dict[str, dict] = {}
 _nms_layout_lock = threading.Lock()
 
 
-def _cache_key(layer: str, with_traffic: bool) -> str:
-    """缓存槽键：同一层「纯拓扑」与「带流量利用率」是两份数据。
+def _cache_key(layer: str, with_traffic: bool = False, with_optical: bool = False) -> str:
+    """缓存槽键：同一层「纯拓扑 / 带流量 / 带光功率」各是一份数据。
 
-    流量要额外读全部端口 KPI 表（当前 7 张，实测 ~2.1s），不该让不切流量模式的用户一起付；
-    两份分开缓存，切换着色模式时才补那一次。
+    两类附加数据都要额外读库（流量 ~2s、光功率 ~0.1s），不该让不切这些模式的用户
+    一起付；按开关组合分槽，切换时才补那一次。后缀顺序固定（traffic 在前），
+    同一组开关永远命中同一个槽。
     """
-    return f"{layer}{TRAFFIC_SLOT_SUFFIX if with_traffic else ''}"
+    return (f"{layer}"
+            f"{TRAFFIC_SLOT_SUFFIX if with_traffic else ''}"
+            f"{OPTICAL_SLOT_SUFFIX if with_optical else ''}")
 
 
 def _cache_slot(key: str) -> dict:
@@ -357,7 +366,7 @@ def _is_up(v) -> bool:
 
 
 def build_graph(layer: str = DEFAULT_LAYER, force: bool = False,
-                with_traffic: bool = False) -> dict:
+                with_traffic: bool = False, with_optical: bool = False) -> dict:
     """返回指定层的完整图数据；每层独立缓存 CACHE_TTL_SEC 秒。
 
     `layer` 必须在 `layers.LAYERS` 白名单内（路由层已校验）。不带 layer 时仍是
@@ -366,11 +375,14 @@ def build_graph(layer: str = DEFAULT_LAYER, force: bool = False,
     `with_traffic=True` 时额外把 KPI 端口速率贴到边上（`rxUtil` / `txUtil` /
     `utilPorts` + `meta.traffic`），并**单独占一个缓存槽** —— 不切流量模式的
     用户不会为这次额外读库付钱。
+
+    `with_optical=True` 时把导入的端口光功率贴到边上（`rxDbm` / `lossDb` /
+    `opticalPorts` + `meta.optical`），同样单独占槽。两个开关互不依赖，可同时为真。
     """
     spec = layers.resolve_layer(layer)
     if spec is None:
         raise ValueError(f"未知拓扑层: {layer}")
-    key = _cache_key(layer, with_traffic)
+    key = _cache_key(layer, with_traffic, with_optical)
     slot = _cache_slot(key)
     now = time.time()
     if not force and slot["data"] is not None and now - slot["ts"] < CACHE_TTL_SEC:
@@ -393,6 +405,8 @@ def build_graph(layer: str = DEFAULT_LAYER, force: bool = False,
             payload = _aggregate(raw, spec)
             if with_traffic:
                 _attach_traffic(payload, spec)
+            if with_optical:
+                _attach_optical(payload, spec)
         except Exception:
             if slot["data"] is not None:
                 # 上游抖动时返回该层上一版可用数据，并在 meta 里显式标注，界面必须能看到
@@ -425,6 +439,19 @@ def _attach_traffic(payload: dict, spec: layers.LayerSpec) -> None:
     traffic = topo_traffic.annotate_edges(payload.get("edges") or [], payload.get("nodes") or [], spec)
     warnings = list(traffic.pop("warnings", []) or [])
     payload.setdefault("meta", {})["traffic"] = traffic
+    if warnings:
+        payload["meta"].setdefault("warnings", []).extend(warnings)
+
+
+def _attach_optical(payload: dict, spec: layers.LayerSpec) -> None:
+    """把端口光功率贴到 payload 的 edges 上，附加的告警并入 meta.warnings。
+
+    取数口径见 `topo_optical` 模块 docstring；这里只负责接线，不重算。
+    """
+    optical = topo_optical.annotate_edges(
+        payload.get("edges") or [], payload.get("nodes") or [], spec)
+    warnings = list(optical.pop("warnings", []) or [])
+    payload.setdefault("meta", {})["optical"] = optical
     if warnings:
         payload["meta"].setdefault("warnings", []).extend(warnings)
 
@@ -604,10 +631,13 @@ def refresh_site_index() -> int:
 
 
 def clear_cache(layer: str | None = None) -> None:
-    """清图缓存；传 layer 只清该层（含该层的流量槽），不传则清全部层（历史行为）。"""
+    """清图缓存；传 layer 只清该层（含该层的流量/光功率槽），不传则清全部层（历史行为）。"""
     with _fetch_lock:
         if layer:
-            targets = (_cache_slot(layer), _cache_slot(_cache_key(layer, True)))
+            # 该层的所有槽（纯拓扑 / |traffic / |optical / |traffic|optical）一起清，
+            # 否则切过流量或光功率模式下点「刷新」会命中旧槽
+            targets = tuple(slot for key, slot in _cache.items()
+                            if key == layer or key.startswith(layer + "|"))
         else:
             targets = tuple(_cache.values())
         for slot in targets:

@@ -85,6 +85,7 @@ export default function TopologyControls(p: Props) {
               { label: t('ipranTopo.color.up'), value: 'up' },
               { label: t('ipranTopo.color.sev'), value: 'sev' },
               { label: t('ipranTopo.color.traffic'), value: 'traffic' },
+              { label: t('ipranTopo.color.optical'), value: 'optical' },
             ]} />
           <Switch size="small" checked={p.showAllLabels} onChange={p.onAllLabels} disabled={p.nmsMode}
             checkedChildren={t('ipranTopo.opt.allLabels')} unCheckedChildren={t('ipranTopo.opt.allLabels')} />
