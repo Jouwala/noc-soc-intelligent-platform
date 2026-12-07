@@ -66,7 +66,7 @@
 
 | schema | 表 | 窗口 | 水位容忍 | 产出任务 |
 |---|---|---|---|---|
-| `ipran_ume` | `Metro_ring_me_15mins`、`Gbarnga_Buchanna_RIA_Kakata_me_15mins`、`Banjor_ELWA_me_15mins`、`IPCORE_HQ_ODC_bnctp_15mins`、`OLT_bnctp_15mins`、`HQ_M6K_FW_bnctp_15mins` | 近 31 天 | 6h | `ipran_kpi_sync`（`0 * * * *`） |
+| `ipran_ume` | `Metro_ring_me_15mins`、`Gbarnga_Buchanna_RIA_Kakata_me_15mins`、`Banjor_ELWA_me_15mins`、`IPCORE_HQ_ODC_bnctp_15mins`、`OLT_bnctp_15mins`、`HQ_M6K_FW_bnctp_15mins`、`IPRAN_ALL_me_15mins`（2026-12-07 新增，IP RAN 整层端口） | 近 31 天 | 6h | `ipran_kpi_sync`（`0 * * * *`） |
 
 ## 运行
 

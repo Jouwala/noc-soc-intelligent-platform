@@ -13,7 +13,7 @@
 侧 8 次调用，约 1.5~3.0s；只清当前层，不会把另外三层缓存一起打掉。
 
 `traffic=1` 额外把 KPI 端口收发速率贴到边上（`rxUtil` / `txUtil` / `utilPorts`
-+ `meta.traffic`），多读 6 张 15 分钟表（实测 +0.5s）。它**单独占一个缓存槽**：
++ `meta.traffic`），多读全部端口 KPI 表（当前 7 张，实测 ~2.1s）。它**单独占一个缓存槽**：
 不传 traffic 的老调用方取到的响应与加这个参数之前逐字段一致。口径见
 `backend/services/ipran_topo/topo_traffic.py` 模块 docstring。
 `nodes[].nms` 是网管人工布局坐标（`meta.nms` 给可用性与覆盖数，缺失时为 null），

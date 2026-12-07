@@ -3464,7 +3464,13 @@
      Alarm/gis 不放大、MW/mwRealTime 放大）。 */
   /* 兜底页：mapItems() 展开后为空时（理论上不会，MAP_TABS 非空）用它兜底，
      否则 curMap() 取不到对象、下面各处读 .src/.page 会抛错。 */
-  var MAP_FALLBACK = { page: '', src: 'about:blank', title: '' };
+  var MAP_FALLBACK = { page: '', src: 'about:blank', openSrc: 'about:blank', title: '' };
+  /* 内嵌静态页的进程内缓存戳（2026-12-07 加）：
+     MW 页签改直连 public/mw_real_time.html 后，URL 不再带 React 外壳那层会自动
+     变化的查询串，浏览器可能复用上一份文档（my_app 更新后看到旧逻辑）。
+     用「本次门户加载时刻」而不是每次调用 Date.now()：后者会让每次 render 都
+     产生新 URL，主题/语言切换时 iframe 会被反复重载。 */
+  var MAP_BOOT_TS = Date.now();
 
   /* 把 DATA.MAP_TABS 展开成页签数组。
      ⚠️ 2026-09-29 修：**不再按"目录里有对应看板"过滤**。
@@ -3512,10 +3518,25 @@
         /* embedPage：页签 id（m.page，矩阵 / 改名 / maptab）与 iframe 实际页面可以不同。
            2026-12-02 Alarm 页签 id 仍是 gis，地图换成 realtime_alarm。
            没有 embedPage 的页签 ?page= 仍等于 m.page。 */
-        src: '/myapp/?page=' + (m.embedPage || m.page) + '&mwembed=1&embed=1' + (m.qs ? '&' + m.qs : '')
-          + (m.page === 'gis' ? '&gisShift=1' : '')
-          + (m.page === 'person' || m.page === 'olibTopo' ? '&maponly=1' : '')
-          + (state.theme === 'dark' ? '&theme=dark' : '') + langQs()
+        src: m.legacySrc
+          /* 直连 my_app 的 static 页（当前只有 MW）：跳过 React 外壳。
+             page=mwRealTime 是门户自己 framePage() 的反查依据（决定取景档位），
+             mwembed/embed 是 mw_real_time.html 认的版式开关，theme/lang 与其它页签同口径。
+             注意 mwembed 拼写务必与 my_app 侧一致（mw + embed，不是 embed）。 */
+          ? ('/myapp/' + m.legacySrc + '?mwembed=1&embed=1&page=' + m.page +
+             '&_=' + MAP_BOOT_TS +
+             (state.theme === 'dark' ? '&theme=dark' : '') + langQs())
+          : ('/myapp/?page=' + (m.embedPage || m.page) + '&mwembed=1&embed=1' + (m.qs ? '&' + m.qs : '')
+            + (m.page === 'gis' ? '&gisShift=1' : '')
+            + (m.page === 'person' || m.page === 'olibTopo' ? '&maponly=1' : '')
+            + (state.theme === 'dark' ? '&theme=dark' : '') + langQs()),
+        /* 「Open Link = 直开该页」：直连静态页的页签必须给回 my_app 的完整页，
+           否则新窗口会打开一个 ?mwembed=1 的裸地图（与 2026-11-17 那次报障同源）。
+           非直连页签留空，mapOpenSrc() 继续走原来的剥参数逻辑。 */
+        openSrc: m.legacySrc
+          ? ('/myapp/?page=' + (m.embedPage || m.page) +
+             (state.theme === 'dark' ? '&theme=dark' : '') + langQs())
+          : ''
       };
     });
   }
@@ -3564,6 +3585,11 @@
         否则又会出现「新窗口里少一块」这类报障。 */
   var MAP_OPEN_DROP = { maponly: 1, mwembed: 1, embed: 1, gisShift: 1 };
   function mapOpenSrc() {
+    /* 直连静态页的页签（当前只有 MW）：页签 src 是 /myapp/mw_real_time.html…，
+       直接剥参数只会得到「新窗口里的裸地图」。这类页签由 mapItems().openSrc
+       明确给出完整页地址，优先采用。 */
+    var open = curMap().openSrc;
+    if (open) return open;
     var s = mapSrc();
     var qi = s.indexOf('?');
     if (qi === -1) return s;
@@ -7678,6 +7704,11 @@
     var left = 2, sites = null, alarms = null, truncated = false, failMsg = '';
     function done() {
       if (--left > 0) return;
+      /* 关键业务这一路（首屏唯一主动发起的查询）settle = 首屏让路结束。
+         必须在清 busy 之前调 startHeavy：startHeavy 自己也会调 loadKeybiz5g()，
+         那时 busy 仍为 true 会直接早退，避免同一份数据发两次。
+         之后再清 busy / 渲染本卡，轮到下一次 5 分钟档才真正重取。 */
+      startHeavy();
       kb5gBusy = false;
       state.keybiz.s5gLoading = false;
       if (failMsg) {
@@ -8374,11 +8405,22 @@
     f.addEventListener('load', go);
     go();
     window.setTimeout(go, 1400); window.setTimeout(go, 3400);
+    /* 2026-12-07：直连 mw_real_time.html 后，地图要等页面取数（/api/mw-ume/realtime）
+       回来才由 ensureLeafletMap 挂载，常常晚于 3.4s 这最后一拍。原先后两拍只服务
+       「内层 iframe 的 load 事件」，直连没有内层，就会停在「容器有了、取景/缩放没跑」
+       的中间态（实测默认停在 zoom 7，而门户要求 MW 是 8）。补两拍覆盖数据挂载。 */
+    window.setTimeout(go, 6000); window.setTimeout(go, 10000);
   }
   function tellEmbed(f, depth) {
     try {
       if (f.contentWindow) {
         f.contentWindow.postMessage({ __type: 'msportal-embed', theme: state.theme, depth: depth || 0 }, '*');
+        /* 直连静态页没有 React 外壳帮忙把语言传给内层，必须由门户直接说。
+           mw_real_time.html 的 myapp-locale 监听器就是为此存在的（它启动时先读
+           localStorage['app-locale']，门户切换语言不会写那个键）。 */
+        if (isLegacyMapFrame(f)) {
+          f.contentWindow.postMessage({ __type: 'myapp-locale', locale: state.lang }, '*');
+        }
       }
     } catch (e) { /* 跨域静默 */ }
   }
@@ -8685,6 +8727,21 @@
     var m = DATA.MAP_TAB_CSS;
     if (pg && m && Object.prototype.hasOwnProperty.call(m, pg)) return m[pg];
     return DATA.MAP_STRIP_CSS;
+  }
+  /* 该 iframe 是否是「直连 my_app 静态页」的地图页（2026-12-07 加，当前只有 MW）。
+     这类页签的文档就是地图本体，不像 React 外壳那样还有一个内层 iframe：
+       · keepOnlyMap 原先只在 depth>0（内层页）调用，直连后它落在 depth 0，
+         不补这一条地图会被页面自带的窄屏 @media 钉成 320px 高；
+       · 递归找内层 iframe 也不必做（没有内层）。
+     判据拿 MAP_TABS.legacySrc 反查，不写死文件名 —— 将来别的页签改直连，
+     在 MAP_TABS 里加同样的字段即可。 */
+  function isLegacyMapFrame(f) {
+    try {
+      var src = (f && (f.getAttribute('src') || '')) || '';
+      return DATA.MAP_TABS.some(function (m) {
+        return m.legacySrc && src.indexOf('/myapp/' + m.legacySrc) !== -1;
+      });
+    } catch (e) { return false; }
   }
 
   /* 2026-11-16（PL 页签切纯地图时发现）：packet_loss 页按 `window.innerWidth` 选
@@ -9274,7 +9331,8 @@
       if (framePage(f) === 'packet_loss') schedulePlZoom(d);
 
       if (d.querySelector('.leaflet-container')) {
-        if (depth > 0) keepOnlyMap(d);
+        /* 直连静态页（MW）在 depth 0 也要剥成纯地图；见 isLegacyMapFrame 上方。 */
+        if (depth > 0 || isLegacyMapFrame(f)) keepOnlyMap(d);
         invalidateLeaflet(d);
         refitLeaflet(d);
         setTimeout(function () { invalidateLeaflet(d); }, 400);
@@ -9564,6 +9622,11 @@
         /* 切换必须整块重建（renderL0 不给 keepMap）：不同 page 是不同的内层页，
            iframe 留着只会显示旧图。 */
         renderL0();
+        /* 用户点页签是明确的「现在就要看这张图」：绕过 lcpGate 直接装。
+           否则开页 12s 内点 MW / Alarm 只会看到空画布 —— renderL0 内部的
+           armEmbed(..., false) 会被闸门挡下来（2026-12-07 实测：
+           4s 点 MW，iframe 直到 13s 才赋 src）。 */
+        var fresh = $('#mapFrame'); if (fresh) armEmbed(fresh, mapSrc(), true);
         return;
       }
       if (e.target.closest('[data-act="map-head"]')) {
@@ -9924,6 +9987,16 @@
     queueEmbedSync();
   }
   function start() {
+    /* 2026-12-07：首屏先发关键业务行里的 5G 这一路，它 settle 之后由
+       loadKeybiz5g 的 done 调 startHeavy() 放行其余（含地图iframe）。
+       原先这里发的是已被 2026-12-03 批次删掉的 loadKeybizCn —— 那个调用点
+       同时带走了 startHeavy 的「提前放行」，于是 heavy 只剩下面 12s 兜底，
+       表现就是用户报的「先加载整个页面（等 12s）然后才是地图」。
+       12s 兜底保留：这一路挂死时整页不能停在骨架。 */
+    loadKeybiz5g();
+    /* 团队门户如果没勾 kpi 域，这一行不显示、loadKeybiz5g 会立即早退，
+       也就没有任何「首屏关键查询」可等 —— 直接放行，别让地图白等 12s。 */
+    if (!kbWantRow()) startHeavy();
     startQcLoops();
     loadCatalog();
     window.setTimeout(startHeavy, 12000);

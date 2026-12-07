@@ -278,7 +278,7 @@ inbound Terminated 83 行、outbound Terminated 14 行，含在过滤前版本�
 实现：`_build_filter_note(kind, material_type, warehouse_name)` 生成文案 →
 `_insert_title(ws, title, sheet_name, filter_note=)`（多插一行并**返回表头行号**）→
 `style_excel(..., filter_note=)` / `style_summary_changed(..., filter_note=)` 据此计算 `header_row` / `data_start`。
-**不传 `filter_note` 时行为与改动前完全一致**，因此 `generate_sp_online_report.py` 等复用方不受影响。
+**不传 `filter_note` 时行为与改动前完全一致**；SP 在线报表自 2026-12-07 起也开始传（见下节）。
 
 ## SP 在线未关闭单（generate_sp_online_report.py）
 
@@ -287,13 +287,30 @@ inbound Terminated 83 行、outbound Terminated 14 行，含在过滤前版本�
 | sheet | 数据源 | 跟踪状态 |
 |-------|--------|----------|
 | Inbound | `data\sp_email\data\inband_details.xlsx`（SFTP 明细） | 非 Closed/Draft（上游导出**全部为 Closed**，故通常只有表头，属预期） |
-| Outbound | **库表 `sp_outbound`**（`sp_online_sync` 每小时拉 eFlow 全量） | `WaitingForUpdate` / `WaitingForReturn` / `WaitingForConfirm` |
+| Outbound | **库表 `sp_outbound`**（`sp_online_sync` 每小时拉 eFlow 全量） | `WaitingForReturn` / `WaitingForConfirm`（2026-12-07 起剔除 `WaitingForUpdate`，见下） |
 
 各输出 PNG + XLSX（Inbound.png/.xlsx、Outbound.png/.xlsx），按 Create Time 倒序。
 
+### 报表内的过滤条件备注行（2026-12-07 起）
+
+两个 sheet 的版式与 SpareParts/Comsumables 总表对齐：**第 1 行标题 / 第 2 行 Generated /
+第 3 行 `Filters: ...` 备注 / 第 4 行表头 / 第 5 行起数据**（改前表头在第 3 行、数据在第 4 行）。
+备注文案由**真正生效的常量**拼出来（`EXCLUDED_STATUS` / `OUTBOUND_TRACK_STATUS`），
+不另抄一份字符串，避免「报表自称的口径」与「实际过滤」分叉：
+
+| sheet | 备注行内容 |
+|-------|-----------|
+| Inbound | `Source = inband_details.xlsx (SFTP detail, already processed: in&out_exclude, Operation Result Canceled/Terminated, WaitingForUpdate removed)` + `Status not in (<EXCLUDED_STATUS>)` + `Operation No. = one row per ticket (duplicates keep first)` |
+| Outbound | `Source = sp_outbound table (sp_online_sync from the eFlow SP API)` + `Status in (<OUTBOUND_TRACK_STATUS>)` + `Operation No. = one row per ticket (duplicates keep first)` |
+
+PNG 侧把同一份条件拆成多行画在标题下方（`_note_lines()`，避免一条超长说明把图片撑宽）；
+Excel 侧合并成一行（`_filter_note()`），与参考的 `SpareParts Inbound&Outbound&Inventory *.xlsx` 同款。
+⚠️ 前置处理（剔除名单 / Canceled·Terminated / WaitingForUpdate）发生在共享明细 Step 2.1~2.3，
+Inbound 备注里已写明「already processed」，**不要**把它当成报表自身又做了一遍过滤。
+
 ### 为什么 Outbound 改读库表（2026-09-30）
 
-业务要求"把**等待更新**和**等待归还**的状态打开一并跟踪"。原实现读 SFTP 明细 xlsx，
+业务要求"把**等待更新**和**等待归还**的状态打开一并跟踪"（历史要求，2026-12-07 起已不再跟踪等待更新，见本节末尾）。原实现读 SFTP 明细 xlsx，
 其 `EXCLUDED_STATUS` 排除了这两个状态；但实测证明**只放开过滤条件取不到 WaitingForUpdate**：
 
 | 数据面 | WaitingForUpdate | WaitingForReturn |
@@ -311,6 +328,14 @@ inbound Terminated 83 行、outbound Terminated 14 行，含在过滤前版本�
   从**共享明细**里删掉，而那份明细同时供 SpareParts/Consumables 报表与看板使用。
   SP Online 改读库表后与共享明细解耦，**不必去动那道过滤**。
 - 库表小时级同步，不受 06:00 那次 SFTP 快照时点限制；报表标题带 `synced <时间>` 便于判断新鲜度。
+
+> ⚠️ **2026-12-07 口径变更：报表不再跟踪 `WaitingForUpdate`。** 按用户要求，`OUTBOUND_TRACK_STATUS`
+> 收窄为 `('WaitingForReturn', 'WaitingForConfirm')` —— 与 `sp_common.SP_IGNORED_WORDS`
+> （WaitingForUpdate = 申请人还没提交更新、入/出库动作实际没发生的**尚未生效**单据，不算待处理）
+> 的既有「未关闭单」口径一致。**只改这份报表**：`sp_online_sync` 仍照常把 WaitingForUpdate
+> 同步进 `sp_outbound`（表语义=上游快照），不要连带改同步任务的 filter。库表支路继续保留：
+> 小时级新鲜度 + `WaitingForConfirm` 仍只有库表能取到。若业务要恢复跟踪，把它加回
+> `OUTBOUND_TRACK_STATUS` 即可（备注行会自动跟着变）。
 
 > ⚠️ **读库必须走 `get_raw_connection()`，不要裸 `sqlite3.connect(db/app.db)`**（2026-09-30 实测踩坑）：
 > 现状 `MY_APP_DB_MODE=pg`，`sp_online_sync` 写的是 **PostgreSQL**；而 `db/app.db` 只是
@@ -336,10 +361,10 @@ inbound Terminated 83 行、outbound Terminated 14 行，含在过滤前版本�
 | Close Duration | Closed − Approved（未关闭单为空） |
 | Current Operation Owner | `candidateOperatorRealName`，见下 |
 
-- ⚠️ **`outboundTime` 的语义**：实测它在 `WaitingForUpdate` / `WaitingForConfirm` 上**全为空**、
+- ⚠️ **`outboundTime` 的语义**：实测它在报表跟踪的 `WaitingForConfirm` 上**全为空**、
   在 `WaitingForReturn` 与 500 条 `Closed` 单上基本都有值 —— 即"出库动作已完成"的标志，
   与 xlsx 口径 `Verify Detail` 里最早一次 Verify 的含义一致，故映射为 Approved Time。
-  这两个状态 `Approval Duration` 留空是**预期**，不是缺数据。
+  未审批单 `Approval Duration` 留空是**预期**，不是缺数据。
 - **Current Operation Owner**：库表无 `Verify Detail`，改取 `candidateOperatorRealName`。
   该字段是候选处理人列表，元素带 `P:`（个人）/`G:`（岗位组）前缀，由 `resolve_candidates()`
   按 `person` 表映射为真名（`P:FE_FE_134` → `Amara Jakson`）；岗位组如 `G:WH_KP`

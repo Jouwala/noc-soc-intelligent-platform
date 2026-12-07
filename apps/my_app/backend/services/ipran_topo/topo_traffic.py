@@ -21,8 +21,10 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
 | 宽表 | 有 `Receive Traffic Rate(Mbps)` / `Send Traffic Rate(Mbps)` 两列 | 直接取两列 |
 | EAV | 有 `Counter` / `Counter Value` 两列 | `Counter` 字段存的就是上面两个指标名，按名字筛 |
 
-只取**每张表最新的一个 `Begin Time`**：`MAX("Begin Time")` 走采集侧建的唯一索引
-（首列就是 `Begin Time`），实测 6 张表合计 ~0.5s，不扫 600 万行历史。
+只取**每个网元各自最新的一个 `Begin Time`**（`GROUP BY "ME"` 取各自 MAX，再按
+时刻取行；为什么不能用全表 MAX 见 `read_snapshot` 的 docstring），实测 7 张表合计
+~2.1s，不扫历史。原来写的是「每张表最新的一个 Begin Time」，2026-12-07 因为网元
+之间时钟快慢不一（差 8 小时）把覆盖率塌掉才发现，已改。
 
 口径（与 Weathermap 语义对齐，改之前先读）
 ----------------------------------------
@@ -42,8 +44,14 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
 
 已知限制（界面必须如实体现，不要静默）
 ------------------------------------
-- KPI 采集只覆盖 `ipran_kpi_config.json` 里配置的那几个网元（实测 13 个），
-  拓扑有 93 个层内网元 —— 所以大部分边天然没有流量数据，返回 `traffic_partial` 说明。
+- **IP RAN 层已整层覆盖（2026-12-07）**：`ipran_kpi_config.json` 新增
+  `IPRAN_ALL_PORTS`（94 个网元、`filterlayer=me`、回看 24 小时），实测 ipran 层
+  **138/144 条边、165/171 个端口**有流量（改之前只有 50 条边 —— 老配置只采 6 个
+  查询/约 13 个网元）。剩下 6 条边是 `ETH:` 端口，端口速率解析不出，本来也只能 N/A。
+- **其它层仍是部分覆盖**：metro 45/51、ipcore 6/126。ipcore 那 120 条边不是配置能补的
+  —— UME 对 ZXR10 交换机（5960/5950/9904S…）的这组性能计数器直接 499
+  `Granularity is invalid` 拒绝，需网管侧先开性能采集或换采集源，详见
+  `port_kpi_config.py` 的「已知边界」。
 - `Measure Object` 与拓扑端口名是**字符串精确匹配**（大小写不敏感）。型号或板卡
   命名有差异时会 miss，`traffic_partial` 的数字会跟着变，不猜近似名。
 """
@@ -201,16 +209,40 @@ def kpi_tables() -> list:
     return out
 
 
+def _me_latest_marks(cur, table: str) -> dict:
+    """每个网元**各自**的最新采样时刻 `{ME: Begin Time}`。见 read_snapshot 的口径说明。"""
+    cur.execute(f'SELECT "ME", MAX("Begin Time") FROM "{table}" GROUP BY "ME"')
+    return {str(me or "").strip(): str(ts) for me, ts in cur.fetchall() if me and ts}
+
+
 def read_snapshot(tables: list | None = None) -> dict:
-    """读每张表最新采样时刻的收发速率。
+    """读每张表**每个网元各自最新**采样时刻的收发速率。
 
     返回 {"rows": {...}, "sampledAt": str|None, "tables": [...], "rowCount": int}。
     表不存在 / 结构不认识 / 空表都只是跳过，不让一层的流量数据把拓扑取数带崩。
+
+    ⚠ 为什么不是「全表一个 `MAX("Begin Time")`」（2026-12-07 修）
+    ----------------------------------------------------------
+    UME 侧**单个网元的时钟/时区可以比其它网元快 8 小时**（已知：Gbarnga 表的
+    `BU`、IP RAN 整层表的 `6120HS_SKD_COW` 一带）。全表 MAX 会落到那个「超前」
+    网元的时刻上，而这个时刻其它 90 多个网元**还没有数据** —— 实测 IP RAN 整层表
+    689,396 行里，全表 MAX（19:15）只有 **56 行 / 1 个网元**，而 91 个网元的最新
+    时刻都在 11:15（各 3592 行/采样）。照全表 MAX 取，覆盖率会从 138/144 条边
+    直接塌到个位数，而且**看起来像「没采集」而不是「取错了时刻」**。
+
+    所以改成按 ME 分组各取自己的 MAX（`GROUP BY "ME"` 实测 689k 行 0.15s、
+    810 万行 1.16s），再把这几 个时刻的行一次取回、在 Python 里按 ME 对应的
+    时刻过滤。`sampledAt` 报**最多网元共享的那个时刻**（主流时刻），不是被超前
+    网元顶出来的最大时刻 —— 后者会让页面显示「采样于 19:15」而绝大多数数据是
+    11:15 的，属于假新鲜。
+
+    跨表合并仍是「同一端口取时间戳较新的那条」（文本比较，同表内格式一致）。
     """
     tables = list(tables or kpi_tables())
     rows: dict = {}
     used = []
     total = 0
+    stamp_votes: dict = {}
     conn = get_raw_connection(str(DB_PATH), logical_name="ipran_ume", timeout=20)
     try:
         for table in tables:
@@ -226,44 +258,44 @@ def read_snapshot(tables: list | None = None) -> dict:
                 continue
             cur = conn.cursor()
             try:
-                cur.execute(f'SELECT MAX("Begin Time") FROM "{table}"')
-                got = cur.fetchone()
-            finally:
-                cur.close()
-            ts = got[0] if got else None
-            if ts is None:
-                continue
-            if eav:
-                sql = (f'SELECT "ME","Measure Object","Counter","Counter Value" FROM "{table}" '
-                       f'WHERE "Begin Time" = ?')
-            else:
-                sql = (f'SELECT "ME","Measure Object","{RX_COUNTER}","{TX_COUNTER}" FROM "{table}" '
-                       f'WHERE "Begin Time" = ?')
-            cur = conn.cursor()
-            try:
-                cur.execute(sql, (ts,))
+                marks = _me_latest_marks(cur, table)
+                if not marks:
+                    continue
+                stamps = sorted(set(marks.values()))
+                holds = ",".join("?" * len(stamps))
+                if eav:
+                    sql = (f'SELECT "Begin Time","ME","Measure Object","Counter","Counter Value" '
+                           f'FROM "{table}" WHERE "Begin Time" IN ({holds})')
+                else:
+                    sql = (f'SELECT "Begin Time","ME","Measure Object","{RX_COUNTER}","{TX_COUNTER}" '
+                           f'FROM "{table}" WHERE "Begin Time" IN ({holds})')
+                cur.execute(sql, stamps)
                 raw = cur.fetchall()
             finally:
                 cur.close()
             used.append(table)
             total += len(raw)
             for r in raw:
-                me = str(r[0] or "").strip()
-                mo = str(r[1] or "").strip()
+                stamp = str(r[0] or "")
+                me = str(r[1] or "").strip()
+                mo = str(r[2] or "").strip()
                 if not me or not mo or _SUBPORT_RE.search(mo):
                     continue
+                # 只留「该网元自己的最新时刻」那一行；同一 IN 里其它网元的时刻不混用
+                if stamp != marks.get(me):
+                    continue
+                stamp_votes[stamp] = stamp_votes.get(stamp, 0) + 1
                 if eav:
-                    counter = str(r[2] or "")
+                    counter = str(r[3] or "")
                     if counter == RX_COUNTER:
-                        rx, tx = r[3], None
+                        rx, tx = r[4], None
                     elif counter == TX_COUNTER:
-                        rx, tx = None, r[3]
+                        rx, tx = None, r[4]
                     else:
                         continue
                 else:
-                    rx, tx = r[2], r[3]
+                    rx, tx = r[3], r[4]
                 key = (me.lower(), mo.lower())
-                stamp = str(ts)
                 prev = rows.get(key)
                 if prev is None:
                     rows[key] = [rx, tx, stamp]
@@ -280,7 +312,8 @@ def read_snapshot(tables: list | None = None) -> dict:
     finally:
         conn.close()
 
-    latest = max((v[2] for v in rows.values()), default=None)
+    # 主流时刻：被最多网元采用的那个（`sampledAt` 不能用 max，见 docstring）
+    latest = max(stamp_votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if stamp_votes else None
     return {
         "rows": {k: (v[0], v[1]) for k, v in rows.items()},
         "sampledAt": latest,

@@ -1114,7 +1114,7 @@ app 主库，两条裸名换名语句因此互相删对方的正式表，实测 
 </blockquote>
 <p><a id="ch-03-s22"></a></p>
 <h4>看板读端的查询侧索引（<code>ipran_ume</code>，2026-11-05）</h4>
-<p>采集侧给这 6 张 15 分钟表建的唯一索引是 <code>(&quot;Begin Time&quot;, &quot;ME&quot;, &quot;Measure Object&quot;[, &quot;Counter&quot;])</code>
+<p>采集侧给这些 15 分钟表（2026-12-07 起 7 张，多出 <code>IPRAN_ALL_me_15mins</code>）建的唯一索引是 <code>(&quot;Begin Time&quot;, &quot;ME&quot;, &quot;Measure Object&quot;[, &quot;Counter&quot;])</code>
 —— 前导列是业务时间，对 upsert 幂等正好，但<strong>看板 SQL 的等值条件用不上前导列</strong>：
 <code>WHERE &quot;ME&quot;=? AND &quot;Measure Object&quot;=? AND &quot;Begin Time&quot; 区间</code> 只能顺着时间范围把整段索引项
 走完再丢掉 99.9%（<code>Metro_ring_me_15mins</code> 31 天 ≈ 340 万条 + 同量级回表）。
@@ -1826,7 +1826,7 @@ python tests/test_doc_consistency.py
 </tr>
 <tr>
 <td><code>ipran_kpi_sync</code></td>
-<td>iPRAN UME KPI 同步（<strong>每小时全量拉取 3 天窗口是本意</strong>，2026-11-06 与用户确认；写入侧按<strong>每个 ME 各自的</strong>远端水位增量裁剪 —— 同表 BU 的 Begin Time 比另外 3 个 ME 快 8 小时，用全表水位会把它们整批裁掉，2026-11-16 已修）</td>
+<td>iPRAN UME KPI 同步（<strong>每小时全量拉取 3 天窗口是本意</strong>，2026-11-06 与用户确认；写入侧按<strong>每个 ME 各自的</strong>远端水位增量裁剪 —— 同表 BU 的 Begin Time 比另外 3 个 ME 快 8 小时，用全表水位会把它们整批裁掉，2026-11-16 已修。<strong>2026-12-07 新增第 7 条查询 <code>IPRAN_ALL_PORTS</code></strong>（IP RAN 整层 94 网元端口，配置由 <code>backend/services/ipran_topo/port_kpi_config.py</code> 生成），它是唯一<strong>不跟全局 3 天窗口</strong>的一条：用 <code>lookback_hours: 24</code> 回看 24 小时（3 天要拉 ~140 万行，首轮远端无表会整窗一次性提交，900s 超时 + 内存翻 4 倍）。任务清单 <code>IPRAN_KPI_TASKS</code> 已改为<strong>从 <code>query_configs</code> 派生</strong>，否则新条目配了也不会被调度）</td>
 <td><code>0 * * * *</code></td>
 <td>u</td>
 </tr>
@@ -2084,7 +2084,7 @@ python tests/test_doc_consistency.py
 </tr>
 <tr>
 <td><code>sp_online_report_generate</code></td>
-<td>SP 在线未关闭单报表生成（Inbound 读明细 xlsx；<strong>Outbound 读库表 <code>sp_outbound</code></strong>，跟踪等待更新/等待归还/等待确认）</td>
+<td>SP 在线未关闭单报表生成（Inbound 读明细 xlsx；<strong>Outbound 读库表 <code>sp_outbound</code></strong>，跟踪等待归还/等待确认，2026-12-07 起不再跟踪等待更新 <code>WaitingForUpdate</code>；每个 sheet 标题下带 <code>Filters:</code> 过滤条件备注行）</td>
 <td><code>0 6 * * *</code></td>
 <td>m</td>
 </tr>
@@ -6454,7 +6454,7 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 <li><strong>四种布局</strong>（<code>frontend/src/pages/ipranTopo/layouts.ts</code>，普通画布 760×540，<code>TOPO_W</code> :25）：力导向（默认，<code>layoutForce</code> :210，<code>cluster: true</code> 把接入点往主归属的水平位置拉近）、地理（<code>layoutGeo</code> :287）、分层（<code>layoutTier</code> :147）。原力导向保留为 <code>layoutForceClassic</code>（:277），不删。布局都是<strong>确定性</strong>的（固定种子）。2026-11-10 在真实 141 条边上扫出的 42 / 221 / 390 次交叉是旧算法、且交叉口径未留档；可重复基线在 <code>ipranTopo/__tests__/topoLayoutBaseline.test.ts</code>（合成图，力导向聚类后边交叉 271、层级分离 121.6、标签重叠 0）。</li>
 <li><strong>网管布局（2026-12-05 新增）</strong>：<code>?page=ipranTopo&amp;view=topo&amp;layout=nms&amp;layer=ipcore</code>（也可在工具条 Layout 里选「网管」）。位置<strong>直接用 UME 网管存的人工布局</strong>，不是照截图硬摆：后端取 <code>GET /api/topo/v1/layer/global-topo-layout/{lid}</code>，布局键是节点 <code>lid</code>，坐标按 <code>x*scale+translateX</code> 换算后挂到 <code>nodes[].nms</code>（<code>meta.nms</code> 给可用性与覆盖数，单独缓存 600 秒）；层外设备没有条目，用邻居质心兜底并标 <code>nmsFallback</code>，悬停会说明是估算位置。渲染是独立组件 <code>frontend/src/pages/ipranTopo/NmsTopoCanvas.tsx</code>：设备图标按型号分族（5960/5950/5928 金色、9904S/8902E 青色、M6000 红色、ZXONE 紫色）、型号在图标上方、名称在下方按 <code>-</code>/<code>_</code> 折成最多 3 行、绿色链路、<code>+N</code> 折叠标、critical 红点；画布 1900×1050，x/y 分别缩放铺满卡片（图标本身不缩放）。滚轮放大靠缩小 viewBox，链路线宽、虚线节距、型号/名称和 <code>+N</code> 按 <code>min(1, viewBox宽/适应窗口宽)</code> 反向补偿（<code>frontend/src/pages/ipranTopo/NmsTopoCanvas.tsx:49</code> 的 <code>fitCap</code>），屏幕尺寸停在适应窗口时的大小，不再跟着变粗变大；再缩小则不补偿，避免缩略图上字叠在一起。设备图标仍随放大变大，用来把挤在一起的设备拉开。网管视图下「着色 / 全部标签 / 折叠平行链路」不适用，控件置灰；该层没有布局时选项禁用并自动退回力导向；缺站点坐标、近似匹配这两条地理告警只在「地理」布局显示。</li>
 <li><strong>交互</strong>（2026-11-10 V2，同日改为与微波实时页同一套分栏；2026-11-11 统计卡移入右栏）：画布占左 75%，并吃掉工具条之下、页底说明之上的高度。缺坐标、近似匹配、告警饱和这几条说明和收起的口径条放在页面最下面，不插在工具条和画布之间；取数失败或降级仍留在工具条下。右 25% 从上到下是六张统计卡（排成一行，数字在上且同一行对齐，标题在数字下面，卡高取这一行里最高的那张）、「紧急告警最多的网元」，两块同宽，加起来的高度与左侧地图一致；名单超出时在告警榜内部滚动。数字下的构成说明（如在线数/层内网元数）默认不显示，点数字才弹出。不随聚焦展开而挪位。滚轮缩放、拖空白平移、适应画布；搜索与层级/状态过滤只降低透明度，不删设备和链路。点节点或点右侧榜上的名字，从右侧滑出详情抽屉（概览 / 接口 / 告警 / 影响分析，宽度 <code>min(95vw, 45rem)</code>，与 GIS / 微波实时页一致）；点链路看物理链路、容量与端口流量（2026-12-05 起：第一次点开某层链路时按需取一次 <code>?traffic=1</code>，抽屉里先显示「正在加载端口流量…」，拿到后列出本层覆盖 <code>m/n</code> 条链路、采样时刻与每条物理链路的取数端/带宽/收发利用率；本层没有数据时说明是采集未覆盖而不是 0%）。再点、点空白、点遮罩或 Esc 关闭。平行链路三态：down=0 正常、0&lt;down&lt;n 部分故障（橙色虚线）、down=n 全部故障（红色虚线）。影响分析只给<strong>根因候选</strong>（<code>faultAnalysis.ts</code>），没有告警时间时不写成已确认根因；收发利用率缺数据时显示 N/A。地理布局额外复用 GIS 的 PMTiles 底图（<code>TopoGeoMap.tsx</code>），精确与近似坐标样式不同，缺坐标不落点。KPI 下钻仍是 <code>ipranTopo/TopoDrillModal.tsx</code>。</li>
-<li><strong>流量负载（Weathermap 模式，2026-11-19 新增）</strong>：着色第 4 档「按流量负载」把链路按 Weathermap 的 8 档色阶（<code>0-1%</code> 灰白 … <code>85-100%</code> 红，定义在 <code>ipranTopo/trafficScale.ts</code>，区间左闭右开）上色，并把链路<strong>从中点拆成两段</strong>：前半段 = 源→宿（<code>txUtil</code>），后半段 = 宿→源（<code>rxUtil</code>），两侧各标一个百分比；<strong>没有采集到的链路画中性灰虚线且不标数字，绝不用 0% 冒充</strong>。切到这一档才发 <code>?traffic=1</code>（多读 6 张 15 分钟表，实测 +0.1~0.5s，服务端单独一个缓存槽），切走不重取。数据来自 <code>ipran_kpi_sync</code> 的端口性能表，只取每张表最新一个采样时刻，按 <code>(网元名, 端口名)</code> 大小写不敏感精确匹配（链路名里的设备名带下划线、板卡名带减号，不能按分隔符切，见 <code>backend/services/ipran_topo/topo_traffic.py</code>）；利用率 = <code>Mbps ÷ (端口速率 × 1000) × 100</code>，速率解析不出（<code>ETH:</code> 之类）显示 N/A，折叠边取组内<strong>最大</strong>、每条物理链路明细在悬停与详情里。<strong>实测覆盖（2026-11-19 生产）</strong>：ipran 层 50/141 条边、metro 40/51、ipcore 6/109 —— KPI 采集配置里只有 13 个网元，其余端口天然没有数据，页面底部用常驻提示写清楚「只覆盖 m/n（pct%）」，不静默。该模式下不展开平行链路（一排同色线只会干扰），导出 Excel 的链路 sheet 多了接收/发送利用率两列。</li>
+<li><strong>流量负载（Weathermap 模式，2026-11-19 新增）</strong>：着色第 4 档「按流量负载」把链路按 Weathermap 的 8 档色阶（<code>0-1%</code> 灰白 … <code>85-100%</code> 红，定义在 <code>ipranTopo/trafficScale.ts</code>，区间左闭右开）上色，并把链路<strong>从中点拆成两段</strong>：前半段 = 源→宿（<code>txUtil</code>），后半段 = 宿→源（<code>rxUtil</code>），两侧各标一个百分比；<strong>没有采集到的链路画中性灰虚线且不标数字，绝不用 0% 冒充</strong>。切到这一档才发 <code>?traffic=1</code>（多读全部端口 KPI 表，当前 7 张，实测 ~2s，服务端单独一个缓存槽），切走不重取。数据来自 <code>ipran_kpi_sync</code> 的端口性能表，取<strong>每个网元各自最新</strong>的采样时刻（不能取全表 MAX：个别网元时钟快 8 小时，会把覆盖率顶塌，见 <code>backend/services/ipran_topo/topo_traffic.py</code> 的 <code>read_snapshot</code>），按 <code>(网元名, 端口名)</code> 大小写不敏感精确匹配（链路名里的设备名带下划线、板卡名带减号，不能按分隔符切，见 <code>backend/services/ipran_topo/topo_traffic.py</code>）；利用率 = <code>Mbps ÷ (端口速率 × 1000) × 100</code>，速率解析不出（<code>ETH:</code> 之类）显示 N/A，折叠边取组内<strong>最大</strong>、每条物理链路明细在悬停与详情里。<strong>实测覆盖（2026-12-07 生产，IP RAN 整层采集上线后）</strong>：ipran 层 <strong>138/144</strong> 条边、metro 45/51、ipcore 6/126 —— 2026-12-07 新增 <code>IPRAN_ALL_PORTS</code>（94 网元，回看 24h）后 ipran 从 50/144 提到 138/144；ipran 剩下 6 条是 <code>ETH:</code> 端口（速率解析不出），ipcore 那 120 条是 UME 对 ZXR10 交换机不给这组计数器。页面底部用常驻提示写清楚「只覆盖 m/n（pct%）」，不静默。该模式下不展开平行链路（一排同色线只会干扰），导出 Excel 的链路 sheet 多了接收/发送利用率两列。</li>
 <li><strong>整屏 Weathermap 视图（2026-11-19 新增）</strong>：工具条右侧「Weathermap 视图」把页面切成整屏流量图，也可直链 <code>?page=ipranTopo&amp;view=weathermap&amp;layer=ipran</code>。设备画成 NMS 风格图标（层外用云），链路按 tx/rx 从 50% 处拆段上 8 档色、百分比标签压在线上（白底把线咬断）；图例与采样时刻叠在画布角上，工具条只留层 / 布局 / 全部标签 / 含接入层 / 重新取数 / 返回拓扑。<strong>位置复用同一份 <code>layouts.ts</code> 结果</strong>（<code>WeathermapCanvas.tsx</code> 只换版式语言，不另算布局，两个视图位置一致；为了让扁平的布局铺满画布，只对节点坐标做横竖独立拉伸、图标不变形）；节点名用站点名，默认画全量（含接入层，保持 Weathermap 的密度），关掉「含接入层」只看骨干 22 个点；默认只标核心与汇聚，接入点切「全部标签」后显示。点图标或链路开的是同一个详情抽屉（概览 / 接口 / 告警 / 影响分析），链路百分比数字可下钻；滚轮缩放、拖动平移、双击回到全图。**工具条「编辑布局」**进入拖拽态：拖动节点、松手按层保存（<code>PUT /api/ipran-topo/layout</code>，落 <code>backend/data/ipran_topo_layout.json</code>，仅本机 / 持 <code>X-API-Token</code> 可写），「重置布局」删除该层坐标回到自动布局；后端未重启或接口不可用时自动退回 localStorage，并在工具条提示「先存本机」。<code>GET /api/ipran-topo/graph?traffic=1</code> 与拓扑视图共用，服务端缓存 120 秒，两个视图来回切不会重复打 UME。</li>
 <li><strong>口径说明与数字悬浮</strong>：页内「数据源与口径」用 <code>CalcChainNote</code> 默认收起，和缺坐标 / 近似匹配 / 告警饱和的说明一起放在页面底部；KPI 卡与列头的 ⓘ 走 <code>MetricExplain</code>，气泡内容取接口既有字段，不在前端重算。</li>
 <li><strong>刷新</strong>：已登记 <code>AR_PAGE_DEFAULTS</code>（建议 300 秒，后端缓存 120 秒）与 <code>AR_INPLACE_REFRESH_PAGES</code> —— 顶栏开启自动刷新后监听 <code>myapp-refresh</code> <strong>静默重取</strong>（<code>IpranTopo.tsx:94</code>），画布不重建、聚焦状态不丢。页面上的「重新取数」走 <code>refresh=1</code> 绕缓存。</li>
@@ -21335,17 +21335,19 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>默认 cron: <code>0 6 * * *</code>　|　worker 组: <strong>m</strong></li>
 <li>工作流脚本: <code>services/email/kpi_email_report.py → run_sp_online_report_generate</code></li>
 </ul>
-<p><strong>功能</strong>: 生成 sp_online 下未关闭单报表（PNG+XLSX，Create Time 倒序）：Inbound 读明细 xlsx 未关闭单，Outbound 读库表 sp_outbound 跟踪 WaitingForUpdate / WaitingForReturn / WaitingForConfirm</p>
+<p><strong>功能</strong>: 生成 sp_online 下未关闭单报表（PNG+XLSX，Create Time 倒序）：Inbound 读明细 xlsx 未关闭单，Outbound 读库表 sp_outbound 跟踪等待归还 / 等待确认（2026-12-07 起不再跟踪等待更新 WaitingForUpdate）</p>
 <p><strong>工作流与数据流</strong>:</p>
 <ol>
 <li>每天 06:00 生成 data/sp_email/sp_online 的 Inbound/Outbound 报表（PNG + XLSX）</li>
 <li>Inbound：读 data/sp_email/data 最新 inband_details.xlsx，过滤未关闭单</li>
-<li>Outbound：读库表 sp_outbound（sp_online_sync 每小时拉 eFlow），取等待更新/等待归还/等待确认三类在途单</li>
+<li>Outbound：读库表 sp_outbound（sp_online_sync 每小时拉 eFlow），取等待归还/等待确认两类在途单；WaitingForUpdate 属「尚未生效、不算待处理」，已剔除</li>
 </ol>
 <p><strong>维护要点</strong>:</p>
 <ul>
 <li>纯生成不发信，发送由 06:20 的 sp_online_report_send 负责——两者拆开后重跑发送不必重新取数</li>
 <li>Outbound 曾读 SFTP 明细 xlsx，因该导出不含 WaitingForUpdate（等待更新）而于 2026-09-30 改读库表 sp_outbound，见 sp_report_gen/README.md</li>
+<li>2026-12-07 起每个 sheet 标题下新增 Filters 备注行（版式：标题 / Generated / Filters / 表头 / 数据），写明数据源、状态过滤与按单号去重；文案由 EXCLUDED_STATUS / OUTBOUND_TRACK_STATUS 现拼，改状态清单备注自动跟着变</li>
+<li>2026-12-07 起 Outbound 不再跟踪 WaitingForUpdate：它只是申请人还没提交更新的尚未生效单据，与 sp_common.SP_IGNORED_WORDS 的「未关闭单」口径一致；只改本报表，sp_online_sync 仍按上游快照把它同步进 sp_outbound，勿连带改同步任务</li>
 </ul>
 <p><a id="ch-15-s82"></a></p>
 <h5>SP 在线未关闭单报表发送（<code>sp_online_report_send</code>）</h5>
@@ -22015,7 +22017,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>标签会自动避让：按重要度（聚焦节点 / 层级 / 度数 / 故障）先排，逐个尝试上下错落的位置，空间实在不够就隐藏并在画布右上角提示隐藏数量 —— 宁可不显示也不叠字。名称按层级截短，悬停可看全名</li>
 <li>三种布局回答不同问题：**力导向（默认）**看环网与簇团，并把接入点往主归属的水平方向收拢；<strong>地理</strong>看断站影响哪个城市；<strong>分层</strong>看层级关系，适合导出。布局是确定性的，同一份数据每次位置一致。旧算法在真实图上扫到过 42 次边交叉，那组参数仍留在 layoutForceClassic</li>
 <li>三种着色：按层级（默认）/ 按在线状态 / 按最高告警级。<strong>告警不着色是刻意的</strong>：实测 74/93（80%）网元都有紧急告警，按告警级填色整张图会全红；告警只做节点右上角小红点</li>
-<li>第四种着色「按流量负载」把链路染成 Weathermap 的 8 档色阶（0-1% 灰白 … 85-100% 红），并从中间拆成两段：前半段是源→宿、后半段是宿→源，各标一个百分比。切到这一档才去取端口流量（多读 6 张 15 分钟表），切走不会重新取数。利用率 = 端口收发速率 ÷ 端口带宽；<strong>没有采集到的链路是灰虚线 + N/A，不是 0%</strong> —— 端口流量只覆盖 KPI 采集配置里的 13 个网元（实测 IP RAN 层 50/141 条边有数），页底会写明只覆盖多少条</li>
+<li>第四种着色「按流量负载」把链路染成 Weathermap 的 8 档色阶（0-1% 灰白 … 85-100% 红），并从中间拆成两段：前半段是源→宿、后半段是宿→源，各标一个百分比。切到这一档才去取端口流量（多读全部端口 KPI 表，当前 7 张），切走不会重新取数。利用率 = 端口收发速率 ÷ 端口带宽；<strong>没有采集到的链路是灰虚线 + N/A，不是 0%</strong> —— IP RAN 层已整层采集（94 网元，实测 138/144 条边有数），IP Core 只有 6/126（网管不给交换机这组计数器），页底会写明本层覆盖了多少条</li>
 <li>工具条右侧「Weathermap 视图」把整页切成一张流量气象图，也可直链 <code>?page=ipranTopo&amp;view=weathermap&amp;layer=ipran</code>：设备画成 NMS 风格图标，链路从中点拆成收发两段上 8 档色、百分比压在线上，图例与采样时刻叠在画布角上。位置复用同一份布局（两个视图位置一致），点图标或链路仍开详情抽屉；默认画全量（含接入层）保持密度，关掉「含接入层」只看骨干 22 个点；节点名默认只标核心与汇聚，接入点切「全部标签」再显示，滚轮缩放、拖动平移。工具条「编辑布局」可拖动节点、松手按层保存（仅本机或持令牌可写），「重置布局」恢复自动布局；后端未重启时先存本机并在工具条提示</li>
 <li>带宽只体现在<strong>线宽</strong>（100G / 25G / 10G / 其它四档），断链是红色虚线，有告警的链路转橙色；「折叠平行链路」开关可把 ×N 展开成扇面</li>
 <li>右侧栏（约 25%）上面是一行统计卡，下面是「紧急告警最多的网元」，两块同宽。数字下面的构成说明默认不显示，点数字才弹出；点卡片标题仍可下钻。左侧拓扑画布占约 75%，并吃掉工具条之下剩余的高度。点节点或点榜上的名字聚焦：其余节点变暗、只保留一跳邻居，详情从右侧滑出（概览 / 接口 / 告警 / 影响分析）。再点一次、点空白、点遮罩或按 Esc 关闭。滚轮缩放，拖空白处平移</li>
@@ -22058,7 +22060,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>顶部两个维度独立切换：<strong>视图</strong>（全网总览 / 逻辑拓扑 / 流量视图 / 地理视图）与<strong>来源</strong>（全部 / IPRAN / MW / OLIB FO）。可只看 MW 的地理分布，也可看全部来源的流量视图；URL 支持深链接 <code>?page=nocTopology&amp;view=traffic&amp;source=mw&amp;layer=ipran&amp;gran=rt</code></li>
 <li><strong>设备身份 = 来源 + 原生 ID</strong>（如 <code>ipran:&lt;UME uuid&gt;</code>、<code>mw:&lt;IP&gt;</code>、<code>olib:&lt;站点下标&gt;</code>）。三个来源之间<strong>不做自动合并</strong>：站名相似、坐标接近都不算关联依据；IPRAN 的站点名来自 UME 且含近似匹配，不能当主数据 siteId 用</li>
 <li>流量口径：<strong>TX = 源设备→宿设备，RX = 宿设备→源设备</strong>，两个方向分别取原生值、不平均。8 档 Weathermap 色阶与 IPRAN 专页同一套；MW 自己的 healthy / minor / major / critical 四级（60 / 70 / 80 阈值）原样保留，8 档色只表达负载，不重新定义故障严重度</li>
-<li><strong>没有流量采样显示 N/A，不显示 0%</strong>：IPRAN 实测只有 50/141 条链路有端口流量（KPI 只覆盖配置里的 13 个网元），MW 有 20 条物理链路当期无 KPI，OLIB 全部没有实时流量。这些链路画中性灰虚线，图例与详情都写明原因</li>
+<li><strong>没有流量采样显示 N/A，不显示 0%</strong>：IPRAN 实测 138/144 条链路有端口流量（IP RAN 层已整层采集，94 网元；IP Core 只有 6/126，网管不给交换机这组计数器），MW 有 20 条物理链路当期无 KPI，OLIB 全部没有实时流量。这些链路画中性灰虚线，图例与详情都写明原因</li>
 <li>OLIB 的线与部分骨干连接是<strong>示意连接</strong>（PDF 第 1 页数字化 592 条 / 覆盖 411 站，第 2 页骨干 17 条），不是实际光缆路由，也没有实时利用率；适配层给所有 OLIB 边打 <code>schematic=true</code>，永远不参与流量着色</li>
 <li>链路详情里 MW 有历史趋势（日粒度全部日期 / 实时最近 96 个 15 分钟槽）；IPRAN 的 <code>topo_traffic.py</code> 只读最新 KPI 快照，<strong>没有历史接口，不画曲线</strong>（不拼伪历史）</li>
 <li>来源健康面板逐源显示 Connected / Partial / Stale / Unavailable / Static。取数是三个独立请求（<code>Promise.allSettled</code> 语义），一个来源失败只标红那一行，另外两个照常显示；总览卡与风险榜跟随来源筛选，不跟随搜索词</li>
