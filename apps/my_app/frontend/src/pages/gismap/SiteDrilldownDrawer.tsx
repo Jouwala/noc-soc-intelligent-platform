@@ -412,12 +412,16 @@ export function SiteDrilldownDrawer({
 
           {analyticsLoading && <Spin style={{ display: 'block', margin: '0 auto var(--wh-space-md)' }} size="small" />}
 
+          {/* 页签 label **不要套内联 color**：全局胶囊化（index.css 约 2574-2611 行）
+              用 .ant-tabs-tab-btn 的令牌控制「未选中=正文色 / 选中=--wh-on-accent」，
+              内联色会盖掉选中态字色，在实心青底上变成看不清的字。
+              详见 SiteDrilldownDrawer.css 里活动页签那段说明。 */}
           <Tabs
             className="gis-drilldown-tabs"
             items={[
               {
                 key: 'availability',
-                label: <span style={{ color: WH.text }}><BarChartOutlined /> {t('gis.drilldown.availTab')} ({avail.length})</span>,
+                label: <><BarChartOutlined /> {t('gis.drilldown.availTab')} ({avail.length})</>,
                 children: (
                   <>
                     <ChartBlock title={t('gis.chart.trend')} option={availOption} height={260} />
@@ -439,7 +443,7 @@ export function SiteDrilldownDrawer({
               },
               {
                 key: 'packet_loss',
-                label: <span style={{ color: WH.text }}>{t('gis.drilldown.lossTab')} ({pl.length})</span>,
+                label: <>{t('gis.drilldown.lossTab')} ({pl.length})</>,
                 children: (
                   <>
                     <ChartBlock title={t('gis.chart.trend')} option={plOption} height={260} />
@@ -462,7 +466,7 @@ export function SiteDrilldownDrawer({
               },
               {
                 key: 'microwave',
-                label: <span style={{ color: WH.text }}>{t('gis.drilldown.mwTab')} ({mw.length})</span>,
+                label: <>{t('gis.drilldown.mwTab')} ({mw.length})</>,
                 children: (
                   <>
                     <ChartBlock title={mwHasHistory ? t('gis.chart.mwTrend') : t('gis.chart.mwCurrent')} option={mwOption} height={260} />
@@ -488,12 +492,12 @@ export function SiteDrilldownDrawer({
               // ===== 分制式 KPI 页签（2G / 3G / 4G）=====
               ...(['2G', '3G', '4G'].map((rat) => ({
                 key: `kpi_${rat}`,
-                label: <span style={{ color: WH.text }}>{t(`gis.kpi.tab${rat.toLowerCase()}`)} ({series[rat]?.days || 0})</span>,
+                label: <>{t(`gis.kpi.tab${rat.toLowerCase()}`)} ({series[rat]?.days || 0})</>,
                 children: <RatKpiTab series={series[rat]} rat={rat} />,
               }))),
               {
                 key: 'tt',
-                label: <span style={{ color: WH.text }}>{t('gis.drilldown.ttTab')} ({tt?.total ?? drilldown.tt_count})</span>,
+                label: <>{t('gis.drilldown.ttTab')} ({tt?.total ?? drilldown.tt_count})</>,
                 children: (
                   <>
                     {/* 2026-10-19：Fault Tickets 页签直接展示单子明细（用户需求）。
@@ -542,7 +546,7 @@ export function SiteDrilldownDrawer({
               },
               {
                 key: 'wo',
-                label: <span style={{ color: WH.text }}>{t('gis.drilldown.woTab')} ({wo?.total ?? drilldown.wo_count})</span>,
+                label: <>{t('gis.drilldown.woTab')} ({wo?.total ?? drilldown.wo_count})</>,
                 children: (
                   <>
                     {/* 2026-10-19：实时模式下 WO 页签也只出表 + 提示条，理由同上（Fault Tickets 注释）。 */}
@@ -578,7 +582,7 @@ export function SiteDrilldownDrawer({
               },
               ...(mode === 'all' ? [{
                 key: 'his_alarm',
-                label: <span style={{ color: WH.text }}><AlertOutlined style={{ color: SITE_COLORS.his_alarm }} /> {t('gis.drilldown.hisAlarmTab')} ({his?.total ?? drilldown.his_alarm_count})</span>,
+                label: <><AlertOutlined style={{ color: SITE_COLORS.his_alarm }} /> {t('gis.drilldown.hisAlarmTab')} ({his?.total ?? drilldown.his_alarm_count})</>,
                 children: (
                   <>
                     <ChartBlock title={t('gis.chart.dailyHis')} option={hisDailyOption} height={240} fullScope />
@@ -596,7 +600,7 @@ export function SiteDrilldownDrawer({
               }] : []),
               {
                 key: 'rt_alarm',
-                label: <span style={{ color: WH.text }}><ThunderboltOutlined style={{ color: SITE_COLORS.rt_alarm }} /> {t('gis.drilldown.rtAlarmTab')} ({drilldown.rt_alarm_count})</span>,
+                label: <><ThunderboltOutlined style={{ color: SITE_COLORS.rt_alarm }} /> {t('gis.drilldown.rtAlarmTab')} ({drilldown.rt_alarm_count})</>,
                 children: (
                   <>
                     {/* 实时告警是当前快照、单站点通常 0~2 行，数据量不足以出图 —— 明确说明而非画空图 */}

@@ -221,21 +221,21 @@ export function PersonDrilldownDrawer({
         items={[
           {
             key: 'sites',
-            label: <span style={{ color: WH.text }}>{t('person.tabSites')} ({sites.length})</span>,
+            label: <>{t('person.tabSites')} ({sites.length})</>,
             children: tab(sitesLoading, sitesTable),
           },
           {
             key: 'wo',
-            label: <span style={{ color: WH.text }}>{t('person.tabWo')} ({woRows.length})</span>,
+            label: <>{t('person.tabWo')} ({woRows.length})</>,
             children: tab(woLoading, woTable),
           },
           {
             key: 'pmt',
             label: (
-              <span style={{ color: WH.text }}>
+              <>
                 {t('person.tabPmt')} ({pmtMeta && !pmtMeta.available ? '—' : pmtRows.length})
                 {pmtMeta && pmtMeta.overdue_count > 0 ? ` · ${pmtMeta.overdue_count} ${t('person.colOverdueShort')}` : ''}
-              </span>
+              </>
             ),
             children: tab(pmtLoading, pmtTable),
           },
