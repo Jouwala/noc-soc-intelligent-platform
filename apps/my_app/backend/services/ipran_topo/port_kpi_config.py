@@ -112,28 +112,34 @@ def _fetch_nodes(spec: layers.LayerSpec, timeout: int = 60):
     return nodes, client
 
 
-def build_entry(spec: layers.LayerSpec, nodes: list, table_name: str | None = None) -> dict:
+def build_entry(spec: layers.LayerSpec, nodes: list, table_name: str | None = None,
+                *, key: str | None = None, name: str | None = None,
+                items: list | None = None, gr: str = "900") -> dict:
     """把一层网元清单拼成 ipran_kpi_sync 可用的 query_configs 条目。
 
     与 `ipran_ume_kpi_service.build_ipran_kpi_payload()` 对字段的要求对齐：
     必填的是 filterlayer / grouplayer / gr / motid / nfctid / items / 位置项，
     `uilocations` 每个元素只需 id + moc + model（model 固定 wlme = 网元）。
+
+    `key` / `name` / `items` / `gr` 默认是「整层端口流量」口径（2026-12-07 之前
+    的行为）；光功率（`optical_kpi_config.py`）复用本函数、传自己的指标与粒度，
+    避免两处各写一份条目字段。
     """
     if not nodes:
         raise ValueError(f"层 {spec.key} 没有可用的 children（id+moc）")
     mocs = sorted({n["moc"] for n in nodes})
     table = table_name or f"{spec.key.upper()}_ALL{DEFAULT_TABLE_SUFFIX}"
     return {
-        "key": f"{spec.key.upper()}_ALL_PORTS",
-        "favoriteconditionname": f"{spec.name_en} all ports",
+        "key": key or f"{spec.key.upper()}_ALL_PORTS",
+        "favoriteconditionname": name or f"{spec.name_en} all ports",
         "filterlayer": "me",
         "grouplayer": "me,bnctp",
-        "gr": "900",
+        "gr": str(gr),
         "displaymode": 1,
         "showtimezoneoffset": False,
         "motid": "BNCTN.PMP",
         "nfctid": ",".join(mocs),
-        "items": ITEMS,
+        "items": list(items or ITEMS),
         "itemsposition": "0,0",
         "itemsposition1": "0,0",
         "containvcell": 0,
@@ -199,7 +205,8 @@ def main(argv=None) -> int:
         backup = f"{path}.bak_{datetime.now():%Y%m%d_%H%M%S}_port_kpi"
         shutil.copyfile(path, backup)
         merged = merge_entry(current, entry)
-        with open(path, "w", encoding="utf-8") as fh:
+        # newline="\n"：仓库里的 json 是 LF，Windows 文本模式默认会把 \n 翻成 \r\n
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(merged, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
         summary["merged_into"] = path

@@ -127,6 +127,71 @@ def test_read_rows_parses_oss_export_format(tmp_path):
     assert "网元 1" in summary and opt.OUT_AVG in summary
 
 
+# ---------------------------------------------------------------------------
+# 读端：自动采集表优先、按每个 ME 各自最新一天；没有配置/空表时退到导入表
+# ---------------------------------------------------------------------------
+def _mkdb(path, tables):
+    conn = sqlite3.connect(path)
+    for name, rows in tables.items():
+        conn.execute(
+            f'CREATE TABLE "{name}" ("Begin Time" TEXT, "ME" TEXT, "Measure Object" TEXT,'
+            f' "Counter" TEXT, "Counter Value" TEXT)')
+        conn.executemany(f'INSERT INTO "{name}" VALUES (?,?,?,?,?)', rows)
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_read_snapshot_prefers_ume_and_uses_each_me_latest_day(tmp_path, monkeypatch):
+    """A 有 12-05/12-06 两天、B 只有 12-05：各取各自最新，不能因为 A 超前就把 B 丢掉。"""
+    sync = [
+        ("2026-12-05 00:00:00", "A", "P1", opt.OUT_AVG, "\t-3.0"),
+        ("2026-12-06 00:00:00", "A", "P1", opt.OUT_AVG, "\t-2.0"),
+        ("2026-12-06 00:00:00", "A", "P1", opt.IN_AVG, "\t-7.0"),
+        ("2026-12-06 00:00:00", "A", "P1", opt.IN_MIN, "\t-8.5"),
+        ("2026-12-05 00:00:00", "B", "P2", opt.OUT_AVG, "\t-4.0"),
+        ("2026-12-05 00:00:00", "B", "P2", opt.IN_AVG, "\t-9.0"),
+    ]
+    db = _mkdb(tmp_path / "kpi.sqlite3", {
+        "SYNC_T": sync,
+        opt.TABLE: [("2026-12-01 00:00:00", "A", "P1", opt.OUT_AVG, "-9.9")],
+    })
+    monkeypatch.setattr(opt, "get_raw_connection", lambda *a, **k: sqlite3.connect(db))
+    monkeypatch.setattr(opt, "IPRAN_KPI_QUERY_CONFIGS",
+                        {"IPRAN_OPTICAL": {"table_name": "SYNC_T"}})
+
+    snap = opt.read_snapshot()
+    assert snap["source"] == "ume" and snap["table"] == "SYNC_T"
+    assert snap["rows"][("a", "p1")] == {"out": -2.0, "in": -7.0, "inMin": -8.5}
+    assert snap["rows"][("b", "p2")] == {"out": -4.0, "in": -9.0, "inMin": None}
+    # 多数网元采用的时刻（A 有 3 行在 12-06），不是被超前网元顶出来的最大值
+    assert snap["sampledAt"] == "2026-12-06 00:00:00"
+
+
+def test_read_snapshot_falls_back_to_import_table(tmp_path, monkeypatch):
+    db = _mkdb(tmp_path / "kpi.sqlite3", {
+        "SYNC_T": [],
+        opt.TABLE: [("2026-12-01 00:00:00", "A", "P1", opt.OUT_AVG, "\t-9.9")],
+    })
+    monkeypatch.setattr(opt, "get_raw_connection", lambda *a, **k: sqlite3.connect(db))
+    monkeypatch.setattr(opt, "IPRAN_KPI_QUERY_CONFIGS",
+                        {"IPRAN_OPTICAL": {"table_name": "SYNC_T"}})
+
+    snap = opt.read_snapshot()
+    assert snap["source"] == "import" and snap["table"] == opt.TABLE
+    assert snap["rows"][("a", "p1")]["out"] == -9.9
+
+
+def test_read_snapshot_reports_error_when_both_tables_empty(tmp_path, monkeypatch):
+    db = _mkdb(tmp_path / "kpi.sqlite3", {"SYNC_T": [], opt.TABLE: []})
+    monkeypatch.setattr(opt, "get_raw_connection", lambda *a, **k: sqlite3.connect(db))
+    monkeypatch.setattr(opt, "IPRAN_KPI_QUERY_CONFIGS",
+                        {"IPRAN_OPTICAL": {"table_name": "SYNC_T"}})
+
+    snap = opt.read_snapshot()
+    assert snap["rows"] == {} and snap["error"]
+
+
 def test_import_rows_is_idempotent_and_replace_scoped_by_begin(tmp_path, monkeypatch):
     xlsx = tmp_path / "report.xlsx"
     _write_xlsx(xlsx, [

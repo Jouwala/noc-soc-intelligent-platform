@@ -13,7 +13,7 @@
  *     失去区分度（后端 warnings 也会说明）。后两种是仅有的「让连线颜色表达业务量」的
  *     模式，只在用户主动切过去时各**额外取一次**（`?traffic=1` / `?optical=1`），
  *     不切就不付这份钱；端口流量只有 KPI 采集覆盖的那几个网元有，光功率只有
- *     OSS 报表里出现的端口有，其余显示 N/A（不是 0% / 0 dBm）。
+ *     采集/报表里出现的端口有，其余显示 N/A（不是 0% / 0 dBm）。
  *   告警只做节点右上角小红点；带宽只做线宽；断链红色虚线。颜色全部服务于故障态。
  *
  * 交互：点节点聚焦（其余变暗、只显示一跳邻居），详情从右侧滑出；
@@ -328,6 +328,7 @@ export default function IpranTopo() {
     const om = meta?.optical
     if (w.startsWith('optical_no_data')) return t('ipranTopo.warn.opticalNoData')
     if (w.startsWith('optical_unreadable')) return t('ipranTopo.warn.opticalUnreadable')
+    if (w.startsWith('optical_source_import')) return t('ipranTopo.warn.opticalSourceImport')
     if (w.startsWith('optical_unmatched')) {
       return t('ipranTopo.warn.opticalUnmatched', { n: om?.totalEdges ?? 0 })
     }
@@ -515,20 +516,19 @@ export default function IpranTopo() {
         ],
       })
     }
-    /* 光功率口径：报表是人工导入的快照，不是实时采集；上色只用日均收光的最差值，
-       Max/Min 只进详情 —— 这两点是用户最容易误读的地方，必须写进口径说明。 */
+    /* 光功率口径：自动采集（1 天粒度）与人工导入报表是两条来源，首行必须说清楚
+       本次读的是哪一条；上色只用日均收光的最差值，Max/Min 只进详情。 */
     const om = meta?.optical
     if (om) {
       const m = om.matchedEdges
       const n = om.totalEdges
+      const at = om.sampledAt ? formatDateTime(om.sampledAt) : t('ipranTopo.detail.na')
       out.push({
         title: t('ipranTopo.calc.optical.title'),
         lines: [
-          t('ipranTopo.calc.optical.l1', {
-            at: om.sampledAt ? formatDateTime(om.sampledAt) : t('ipranTopo.detail.na'),
-            me: om.meCount,
-            rows: om.rows,
-          }),
+          om.source === 'ume'
+            ? t('ipranTopo.calc.optical.l1Ume', { at, me: om.meCount, rows: om.rows })
+            : t('ipranTopo.calc.optical.l1Import', { at, me: om.meCount, rows: om.rows }),
           t('ipranTopo.calc.optical.l2'),
           t('ipranTopo.calc.optical.l3'),
           t('ipranTopo.calc.optical.l4'),

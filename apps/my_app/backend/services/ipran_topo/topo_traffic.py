@@ -198,11 +198,19 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
 # 读库
 # ----------------------------------------------------------------------------
 def kpi_tables() -> list:
-    """采集侧配置里的 15 分钟表名（去重、保序）。表名真相源在 KPI 服务，不在此处。"""
+    """采集侧配置里的**流量**表名（去重、保序）。表名真相源在 KPI 服务，不在此处。
+
+    只认 `kind=traffic`（缺省即 traffic）。同目录的光功率采集（`IPRAN_OPTICAL`，
+    1 天粒度、6 个光功率计数器）也写在同一份配置里，若不过滤会被当成端口速率表
+    读一遍 —— 行全部认不出、但白读 1.4 万行/次，还会把表数报成 8 张。
+    """
     out = []
     seen = set()
     for cfg in IPRAN_KPI_QUERY_CONFIGS.values():
-        table = str((cfg or {}).get("table_name") or "").strip()
+        cfg = cfg or {}
+        if str(cfg.get("kind") or "traffic") != "traffic":
+            continue
+        table = str(cfg.get("table_name") or "").strip()
         if table and table not in seen:
             seen.add(table)
             out.append(table)

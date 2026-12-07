@@ -63,9 +63,11 @@ UME（ZTE NetNumen，`https://10.100.2.99:28001`，自签 TLS）的四张逻辑�
 注意：这是**只读**链路，不向 UME 写任何东西。
 
 光功率叠加是**第二条独立链路**：`?optical=1` 时由 `topo_optical.annotate_edges()`
-读 `ipran_optical_power`（人工导入的 OSS 报表快照）贴边，与 UME 取数互不依赖；
-口径与覆盖见同目录 `topo_optical.py`。报表里的 ME 目前全是 IP RAN 网元（93 个），
-不含 DWDM 的 ZXONE 9700。
+优先读 `IPRAN_OPTICAL_me_1day`（`ipran_kpi_sync` 按 `IPRAN_OPTICAL` 配置每小时
+从 UME 历史性能查询采集，1 天粒度），读不到才退到人工导入的
+`ipran_optical_power` 报表快照。表名与口径见同目录 `topo_optical.py` /
+`optical_kpi_config.py`；报表里的 ME 目前是 93 个 IP RAN 网元，不含 DWDM 的
+ZXONE 9700。
 """
 from __future__ import annotations
 

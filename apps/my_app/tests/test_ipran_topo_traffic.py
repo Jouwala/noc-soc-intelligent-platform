@@ -114,13 +114,20 @@ def test_annotate_marks_nothing_when_no_rows():
 
 
 def test_kpi_tables_come_from_collector_config():
-    """表名真相源在采集配置里，本模块不另抄一份。"""
+    """表名真相源在采集配置里，本模块不另抄一份；非 traffic 的表必须排除。"""
     from backend.services.ipran.ipran_ume_kpi_service import IPRAN_KPI_QUERY_CONFIGS
 
     expected = []
     for cfg in IPRAN_KPI_QUERY_CONFIGS.values():
+        cfg = cfg or {}
+        if str(cfg.get("kind") or "traffic") != "traffic":
+            continue
         name = cfg.get("table_name")
         if name and name not in expected:
             expected.append(name)
     assert tt.kpi_tables() == expected
     assert len(tt.kpi_tables()) >= 1
+    # 光功率采集（1 天粒度、6 个光功率计数器）也落在同一份配置里，不能当端口速率表读
+    for cfg in IPRAN_KPI_QUERY_CONFIGS.values():
+        if (cfg or {}).get("kind") == "optical" and cfg.get("table_name"):
+            assert cfg["table_name"] not in tt.kpi_tables()

@@ -142,8 +142,8 @@ export default function TopologyDetails({
               ]}
             />
           )}
-          {/* 光功率是切到「光功率」着色时才取的：报表快照不是实时值，必须把
-              Begin Time 标出来；本层没匹配到就明说 N/A，不静默。 */}
+          {/* 光功率是切到「光功率」着色时才取的：日粒度、不是实时值，必须把
+              采样时刻标出来；本层没匹配到就明说 N/A，不静默。 */}
           {optical && (
             <div style={{ color: optical.matchedEdges ? WH.textDim : WH.warn }}>
               {optical.matchedEdges

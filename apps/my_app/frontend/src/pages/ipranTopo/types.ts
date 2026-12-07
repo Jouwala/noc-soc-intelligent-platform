@@ -135,9 +135,11 @@ export interface TopoMeta {
 
 /** 端口光功率贴图结果（后端 topo_optical.annotate_edges 的 meta.optical） */
 export interface OpticalMeta {
-  /** 数据表名（ipran_optical_power） */
+  /** 实际读取的数据表（自动采集表或导入表） */
   table: string
-  /** 报表快照的 Begin Time（**不是实时值**，界面必须标出来） */
+  /** 数据来源：ume = ipran_kpi_sync 自动采集；import = 人工导入的报表兜底 */
+  source?: 'ume' | 'import' | null
+  /** 采样时刻（每个网元各自最新那天的 Begin Time，**不是实时值**，界面必须标出来） */
   sampledAt: string | null
   /** 本次读到的原始行数（6 个计数器都在） */
   rows: number
