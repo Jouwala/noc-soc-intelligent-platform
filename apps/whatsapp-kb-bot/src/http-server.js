@@ -402,6 +402,9 @@ const server = createServer(async (req, res) => {
     // 登录用户名：由 my_app 后端（routers/portal_qa.py）按会话填，浏览器改不了 ——
     // 本服务只绑回环，只有同机后端能调。号码查询鉴权用（src/phoneAcl.js）。
     const user = String(payload.user || '').trim();
+    // 本机 / 持令牌 / 开发免登录的调用：my_app 已在同一判据下把它们当成管理员
+    // （直连 /api/vmax-cca-query 也放行），这里按同一口径放行号码查询。
+    const privileged = payload.privileged === true;
 
     await acquire();
     const t0 = Date.now();
@@ -410,7 +413,7 @@ const server = createServer(async (req, res) => {
       const { result, via, fallbackReason } = await runAnswer(question, index, {
         lang,
         history: getTurns(clientId),
-        caller: { channel: 'web', user },
+        caller: { channel: 'web', user, privileged },
         // 查不到时那句「去网页版问」是给群里的人看的；在这个网页挂件里说「去网页版」
         // 只会让人困惑（而且它指的是另一套 Open WebUI）。
         webHint: false,

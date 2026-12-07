@@ -2,7 +2,8 @@
  * 号码查询（TEL / MSISDN → VMAX CCA）的访问控制。2026-11-23 新增。
  *
  * 需求：只有指定的人能查电话信息，其他人回固定话术；其余问题一律照常回答。
- *   · 网页助手：按 my_app 登录用户名放行（默认 admin）；
+ *   · 网页助手：本机回环 / 持令牌的调用直接放行（与直连 /api/vmax-cca-query
+ *     同口径，见 routers/phone_query_acl.py），其余按 my_app 登录用户名放行（默认 admin）；
  *   · WhatsApp：按提问人手机号放行（默认 +8615638281623）。
  * 名单在 my_app「系统设置 → 号码查询权限」页里改，存 my_app 的
  * backend/services/phone_query_acl.json，本模块经 GET /api/phone-query-acl 读取，
@@ -99,6 +100,11 @@ export function isPhoneQueryAllowed(acl, caller) {
   if (!caller) return { allowed: true, reason: 'no-caller' };
   if (!acl.enabled) return { allowed: true, reason: 'acl-disabled' };
   if (caller.channel === 'web') {
+    // 本机 / 持 X-API-Token / 开发免登录：my_app 在同一判据下已把请求当成管理员
+    // （直连 /api/vmax-cca-query、/api/vmax-diagnosis 也是这样放行的），聊天里按
+    // 同一口径放行，不按用户名判 —— 回环访问时 username 是占位值 "local"，
+    // 它永远不可能出现在「登录用户名」名单里（2026-12-07 线上事故）。
+    if (caller.privileged) return { allowed: true, reason: 'web-privileged' };
     const user = String(caller.user || '').trim().toLowerCase();
     if (user && acl.webUsers.includes(user)) return { allowed: true, reason: 'web-user' };
     return { allowed: false, reason: user ? 'web-user-not-listed' : 'web-user-missing' };
