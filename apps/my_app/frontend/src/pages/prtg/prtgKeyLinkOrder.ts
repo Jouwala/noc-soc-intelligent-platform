@@ -2,8 +2,11 @@
  * Key Link 图表排序（2026-12-06 按用户要求：按名字排，同一站点的图聚在一起）
  * ----------------------------------------------------------------------------
  * 后端 /api/prtg/key-link 的 graphs 按 PRTG 地图对象位置（top/left）下发 ——
- * 那是地图上的摆放顺序，页面上看是乱的。这里在渲染前按图名升序重排，
+ * 那是地图上的摆放顺序，页面上看是乱的。这里在渲染前按图名重排，
  * 只影响顺序，不改数据。
+ *
+ * 2026-12-07 用户要求改为**倒序**（Z → A）：YAKRO 这类排在字母表后段的图到最前，
+ * 同一站点的图仍连在一起。
  *
  * 排序名 ≠ 显示名：PRTG 地图对象名带 `(005) to ` / `(007) ` 这类编号前缀，
  * 前缀是地图上的链路编号，不是链路名字。排序时忽略它，
@@ -19,6 +22,8 @@ export interface KeyLinkOrderRow {
   left?: number | null
 }
 
+export type KeyLinkSortOrder = 'asc' | 'desc'
+
 /** 地图对象编号前缀：`(005) to ` / `(007) ` / `[12] ` 这类；只剥前缀本身。 */
 const MAP_NUMBER_PREFIX = /^\s*[([]\s*\d+\s*[)\]]\s*(?:to\s+)?/i
 
@@ -32,20 +37,29 @@ function rank(value?: number | null): number {
 }
 
 /**
- * 图名升序；同名（或都没有名字）时按地图位置、sensor_id 兜底。
- * 兜底不是可有可无的：7 天视图每 5 秒静默轮询一次，比较结果必须稳定，
- * 否则同分图会随刷新换位置。
+ * 图名比较；缺省升序，'desc' 为倒序（Z → A）。
+ * 两条与方向无关的约定：
+ *   ① 连图名都取不到的图永远排最后（同 prtgGroupSort 的 null 约定：升降序都不改变「空值在最后」）；
+ *   ② 同名时按地图位置、sensor_id 升序兜底 —— 7 天视图每 5 秒静默轮询一次，
+ *      比较结果必须稳定，否则同分图会随刷新换位置。
  */
-export function compareKeyLinkGraphs(a: KeyLinkOrderRow, b: KeyLinkOrderRow): number {
+export function compareKeyLinkGraphs(
+  a: KeyLinkOrderRow,
+  b: KeyLinkOrderRow,
+  order: KeyLinkSortOrder = 'asc',
+): number {
   const an = keyLinkSortName(a.name)
   const bn = keyLinkSortName(b.name)
-  // 连图名都取不到的图排在最后（标题会退回 Sensor <id>）
   if (an !== bn) {
+    // 没名字的图排最后（标题会退回 Sensor <id>），升序 / 倒序都一样
     if (!an) return 1
     if (!bn) return -1
     const ax = an.toLowerCase()
     const bx = bn.toLowerCase()
-    if (ax !== bx) return ax < bx ? -1 : 1
+    if (ax !== bx) {
+      const cmp = ax < bx ? -1 : 1
+      return order === 'desc' ? -cmp : cmp
+    }
   }
   const aName = String(a.name ?? '').toLowerCase()
   const bName = String(b.name ?? '').toLowerCase()
@@ -56,6 +70,9 @@ export function compareKeyLinkGraphs(a: KeyLinkOrderRow, b: KeyLinkOrderRow): nu
 }
 
 /** 返回新数组，不改入参（调用方 data 会被下一次轮询整个替换）。 */
-export function orderKeyLinkGraphs<T extends KeyLinkOrderRow>(graphs: T[]): T[] {
-  return [...graphs].sort(compareKeyLinkGraphs)
+export function orderKeyLinkGraphs<T extends KeyLinkOrderRow>(
+  graphs: T[],
+  order: KeyLinkSortOrder = 'asc',
+): T[] {
+  return [...graphs].sort((a, b) => compareKeyLinkGraphs(a, b, order))
 }
