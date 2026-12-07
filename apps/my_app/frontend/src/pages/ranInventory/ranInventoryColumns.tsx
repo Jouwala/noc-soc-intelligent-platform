@@ -49,9 +49,39 @@ function identityColumns(t: T, siteId = false): ColumnsType<NeRow> {
     sorter: (a, b) => a.nbi.localeCompare(b.nbi, undefined, { numeric: true }),
     render: (v: string) => <Text style={mono}>{fmt(v)}</Text>,
   }
+  /* 站点属性 / 容量：后端已算成文本（取不到是 "-"），这里只排版，不重算口径。
+     悬停气泡给完整串：4G 五六个频点、每频点五六个扇区时会很长。 */
+  const textCol = (
+    field: 'site_type' | 'cap2g' | 'cap3g' | 'cap4g' | 'cap5g',
+    titleKey: string, explainKey: string, width: number,
+  ): ColumnsType<NeRow>[number] => ({
+    title: <>{t(titleKey)}<ExplainIcon text={t(explainKey)} /></>,
+    dataIndex: field,
+    key: field,
+    width,
+    render: (v: string | undefined) => {
+      const text = fmt(v || '-')
+      return (
+        <Tooltip title={text}>
+          <Text style={{ ...mono, display: 'inline-block', maxWidth: width - 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {text}
+          </Text>
+        </Tooltip>
+      )
+    },
+  })
+  const siteExtras = siteId
+    ? [
+        textCol('site_type', 'ranInv.col.siteType', 'ranInv.explain.siteType', 96),
+        textCol('cap2g', 'ranInv.col.cap2g', 'ranInv.explain.cap2g', 116),
+        textCol('cap3g', 'ranInv.col.cap3g', 'ranInv.explain.cap3g', 132),
+        textCol('cap4g', 'ranInv.col.cap4g', 'ranInv.explain.cap4g', 190),
+        textCol('cap5g', 'ranInv.col.cap5g', 'ranInv.explain.cap5g', 120),
+      ]
+    : []
   return [
     site,
-    ...(siteId ? [idCol] : []),
+    ...(siteId ? [idCol, ...siteExtras] : []),
     {
       title: t('ranInv.col.moc'),
       dataIndex: 'moc',

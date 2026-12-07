@@ -22,6 +22,9 @@ export type NeRow = {
   opt: number; sw: number; patch: number
   launch: string; oldest: string; age: number | null
   hw_bad: number; opt_bad: number
+  /** 站点属性与容量（后端按站点名补；取不到是 "-"，旧缓存可能没有这几个字段） */
+  site_type?: string
+  cap2g?: string; cap3g?: string; cap4g?: string; cap5g?: string
 }
 
 export type Counts = {
