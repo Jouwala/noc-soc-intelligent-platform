@@ -1523,13 +1523,18 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
     return 4
   }
 
+  /* 时间窗选项。**label 不要自己上色**：这些选项渲染在 .wh-seg 胶囊里，
+     「选中＝实心青底 + on-accent 字」由 index.css 的 .wh-seg 规则统一负责；
+     这里过去按 timePreset 给 span 染 WH.teal，选中项就变成青字落青底 = 整条
+     时间窗只剩一块空青色（2026-12-07 全站对比度审计发现，同站点下钻页签是一个病）。
+     未选中态同样不用管：.wh-seg 已把未选中字色定为 --wh-text。 */
   const presetOptions = [
-    { value: 'all', label: <span style={{ color: timePreset === 'all' ? WH.teal : WH.text }}>{t('gis.timeAll')}</span> },
-    { value: '7d', label: <span style={{ color: timePreset === '7d' ? WH.teal : WH.text }}>{t('gis.timeLast7')}</span> },
-    { value: '30d', label: <span style={{ color: timePreset === '30d' ? WH.teal : WH.text }}>{t('gis.timeLast30')}</span> },
-    { value: '90d', label: <span style={{ color: timePreset === '90d' ? WH.teal : WH.text }}>{t('gis.timeLast90')}</span> },
-    { value: '180d', label: <span style={{ color: timePreset === '180d' ? WH.teal : WH.text }}>{t('gis.timeLast180')}</span> },
-    { value: 'custom', label: <span style={{ color: timePreset === 'custom' ? WH.teal : WH.text }}>{t('gis.timeCustom')}</span> },
+    { value: 'all', label: t('gis.timeAll') },
+    { value: '7d', label: t('gis.timeLast7') },
+    { value: '30d', label: t('gis.timeLast30') },
+    { value: '90d', label: t('gis.timeLast90') },
+    { value: '180d', label: t('gis.timeLast180') },
+    { value: 'custom', label: t('gis.timeCustom') },
   ]
 
   const FILTER_CONFIG = [

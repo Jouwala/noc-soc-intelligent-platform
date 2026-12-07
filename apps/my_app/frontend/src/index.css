@@ -2536,6 +2536,15 @@ button.gis-rank-more {
 .wh-seg .ant-segmented-thumb > * {
   color: inherit !important;
 }
+/* 选中项里**再深一层**的 <span> 也要跟随 onAccent（只覆盖直接子元素时挡不住）：
+   GIS 地图时间窗的选项 label 历史上是 `<span style="color: --wh-teal">`，
+   选中后青字落青底 —— 整条时间窗只剩一块空青色，点哪个范围都一样看不见
+   （2026-12-07 全站对比度审计发现，与站点下钻页签同一个病）。
+   图标（.anticon）保留自己的语义色，不强制继承。 */
+.wh-seg .ant-segmented-item-selected span:not(.anticon),
+.wh-seg .ant-segmented-thumb span:not(.anticon) {
+  color: inherit !important;
+}
 /* 小号（size="small"）：筛选条里常与 small 按钮并排，内边距再收一档以对齐高度 */
 .wh-seg.ant-segmented-sm .ant-segmented-item-label {
   padding: 0 10px;
@@ -2605,6 +2614,14 @@ button.gis-rank-more {
 .ant-tabs > .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
   color: var(--wh-on-accent) !important;
   font-weight: 700;
+}
+/* 选中页签里**内层 <span>** 一并跟随 onAccent（与上面 .wh-seg 的同类规则同一个原因）：
+   页签 label 很容易被写成 `<span style={{ color: … }}>`（历史上站点下钻、人员下钻都这么写），
+   内联色会压过 .ant-tabs-tab-btn 的选中态字色，于是「青底青字」、整块页签看不见字
+   —— 2026-12-07 用户报的 Site Drill-down / 4G KPI 页签就是这个。
+   图标（.anticon）保留自己的语义色，不强制继承。 */
+.ant-tabs > .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn span:not(.anticon) {
+  color: inherit !important;
 }
 .ant-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
   display: none;
