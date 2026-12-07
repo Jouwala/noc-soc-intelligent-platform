@@ -5,6 +5,8 @@
   · 只统计在线网元（connectionState = 1）；
   · 板卡 / 射频 / 天馈各按 vendorunittypename 一列一个细型号；
   · 站点 ID = 网元 nbiId（显示名括号里的数字）；
+  · Site Type / 2G-5G Capacity 由 `ran_inventory_site_capacity.py` 按站点名从
+    eflow_site 与四张 NGI 小区表补进 payload，取不到写 `-`；
   · BP 只收细型号名含 BP 的板卡，其余板卡进 BBU Other，RRU 仍是射频；
     三列都把型号压成 `数量*型号+…`。
 Excel 与页面导出 `RAN_Asset_By_Device` 同列同序（含两层表头与分组配色）。
@@ -45,6 +47,11 @@ _MANAGED_VENV_PY = os.environ.get("MY_APP_REPORT_PY") or sys.executable
 SHOT_COLS = [
     ("站点", 140),
     ("站点 ID", 72),
+    ("Site Type", 66),
+    ("2G Capacity", 104),
+    ("3G Capacity", 116),
+    ("4G Capacity", 170),
+    ("5G Capacity", 108),
     ("网元类型", 62),
     ("管理 IP", 104),
     ("硬件", 48),
@@ -66,7 +73,9 @@ CAT_COLOR = {
 CAT_ORDER = ("pack", "RRU", "antenna")
 
 BASE_COLS = [
-    ("站点", 22), ("站点 ID", 12), ("网元类型", 10), ("管理 IP", 16), ("硬件", 8),
+    ("站点", 22), ("站点 ID", 12), ("Site Type", 12),
+    ("2G Capacity", 18), ("3G Capacity", 22), ("4G Capacity", 30), ("5G Capacity", 18),
+    ("网元类型", 10), ("管理 IP", 16), ("硬件", 8),
     ("板卡", 8), ("射频", 8), ("天馈", 8), ("BP", 36), ("BBU Other", 36), ("RRU", 44),
 ]
 TAIL_COLS = [("光模块", 10), ("NE 软件版本", 20), ("首台投产", 12), ("机龄", 8)]
@@ -123,6 +132,11 @@ def _collect(payload: dict) -> tuple[list[dict], list[dict]]:
         row = {
             "site": r.get("site") or r.get("display") or "",
             "site_id": r.get("nbi") or "",
+            "site_type": r.get("site_type") or "-",
+            "cap2g": r.get("cap2g") or "-",
+            "cap3g": r.get("cap3g") or "-",
+            "cap4g": r.get("cap4g") or "-",
+            "cap5g": r.get("cap5g") or "-",
             "moc": r.get("moc") or "",
             "ip": r.get("ip") or "",
             "hw": r.get("hw") or 0,
@@ -225,7 +239,9 @@ def build_excel(payload: dict, path: Path) -> Path:
     # 数据
     r = 5
     for i, row in enumerate(rows):
-        vals = [row["site"], row["site_id"], row["moc"], row["ip"], row["hw"],
+        vals = [row["site"], row["site_id"], row["site_type"],
+                row["cap2g"], row["cap3g"], row["cap4g"], row["cap5g"],
+                row["moc"], row["ip"], row["hw"],
                 row["pack"], row["rru"], row["ant"], row["bp"], row["bbu_other"],
                 row["rru_txt"]]
         for g in groups:
@@ -244,8 +260,9 @@ def build_excel(payload: dict, path: Path) -> Path:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
         r += 1
 
-    # 合计行：站点 ID / BP / BBU Other / RRU 是文本，机龄不求平均，均留空
-    total = ["合计", "", "", "", sum(x["hw"] for x in rows), sum(x["pack"] for x in rows),
+    # 合计行：站点 ID / Site Type / 四列容量 / BP / BBU Other / RRU 是文本，机龄不求平均，均留空
+    total = ["合计", "", "", "", "", "", "", "", "",
+             sum(x["hw"] for x in rows), sum(x["pack"] for x in rows),
              sum(x["rru"] for x in rows), sum(x["ant"] for x in rows), "", "", ""]
     for g in groups:
         total.extend(sum(x["dm"].get(idx, 0) for x in rows) for idx, _ in g["cols"])
@@ -355,7 +372,9 @@ def build_screenshot(payload: dict, path: Path, rows: int = SHOT_ROWS) -> Path:
     # 数据行
     right_align = {"硬件", "板卡", "射频", "天馈"}
     for i, row in enumerate(shown):
-        vals = [row["site"], row["site_id"], row["moc"], row["ip"], str(row["hw"]),
+        vals = [row["site"], row["site_id"], row["site_type"],
+                row["cap2g"], row["cap3g"], row["cap4g"], row["cap5g"],
+                row["moc"], row["ip"], str(row["hw"]),
                 str(row["pack"]), str(row["rru"]), str(row["ant"]),
                 row["bp"] or "—", row["bbu_other"] or "—", row["rru_txt"] or "—"]
         if i % 2 == 1:
@@ -463,8 +482,8 @@ def run_ran_inventory_device_email(to_override: str | None = None,
         "<p>Dear Team,</p>"
         f"<p>附件是 RAN 资产台账「按设备」明细，共 <b>{len(rows)}</b> 个在线网元，"
         f"上游快照 <b>{payload.get('snapshot') or '—'}</b>。</p>"
-        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 / 站点 ID → "
-        "BP / BBU Other / RRU 摘要 → "
+        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 / 站点 ID / "
+        "Site Type / 2G-5G Capacity → BP / BBU Other / RRU 摘要 → "
         "板卡 / 射频 / 天馈细型号（一列一个型号）→ 光模块 / 版本 / 投产 / 机龄。"
         "BP 只收细型号名含 BP 的板卡，其余板卡在 BBU Other；"
         "三列都是 <code>数量*型号+…</code>，例如 BP 为 <code>1*VBPe1p+1*VBPe3p</code>。</p>"

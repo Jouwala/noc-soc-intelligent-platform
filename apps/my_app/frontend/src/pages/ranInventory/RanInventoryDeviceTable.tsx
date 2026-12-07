@@ -177,9 +177,9 @@ export default function RanInventoryDeviceTable(p: {
   }, [t, modelIndex, modelDefs, deviceReady, statColumns, deviceIndex, groups, catColors])
 
   const groupCols = groups.reduce((s, g) => s + g.cols.length, 0)
-  // 站点/站点ID/类型/IP/数量列 + BP/BBU Other/RRU 摘要 + 右半段（光模块、版本、投产、机龄）
-  // 1192 是不含摘要列的固定宽；+108 是站点 ID；三列摘要各 240
-  const scrollX = groups.length ? 1192 + 108 + 720 + groupCols * COL_W : 1800
+  // 站点→机龄的固定列合计 2550（站点 190 / 站点 ID 108 / Site Type 96 /
+  // 2G 116 / 3G 132 / 4G 190 / 5G 120 / … / 机龄 84）+ BP/BBU Other/RRU 三列摘要 720
+  const scrollX = groups.length ? 2550 + 720 + groupCols * COL_W : 3270
 
   useEffect(() => {
     const root = regionRef.current

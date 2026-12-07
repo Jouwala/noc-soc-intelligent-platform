@@ -15,6 +15,11 @@
 7. **按设备拆列**（台账下面那张表）：板卡 / 射频 / 天馈三类都按 `vendorunittypename`
    一列一个细型号（VBPe3p / R9242E M8090 / AIMM…），不按 `packfunction` 分组。
    上面的型号透视仍用 `packfunction`，不因这张表改口径。
+8. **站点属性与容量列**（按设备表，2026-12-07 加）：站点 ID 右侧追加
+   Site Type（`app.eflow_site.site_information`）与 2G/3G/4G/5G Capacity。
+   容量按站点名归一化关联四张 NGI 小区表，按 `antenna_azimuth` 升序把每个扇区压成
+   一个数（2G 求 `trxnumber`，3G/4G/5G 数 `cellname` 个数）；取不到写 `-`。
+   实现在 `ran_inventory_site_capacity.py`。
 
 取数在 `ran_inventory_client.py`，这里只做纯计算与进程内缓存。
 """
@@ -28,6 +33,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 
 from backend.services.ran_inventory import ran_inventory_client as client
+from backend.services.ran_inventory import ran_inventory_site_capacity as site_capacity
 from backend.services.ran_inventory.ran_inventory_client import (
     INV_KINDS, HOST, PORT,
 )
@@ -349,6 +355,9 @@ def collect() -> tuple[dict, dict]:
 
     payload, detail = _aggregate(inv["hw"][0], inv["sw"][0], inv["opt"][0], ne)
     payload["auth_source"] = sess.source
+    # 站点属性（Site Type）与 2G/3G/4G/5G 容量来自本机 PG，与上游取数互不影响：
+    # 拿不到就写 '-'，不阻断台账。
+    site_capacity.enrich(payload)
     return payload, detail
 
 
