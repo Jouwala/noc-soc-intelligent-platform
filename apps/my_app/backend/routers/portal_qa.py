@@ -32,6 +32,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from backend import auth_switch
+from backend.security import is_privileged
 from backend.services.portal import portal_auth, portal_qa_ctl
 
 logger = logging.getLogger(__name__)
@@ -55,13 +57,33 @@ class ClearBody(BaseModel):
     clientId: str = Field("", max_length=64)
 
 
+def _identity(request: Request) -> tuple[str, bool]:
+    """当前提问人：(登录用户名, 是否本机/令牌特权)。
+
+    **会话优先**：`portal_auth.current_user()` 对回环请求直接返回占位身份
+    `{"username": "local", "role": "admin"}`（见 services/portal/portal_auth.py），
+    会把真实登录用户名盖掉 —— 2026-12-07 实测：在服务器上用
+    `https://localhost/v3/olbrportal/` 以 admin 登录后问号码，问答服务收到的
+    是 `web:local`，号码查询名单里只有 `admin` → 被拒（日志
+    `[号码查询] 拒绝 web:local（web-user-not-listed）`）。所以这里先读会话，
+    只有没登录时才退回 current_user()（回环 = local）。
+
+    privileged 与直连号码查询接口同一口径（routers/phone_query_acl.py 的
+    `is_privileged` + 开发免登录放行）：本机/持 X-API-Token 的调用可以查号码，
+    问答服务据此放行，避免「直连 /api/vmax-cca-query 能查、聊天里却不能查」的两套口径。
+    """
+    user = portal_auth.read_session(request) or portal_auth.current_user(request) or {}
+    name = str(user.get("username") or "").strip()
+    return name, (is_privileged(request) or auth_switch.is_auth_bypass())
+
+
 def _session_key(request: Request, client_id: str) -> str:
     """把浏览器的 clientId 绑定到当前登录用户，避免不同人撞同一个记忆槽。
 
     没登录（理论上中间件已拦）时退化成按来源 IP 分桶。
     """
-    user = portal_auth.current_user(request) or {}
-    who = str(user.get("username") or "").strip() or portal_auth.client_ip(request) or "anon"
+    who, _ = _identity(request)
+    who = who or portal_auth.client_ip(request) or "anon"
     cid = (client_id or "").strip() or "default"
     return f"{who}#{cid}"
 
@@ -101,14 +123,17 @@ def qa_ask(body: AskBody, request: Request):
     if ensure.get("status") in ("missing", "error"):
         raise HTTPException(status_code=503, detail=f"问答服务未就绪：{ensure.get('error')}")
 
-    user = portal_auth.current_user(request) or {}
+    username, privileged = _identity(request)
     payload = {
         "question": question,
         "lang": body.lang,
         "clientId": _session_key(request, body.clientId),
         # 登录用户名：9269 按它判定能不能查电话信息（TEL → VMAX CCA，名单见
         # routers/phone_query_acl.py）。由后端按会话填，浏览器改不了。
-        "user": str(user.get("username") or "").strip(),
+        "user": username,
+        # 本机回环 / 持 X-API-Token / 开发免登录：与直连号码查询接口同口径放行
+        # （原因见 _identity 的注释）。
+        "privileged": privileged,
     }
     try:
         resp = _post("/ask", payload, timeout=300.0)
