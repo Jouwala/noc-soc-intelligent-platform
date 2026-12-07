@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-05。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-06。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -2530,7 +2530,7 @@ PRTG 核心链路健康度看板：只读 PRTG（GRAPHER-ISP）25 个传感器�
 - **每个列头都有 ⓘ 讲这一列怎么算，数字悬浮给出这一格的接口字段与采样时间**（2026-11-24）；取不到的字段显示「—」，不补 0；所有时间为 UTC
 - 按页刷新建议间隔 60 秒（与 PRTG 采集节拍一致），可在顶栏自行开启 / 关闭
 - **PRTG 日志与异常原因**（2026-11-26）：状态列悬停直接给 PRTG 的原因（Unusual 时是「1 天平均 213 Mbps，低于同星期几常态」这类基线判定，标签带 ↑ / ↓）；「24h Down / ICMP 超时 · MTTR」列来自 PRTG 日志——PRTG 自身只留约 30 天，后端每 5 分钟增量采集并长期保留（默认 730 天）；点链路的详情里有「PRTG 日志」，可按 ICMP 超时 / SNMP 无响应 / 异常偏低 / 偏高筛选
-- **Key Link 页签**（2026-12-02，2026-12-05 改为 7 天）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「7 天」读本机已保存的 5 分钟曲线（后台增量补数，打开时不再向 PRTG 拉 7 天），横轴带日期。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 `?page=prtg_links&view=key`。图题取自地图 SVG 标题
+- **Key Link 页签**（2026-12-02，2026-12-05 改为 7 天）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「7 天」读本机已保存的 5 分钟曲线（后台增量补数，打开时不再向 PRTG 拉 7 天），横轴带日期。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 `?page=prtg_links&view=key`。图题取自地图 SVG 标题。**图表按图名排序**（2026-12-06）：忽略地图对象名前的 `(00N)` / `to` 编号前缀，`YAKRO-1` / `YAKRO-2` / `YAKRO-3` / `YAKRO_LAG` 这类同一站点的图排在一起（标题仍显示原始图名）
 - **设备事件**：同一设备 120 秒内相继 Down 的传感器合并为一条（例：一台交换机 16 个端口传感器依次 Down 只算 1 次），分「设备不可达 / SNMP 管理面 / 单链路」三类，展开看每个传感器的 Down / 恢复时间；未结束事件显示「未结束」而不是 0；与「异常链路数」口径不同，两者不对账
 
 #### site5g（`site5g`）

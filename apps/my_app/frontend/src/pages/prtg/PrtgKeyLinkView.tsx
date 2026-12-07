@@ -9,6 +9,9 @@
  * 2026-12-05 用户要求：原来「2 天」的归档页签改为「7 天」（5 分钟粒度，
  * 只读本机 prtg_keylink_points，不在这条请求里向 PRTG 拉 7 天历史）。
  * 7 天窗口的横轴带 MM-DD 日期，否则只会显示同一串时刻、跨天看不出来。
+ *
+ * 2026-12-06 用户要求：图按名字排（同一站点的图排在一块），不再按 PRTG
+ * 地图对象位置铺 —— 排序规则在 prtgKeyLinkOrder.ts，只改顺序、不改标题。
  * ========================================================================== */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -22,6 +25,7 @@ import { ExplainPopover } from '../../components/MetricExplain'
 import { useI18n } from '../../i18n'
 import { useTheme, WH } from '../../theme'
 import { NA } from './prtgModels'
+import { orderKeyLinkGraphs } from './prtgKeyLinkOrder'
 
 export interface KeyLinkPoint {
   t: string
@@ -356,7 +360,9 @@ export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: React
     return () => window.clearInterval(timer)
   }, [span, data?.filling, load])
 
-  const graphs = Array.isArray(data?.graphs) ? data.graphs : []
+  // 排序只发生在渲染前：接口仍按地图位置下发（top/left 还要用来定位），
+  // 页面上按图名排，YAKRO-1 / YAKRO-2 / YAKRO-3 / YAKRO_LAG 这类同站点图相邻。
+  const graphs = orderKeyLinkGraphs(Array.isArray(data?.graphs) ? data.graphs : [])
   const spanLabel = data?.window === '7d' ? t('prtg.key.span7d') : null
 
   const noteSections = [
