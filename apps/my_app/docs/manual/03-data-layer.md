@@ -359,7 +359,7 @@ SQLite 分支是 `INSERT OR REPLACE`，**不要冲突目标也照样工作**—�
 
 ### 看板读端的查询侧索引（`ipran_ume`，2026-11-05）
 
-采集侧给这 6 张 15 分钟表建的唯一索引是 `("Begin Time", "ME", "Measure Object"[, "Counter"])`
+采集侧给这些 15 分钟表（2026-12-07 起 7 张，多出 `IPRAN_ALL_me_15mins`）建的唯一索引是 `("Begin Time", "ME", "Measure Object"[, "Counter"])`
 —— 前导列是业务时间，对 upsert 幂等正好，但**看板 SQL 的等值条件用不上前导列**：
 `WHERE "ME"=? AND "Measure Object"=? AND "Begin Time" 区间` 只能顺着时间范围把整段索引项
 走完再丢掉 99.9%（`Metro_ring_me_15mins` 31 天 ≈ 340 万条 + 同量级回表）。

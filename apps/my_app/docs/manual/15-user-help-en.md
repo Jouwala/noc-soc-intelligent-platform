@@ -1579,18 +1579,20 @@ Workflow & maintenance notes per task:
 - Default cron: `0 6 * * *`　|　worker group: **m**
 - Workflow script: `services/email/kpi_email_report.py → run_sp_online_report_generate`
 
-**What it does**: Build the open-ticket Inbound/Outbound reports (PNG+XLSX, sorted by Create Time desc): Inbound from the details xlsx, Outbound from table sp_outbound tracking WaitingForUpdate / WaitingForReturn / WaitingForConfirm
+**What it does**: Build the open-ticket Inbound/Outbound reports (PNG+XLSX, sorted by Create Time desc): Inbound from the details xlsx, Outbound from table sp_outbound tracking WaitingForReturn / WaitingForConfirm (WaitingForUpdate dropped on 2026-12-07)
 
 **Workflow & data flow**:
 
 1. Daily 06:00 emit Inbound/Outbound PNG + XLSX into data/sp_email/sp_online
 1. Inbound: read the newest inband_details.xlsx under data/sp_email/data, keep open tickets
-1. Outbound: read table sp_outbound (sp_online_sync pulls eFlow hourly) for the three in-flight statuses
+1. Outbound: read table sp_outbound (sp_online_sync pulls eFlow hourly) for WaitingForReturn / WaitingForConfirm; WaitingForUpdate is excluded as a not-yet-effective ticket
 
 **Maintenance**:
 
 - Generates only — sp_online_report_send (06:20) delivers, so re-sending never requires regenerating
 - Outbound used to read the SFTP details xlsx; switched to table sp_outbound on 2026-09-30 because that export carries no WaitingForUpdate — see sp_report_gen/README.md
+- Since 2026-12-07 each sheet carries a Filters note row under the title (title / Generated / Filters / header / data) stating the source, status filter and per-ticket dedupe; the text is built from EXCLUDED_STATUS / OUTBOUND_TRACK_STATUS, so editing those constants updates the note automatically
+- Since 2026-12-07 Outbound no longer tracks WaitingForUpdate: it is a not-yet-effective ticket (the applicant has not submitted the update), matching sp_common.SP_IGNORED_WORDS used for "open ticket" counts. Only this report changes — sp_online_sync still stores the status in sp_outbound (upstream snapshot); do not change the sync task
 
 #### SP Online Open Tickets Report Send（`sp_online_report_send`）
 
