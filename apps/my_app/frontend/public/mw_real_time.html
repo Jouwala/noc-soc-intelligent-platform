@@ -801,6 +801,17 @@ function applyLocale(locale){
   try { refreshLevelFilterUI(); syncGeoLabelBtn(); } catch(e){}  // 初始化早期 LVL_TEXT 尚在 TDZ，忽略
 }
 try { const l = localStorage.getItem('app-locale'); LOCALE = (l === 'en' || l === 'zh') ? l : (((navigator.language || navigator.userLanguage || 'zh') + '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'); } catch(e){}
+/* 2026-12-07：URL 的 ?lang= 优先，并写回 app-locale。
+   口径与 my_app 外壳的 detectLocale 一致（?lang= > app-locale > 浏览器语言）。
+   为什么要加：门户 v3 的 MW 页签改成直连本文件后，不再有 React 外壳在启动时把
+   ?lang= 落进 localStorage['app-locale']；本页只读 localStorage 的话，英文门户
+   里会先按上一次的中文渲染一帧，再被门户的 myapp-locale postMessage 翻成英文
+   —— 用户会看到闪一下。带上 ?lang= 后首帧就是对的。
+   直开 / 大屏通常不带这个参数，行为与改动前完全一致。 */
+try {
+  const ql = new URLSearchParams(location.search).get('lang');
+  if (ql === 'en' || ql === 'zh') { LOCALE = ql; localStorage.setItem('app-locale', ql); }
+} catch (e) { /* 隐私模式写不进 localStorage 时至少本次渲染用 URL 的值 */ }
 
 /* ============ global state ============ */
 let DATA = null;

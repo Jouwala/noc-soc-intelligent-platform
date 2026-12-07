@@ -1813,7 +1813,22 @@ window.OLBR_DATA = (function () {
        门户的顺序同时跟着变。 */
     { page: 'person', key: 'map.person', icon: 'users' },
     { page: 'ipt_power', key: 'map.iptPower', icon: 'battery' },
-    { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast' },
+    /* 2026-12-07：用户反馈「MW 页签先加载整个页面（my_app React 外壳）然后才是地图，
+       能不能直接显示地图」。该页本体本来就是 public/mw_real_time.html 这份自带
+       Leaflet/ECharts 的单文件页 —— my_app 的 ?page=mwRealTime 只是 LegacyToolFrame
+       套的一层 React 外壳（2.9MB 入口 + 一层 iframe + 一次取数等待），对「只看地图」
+       没有任何贡献。故这里直接内嵌该文件，跳过 React 外壳：
+         · legacySrc 是 public/ 下的文件路径，端口与非门户直开一致；
+         · olbr.js mapItems() 会补 mwembed=1 / embed=1 / page=mwRealTime / theme / lang，
+           其中 page 只给门户自己的 framePage() 反查用（framePage 决定取景档位），
+           对 mw_real_time.html 本身无副作用；
+         · 该页已支持 URL 的 mwembed/theme 与 postMessage 的 myapp-locale/msportal-embed，
+           所以门户侧的主题/语言/剥离/取景能力都不丢；
+         · Open Link 仍指向完整页 /myapp/?page=mwRealTime（由 mapItems().openSrc 给），
+           不能被 legacySrc 带跑偏。
+       ⚠️ 这是**门户侧**的嵌入方式，my_app 直开 ?page=mwRealTime 仍是完整看板；
+          其它壳（MsPortal / v1 / v2）未同步，改那边前先确认它们的剥离时序。 */
+    { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast', legacySrc: 'mw_real_time.html' },
     /* 2026-12-03 如意要求：GIS Map 恢复「IP」页签，内嵌 my_app 的 ?page=olibTopo_v2
        —— OLIB 地理拓扑（Geographic map，Leaflet 底图 + 站点/光路）。
        与 11-16~11-17 那版 IP 页签（olibTopo 物理图 PDF）不同：这版是 v2 页面的

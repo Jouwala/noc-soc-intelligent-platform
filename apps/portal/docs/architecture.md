@@ -2574,6 +2574,10 @@ MW 弹窗内逐帧量：`html.mw-embed` 为 false；内层 `#kpis` 1555×104、`
 已同步重跑；`npm run check:team-scope` 的四项全部 ✓（含共享资产）。团队门户要登录才能进，
 故那边只做到「生成物与上游基线逐字节一致」这一层证据，没有真点一次。
 
+> 2026-12-07 补：MW 页签的 iframe 已改为**直连** `mw_real_time.html`（跳过 React 外壳），
+> 上表「MW iframe src」与「Open Link」的实际取值以九之三十五为准；本节其余结论
+> （Open Link 必须剥掉内嵌参数、theme 要跟随）仍然成立。
+
 **本次刻意没动的。** `v1/olbrportal` / `v2/olbrportal` / `MsPortal` 三个旧壳的 Open Link 仍是
 直接 `href=mapSrc()`（打开的就是内嵌地址），同样会只剩地图。那三份是历史版本，
 用户报的是 `/v3/olbrportal/`，故不顺手改 —— 要改就得各自新增一份 `mapOpenSrc()`
@@ -3144,6 +3148,67 @@ Auto Report 那颗还直接挂在 `.p-head` 下、没有 `.map-tools` 包裹，�
 - `node --check` 两份 `olbr.js`、`check:team-scope`、`check:docs`、`check:i18n`、
   `agent-done-check` 快检通过。只改 nginx 直接 alias 的静态资产，未改后端、
   未重启生产服务。
+
+## 九之三十五、2026-12-07 GIS Map 的 MW 页签改为直连地图页（跳过 React 外壳）+ 首屏 12s 闸门回归修复
+
+**报障原话。**「`https://localhost/v3/olbrportal/` 的 GIS Map 里面的 MW 页签加载地图，
+是先加载整个页面然后才是地图，这个有办法优化成直接显示地图吗」。
+
+**两个独立成因，都不是地图本身慢。**
+
+1. **首屏 12s 闸门退化成了唯一路径。** `state.lcpGate` 初值为 `true`，`armEmbed()` 在
+   闸门未放行前不给 iframe 赋 `src`；放行只靠 `startHeavy()`。2026-12-01 引入时，
+   `start()` 会先发 `loadKeybizCn()`，它 `done` 里调 `startHeavy()` 提前放行，12s 只是兜底。
+   2026-12-03 批次（`f07a087`）用 5G 卡替换 CN 三指标时删掉了 `loadKeybizCn()`，
+   **连带删掉了那个 `startHeavy()` 调用点**，于是 `setTimeout(startHeavy, 12000)` 成了唯一入口。
+   实测（无头浏览器，1600×1000）：4s 点 MW，`#mapFrame` 的 `src` 直到 **13.1s** 才出现；
+   也就是说用户点完页签先看 9 秒空画布，然后才开始加载。
+2. **MW 是三层 iframe，外层那层 React 外壳对「只看地图」没有贡献。**
+   `门户 → /myapp/?page=mwRealTime（React 外壳，入口与共享 chunk 合计 2.89MB）→ mw_real_time.html`。
+   即使闸门放行，还要先挂载 React/antd/i18n、再由 `LegacyToolFrame` 加载内层页；
+   用户看到的就是「先整个页面、再地图」。
+
+**改动。**
+
+| 文件 | 改什么 | 为什么 |
+| --- | --- | --- |
+| `v3/olbrportal/assets/olbr-data.js` | `MAP_TABS` 的 `mwRealTime` 增加 `legacySrc: 'mw_real_time.html'` | 声明「这个页签直接内嵌 my_app 的静态页」，不写死在 `olbr.js` 里 |
+| `v3/olbrportal/assets/olbr.js` | `mapItems()` 按 `legacySrc` 拼 `/myapp/mw_real_time.html?mwembed=1&embed=1&page=mwRealTime&_=<本次加载戳>&theme=&lang=`；同时给出 `openSrc` | `page=` 只给门户自己 `framePage()` 反查取景档位；`openSrc` 保证 Open Link 仍是完整页 |
+| 同上 | `keepOnlyMap()` 对直连页在 `depth 0` 也调用（新增 `isLegacyMapFrame()`） | 该页自带的 `@media (max-width:768px)` 会把 `#topo-wrap` 钉成 320px 高；门户 iframe 只有 730px 宽，不剥就是「地图只占上半截」 |
+| 同上 | `wireMap()` 的 `stripFrame` 补 6s / 10s 两拍 | 直连后地图要等 `/api/mw-ume/realtime` 回来才挂载，原来 0/1.4/3.4s 三拍常常都早于它，取景/放大不会跑 |
+| 同上 | `tellEmbed()` 对直连页补发 `myapp-locale` | 没有 React 外壳替它把门户语言落进 `localStorage['app-locale']` |
+| 同上 | `start()` 先发 `loadKeybiz5g()`；其 `done` 里（清 busy 之前）调 `startHeavy()` | 恢复「首屏关键查询 settle 即放行」，12s 退回兜底；清 busy 前调用可避免同一份数据发两次 |
+| 同上 | 页签点击后 `armEmbed(..., true)` | 用户主动点页签不该被首屏闸门挡住；否则开页 12s 内点什么都是空画布 |
+| `my_app/frontend/public/mw_real_time.html` | 启动时读 `?lang=` 并写回 `app-locale` | 直连没有 React 外壳落这个键，英文门户会先按旧语言画一帧再被 postMessage 翻过来（可见的闪一下） |
+
+**验证（2026-12-07，Playwright，1600×1000，真实 `https://localhost`）。**
+
+- 闸门：滚动到 GIS Map 后**不点任何页签**，Alarm 的 iframe `src` 在 **2.1s** 出现（改前 12.97s）。
+- MW：3.18s 点页签，`src` **同一拍**变成
+  `/myapp/mw_real_time.html?mwembed=1&embed=1&page=mwRealTime&_=…&lang=zh`；
+  Leaflet 在 6.46s 挂载、6.86s 被 `keepOnlyMap` 拉成 **730×1030**（等于 iframe 内容盒），
+  `header` / `#right` 高度均为 0；`refitLeaflet` 的 `+1` 只点了一次（计数器 = 1，不累加）。
+- Open Link：`https://localhost/myapp/?page=mwRealTime&lang=zh`（深色下带 `&theme=dark`）。
+- 语言：清空 `app-locale=zh`、把门户设为 EN 后进 MW，**首帧** `documentElement.lang` 就是 `en`、
+  标题为 `MW UME Microwave Real-Time NOC`；`openSrc` 同步带 `lang=en`。
+- 主题：门户切深色后 iframe 自动重载为 `dataset.theme=dark`，仍为 730×1030、header 0。
+- 旁路：切回 Alarm 页签仍是 `/myapp/?page=realtime_alarm&mwembed=1&embed=1&gisShift=1&theme=dark&lang=zh`，
+  Leaflet 正常挂载；`pageerror` 0 条。
+- 门禁：`node --check` 两份 `olbr.js` / `olbr-data.js`；`npx tsc -p v3/olbrportal/tsconfig.json`
+  只剩 3 条改动前就有的 `__olbrEmbedWatch` / `_embedAway` 报错；`npm run lint`、
+  `check:team-scope`（四项 ✓）、`check:docs`、`agent-done-check` 快检均通过。
+
+**团队门户。** `v3/team_portal/assets/{olbr.js,olbr-data.js}` 由
+`scripts/patch_team_portal.py` / `sync_team_assets.py` 重新生成，`check:team-scope` 四个 ✓。
+团队门户需登录，未做真实点击（与九之二十一同一处理）。
+
+**部署与回滚。** 门户壳是 nginx 直接 alias 的静态资产，改完刷新即生效，未重启任何服务。
+`mw_real_time.html` 是 `public/` 静态文件，已同步复制到 `apps/_fe_dist/`（构建对 public 的
+动作就是原样复制；没有重跑 `npm run build`，避免把工作区里其他人的在途前端改动一起发布）。
+回滚：`git checkout -- apps/portal/v3/olbrportal/assets/{olbr.js,olbr-data.js}
+apps/portal/v3/team_portal/assets/{olbr.js,olbr-data.js}
+apps/my_app/frontend/public/mw_real_time.html`，再把 `_fe_dist/mw_real_time.html` 从
+`git show HEAD:apps/my_app/frontend/public/mw_real_time.html` 覆回。
 
 ## 十、相关文档
 
