@@ -258,6 +258,9 @@ def _db_get(sid: str) -> Optional[dict]:
                 "FROM portal_sessions WHERE sid=?",
                 (sid,),
             ).fetchone()
+        if row is not None and (row["username"] or "") == "local":
+            # 历史遗留的「本机即管理员」会话，见 _db_load_all 的注释
+            return None
         return _row_to_session(row) if row is not None else None
     except Exception as exc:  # noqa: BLE001
         _db_warn(exc, "读取")
@@ -265,11 +268,18 @@ def _db_get(sid: str) -> Optional[dict]:
 
 
 def _db_load_all(now: float) -> Optional[dict[str, dict]]:
-    """把未过期会话全部读回内存（进程重启后恢复登陆态）。失败返回 None（稍后重试）。"""
+    """把未过期会话全部读回内存（进程重启后恢复登陆态）。失败返回 None（稍后重试）。
+
+    2026-12-07：顺手清掉历史遗留的「本机即管理员」会话（`username='local'`）。
+    它们没有任何真实身份，是旧的回环免登录通道种下的；收紧「经代理不算本机」后
+    若继续认，这些人会以 `local` 卡在号码查询名单外（名单里只有真实用户名）。
+    删掉 = 让浏览器重新用门户账号登录。
+    """
     out: dict[str, dict] = {}
     try:
         with get_raw_connection() as conn:
             _ensure_table(conn)
+            conn.execute("DELETE FROM portal_sessions WHERE username=?", ("local",))
             rows = conn.execute(
                 "SELECT sid, username, role, exp, created, last_seen, allowed_groups, allowed_cards, persistent "
                 "FROM portal_sessions WHERE exp <= 0 OR exp > ?",
@@ -588,10 +598,11 @@ def read_session(request: Request) -> Optional[dict]:
 
 
 def current_user(request: Request) -> Optional[dict]:
-    """给鉴权中间件/端点读当前用户；本机回环（内部脚本/调度）视为已授权并给占位身份。
+    """给鉴权中间件/端点读当前用户；本机**直连**（未经代理的内部脚本/调度）视为已授权。
 
-    日常开发免登录模式下（见 backend/auth_switch.py）一律返回开发管理员，
-    使鉴权中间件与所有依赖当前用户的接口整体放行。
+    注意「本机直连」的判据见 backend/security.py 的 `client_is_local()`：2026-12-07 起
+    凡带转发头的请求（nginx、tailscale serve、Cloudflare Tunnel…）一律按远程处理，
+    浏览器即使在服务器上开 `https://localhost` 也必须有登录会话。
     """
     if auth_switch.is_auth_bypass():
         return dict(DEV_USER)
@@ -634,7 +645,11 @@ def require_user(request: Request):
 # 路由
 # ============================================================
 def _local_session(response: Response) -> dict:
-    """本机回环直接放行并种下会话（避免本地开发被强制登录卡住）。"""
+    """本机**直连**调用（无转发头的内部脚本）免登录并种下会话。
+
+    浏览器不受影响：经 nginx 进来的请求带转发头，`client_is_local()` 为 False，
+    会走真实的门户凭据校验（见 backend/security.py 的「2026-12-07 二次收紧」）。
+    """
     sid = _new_sid()
     now = _now()
     payload = {
