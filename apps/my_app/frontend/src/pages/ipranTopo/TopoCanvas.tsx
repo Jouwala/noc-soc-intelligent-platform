@@ -10,9 +10,9 @@
  *   - critical 告警用**右下角小红点**而不是节点填色：80% 的网元都有 critical，
  *     填色等于全红（实测依据见后端 ipran_topo_service.py）
  *   - ×N 表示这对机框折叠了几条物理链路；「展开平行链路」时按扇面错开画
- *   - **流量负载（traffic）是唯一让颜色离开故障态的模式**：用户主动切到这一档时，
- *     链路按 Weathermap 色阶上色（见 trafficScale.ts），节点颜色保持不变，
- *     断链/告警仍靠虚线与红点表达。不切这一档时行为与之前逐像素一致。
+ *   - **流量负载（traffic）与光功率（optical）是仅有的两个让颜色离开故障态的模式**：
+ *     用户主动切到这两档时，链路分别按 Weathermap 色阶 / 收光 dBm 上色，节点颜色保持
+ *     不变，断链/告警仍靠虚线与红点表达。不切这两档时行为与之前逐像素一致。
  * ========================================================================== */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
@@ -24,6 +24,7 @@ import { linkStateOf, parallelBreakdown, type LinkState } from './graphAlgorithm
 import {
   quadraticAt, splitQuadraticAtMid, trafficLabel, weathermapColor,
 } from './trafficScale'
+import { opticalColor, opticalLabel } from './opticalScale'
 
 interface Props {
   nodes: TopoNode[]
@@ -49,6 +50,8 @@ interface Props {
   fill?: boolean
   /** 流量负载模式的采样时刻（悬停气泡里标出来，避免把旧数当实时看） */
   trafficAt?: string | null
+  /** 光功率快照的 Begin Time（报表不是实时值，悬停气泡里必须标出来） */
+  opticalAt?: string | null
 }
 
 const W = 760
@@ -75,7 +78,7 @@ const HOME_VB: ViewBox = { x: 0, y: 0, w: W, h: H }
 export default function TopoCanvas({
   nodes, edges, idx, layout, colorMode, focus, showAllLabels, foldParallel, onToggleFocus,
   dimmed, impacted, selectedEdge = -1, onSelectEdge, onBackgroundClick, viewCmd, resetKey, markGeo,
-  fill, trafficAt,
+  fill, trafficAt, opticalAt,
 }: Props) {
   const { t } = useI18n()
   const { colors } = useTheme()
@@ -90,10 +93,10 @@ export default function TopoCanvas({
      密集簇里几十个 0.0% 叠在一起反而看不出数，宁可少写几个（悬停仍能逐条看）。
      每帧重建，比节点标签的贪心排版轻（只是矩形相交判定）。 */
   const placedLabels: Pt[] = []
-  const labelFits = (p: Pt) => {
-    // 9.5px 字号下 "00.0%" 约 30px 宽、10px 高，留一点余量
+  const labelFits = (p: Pt, minDx = 34) => {
+    // 9.5px 字号下 "00.0%" 约 30px 宽、10px 高；dBm 标签更宽（约 45px），调用方传 minDx
     for (const q of placedLabels) {
-      if (Math.abs(p.x - q.x) < 34 && Math.abs(p.y - q.y) < 11) return false
+      if (Math.abs(p.x - q.x) < minDx && Math.abs(p.y - q.y) < 11) return false
     }
     placedLabels.push(p)
     return true
@@ -264,6 +267,7 @@ export default function TopoCanvas({
              * 每条物理链路的数在悬停/详情里逐条列出。
              */
             const trafficMode = colorMode === 'traffic'
+            const opticalMode = colorMode === 'optical'
             const mx = (a.x + b.x) / 2
             const my = (a.y + b.y) / 2
             const dx = b.x - a.x
@@ -314,6 +318,36 @@ export default function TopoCanvas({
                       fill={WH.text} pointerEvents="none"
                       stroke={WH.cardBg} strokeWidth={2.6} strokeLinejoin="round" paintOrder="stroke">
                       {rxTxt}
+                    </text>,
+                  )
+                }
+              }
+            } else if (opticalMode) {
+              /**
+               * 光功率模式：整条边按**最差收光**上色，不拆两段。
+               * 与流量模式同一取向：折叠边的 rxDbm 已经是组内最差值，这里不展开
+               * 平行链路；缺数据画中性虚线且不标数字（绝不用 0 dBm 冒充）。
+               * 断链/告警仍靠红点与虚线表达，不被光功率色盖掉的是「链路状态」那层
+               * 信息 —— 所以本模式与流量模式一样，是用户主动切的临时视图。
+               */
+              const dbm = e.rxDbm
+              const na = dbm == null
+              const strokeW = picked ? widthOf(e.gb) + 1.2 : widthOf(e.gb)
+              list.push(
+                <path key={`o${i}`} d={`M${a.x},${a.y} Q${mx + bx},${my + by} ${b.x},${b.y}`}
+                  fill="none" stroke={opticalColor(dbm)} strokeWidth={strokeW}
+                  strokeOpacity={active ? (na ? 0.45 : 0.95) : 0.08}
+                  strokeDasharray={na ? '3 3' : undefined} />,
+              )
+              const txt = opticalLabel(dbm)
+              if (active && txt) {
+                const p = quadraticAt(a, ctrl, b, 0.5)
+                if (labelFits(p, 52)) {
+                  list.push(
+                    <text key={`ol${i}`} x={p.x} y={p.y - 3} fontSize={9.5} textAnchor="middle"
+                      fill={WH.text} pointerEvents="none"
+                      stroke={WH.cardBg} strokeWidth={2.6} strokeLinejoin="round" paintOrder="stroke">
+                      {txt}
                     </text>,
                   )
                 }
@@ -502,12 +536,50 @@ export default function TopoCanvas({
               {tipEdge.down > 0 && (
                 <div style={{ color: WH.danger }}>{t('ipranTopo.tip.edgeDown', { n: tipEdge.down })}</div>
               )}
-              <div style={{ color: WH.textMuted }}>
-                {t('ipranTopo.detail.util', {
-                  rx: typeof tipEdge.rxUtil === 'number' ? `${tipEdge.rxUtil}%` : t('ipranTopo.detail.na'),
-                  tx: typeof tipEdge.txUtil === 'number' ? `${tipEdge.txUtil}%` : t('ipranTopo.detail.na'),
-                })}
-              </div>
+              {(colorMode !== 'optical' || tipEdge.rxUtil != null || tipEdge.txUtil != null) && (
+                <div style={{ color: WH.textMuted }}>
+                  {t('ipranTopo.detail.util', {
+                    rx: typeof tipEdge.rxUtil === 'number' ? `${tipEdge.rxUtil}%` : t('ipranTopo.detail.na'),
+                    tx: typeof tipEdge.txUtil === 'number' ? `${tipEdge.txUtil}%` : t('ipranTopo.detail.na'),
+                  })}
+                </div>
+              )}
+              {tipEdge.rxDbm != null && (
+                <div style={{ color: WH.textMuted }}>
+                  {t('ipranTopo.tip.opticalWorst', { dbm: tipEdge.rxDbm.toFixed(1) })}
+                </div>
+              )}
+              {tipEdge.lossDb != null && (
+                <div style={{ color: tipEdge.lossDb > 20 ? WH.warn : WH.textMuted }}>
+                  {t('ipranTopo.tip.opticalLoss', { db: tipEdge.lossDb.toFixed(1) })}
+                </div>
+              )}
+              {colorMode === 'optical' && tipEdge.rxDbm == null && (
+                <div style={{ color: WH.warn }}>{t('ipranTopo.tip.opticalNa')}</div>
+              )}
+              {colorMode === 'optical' && opticalAt && (
+                <div style={{ color: WH.textDim, fontSize: 11 }}>
+                  {t('ipranTopo.optical.sampledAt', { at: opticalAt })}
+                </div>
+              )}
+              {colorMode === 'optical' && !!tipEdge.opticalPorts?.length && (
+                <div style={{ color: WH.textMuted, fontSize: 11, lineHeight: 1.55 }}>
+                  {tipEdge.opticalPorts.slice(0, 3).map((p) => (
+                    <div key={`${p.me}-${p.port}`} title={`${p.me} / ${p.port}`} style={{
+                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                    }}>
+                      {t('ipranTopo.tip.opticalPort', {
+                        port: p.port,
+                        dbm: p.inDbm == null ? t('ipranTopo.detail.na') : p.inDbm.toFixed(1),
+                        loss: p.lossDb == null ? t('ipranTopo.detail.na') : p.lossDb.toFixed(1),
+                      })}
+                    </div>
+                  ))}
+                  {tipEdge.opticalPorts.length > 3 && (
+                    <div>{t('ipranTopo.tip.more', { n: tipEdge.opticalPorts.length - 3 })}</div>
+                  )}
+                </div>
+              )}
               {colorMode === 'traffic' && trafficAt && (
                 <div style={{ color: WH.textDim, fontSize: 11 }}>
                   {t('ipranTopo.traffic.sampledAt', { at: trafficAt })}

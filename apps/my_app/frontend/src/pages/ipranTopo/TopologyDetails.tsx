@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n'
 import { formatDateTime } from '../../datetime'
 import { analyzeNode, type GraphFault } from './faultAnalysis'
 import { linkStateOf } from './graphAlgorithms'
-import type { TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
+import type { OpticalMeta, TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
 
 interface Props {
   nodes: TopoNode[]
@@ -20,6 +20,8 @@ interface Props {
   traffic?: TrafficMeta | null
   /** 正在为本层取端口流量 */
   trafficLoading?: boolean
+  /** 本层光功率叠加的取数结果（切到光功率模式时取；未取过为 undefined） */
+  optical?: OpticalMeta | null
   onFocus: (i: number) => void
 }
 
@@ -27,8 +29,13 @@ function trafficText(v: number | null | undefined, na: string): string {
   return typeof v === 'number' && Number.isFinite(v) ? `${v}%` : na
 }
 
+/** dBm / dB 一律保留一位小数；缺值显示 N/A（不拿 0 冒充） */
+function dbText(v: number | null | undefined, na: string): string {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(1) : na
+}
+
 export default function TopologyDetails({
-  nodes, edges, idx, focus, selectedEdge, fault, traffic, trafficLoading, onFocus,
+  nodes, edges, idx, focus, selectedEdge, fault, traffic, trafficLoading, optical, onFocus,
 }: Props) {
   const { t } = useI18n()
   const na = t('ipranTopo.detail.na')
@@ -131,6 +138,72 @@ export default function TopologyDetails({
                 {
                   title: t('ipranTopo.col.txUtil'), dataIndex: 'tx', width: 92,
                   render: (v: number | null) => trafficText(v, na),
+                },
+              ]}
+            />
+          )}
+          {/* 光功率是切到「光功率」着色时才取的：报表快照不是实时值，必须把
+              Begin Time 标出来；本层没匹配到就明说 N/A，不静默。 */}
+          {optical && (
+            <div style={{ color: optical.matchedEdges ? WH.textDim : WH.warn }}>
+              {optical.matchedEdges
+                ? t('ipranTopo.detail.opticalCoverage', {
+                  m: optical.matchedEdges, n: optical.totalEdges,
+                  at: optical.sampledAt ? formatDateTime(optical.sampledAt) : na,
+                })
+                : t('ipranTopo.detail.opticalNone')}
+            </div>
+          )}
+          {edge.rxDbm != null && (
+            <div style={{ color: WH.textMuted }}>
+              {t('ipranTopo.detail.opticalEdge', {
+                dbm: dbText(edge.rxDbm, na),
+                loss: edge.lossDb == null ? na : dbText(edge.lossDb, na),
+              })}
+            </div>
+          )}
+          {optical && edge.rxDbm == null && (
+            <div style={{ color: WH.warn }}>{t('ipranTopo.detail.opticalEdgeNone')}</div>
+          )}
+          {(edge.opticalPorts?.length ?? 0) > 0 && (
+            <Table
+              size="small"
+              pagination={false}
+              scroll={{ y: 220 }}
+              style={{ marginTop: 6 }}
+              dataSource={edge.opticalPorts!.map((p, i) => ({ key: i, ...p }))}
+              columns={[
+                {
+                  title: t('ipranTopo.col.portPair'), dataIndex: 'port',
+                  render: (v: string, r) => (
+                    <div title={`${r.me} / ${v}`}>
+                      <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</div>
+                      <div style={{ color: WH.textDim, fontSize: 11, whiteSpace: 'nowrap',
+                        overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${r.peerMe} / ${r.peerPort}`}>
+                        {r.peerPort}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: t('ipranTopo.col.outDbm'), dataIndex: 'outDbm', width: 74,
+                  render: (v: number | null) => dbText(v, na),
+                },
+                {
+                  title: t('ipranTopo.col.inDbm'), dataIndex: 'inDbm', width: 80,
+                  render: (v: number | null) => dbText(v, na),
+                },
+                {
+                  title: t('ipranTopo.col.peerInDbm'), dataIndex: 'peerInDbm', width: 84,
+                  render: (v: number | null) => dbText(v, na),
+                },
+                {
+                  title: t('ipranTopo.col.lossDb'), dataIndex: 'lossDb', width: 74,
+                  render: (v: number | null) => dbText(v, na),
+                },
+                {
+                  title: t('ipranTopo.col.minInDbm'), dataIndex: 'minInDbm', width: 84,
+                  render: (v: number | null) => dbText(v, na),
                 },
               ]}
             />

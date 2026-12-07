@@ -384,6 +384,16 @@ SQLite 分支是 `INSERT OR REPLACE`，**不要冲突目标也照样工作**—�
 ③ 给 `PUSH_DOWN_TABLES` 加表时，脚本的 `PLAN` 要按新表**真实谓词**加一条，
 否则又退回全区间扫。
 
+### 光功率表 `ipran_optical_power`（2026-12-07 新增）
+
+拓扑页「按收光功率」着色用，同一 schema `ipran_ume`。**它不是采集任务写的，也不进 Alembic**：
+由人工导入 OSS 光功率报表时建表（`python -m backend.services.ipran_topo.optical_import <xlsx>`
+内部 `CREATE TABLE IF NOT EXISTS` + 唯一索引 `("Begin Time","ME","Measure Object","Counter")`），
+行来自报表 8 列 EAV；便携/回退模式下落到 `data/ipran_ume/ipran_ume_kpi.sqlite3`。
+**不要把它并进 15 分钟 KPI 表** —— `topo_traffic.read_snapshot` 按每个网元各自最新的
+`Begin Time` 取流量，单日光功率混进去会把流量整层顶没。口径见
+`backend/services/ipran_topo/topo_optical.py` 模块 docstring。
+
 ### 已知遗留：`ms_sla_sync` 索引创建失败的降级路径
 
 `ms_sla_sync.py:308-327` 把「清重复行 + 建唯一索引」整段包在 `try` 里，

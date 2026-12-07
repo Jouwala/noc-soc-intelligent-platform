@@ -60,6 +60,38 @@ export interface TopoEdge {
   txUtil?: number | null
   /** 命中的物理链路明细（折叠边里每条各自的方向利用率），最多 12 条 */
   utilPorts?: UtilPort[]
+  /**
+   * 收光功率 dBm：该边所有物理链路、两端 `Input Optical Power` 的**最小值**
+   * （最差那一端）。只有 `?optical=1` 的响应才有；缺省即界面显示 N/A。
+   * 禁止用发光功率去填 —— 两者含义不同，见后端 topo_optical.py 口径。
+   */
+  rxDbm?: number | null
+  /** 链路衰耗 dB：各物理链路「本端发光 − 对端收光」的最大值；负值=端口配对/计数器异常 */
+  lossDb?: number | null
+  /** 命中的端口明细（每条物理链路两端各一行，按收光从差到好排），最多 24 行 */
+  opticalPorts?: OpticalPort[]
+}
+
+/** 一条物理链路某一端的光功率明细（由后端匹配与换算，前端不重算） */
+export interface OpticalPort {
+  /** 本端端口名 */
+  port: string
+  /** 本端网元名 */
+  me: string
+  /** src = 本端是该边源设备；dst = 本端是宿设备 */
+  side: 'src' | 'dst'
+  peerPort: string
+  peerMe: string
+  /** 本端发光（日均值） */
+  outDbm: number | null
+  /** 本端收光（日均值） */
+  inDbm: number | null
+  /** 本端当日最差收光（Min 计数器），不参与上色 */
+  minInDbm: number | null
+  /** 对端收光（日均值）：即本端发光到达对端后的功率 */
+  peerInDbm: number | null
+  /** 本端→对端衰耗 = 本端发光 − 对端收光；两端有数据才算 */
+  lossDb: number | null
 }
 
 /** 一条物理链路的流量利用率明细（由后端匹配，前端不重算） */
@@ -97,6 +129,26 @@ export interface TopoMeta {
   nms?: { available: boolean; count: number; fallback: number }
   /** 流量负载模式的取数情况（仅 `?traffic=1`）；无此字段表示本次响应没带流量数据 */
   traffic?: TrafficMeta
+  /** 光功率叠加的取数情况（仅 `?optical=1`）；无此字段表示本次响应没带光功率数据 */
+  optical?: OpticalMeta
+}
+
+/** 端口光功率贴图结果（后端 topo_optical.annotate_edges 的 meta.optical） */
+export interface OpticalMeta {
+  /** 数据表名（ipran_optical_power） */
+  table: string
+  /** 报表快照的 Begin Time（**不是实时值**，界面必须标出来） */
+  sampledAt: string | null
+  /** 本次读到的原始行数（6 个计数器都在） */
+  rows: number
+  /** 报表里的网元数 */
+  meCount: number
+  totalEdges: number
+  matchedEdges: number
+  totalLinks: number
+  matchedLinks: number
+  totalPorts: number
+  matchedPorts: number
 }
 
 /** 端口流量贴图结果（后端 topo_traffic.annotate_edges 的 meta.traffic） */
@@ -141,8 +193,8 @@ export interface LayoutResult {
 
 /** 布局：力导向 / 地理 / 分层 / 网管（UME 人工布局，2026-12-05 新增） */
 export type LayoutKey = 'force' | 'geo' | 'tier' | 'nms'
-/** 着色：层级 / 在线状态 / 告警级 / 流量负载（Weathermap，2026-11-19 新增） */
-export type ColorMode = 'tier' | 'up' | 'sev' | 'traffic'
+/** 着色：层级 / 在线状态 / 告警级 / 流量负载（Weathermap）/ 光功率（2026-12-07 新增） */
+export type ColorMode = 'tier' | 'up' | 'sev' | 'traffic' | 'optical'
 
 /** 邻接索引：adj[i] = [{ n: 邻居下标, e: 边下标 }] */
 export interface TopoIndex {

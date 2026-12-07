@@ -1183,8 +1183,9 @@ export function iptPowerWatch() {
 // 响应并**按层**缓存 120s（层清单与口径见 services/ipran_topo/layers.py）。
 // layer 走后端白名单；refresh=1 只绕过当前层缓存（页面「重新取数」按钮用）。
 // traffic=1 额外带端口流量利用率（多读全部端口 KPI 表，当前 7 张，见 services/ipran_topo/topo_traffic.py）。
-export function getIpranTopoGraph(layer: string, refresh = 0, traffic = 0) {
-  return api.get('/ipran-topo/graph', { params: { layer, refresh, traffic } })
+// optical=1 额外带端口光功率（读 ipran_optical_power 表最新一天，见 services/ipran_topo/topo_optical.py）。
+export function getIpranTopoGraph(layer: string, refresh = 0, traffic = 0, optical = 0) {
+  return api.get('/ipran-topo/graph', { params: { layer, refresh, traffic, optical } })
 }
 
 /** Weathermap 手工布局：按层读取保存的节点坐标（没保存过返回空对象）。 */
