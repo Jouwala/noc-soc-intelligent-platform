@@ -1492,20 +1492,24 @@ export const TASK_DOCS: TaskDoc[] = [
     script: 'services/email/kpi_email_report.py → run_sp_online_report_generate',
     zh: {
       name: 'SP 在线未关闭单报表生成',
-      desc: '生成 sp_online 下未关闭单报表（PNG+XLSX，Create Time 倒序）：Inbound 读明细 xlsx 未关闭单，Outbound 读库表 sp_outbound 跟踪 WaitingForUpdate / WaitingForReturn / WaitingForConfirm',
-      flow: ['每天 06:00 生成 data/sp_email/sp_online 的 Inbound/Outbound 报表（PNG + XLSX）', 'Inbound：读 data/sp_email/data 最新 inband_details.xlsx，过滤未关闭单', 'Outbound：读库表 sp_outbound（sp_online_sync 每小时拉 eFlow），取等待更新/等待归还/等待确认三类在途单'],
+      desc: '生成 sp_online 下未关闭单报表（PNG+XLSX，Create Time 倒序）：Inbound 读明细 xlsx 未关闭单，Outbound 读库表 sp_outbound 跟踪等待归还 / 等待确认（2026-12-07 起不再跟踪等待更新 WaitingForUpdate）',
+      flow: ['每天 06:00 生成 data/sp_email/sp_online 的 Inbound/Outbound 报表（PNG + XLSX）', 'Inbound：读 data/sp_email/data 最新 inband_details.xlsx，过滤未关闭单', 'Outbound：读库表 sp_outbound（sp_online_sync 每小时拉 eFlow），取等待归还/等待确认两类在途单；WaitingForUpdate 属「尚未生效、不算待处理」，已剔除'],
       maintain: [
         '纯生成不发信，发送由 06:20 的 sp_online_report_send 负责——两者拆开后重跑发送不必重新取数',
         'Outbound 曾读 SFTP 明细 xlsx，因该导出不含 WaitingForUpdate（等待更新）而于 2026-09-30 改读库表 sp_outbound，见 sp_report_gen/README.md',
+        '2026-12-07 起每个 sheet 标题下新增 Filters 备注行（版式：标题 / Generated / Filters / 表头 / 数据），写明数据源、状态过滤与按单号去重；文案由 EXCLUDED_STATUS / OUTBOUND_TRACK_STATUS 现拼，改状态清单备注自动跟着变',
+        '2026-12-07 起 Outbound 不再跟踪 WaitingForUpdate：它只是申请人还没提交更新的尚未生效单据，与 sp_common.SP_IGNORED_WORDS 的「未关闭单」口径一致；只改本报表，sp_online_sync 仍按上游快照把它同步进 sp_outbound，勿连带改同步任务',
       ],
     },
     en: {
       name: 'SP Online Open Tickets Report Generate',
-      desc: 'Build the open-ticket Inbound/Outbound reports (PNG+XLSX, sorted by Create Time desc): Inbound from the details xlsx, Outbound from table sp_outbound tracking WaitingForUpdate / WaitingForReturn / WaitingForConfirm',
-      flow: ['Daily 06:00 emit Inbound/Outbound PNG + XLSX into data/sp_email/sp_online', 'Inbound: read the newest inband_details.xlsx under data/sp_email/data, keep open tickets', 'Outbound: read table sp_outbound (sp_online_sync pulls eFlow hourly) for the three in-flight statuses'],
+      desc: 'Build the open-ticket Inbound/Outbound reports (PNG+XLSX, sorted by Create Time desc): Inbound from the details xlsx, Outbound from table sp_outbound tracking WaitingForReturn / WaitingForConfirm (WaitingForUpdate dropped on 2026-12-07)',
+      flow: ['Daily 06:00 emit Inbound/Outbound PNG + XLSX into data/sp_email/sp_online', 'Inbound: read the newest inband_details.xlsx under data/sp_email/data, keep open tickets', 'Outbound: read table sp_outbound (sp_online_sync pulls eFlow hourly) for WaitingForReturn / WaitingForConfirm; WaitingForUpdate is excluded as a not-yet-effective ticket'],
       maintain: [
         'Generates only — sp_online_report_send (06:20) delivers, so re-sending never requires regenerating',
         'Outbound used to read the SFTP details xlsx; switched to table sp_outbound on 2026-09-30 because that export carries no WaitingForUpdate — see sp_report_gen/README.md',
+        'Since 2026-12-07 each sheet carries a Filters note row under the title (title / Generated / Filters / header / data) stating the source, status filter and per-ticket dedupe; the text is built from EXCLUDED_STATUS / OUTBOUND_TRACK_STATUS, so editing those constants updates the note automatically',
+        'Since 2026-12-07 Outbound no longer tracks WaitingForUpdate: it is a not-yet-effective ticket (the applicant has not submitted the update), matching sp_common.SP_IGNORED_WORDS used for "open ticket" counts. Only this report changes — sp_online_sync still stores the status in sp_outbound (upstream snapshot); do not change the sync task',
       ],
     },
   },

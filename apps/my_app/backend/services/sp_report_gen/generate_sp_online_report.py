@@ -22,6 +22,11 @@ Pipeline:
 处理后明细同样是 0 行，而库表 sp_outbound 有 37 行。也就是说该状态在报表的第 4 道过滤
 （EXCLUDED_STATUS）**之前**就已经不存在了，只靠放开过滤条件取不到它。
 业务要求"把等待更新和等待归还的状态一并跟踪"，故 Outbound 支路整体改读 sp_outbound。
+⚠️ 2026-12-07 起业务口径变更：**本报表不再跟踪 `WaitingForUpdate`**（按用户要求从
+Status 列过滤掉），与 `sp_common.SP_IGNORED_WORDS`（WaitingForUpdate=尚未生效、不算待处理）
+的既有口径对齐。但库表支路仍保留 —— 一是库表小时级同步比 06:00 的 SFTP 快照新鲜，
+二是 `WaitingForConfirm` 这类未审批在途单仍只有库表能取到。
+`sp_online_sync` 本身不受影响，仍按上游全量把 WaitingForUpdate 同步进 sp_outbound（表=上游快照）。
 
 另外两点也因此受益：
 1. xlsx 支路的 Step 2.2 `apply_status_filters()` 会把 WaitingForUpdate 从**共享明细**里删掉，
@@ -72,9 +77,63 @@ EXCLUDED_STATUS = ('WaitingForReturn', 'Draft', 'WaitingForUpdate', 'Closed')
 # ---------------------------------------------------------------------------
 # Outbound 支路：库表 sp_outbound
 # ---------------------------------------------------------------------------
-# 要跟踪的"未关闭在途"状态。业务口径：等待更新 + 等待归还一并跟踪。
+# 要跟踪的"未关闭在途"状态。业务口径（2026-12-07 起）：等待归还 + 等待确认。
+# ⚠️ `WaitingForUpdate`（等待更新）按 `sp_common.SP_IGNORED_WORDS` 的既有口径剔除 ——
+#    它是申请人还没提交更新的**尚未生效**单据（入/出库动作实际没发生），不是真正待处理的任务，
+#    与 SpareParts 明细报表 / 看板的「未关闭单」口径本来就一致（此前库表支路把它一并跟踪，是当时的业务要求）。
+#    注意它只是不进这份报表：sp_online_sync 仍照常把它同步进 sp_outbound（表语义=上游快照），别据此去改同步任务。
 # WaitingForConfirm 也是未关闭在途态，取实测存在的全集，避免日后新增状态静默漏出。
-OUTBOUND_TRACK_STATUS = ('WaitingForUpdate', 'WaitingForReturn', 'WaitingForConfirm')
+OUTBOUND_TRACK_STATUS = ('WaitingForReturn', 'WaitingForConfirm')
+
+# ---------------------------------------------------------------------------
+# 备注行（2026-12-07 增加）：把本报表**实际生效**的过滤条件写进每个 sheet 的标题下方，
+# 版式与 SpareParts/Comsumables 总表一致（标题 / Generated / Filters / 表头 / 数据）。
+# 文案由下面真正生效的常量拼出来，不另抄一份字符串：以后增删 EXCLUDED_STATUS 或
+# OUTBOUND_TRACK_STATUS，备注会跟着变，不会再出现「报表自称的口径」与「实际过滤」分叉。
+# ---------------------------------------------------------------------------
+FILTER_NOTE_PREFIX = 'Filters:  '
+FILTER_NOTE_SEP = '  |  '
+
+
+def _quote_statuses(statuses):
+    """('A', 'B') -> "'A', 'B'"（状态清单只维护一份，备注直接引用）。"""
+    return ', '.join(f"'{s}'" for s in statuses)
+
+
+def inbound_filter_parts():
+    """Inbound sheet 的过滤条件（Excel 一行、PNG 多行，内容同源）。"""
+    return [
+        'Source = inband_details.xlsx (SFTP detail, already processed: '
+        'in&out_exclude, Operation Result Canceled/Terminated, WaitingForUpdate removed)',
+        f'Status not in ({_quote_statuses(EXCLUDED_STATUS)})',
+        'Operation No. = one row per ticket (duplicates keep first)',
+    ]
+
+
+def outbound_filter_parts():
+    """Outbound sheet 的过滤条件（库表支路，状态清单即 OUTBOUND_TRACK_STATUS）。"""
+    return [
+        'Source = sp_outbound table (sp_online_sync from the eFlow SP API)',
+        f'Status in ({_quote_statuses(OUTBOUND_TRACK_STATUS)})',
+        'Operation No. = one row per ticket (duplicates keep first)',
+    ]
+
+
+def _filter_note(parts):
+    """Excel 备注行：合并成一行，` | ` 分隔，口径同参考的 SpareParts 报表。"""
+    parts = [p for p in parts if p]
+    if not parts:
+        return ''
+    return FILTER_NOTE_PREFIX + FILTER_NOTE_SEP.join(parts)
+
+
+def _note_lines(parts):
+    """PNG 备注：按条件拆成多行，避免一条超长说明把图片撑得过宽。"""
+    parts = tuple(p for p in parts if p)
+    if not parts:
+        return ()
+    return (FILTER_NOTE_PREFIX + parts[0],) + parts[1:]
+
 
 # 库表列 -> 报表列 的映射。报表列名沿用 xlsx 口径，下游邮件/收件人配置无需改。
 OUTBOUND_DB_COLS = {
@@ -142,7 +201,7 @@ def load_outbound_from_db(person_names, statuses=OUTBOUND_TRACK_STATUS):
 
     口径说明（2026-09-30 实测）：
       `outboundTime` 语义等同 xlsx 口径的 Approved Time —— 出库动作完成时间。
-      未审批的单（WaitingForUpdate / WaitingForConfirm）该列为空，
+      未审批的单（WaitingForConfirm）该列为空，
       对应 Approval Duration 也留空，属预期而非缺数据。
     """
     def q(col):
@@ -262,16 +321,20 @@ def build_open_tickets(df, no_col, type_col, person_names):
     return out, n_raw
 
 
-def _emit(table, sheet_name, label, title, src_desc, stats):
+def _emit(table, sheet_name, label, title, src_desc, stats, note_parts=()):
     """渲染 PNG + XLSX 并打印一行统计。"""
+    # 过滤条件备注：Excel 写成标题下的一行（与 SpareParts 总表同款），PNG 画成多行小字。
+    filter_note = _filter_note(note_parts)
     img_path = _resolve_output_path(str(OUT_DIR / f'{sheet_name}.png'))
     _render_summary_image(table, img_path, title=title, has_total_row=False,
-                          row_h=28, char_w=9, font_size=14)
+                          row_h=28, char_w=9, font_size=14,
+                          notes=_note_lines(note_parts))
 
     xlsx_path = _resolve_output_path(str(OUT_DIR / f'{sheet_name}.xlsx'))
     with pd.ExcelWriter(xlsx_path, engine='openpyxl') as writer:
         table.to_excel(writer, sheet_name=sheet_name, index=False)
-        style_excel(writer.sheets[sheet_name], sheet_name, has_total_row=False, title=title)
+        style_excel(writer.sheets[sheet_name], sheet_name, has_total_row=False, title=title,
+                    filter_note=filter_note)
 
     print(f'{label}: {stats}, unique tickets={len(table)}')
     print(f'  source -> {src_desc}')
@@ -291,7 +354,8 @@ def main():
     _emit(table, 'Inbound', 'SP Online Inbound',
           f'SP Online Inbound  |  {ts}  |  Tickets: {len(table)}',
           f'{INB_PATH.name} (SFTP 明细)',
-          f'raw={len(df)}, open rows={n_filtered}')
+          f'raw={len(df)}, open rows={n_filtered}',
+          note_parts=inbound_filter_parts())
 
     # ---- Outbound：改读库表 sp_outbound，跟踪等待更新 / 等待归还 / 等待确认 ----
     table, fetched_at, n_raw = load_outbound_from_db(person_names)
@@ -300,7 +364,8 @@ def main():
     _emit(table, 'Outbound', 'SP Online Outbound',
           f'SP Online Outbound  |  {ts}  |  Tickets: {len(table)}  |  {sync_note}',
           f'sp_outbound ({sync_note})',
-          f'in-flight rows={n_raw}, tracking={"+".join(OUTBOUND_TRACK_STATUS)}')
+          f'in-flight rows={n_raw}, tracking={"+".join(OUTBOUND_TRACK_STATUS)}',
+          note_parts=outbound_filter_parts())
 
     elapsed = (datetime.now() - t0).total_seconds()
     print(f'Done. Total time: {elapsed:.1f}s')

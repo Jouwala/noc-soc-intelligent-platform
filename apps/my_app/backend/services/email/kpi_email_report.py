@@ -1529,7 +1529,8 @@ def run_sp_online_report_generate() -> dict:
     两支路数据源不同（2026-09-30 起）：
       Inbound  —— data/sp_email/data 最新 inband_details.xlsx（SFTP 明细）。
       Outbound —— 库表 sp_outbound（`sp_online_sync` 每小时拉 eFlow），
-                  跟踪 WaitingForUpdate / WaitingForReturn / WaitingForConfirm。
+                  跟踪 WaitingForReturn / WaitingForConfirm
+                  （2026-12-07 起按业务要求不再跟踪 WaitingForUpdate）。
     改源原因：上游 SFTP 的 outband.xlsx 不含 WaitingForUpdate，见生成脚本头部注释。
     """
     script = _SP_ONLINE_GEN_SCRIPT
