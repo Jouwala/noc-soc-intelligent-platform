@@ -48,3 +48,22 @@ export function locationMapCardFlags(mode: LocationEmbedMode): LocationMapCardFl
       return { canvasOnly: false, bare: false, hideChrome: true }
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * CCH Location 页签的两个专属行为（2026-12-06）
+ * ------------------------------------------------------------------ *
+ * 都只对 locmap 生效：完整页与 Coverage&User 的手感不能被顺带改掉。
+ * 单独做成纯函数，让「只有 locmap 才放大 / 才有搜索电话」这条不变量
+ * 由单元测试守住，而不是散在页面 JSX 里的三元表达式。 */
+
+/** 全国取景后再放大几级。0 = 不放大，1 = 等价于点一次 Leaflet 的 +。 */
+export function locationInitialZoomDelta(mode: LocationEmbedMode): number {
+  return mode === 'locmap' ? 1 : 0
+}
+
+/** 是否渲染地图左上角的「搜索电话」浮层。
+ *  locmap 不渲染左侧栏，完整页的 SubscriberSearchCard 不在；
+ *  其余入口已有自己的搜索位置，不再往地图上叠一个。 */
+export function locationShowsPhoneSearch(mode: LocationEmbedMode): boolean {
+  return mode === 'locmap'
+}

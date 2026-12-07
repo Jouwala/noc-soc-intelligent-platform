@@ -27,6 +27,7 @@ import { CardBase } from '../../components/cards'
 import type { Site, TopologyLink } from '../gismap/types'
 import { fmtLatLon } from './geo'
 import { LocationMapView, type RingSite, type TrackCell } from './LocationMapView'
+import type { PhoneSearchOverlayProps } from './PhoneSearchOverlay'
 import type { FiberLink } from './useLocationData'
 
 const { Text } = Typography
@@ -34,7 +35,7 @@ const { Text } = Typography
 export default function LocationMapCard({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
   trackCells, fitToken, loadingSites, onSite, onMw, onFiber, onTrack,
-  bare = false, hideChrome = false,
+  bare = false, hideChrome = false, initialZoomDelta = 0, phoneSearch,
 }: {
   /** null = 默认不选位置（全国视图）；卡头不再显示经纬度与半径 */
   center: { lat: number; lon: number } | null
@@ -68,6 +69,10 @@ export default function LocationMapCard({
   /** 不画左上 LAYERS 与左下站点图例（2026-12-03 用户要求）。
    *  完整页与 locmap=1 为 true；maponly / coverage 为 false（仍显示 LAYERS）。 */
   hideChrome?: boolean
+  /** 全国取景后再放大几级；CCH 的 `?locmap=1` 传 1（见 LocationMapView 的同名 props）。 */
+  initialZoomDelta?: number
+  /** CCH Location 页签的「搜索电话」浮层；只在该入口传，见 PhoneSearchOverlay 文件头。 */
+  phoneSearch?: PhoneSearchOverlayProps
 }) {
   const { t } = useI18n()
   const isMobile = useIsMobile()
@@ -95,6 +100,8 @@ export default function LocationMapCard({
           onTrack={onTrack}
           bare={bare}
           hideChrome={hideChrome}
+          initialZoomDelta={initialZoomDelta}
+          phoneSearch={phoneSearch}
         />
       )}
     </div>

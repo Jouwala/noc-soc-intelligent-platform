@@ -281,25 +281,27 @@
        数据口径、下钻、两档刷新节奏都没动 —— 改的只是呈现。 -->
   <section class="band" id="band" aria-label="Quality Control"></section>
 
-  <!-- ===================== L0.4 · 关键业务（2026-11-23 新增） =====================
-       用户要求：在 Network Status 之上新增一行「关键业务」。
-       2026-12-03 改为五张卡：
-         · VIP 站点的告警（点卡进 VIP 站点地图 ?page=vip_gis）
-         · 5G 站点（5G 站点数 + 命中 5G 工参站点的实时告警数，点卡进
+  <!-- ===================== L0.4 · 关键服务监控（2026-11-23 新增） =====================
+        用户要求：在 Network Status 之上新增一行「关键业务」。
+        2026-12-06 行标题改为「关键服务监控 / Key Services Monitoring」，
+        卡片名称同步调整。2026-12-03 起是五张卡：
+         · VIP 站点（VIP 站点数 + VIP 站点当前告警数，点卡进 VIP 站点地图
+           ?page=vip_gis）
+         · 5G 站点性能（5G 站点数 + 命中 5G 工参站点的实时告警数，点卡进
            ?page=site5g 的 5G 站点告警与指标页）
          · VIP 链路状态（点卡进 Key Link ?page=prtg_links&view=key）
-         · DWDM（点卡进 my_app 的 Weathermap：
-           ?page=ipranTopo&view=weathermap&source=all&layer=dwdm）
-         · IPCORE（点卡进 my_app 的 NMS 拓扑视图：
+         · DWDM 光功率状态（点卡进 my_app 的 NMS 拓扑视图：
+           ?page=ipranTopo&layer=dwdm&layout=nms）
+         · IP Core 链路利用率（点卡进 my_app 的 NMS 拓扑视图：
            ?page=ipranTopo&layer=ipcore&layout=nms）
        同一次改动去掉了 VLR Subscribers / Voice Traffic(Erl) /
        Data Subscribers · 4G 三张 15 分钟卡。
-       数据、口径与渲染见 olbr.js 的「关键业务」段；容器 id 固定为 #keybiz，
+       数据、口径与渲染见 olbr.js 的「关键服务监控」段；容器 id 固定为 #keybiz，
        团队门户 index.html 有同名容器，按 kpi 域决定是否显示。 -->
-  <section class="band" id="keybiz" aria-label="Key Business">
+  <section class="band" id="keybiz" aria-label="Key Services Monitoring">
     <!-- 标题必须在首屏 HTML 里，且 renderKeybiz 不得把它换成新节点。
          冷加载时接口要 10s+，整段 innerHTML 会让 LCP 记在新的 div.band-k 上。 -->
-    <div class="band-h"><div class="band-txt"><div class="band-k" data-i18n="keybiz.title">关键业务</div></div></div>
+    <div class="band-h"><div class="band-txt"><div class="band-k" data-i18n="keybiz.title">关键服务监控</div></div></div>
     <div class="qc-grid"></div>
   </section>
 

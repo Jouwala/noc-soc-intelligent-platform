@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { locationMapCardFlags, readLocationEmbedMode } from '../locationEmbed'
+import {
+  locationInitialZoomDelta,
+  locationMapCardFlags,
+  locationShowsPhoneSearch,
+  readLocationEmbedMode,
+} from '../locationEmbed'
 
 describe('readLocationEmbedMode', () => {
   it('defaults to the full location page', () => {
@@ -53,5 +58,19 @@ describe('locationMapCardFlags', () => {
 
   it('locmap is canvas-only with the full-page map chrome hidden', () => {
     expect(locationMapCardFlags('locmap')).toEqual({ canvasOnly: true, bare: true, hideChrome: true })
+  })
+})
+
+describe('CCH Location (locmap) only extras', () => {
+  it('boosts the initial country view by one zoom level, and only for locmap', () => {
+    expect(locationInitialZoomDelta('locmap')).toBe(1)
+    expect(locationInitialZoomDelta('full')).toBe(0)
+    expect(locationInitialZoomDelta('maponly')).toBe(0)
+  })
+
+  it('shows the map phone-search overlay, and only for locmap', () => {
+    expect(locationShowsPhoneSearch('locmap')).toBe(true)
+    expect(locationShowsPhoneSearch('full')).toBe(false)
+    expect(locationShowsPhoneSearch('maponly')).toBe(false)
   })
 })

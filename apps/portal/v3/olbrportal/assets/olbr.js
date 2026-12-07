@@ -204,10 +204,12 @@
        它只由"用户当场做了归档这个动作"打开（dropItemFromGroup 与分组浮层的 setGroups），
        刷新即丢。为什么不能用"本会话渲染过归档区"当判据，见 renderArchive() 的注释。 */
     recall: false,
-    /* 当前选中的地图页签（gis / person / mwRealTime / ipt_power）。跨会话记住上次看的那一页。
+    /* 当前选中的地图页签（按 2026-12-06 的顺序：
+       gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。
+       跨会话记住上次看的那一页。
        2026-09-29：本栏恢复成两个页签后它重新有了消费方（curMap / mapHeadHtml /
-       mapClick）；2026-10-19 起三页签（多一个 person），2026-11-06 起四页签
-       （多一个 ipt_power）。
+       mapClick）；2026-10-19 起三页签，2026-11-06 起四页签，2026-12-03 起六页签
+       （IP 地理拓扑回归），2026-12-06 起七页签（Coverage 移到最后）。
        默认 'gis' 与 DATA.MAP_TABS 的第一项一致。 */
     mapTab: (function () {
        /* 2026-11-16：IP 页签的 page 从 ipranTopo 换成 olibTopo。旧会话记着旧值时
@@ -1027,8 +1029,10 @@
       box.innerHTML = '<div class="band-h"><div class="band-txt"><div class="band-k">' +
         esc(t('qc.title')) + '</div><p class="band-n" style="color:var(--crit)">' +
         esc(t('qc.err') + (q.err ? ': ' + q.err : '')) + '</p></div>' +
-        '<button type="button" class="gb" data-act="qc-reload">' + ic('refresh') +
-        esc(t('qc.retry')) + '</button></div>';
+        /* 2026-12-06：与其它组件一致，Reload 只留图标；title/aria-label 用
+           qc.retry（这颗在报错态，动作是「重试」而不是普通的「刷新」）。 */
+        '<button type="button" class="gb" data-act="qc-reload" aria-label="' + esc(t('qc.retry')) +
+        '" title="' + esc(t('qc.retry')) + '">' + ic('refresh') + '</button></div>';
       return;
     }
     var byId = {};
@@ -1114,8 +1118,13 @@
         lvLegend +
         '<span class="band-sp" aria-hidden="true"></span>' +
         live +
-        '<button type="button" class="gb" data-act="qc-reload" title="' + esc(t('qc.reload')) + '">' +
-          ic('refresh') + esc(t('qc.reload')) + '</button>' +
+        /* 2026-12-06：用户要求「门户页面的组件里面的 reload 都只要图标」。
+           GIS Map / Knowledge Q&A 那四颗此前已按点名改过，剩下 Auto Report /
+           CCH / QC / KPI 四颗仍带 <span>文字</span>；本条把 QC 这颗也收成纯图标
+           （文字从 DOM 去掉，不是 CSS 藏），title + aria-label 留可访问名称。 */
+        '<button type="button" class="gb" data-act="qc-reload" aria-label="' + esc(t('qc.reload')) +
+          '" title="' + esc(t('qc.reload')) + '">' +
+          ic('refresh') + '</button>' +
       '</div><div class="qc-grid">' + cards + '</div>';
     wireRangeToggle(box);
   }
@@ -2607,33 +2616,48 @@
         '<span class="band-sp" aria-hidden="true"></span>' +
         (stamp ? '<span class="qc-live"><i class="ph ph-clock" aria-hidden="true"></i>' +
           '<span class="qc-when">' + esc(t('kpi.updated').replace('{t}', stamp)) + '</span></span>' : '') +
-        '<button type="button" class="gb" data-act="kpi-reload" title="' + esc(t('kpi.retry')) + '">' +
-          ic('refresh') + esc(t('kpi.retry')) + '</button>' +
+        /* 2026-12-06：与其它组件一致，只留图标（title/aria-label 仍用 kpi.retry）。 */
+        '<button type="button" class="gb" data-act="kpi-reload" aria-label="' + esc(t('kpi.retry')) +
+          '" title="' + esc(t('kpi.retry')) + '">' +
+          ic('refresh') + '</button>' +
       '</div><div class="qc-grid">' + top + '</div>' + bf;
   }
 
-  /* ================================================================ 关键业务 ==
-     关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）
+  /* ==================================================== 关键服务监控 ==
+     关键服务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡；
+     2026-12-06 由「关键业务 / Key Business」改名
+     「关键服务监控 / Key Services Monitoring」）
      ----------------------------------------------------------------------------
+     2026-12-06 用户要求：
+       · 行标题 Key Business → Key Services Monitoring；
+       · VIP 卡大数字由告警条数改为 VIP 站点数，与 5G 卡同构：
+         大数字 = 站点数，徽章 / 页脚 = 当前告警数；
+       · 5G Sites → 5G Site Performance；
+       · DWDM → DWDM Optical Power Status；
+       · IPCORE → IP Core Links Utilization。
      2026-12-03 用户要求：
        · 去掉 VLR Subscribers / Voice Traffic(Erl) / Data Subscribers · 4G；
-       · 在 VIP 站点的告警右边加 5G 卡，显示 5G 站点数与当前告警数；
+       · 在 VIP 卡右边加 5G 卡，显示 5G 站点数与当前告警数；
        · 原 VIP FTTH 占位卡改为 DWDM；
-       · 新增一张 IPCORE 卡。
-     2026-12-05 用户要求：DWDM / IPCORE 两张卡可点，
+       · 新增一张 IP Core 卡。
+     2026-12-05 用户要求：DWDM / IP Core 两张卡可点，
        DWDM    → /myapp/?page=ipranTopo&view=weathermap&source=all&layer=dwdm
-       IPCORE  → /myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms
+       IP Core → /myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms
                  （同日追加确认：改开 NMS 拓扑视图；layout=nms 只在拓扑视图
                   生效，Weathermap 另有 wmLayout，默认 force）
+     2026-12-06 用户要求：DWDM 也改开 NMS 拓扑视图（与 IP Core 一致），
+       链接改为 /myapp/?page=ipranTopo&layer=dwdm&lang=zh&layout=nms。
      2026-12-05 用户要求：VIP 链路状态卡不再看「相对上一分钟」的波动，
      改为跟每条链路过去 7 天同一时刻档的 P90 比，低于 P90 超过 20% 判异常。
      口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
-       ① VIP 站点的告警 ② 5G 站点 ③ VIP 链路状态 ④ DWDM ⑤ IPCORE
+       ① VIP 站点 ② 5G 站点性能 ③ VIP 链路状态
+       ④ DWDM 光功率状态 ⑤ IP Core 链路利用率
 
      数据源与口径：
-       · ①：/api/gis/realtime/sites 里 vip_site 为真的站点，告警数按
-         rt_alarm_count 求和；详见下方 loadKeybizVip。
+       · ①：VIP 站点数取 /api/tables/master_site_db/data 的 total
+         （col_filters: vip_site = Y）；告警数取 /api/gis/realtime/sites 里
+         VIP 站点的 rt_alarm_count 之和；详见下方 loadKeybizVip。
        · ②：两路各自计数，**不相加**：
            - 5G 站点数：/api/tables/cm_site_summary/data 的 total
              （col_filters: Tech = 5G）；回答「网络里有多少 5G 站」。
@@ -2646,9 +2670,8 @@
        · ② 的下钻：点卡进 /myapp/?page=site5g（5G 站点告警与指标页），
          不再是告警看板。
        · ③：/api/prtg/key-link 的 count + p90（7 天同时刻 P90），与 Key Link 页同一份。
-       · ④⑤：门户不取数（不重复打 UME），点卡进 my_app：
-         ④ DWDM 的 Weathermap 流量视图（page/view/source/layer）；
-         ⑤ IPCORE 的 NMS 拓扑视图（page/layer/layout=nms）。
+       · ④⑤：门户不取数（不重复打 UME），点卡进 my_app 的 NMS 拓扑视图：
+         ④ DWDM（page/layer/layout=nms）；⑤ IP Core（page/layer/layout=nms）。
 
      刷新节奏：三路都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
      不按 1 分钟打 PRTG；5G 告警是实时快照，5 分钟与 eflow_active_alarm 的
@@ -2705,7 +2728,7 @@
     return open +
       '<div class="qc-ttl"><b title="' + esc(name) + '">' + esc(name) + '</b>' +
         (unit ? '<i>' + esc(unit) + '</i>' : '') + '</div>' +
-      '<div class="qc-val"><span' + (o.crit ? ' class="kb-crit"' : '') + '>' + esc(o.value) + '</span>' +
+      '<div class="qc-val"><span>' + esc(o.value) + '</span>' +
         (unit ? '<em>' + esc(unit) + '</em>' : '') + '</div>' +
       '<div class="qc-asof">' + esc(o.asof) + '</div>' +
       '<div class="qc-chips">' + (o.chip || '') + '</div>' +
@@ -2723,6 +2746,13 @@
       '<div class="qc-ext">' + cell + cell + cell + '</div>' +
     '</div>';
   }
+  /* VIP 卡（2026-12-06 用户要求，改为与 5G 卡同构）：
+     大数字 = VIP 站点数（master_site_db 里 vip_site = Y 的 total）；
+     徽章 / 页脚 = VIP 站点上的当前实时告警数（/api/gis/realtime/sites）。
+     ⚠️ 两个数来自两张表，不是同一集合的分子/分母：站点数回答「网里有多少
+        VIP 站」，告警数回答「现在 VIP 站上有几条告警」。不要把大数字换回
+        告警数 —— 那是 2026-12-06 之前的旧口径。
+     告警 > 0 时只把徽章与告警格染红，站点数（量级）不染。 */
   function kbVipCard(spec) {
     var v = state.keybiz.vip;
     if (!v) {
@@ -2731,21 +2761,21 @@
         na: true, value: '—', asof: t('keybiz.noData'),
         chip: kbChip(t('keybiz.err'), 'is-hot'),
         foot: kbFootCell(t('keybiz.vipSiteFoot'), '—', t('keybiz.siteUnit'), 'kb-sites') +
-              kbFootCell(t('keybiz.vipScope'), '—', t('keybiz.vipScopeNote'), 'kb-scope'),
+              kbFootCell(t('keybiz.alarmsNow'), '—', t('keybiz.unitAlarm'), 'kb-alarms'),
         tip: t('keybiz.vipTip')
       });
     }
     var hot = v.alarms > 0;
     return kbFrame(spec, {
       href: spec.page ? '/myapp/?page=' + encodeURIComponent(spec.page) + langQs() : '',
-      crit: hot,
-      value: kbNumText(v.alarms, 0),
+      value: kbNumText(v.sites, 0),
       asof: tf('keybiz.vipAsOf', { t: v.at }),
       chip: hot
-        ? kbChip(tf('keybiz.vipSites', { n: v.sites }), 'is-hot')
+        ? kbChip(tf('keybiz.alarmCount', { n: kbNumText(v.alarms, 0) }), 'is-hot')
         : kbChip(t('keybiz.vipClear'), 'is-ok'),
       foot: kbFootCell(t('keybiz.vipSiteFoot'), kbNumText(v.sites, 0), t('keybiz.siteUnit'), 'kb-sites') +
-            kbFootCell(t('keybiz.vipScope'), t('keybiz.vipScopeVal'), t('keybiz.vipScopeNote'), 'kb-scope') +
+            kbFootCell(t('keybiz.alarmsNow'), kbNumText(v.alarms, 0), t('keybiz.unitAlarm'),
+              hot ? 'kb-alarms is-hot' : 'kb-alarms') +
             /* 2026-11-30：VIP 卡的下钻目标改成 VIP 专页，页脚文案跟着写清是 VIP 地图 */
             kbFootCell(t('keybiz.drill'), 'VIP', t('keybiz.map'), 'kb-drill'),
       tip: t('keybiz.vipTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.vipMap') })
@@ -2787,15 +2817,15 @@
     });
   }
   /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带；
-     source / layer / layout 只在 DWDM / IPCORE 的深链上带
-     （顺序与用户给定的 URL 一致：page → view → source → layer → lang → layout；
-      IPCORE 是 page→layer→lang→layout，即 ?page=ipranTopo&layer=ipcore&lang=zh&layout=nms）。
+     layer / layout 只在 DWDM / IP Core 的深链上带
+     （顺序与用户给定的 URL 一致：page → view → layer → lang → layout；
+      两张 topo 卡都是 page→layer→lang→layout，即
+      ?page=ipranTopo&layer=dwdm|ipcore&lang=zh&layout=nms）。
      用站内相对路径 /myapp/，不要写死 https://localhost —— 生产不是 localhost。 */
   function kbPageHref(spec) {
     if (!spec || !spec.page) return '';
     var href = '/myapp/?page=' + encodeURIComponent(spec.page);
     if (spec.view) href += '&view=' + encodeURIComponent(spec.view);
-    if (spec.source) href += '&source=' + encodeURIComponent(spec.source);
     if (spec.layer) href += '&layer=' + encodeURIComponent(spec.layer);
     href += langQs();
     if (spec.layout) href += '&layout=' + encodeURIComponent(spec.layout);
@@ -2862,20 +2892,21 @@
            tf('keybiz.openTip', { b: t('keybiz.linkPageName') })
     });
   }
-  /* DWDM / IPCORE（2026-12-05）：从占位卡改成「可点的下钻卡」。
-     门户不取数 —— 层内网元/链路统计只在 my_app 里看，在门户再调一次 UME
-     既重复又慢。卡面因此：大数字保留 —（取不到不写 0），徽章写明打开的是
-     Weathermap 还是 NMS 拓扑，页脚写清「拓扑层 / 下钻目标」。
-     · DWDM：Weathermap 流量视图（page/view/source/layer）
-     · IPCORE：NMS 拓扑视图（page/layer/layout=nms；layout 在拓扑视图才生效）
+  /* DWDM / IP Core（2026-12-05 加下钻；2026-12-06 DWDM 也改 NMS）：
+     从占位卡改成「可点的下钻卡」。门户不取数 —— 层内网元/链路统计只在
+     my_app 里看，在门户再调一次 UME 既重复又慢。卡面因此：大数字保留 —
+     （取不到不写 0），徽章写明打开的是 NMS 拓扑，页脚写清「拓扑层 / 下钻目标」。
+     · DWDM：NMS 拓扑视图（page/layer/layout=nms）
+     · IP Core：NMS 拓扑视图（page/layer/layout=nms）
+     layout 在拓扑视图才生效（Weathermap 另有 wmLayout，默认 force）。
      链接由 kbPageHref 按 spec 的字段拼出，与用户给定深链逐参一致。 */
   function kbTopoCard(spec) {
-    var viewName = t(spec.viewKey || 'keybiz.weathermap');
+    var viewName = t(spec.viewKey || 'keybiz.nmsView');
     return kbFrame(spec, {
       href: kbPageHref(spec), na: true, value: '—',
-      asof: t(spec.asofKey || 'keybiz.topoAsOf'),
+      asof: t(spec.asofKey || 'keybiz.topoNmsAsOf'),
       chip: kbChip(viewName, 'neu'),
-      foot: kbFootCell(t('keybiz.topoLayer'), t(spec.name), t('keybiz.topoSource'), 'kb-src') +
+      foot: kbFootCell(t('keybiz.topoLayer'), t(spec.layerKey || spec.name), t('keybiz.topoSource'), 'kb-src') +
             kbFootCell(t('keybiz.drill'), t('keybiz.open'), viewName, 'kb-drill'),
       tip: (spec.tipKey ? t(spec.tipKey) + '\n' : '') +
            tf('keybiz.openTip', { b: viewName })
@@ -3376,25 +3407,29 @@
 
   /* ⚠️ 2026-09-29（用户要求「GIS Map 添加并只显示 /myapp/?page=mwRealTime 的地图组件，
      reload 和 openlink 放到最右边」，随后澄清「GIS Map 和 mwRealTime 都要显示」）：
-     本栏**内嵌** my_app 的地图页（iframe），当前**五个页签**
-     （2026-11-17 IP 页签移出本栏、去 Knowledge Q&A 当第四页签（2026-11-20 改名「MW Topology」并新增「Fiber Topology」）；
-      2026-11-16 IP 页签改为 olibTopo 物理图，2026-11-11 多一个 PL / packet_loss）：
+     本栏**内嵌** my_app 的地图页（iframe），当前**七个页签**。
+     2026-12-06 用户要求页签顺序固定为：
+       Alarm / Person / Power / MW / IP / Packet Loss / Coverage。
+     只改顺序，页签 id 与 iframe 目标页不变：
        · gis         —— 「Alarm」：页签 id 仍是 gis；iframe 自 2026-12-02 起改嵌
-                         ?page=realtime_alarm 的地图（embedPage，见 olbr-data.js）。
-                         直开 ?page=gis 不变。
-       · person      —— 「Person」（人员位置地图，2026-10-19 按用户要求加在 Alarm 之后）
-       · mwRealTime  —— 「MW」（微波实时）
+                        ?page=realtime_alarm 的地图（embedPage，见 olbr-data.js）。
+                        直开 ?page=gis 不变。
+       · person      —— 「Person」（人员位置地图，2026-10-19 加）
        · ipt_power   —— 「Power」（2026-11-06 加，原名 IPT Power，2026-11-11 改名）：
-                         只显示 Site map 地图卡，筛选条 / KPI 数字卡 / 右侧站点清单
-                         由剥离样式隐藏（见 olbr-data.js 的 MAP_TAB_CSS）
-       · （olibTopo ——「IP」，2026-11-16~11-17 曾在本栏：物理拓扑原图，现搬去
-          Knowledge Q&A 第四、五页签「MW Topology」/「Fiber Topology」，见 qaItems()
-          上方的 mwTopologyItem() / fiberTopologyItem()）
-       · packet_loss —— 「PL」（2026-11-11 加；2026-11-16 按要求改成与其它页签
-                         一样的纯地图形态）：横幅 / KPI / 图表 / Top10、卡片头、
-                         图层开关与地图控制行全部去掉，只留铺满的 Leaflet 画布；
-                         窄 iframe 下落下的 zoom 6 由 schedulePlZoom 补到 8 / 7.5
-                         （直开 /myapp/ 仍是完整业务页）
+                        只显示 Site map 地图卡，筛选条 / KPI 数字卡 / 右侧站点清单
+                        由剥离样式隐藏（见 olbr-data.js 的 MAP_TAB_CSS）
+       · mwRealTime  —— 「MW」（微波实时）
+       · olibTopo_v2 —— 「IP」（2026-12-03 恢复；OLIB 地理拓扑，view=geo）
+       · packet_loss —— 「Packet Loss」（2026-11-11 加；2026-11-16 按要求改成与其它
+                        页签一样的纯地图形态）：横幅 / KPI / 图表 / Top10、卡片头、
+                        图层开关与地图控制行全部去掉，只留铺满的 Leaflet 画布；
+                        窄 iframe 下落下的 zoom 6 由 schedulePlZoom 补到 8 / 7.5
+                        （直开 /myapp/ 仍是完整业务页）
+       · coverage    —— 「Coverage&User」（2026-12-01 由 Location 改来；2026-12-06
+                        按用户要求移到页签条最后，内嵌 ?page=coverage）
+     历史：olibTopo 物理图页签 2026-11-16~11-17 曾在本栏，后搬去 Knowledge Q&A
+     第四、五页签「MW Topology」/「Fiber Topology」（见 qaItems() 上方的
+     mwTopologyItem() / fiberTopologyItem()），与本次的 IP 地理拓扑是两页。
      概念上分两层，读代码时别搞混：
        · 屏幕上方那行标题叫 **GIS Map** —— 那是**栏标题**，来自 map.title
          （headTitleText()，可改名，也可被 catalog.tabLabels.__head 覆盖）；
@@ -5312,8 +5347,10 @@
         esc(t('cch.title')) + '</span></span>' +
       '<div class="map-tabs">' + cchTabsHtml() + '</div>' +
       '<div class="map-tools">' +
-        '<button type="button" class="gb gb--t" data-act="cch-reload" title="' + esc(t('map.reload')) + '">' +
-        '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' + esc(t('map.reload')) + '</span></button>' +
+        /* 2026-12-06：Reload 只留图标（Open Link 仍带文字）。 */
+        '<button type="button" class="gb gb--t" data-act="cch-reload" aria-label="' + esc(t('map.reload')) +
+        '" title="' + esc(t('map.reload')) + '">' +
+        '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
         '<a class="gb gb--t" id="cchOpen" href="' + esc(cchOpenHref()) + '" target="_blank" rel="noopener noreferrer"' +
         ' title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' +
         esc(t('map.open')) + '</span></a></div></div>' +
@@ -5389,8 +5426,12 @@
          .p-s（email.sub）已整段不再输出。它是本组件的**实现说明**
          （点名了 Email Reports 这套后端），对看数据的人没有信息量。
          文案键 email.sub 仍留在字典里（本页不渲染 ≠ 删文案），要恢复就加回这行。 */
-      '<button type="button" class="gb gb--t" data-act="email-reload" title="' + esc(t('map.reload')) + '">' +
-      '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i><span>' + esc(t('map.reload')) + '</span></button>' +
+      /* 2026-12-06：用户要求「组件里面的 reload 都只要图标」—— 本面板这颗
+         此前是唯一没有 .map-tools 包裹、也没被点名改过的 Reload。文字从 DOM
+         去掉，title + aria-label 保留可访问名称；Open Link 仍带文字。 */
+      '<button type="button" class="gb gb--t" data-act="email-reload" aria-label="' + esc(t('map.reload')) +
+      '" title="' + esc(t('map.reload')) + '">' +
+      '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
       '<a class="gb gb--t" id="emailOpen" href="' + esc(emailSrc()) + '" target="_blank" rel="noopener noreferrer"' +
       ' title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' +
       esc(t('map.open')) + '</span></a></div>' +
@@ -7515,9 +7556,9 @@
     loadBenchRow(30, done);
   }
 
-  /* ---- 关键业务行的取数（2026-11-23 加，渲染见 renderKeybiz）----------------
+  /* ---- 关键服务行的取数（2026-11-23 加，渲染见 renderKeybiz）---------------
      三路各自取：
-       · loadKeybizVip —— VIP 告警，跟 qcLoopAlarm 的 5 分钟档；
+       · loadKeybizVip —— VIP 站点数 + VIP 站点当前告警数，跟 qcLoopAlarm 的 5 分钟档；
        · loadKeybiz5g  —— 5G 站点数 + 当前 5G 告警数，同一 5 分钟档；
        · loadKeybizLink —— Key Link，同一 5 分钟档。
      三路各自 busy 防重入（与 kpiBusy 同款），失败**不清空**上一次的值：
@@ -7531,16 +7572,27 @@
     if (!kbWantRow()) return;
     kbVipBusy = true;
     state.keybiz.vipLoading = true;
-    api('/api/gis/realtime/sites').then(function (d) {
-      /* 与 GIS 地图同一份站点集：只保留 vip_site 为真的站点，
-         告警条数按 rt_alarm_count 求和（一个站可能挂多条告警）。 */
-      var sites = (d && d.sites) || [];
-      var vip = sites.filter(function (s) { return s && kbIsVip(s.vip_site); });
+    /* 2026-12-06：大数字改为 VIP 站点数，两路各自取数、**都成功才更新**：
+         · 站点数：/api/tables/master_site_db/data 的 total（vip_site 取
+           Y / Yes / 1 / TRUE 任一；列不存在时整卡报错，不会退化成全表站数）；
+         · 告警数：/api/gis/realtime/sites 里 VIP 站点的 rt_alarm_count 之和
+           （一个站可能挂多条告警），与 GIS 地图同一份实时快照。
+       任一失败就整卡报错并保留旧值，避免出现「站点数是新的、告警数是上一轮」
+       这种同一张卡上的混合口径（与 loadKeybiz5g 同一条）。 */
+    Promise.all([
+      kbTableTotal('master_site_db', 'vip_site', 'in',
+        ['Y', 'Yes', 'YES', 'y', 'yes', '1', 'TRUE', 'True', 'true']),
+      api('/api/gis/realtime/sites')
+    ]).then(function (r) {
+      var sites = r[0];
+      var rows = (r[1] && r[1].sites) || [];
       var alarms = 0;
-      vip.forEach(function (s) { alarms += Number(s.rt_alarm_count) || 0; });
+      rows.forEach(function (s) {
+        if (s && kbIsVip(s.vip_site)) alarms += Number(s.rt_alarm_count) || 0;
+      });
       state.keybiz.vip = {
+        sites: sites,
         alarms: alarms,
-        sites: vip.length,
         /* 接口没有 generated_at：用本次取数时刻作为「实时快照」时间。
            注意这是**取数时刻**，不是告警发生时刻 —— tooltip 里不冒充后者。 */
         at: qcClock(new Date().toISOString())
@@ -7597,13 +7649,23 @@
   }
   /* 通用表 total：col_filters 结构与 tables.py::_build_column_filter_clause 一致。
      只取 total 不取 data（page_size=1），一次请求只回一行；5G 站点数 34 行，
-     没必要为此拉全表。 */
+     没必要为此拉全表。
+     value 传数组时走 op='in'（VIP 的 vip_site 历史值域有 Y / Yes / 1 / TRUE，
+     单一 equals 只认一种）。
+     ⚠️ 后端对「不存在的列」是**静默忽略**（tables.py 的 _build_column_filter_clause
+        找不到列就跳过该条件），于是 total 会变成全表行数。这里用响应里的 columns
+        反查：列不存在就抛错，让卡片显示「读取失败 / —」，绝不能把全表 883 站
+        当成 VIP 站点数（2026-12-06 加）。 */
   function kbTableTotal(table, col, op, value) {
+    var spec = { op: op };
+    if (Array.isArray(value)) spec.values = value; else spec.value = value;
     var f = {};
-    f[col] = { op: op, value: value };
+    f[col] = spec;
     var url = '/api/tables/' + encodeURIComponent(table) + '/data?page=1&page_size=1' +
       '&col_filters=' + encodeURIComponent(JSON.stringify(f));
     return api(url).then(function (d) {
+      var cols = (d && d.columns) || [];
+      if (cols.indexOf(col) < 0) throw new Error(table + ' missing column ' + col);
       if (!d || typeof d.total !== 'number') throw new Error(table + ' total missing');
       return d.total;
     });
