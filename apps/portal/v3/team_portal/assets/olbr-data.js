@@ -321,38 +321,40 @@ window.OLBR_DATA = (function () {
       'kpi.gapThr': '距阈值',
       'kpi.pp': 'pp',
       /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）----
-         五张卡：VIP 告警 / 5G 站点 / VIP 链路 / DWDM / IPCORE。
+         五张卡：VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路。2026-12-06 改名：
+           Key Business → Key Services Monitoring；5G Sites → 5G Site Performance；
+           DWDM → DWDM Optical Power Status；IPCORE → IP Core Links Utilization。
+           VIP 卡大数字改为 VIP 站点数（与 5G 卡一致：大数字 = 站点数，徽章 / 页脚 = 告警数）。
          口径：
-           · VIP 告警取 /api/gis/realtime/sites 里 vip_site 为真的站点；
-           · 5G 站点数取 cm_site_summary 中 Tech=5G 的 total，告警数取
-             realtime_alarm 中 restypename 含 GNODEB 的 total；
+           · VIP 站点数取 /api/tables/master_site_db/data 中 vip_site 为
+             Y / Yes / 1 / TRUE 的 total；
+             告警数取 /api/gis/realtime/sites 里 VIP 站点的 rt_alarm_count 之和；
+           · 5G 站点数取 cm_site_summary 中 Tech=5G 的 total，告警数按
+             NGI 5G 工参站点命中 realtime_alarm 的条数（与 ?page=site5g 地图同源）；
            · VIP 链路取 /api/prtg/key-link 的 count + p90（7 天同时刻 P90）；
-           · DWDM / IPCORE 自身不取数，点卡进 my_app 对应层：
-             DWDM → Weathermap 流量视图；IPCORE → NMS 拓扑视图。
-           （2026-12-05 起由占位改为可下钻；source=all / layout=nms 是用户给定的
-             深链参数，门户只负责原样传递，不在这里解释它的语义。）
+           · DWDM / IP Core 自身不取数，点卡进 my_app 对应层：
+             两层都打开 NMS 拓扑视图（page/layer/layout=nms）。
+           （2026-12-05 起由占位改为可下钻；2026-12-06 DWDM 也从 Weathermap
+             切到 NMS。layout=nms 是用户给定的深链参数，门户只负责原样传递，
+             不在这里解释它的语义。）
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
-      'keybiz.title': '关键业务',
-      'keybiz.sub': 'VIP 站点告警为实时；VIP 链路状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 卡点开 Weathermap 流量视图，IPCORE 卡点开 NMS 拓扑视图',
-      'keybiz.vip': 'VIP 站点的告警',
-      'keybiz.site5g': '5G 站点',
+      'keybiz.title': '关键服务监控',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 与 IP Core 卡都点开 NMS 拓扑视图',
+      'keybiz.vip': 'VIP 站点',
+      'keybiz.site5g': '5G 站点性能',
       'keybiz.vipLink': 'VIP 链路状态',
-      'keybiz.dwdm': 'DWDM',
-      'keybiz.ipcore': 'IPCORE',
+      'keybiz.dwdm': 'DWDM 光功率状态',
+      'keybiz.ipcore': 'IP Core 链路利用率',
       'keybiz.unitAlarm': '条',
       'keybiz.unitLink': '条',
-      'keybiz.vipAsOf': '实时快照 · {t}',
+      'keybiz.vipAsOf': '站点台账 + 实时告警 · {t}',
       'keybiz.site5gAsOf': '站点台账 + 实时告警 · {t}',
-      'keybiz.vipSites': '{n} 个告警站点',
       /* 2026-12-02 用户要求：没有告警时卡片徽章只写「无告警」，
-         不写「无 VIP 告警」—— 卡片标题已经是 VIP Site Alarms，
+         不写「无 VIP 告警」—— 卡片标题已经是 VIP 站点，
          徽章再重复 VIP 只是噪声。 */
       'keybiz.vipClear': '无告警',
-      'keybiz.vipSiteFoot': '告警站点',
-      'keybiz.vipScope': '统计口径',
-      'keybiz.vipScopeVal': '实时',
-      'keybiz.vipScopeNote': '快照',
+      'keybiz.vipSiteFoot': 'VIP 站点',
       'keybiz.alarmsNow': '当前告警',
       'keybiz.alarmCount': '{n} 条告警',
       'keybiz.site5gFoot': '5G 站点',
@@ -361,18 +363,18 @@ window.OLBR_DATA = (function () {
       'keybiz.map': '地图',
       'keybiz.alarmPage': '站点页',
       'keybiz.alarmPageName': '5G 站点告警与指标',
-      'keybiz.vipTip': '来源：实时告警站点（与 GIS 地图同一份数据）中 VIP 站点（master site 的 VIP 标记）的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
+      'keybiz.vipTip': '来源：主站表（master_site_db）中 VIP 标记为 Y 的站点数；告警数取实时告警站点（与 GIS 地图同一份数据）中 VIP 站点的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
       'keybiz.site5gTip': '来源：5G 站点台账（cm_site_summary 中 Tech=5G 的站点数）与 NGI 5G 工参站点上命中的实时告警数（按 site_id / 站名匹配，与 ?page=site5g 地图一致）。点击打开 5G 站点告警与指标页。',
       'keybiz.truncated': '告警明细只取了前 5000 条，告警数可能偏小。',
-      'keybiz.dwdmTip': '来源：UME 的 DWDM 逻辑拓扑层（与 my_app Weathermap 同源）。这张卡不在门户取数；点击在 my_app 打开 DWDM 层的 Weathermap 流量视图。',
+      'keybiz.dwdmTip': '来源：UME 的 DWDM 逻辑拓扑层。这张卡不在门户取数；点击在 my_app 打开 DWDM 层的 NMS 布局拓扑视图（layout=nms）。',
       'keybiz.ipcoreTip': '来源：UME 的 IP Core 逻辑拓扑层。这张卡不在门户取数；点击在 my_app 打开 IP Core 层的 NMS 布局拓扑视图（layout=nms）。',
       /* DWDM / IPCORE 两张下钻卡（2026-12-05）：卡面只说明"点开会去哪"，
          大数字保留 —（门户没有该层统计，取不到不写 0）。 */
-      'keybiz.topoAsOf': '点击打开 Weathermap 流量视图',
       'keybiz.topoNmsAsOf': '点击打开 NMS 拓扑视图',
       'keybiz.topoLayer': '拓扑层',
+      'keybiz.dwdmLayer': 'DWDM',
+      'keybiz.ipcoreLayer': 'IP Core',
       'keybiz.topoSource': 'UME',
-      'keybiz.weathermap': 'Weathermap',
       'keybiz.nmsView': 'NMS 拓扑',
       'keybiz.open': '打开',
        /* ---- VIP 链路状态卡（2026-12-05 改为对比 7 天同时刻 P90）----
@@ -1164,34 +1166,34 @@ window.OLBR_DATA = (function () {
       'kpi.gapThr': 'vs target',
       'kpi.pp': 'pp',
       /* ---- Key Business row (#keybiz, 2026-11-23; five cards since 2026-12-03) ----
-         Five cards: VIP alarms / 5G sites / VIP link / DWDM / IPCORE. Definitions:
-           · VIP alarms: real-time alarming sites whose master-site VIP flag is set;
+         Five cards: VIP sites / 5G Site Performance / VIP link / DWDM Optical Power Status /
+         IP Core Links Utilization. Renamed on 2026-12-06 from Key Business to
+         Key Services Monitoring; the VIP card's big number changed from the alarm count
+         to the VIP site count (same layout as the 5G card: big number = sites,
+         badge / footer = active alarms). Definitions:
+           · VIP sites: master_site_db rows with vip_site = Y (site count) plus
+             rt_alarm_count summed over VIP sites in the real-time alarming-site feed;
            · 5G sites: cm_site_summary rows with Tech=5G (site count) plus
-             real-time alarms whose restypename contains GNODEB (alarm count);
+             active alarms matching an NGI 5G parameter site (alarm count);
            · VIP link: /api/prtg/key-link count + p90 (7-day same-slot P90);
-           · DWDM / IPCORE: no value on the portal; the cards deep-link to
-             my_app (DWDM: Weathermap traffic view with view/source/layer;
-             IPCORE: NMS topology view with layer + layout=nms).
+           · DWDM / IP Core: no value on the portal; both cards deep-link to
+             my_app's NMS topology view with layer + layout=nms.
          The former VLR / Voice / Data Subscribers 15-minute cards were removed
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
-      'keybiz.title': 'Key Business',
-      'keybiz.sub': 'VIP alarms are real-time; VIP Link Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM card opens the Weathermap traffic view and the IPCORE card opens the NMS topology view',
-      'keybiz.vip': 'VIP Site Alarms',
-      'keybiz.site5g': '5G Sites',
+      'keybiz.title': 'Key Services Monitoring',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM and IP Core cards both open the NMS topology view',
+      'keybiz.vip': 'VIP Sites',
+      'keybiz.site5g': '5G Site Performance',
       'keybiz.vipLink': 'VIP Link Status',
-      'keybiz.dwdm': 'DWDM',
-      'keybiz.ipcore': 'IPCORE',
+      'keybiz.dwdm': 'DWDM Optical Power Status',
+      'keybiz.ipcore': 'IP Core Links Utilization',
       'keybiz.unitAlarm': 'alarms',
       'keybiz.unitLink': 'links',
-      'keybiz.vipAsOf': 'Live snapshot · {t}',
+      'keybiz.vipAsOf': 'Site ledger + live alarms · {t}',
       'keybiz.site5gAsOf': 'Site ledger + live alarms · {t}',
-      'keybiz.vipSites': '{n} alarming site(s)',
       'keybiz.vipClear': 'No Alarm',
-      'keybiz.vipSiteFoot': 'Alarming sites',
-      'keybiz.vipScope': 'Scope',
-      'keybiz.vipScopeVal': 'Live',
-      'keybiz.vipScopeNote': 'snapshot',
+      'keybiz.vipSiteFoot': 'VIP sites',
       'keybiz.alarmsNow': 'Active alarms',
       'keybiz.alarmCount': '{n} alarm(s)',
       'keybiz.site5gFoot': '5G sites',
@@ -1200,19 +1202,19 @@ window.OLBR_DATA = (function () {
       'keybiz.map': 'map',
       'keybiz.alarmPage': 'Site page',
       'keybiz.alarmPageName': '5G site alarms & KPIs',
-      'keybiz.vipTip': 'Source: real-time alarming sites (same feed as the GIS map) whose master-site VIP flag is set. Click to open the VIP site map (VIP sites only).',
+      'keybiz.vipTip': 'Source: master_site_db rows with the VIP flag (vip_site = Y) for the site count, plus rt_alarm_count summed over VIP sites in the real-time alarming-site feed (same as the GIS map) for the alarm count. Click to open the VIP site map (VIP sites only).',
       'keybiz.site5gTip': 'Source: 5G site ledger (cm_site_summary rows with Tech=5G) and active alarms whose site_id / site name matches an NGI 5G parameter site (same matching as the ?page=site5g map). Click to open the 5G site alarms & KPIs page.',
       'keybiz.truncated': 'Only the first 5,000 alarm rows were read; the alarm count may be low.',
-      'keybiz.dwdmTip': 'Source: the UME DWDM logical topology layer (same feed as the my_app Weathermap). The portal does not read a value for this card; click to open the DWDM Weathermap traffic view in my_app.',
+      'keybiz.dwdmTip': 'Source: the UME DWDM logical topology layer. The portal does not read a value for this card; click to open the DWDM NMS-layout topology view in my_app (layout=nms).',
       'keybiz.ipcoreTip': 'Source: the UME IP Core logical topology layer. The portal does not read a value for this card; click to open the IP Core NMS-layout topology view in my_app (layout=nms).',
       /* DWDM / IPCORE drill cards (2026-12-05): the face only says where the
          click goes. The big value stays — (no layer statistics on the portal;
          an unavailable value must never be shown as 0). */
-      'keybiz.topoAsOf': 'Click to open the Weathermap traffic view',
       'keybiz.topoNmsAsOf': 'Click to open the NMS topology view',
       'keybiz.topoLayer': 'Topology layer',
+      'keybiz.dwdmLayer': 'DWDM',
+      'keybiz.ipcoreLayer': 'IP Core',
       'keybiz.topoSource': 'UME',
-      'keybiz.weathermap': 'Weathermap',
       'keybiz.nmsView': 'NMS topology',
       'keybiz.open': 'Open',
        'keybiz.linkP90AsOf': 'Latest {t} · 7-day same-slot P90',
@@ -1797,21 +1799,14 @@ window.OLBR_DATA = (function () {
        embedPage 只决定 iframe 的 ?page=；Open Link 剥掉门户参数后打开的就是
        /myapp/?page=realtime_alarm。直开 ?page=gis 不受影响。 */
     { page: 'gis', embedPage: 'realtime_alarm', key: 'map.gis', icon: 'map' },
-    /* 2026-11-24 用户要求：把位置页作为 GIS Map 的新页签，名字固定 "Location"。
-       qs=maponly=1 → my_app 只渲染 100vh 地图画布，不渲染列表、控制条、轨迹表与标题卡。
-       ⚠️ 2026-11-30 用户要求「location 页签里面不要显示 Find subscriber 和 legend」：
-          maponly 形态下地图上的「查询订阅者」搜索窗与画布左下角图例也不再渲染
-          （my_app `location/LocationMapCard.tsx` 的 bare 同时关掉这两个浮层）。
-          旧注释写的"含手机号/经纬度两个搜索窗"已过时：坐标搜索窗 2026-11-25 撤掉、
-          手机号搜索窗 2026-11-30 撤掉；完整页 /myapp/?page=location 仍两样都在（坐标窗除外）。
-       page 值必须与 my_app PageKey 一致。 */
-    /* 2026-12-01：页签改名 Coverage&User，改嵌 ?page=coverage。
-       该页自己就是只留地图（只要 LAYER，没有 legend / Find subscriber），不再带 maponly。
-       完整分析仍是 ?page=location。map.location 词条保留，本页签用 map.coverage。 */
-    { page: 'coverage', key: 'map.coverage', icon: 'map' },
+    /* 2026-12-06 用户要求 GIS Map 页签顺序改为：
+         Alarm / Person / Power / MW / IP / Packet Loss / Coverage。
+       只改顺序，页签 id / 目标页 / 团队矩阵子键都不变 —— 团队门户按
+       SCOPE.mapPages() 过滤后仍按本数组顺序渲染，所以这里一改，五个团队
+       门户的顺序同时跟着变。 */
     { page: 'person', key: 'map.person', icon: 'users' },
-    { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast' },
     { page: 'ipt_power', key: 'map.iptPower', icon: 'battery' },
+    { page: 'mwRealTime', key: 'map.mw', icon: 'broadcast' },
     /* 2026-12-03 如意要求：GIS Map 恢复「IP」页签，内嵌 my_app 的 ?page=olibTopo_v2
        —— OLIB 地理拓扑（Geographic map，Leaflet 底图 + 站点/光路）。
        与 11-16~11-17 那版 IP 页签（olibTopo 物理图 PDF）不同：这版是 v2 页面的
@@ -1819,7 +1814,12 @@ window.OLBR_DATA = (function () {
        同口径留空串，避免套上 Alarm 页的 .leaflet-container 位移规则）。
        page 用 olibTopo_v2 必须与 my_app PageKey 一致；团队矩阵子键也要逐字相同。 */
     { page: 'olibTopo_v2', key: 'map.ip', icon: 'share-network', qs: 'view=geo' },
-     { page: 'packet_loss', key: 'map.pl', icon: 'link' }
+    { page: 'packet_loss', key: 'map.pl', icon: 'link' },
+    /* 2026-12-01：页签改名 Coverage&User，改嵌 ?page=coverage。
+       该页自己就是只留地图（只要 LAYER，没有 legend / Find subscriber），不再带 maponly。
+       完整分析仍是 ?page=location。map.location 词条保留，本页签用 map.coverage。
+       2026-12-06 按用户要求移到页签条最后。 */
+    { page: 'coverage', key: 'map.coverage', icon: 'map' }
   ];
   /* 保留伪页签 key：本栏标题/副标题不是地图页签，但与页签共用同一份
      catalog.tabLabels 存储和改名浮层（2026-09-23 加）。__ 前缀与上面的 OTHER 同一约定，
@@ -2300,29 +2300,29 @@ window.OLBR_DATA = (function () {
   /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）----------
      位置：Network Status 之上（用户 2026-11-23 要求）。
      2026-12-03 用户要求：去掉 VLR Subscribers / Voice Traffic(Erl) /
-     Data Subscribers · 4G 三张 15 分钟卡；在 VIP 告警右边加 5G 站点卡；
-     VIP FTTH 卡改为 DWDM；再新增一张 IPCORE 卡。当前顺序：
-       ① VIP 站点的告警（实时）
-       ② 5G 站点（站点台账 + 当前 5G 告警数）
+     Data Subscribers · 4G 三张 15 分钟卡；在 VIP 卡右边加 5G 站点卡；
+     VIP FTTH 卡改为 DWDM；再新增一张 IP Core 卡。当前顺序：
+       ① VIP 站点（站点台账 + 当前告警数）
+       ② 5G 站点性能（站点台账 + 当前 5G 告警数）
        ③ VIP 链路状态（Key Link）
-       ④ DWDM（2026-12-05 起可下钻）
-       ⑤ IPCORE（2026-12-05 起可下钻）
+       ④ DWDM 光功率状态（2026-12-05 起可下钻）
+       ⑤ IP Core 链路利用率（2026-12-05 起可下钻）
 
-       kind='vip'         /api/gis/realtime/sites 里 vip_site 为真的站点告警
+       kind='vip'         master_site_db 里 vip_site = Y 的站点数 +
+                          /api/gis/realtime/sites 里 VIP 站点的告警数
        kind='5g'          cm_site_summary 的 Tech=5G 站点数 +
                           realtime_alarm 里命中 NGI 5G 工参站点的当前告警数
                           （按 site_id / 站名匹配，与 ?page=site5g 地图同源）
        kind='link'        /api/prtg/key-link 的 count 与 p90（7 天同时刻 P90，Key Link 页同一份）
-       kind='topo'        DWDM / IPCORE：门户不取数，点卡进 my_app 对应层：
-                          · DWDM   → Weathermap 流量视图（view/source/layer）
-                          · IPCORE → NMS 拓扑视图（layer + layout=nms）
+       kind='topo'        DWDM / IP Core：门户不取数，点卡进 my_app 对应层：
+                          两层都打开 NMS 拓扑视图（layer + layout=nms）
 
      page：点卡打开的 my_app 页面，必须是 App.tsx 的 PageKey（VALID_PAGES）。
        VIP 卡进 VIP 站点地图；5G 卡进 5G 站点告警与指标页（?page=site5g）；
-       DWDM / IPCORE 进 ipranTopo；layer 必须是后端白名单里的 dwdm / ipcore
-       （见 my_app services/ipran_topo/layers.py）。IPCORE 的 layout=nms 只在
-       拓扑视图生效 —— Weathermap 另有 wmLayout（默认 force），带 view=weathermap
-       时 layout 参数不会改画布（2026-12-05 用户追加确认，故 IPCORE 不再带 view）。
+       DWDM / IP Core 进 ipranTopo；layer 必须是后端白名单里的 dwdm / ipcore
+       （见 my_app services/ipran_topo/layers.py）。layout=nms 只在拓扑视图生效
+       —— Weathermap 另有 wmLayout（默认 force）；2026-12-06 起两张卡都直接
+       带 layout=nms、不再带 view（DWDM 从 12-05 的 Weathermap 深链切换过来）。
 
      ⚠️ 5G 的站点数与告警数分别来自两张表，**不在这里拼一个「5G 告警站点」**：
        站点数回答「网络里有多少 5G 站」，告警数回答「现在有多少条 5G 告警」，
@@ -2332,9 +2332,10 @@ window.OLBR_DATA = (function () {
        5G 字样筛 —— 实测 realtime_alarm 的 restypename 经常为空/OTHER，
        会把 5G 站点上的告警静默漏掉。 */
   var KEYBIZ = [
-    /* 2026-11-30 用户要求：VIP 告警卡不再进 ?page=gis（全网地图），
-       改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。 */
-    { id: 'vip',    kind: 'vip',  name: 'keybiz.vip',    unit: 'keybiz.unitAlarm', page: 'vip_gis' },
+    /* 2026-11-30 用户要求：VIP 卡不再进 ?page=gis（全网地图），
+       改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。
+       2026-12-06：大数字改为 VIP 站点数，告警数进徽章 / 页脚（与 5G 卡同构）。 */
+    { id: 'vip',    kind: 'vip',  name: 'keybiz.vip',    unit: 'keybiz.siteUnit', page: 'vip_gis' },
     /* 2026-12-03 新增：VIP 右边显示 5G 站点数与当前 5G 告警数。
        站点数走通用表 API 的 cm_site_summary（Tech=5G 的 total）；
        告警数走 realtime_alarm，按 NGI 5G 工参站点（site_id / 站名）匹配，
@@ -2344,20 +2345,21 @@ window.OLBR_DATA = (function () {
        数字只读 /api/prtg/key-link 的 count 与 p90；阈值与基线都在后端算，前端不重算。 */
     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
       page: 'prtg_links', view: 'key' },
-    /* 2026-12-05：DWDM / IPCORE 由占位改为可下钻，链接由用户给定：
-         DWDM    ?page=ipranTopo&view=weathermap&source=all&layer=dwdm
-         IPCORE  ?page=ipranTopo&layer=ipcore&layout=nms
-       2026-12-05 追加确认：IPCORE 改开 NMS 拓扑视图（不再走 Weathermap）——
-       layout=nms 只在拓扑视图生效（Weathermap 另有 wmLayout，默认 force）。
-       source=all 只在 DWDM 的 Weathermap 深链上保留，原样透传；layer / layout
-       都必须是 my_app 的白名单值（layerDefs.ts / IpranTopo 的 layout 解析）。
-       两张卡不取数（tipKey 只讲来源与去向），大数字保留 —。 */
+    /* 2026-12-06 用户要求：DWDM 也改开 NMS 拓扑视图（与 IP Core 一致），
+       不再走 Weathermap 流量视图。链接因此去掉 view/source，只保留
+       layer=dwdm + layout=nms：
+         ?page=ipranTopo&layer=dwdm&layout=nms
+       2026-12-05 历史：DWDM 曾为
+         ?page=ipranTopo&view=weathermap&source=all&layer=dwdm
+       本次按用户要求切换；layer / layout 仍必须是 my_app 的白名单值。 */
     { id: 'dwdm',   kind: 'topo', name: 'keybiz.dwdm',   unit: '', page: 'ipranTopo',
-      view: 'weathermap', source: 'all', layer: 'dwdm', tipKey: 'keybiz.dwdmTip',
-      viewKey: 'keybiz.weathermap', asofKey: 'keybiz.topoAsOf' },
+      layer: 'dwdm', layout: 'nms', tipKey: 'keybiz.dwdmTip',
+      viewKey: 'keybiz.nmsView', asofKey: 'keybiz.topoNmsAsOf',
+      layerKey: 'keybiz.dwdmLayer' },
     { id: 'ipcore', kind: 'topo', name: 'keybiz.ipcore', unit: '', page: 'ipranTopo',
       layer: 'ipcore', layout: 'nms', tipKey: 'keybiz.ipcoreTip',
-      viewKey: 'keybiz.nmsView', asofKey: 'keybiz.topoNmsAsOf' }
+      viewKey: 'keybiz.nmsView', asofKey: 'keybiz.topoNmsAsOf',
+      layerKey: 'keybiz.ipcoreLayer' }
   ];
   /* ---- Benchmark（竞对速率）三张卡：ORANGE vs MTN 关键指标对比 ----------
      数据源 /api/bm-speedtest/overview?start=&end=，即 my_app

@@ -3038,6 +3038,113 @@ Weathermap 用的是独立的 `wmLayout`（默认 `force`）。所以 **IPCORE �
   构建，已在 `apps/_fe_dist` 生效）；`source=all` 只出现在 DWDM 的深链上，
   my_app 当前没有消费方，按用户给定深链原样保留。
 
+## 九之三十三、2026-12-06 「关键业务」改名 Key Services Monitoring，VIP 卡改站点数，调整 GIS Map 页签顺序
+
+**需求（用户原话）。**「`https://localhost/v3/olbrportal/` 页面的 Key Business 改为
+"Key Services Monitoring"，VIP Site 卡片的 0 alrm 改成 VIP 站点的数量，跟其他卡片一致，
+如 5G 的卡片。5G Sites 名字改成 5G Site Perfermence，卡片 DWDM 名字改成
+DWDM Optical Power Status，IP CORE 改成 IP Core Links Ultilaztion。GIS Map 的页签
+顺序调整为 Alarm/person/power/MW/ip/packet loss/coverage」。
+用户原话里的 Perfermence / Ultilaztion 按正确拼写 Performance / Utilization 落地。
+**追加需求（用户原话）。**「DWDM 也改成NMS的图吧」——DWDM 卡的下钻从
+Weathermap 流量视图改为 NMS 拓扑视图，与 IP Core 一致。
+
+**卡片口径。**
+- VIP：大数字改为 VIP 站点数（`master_site_db` 里 `vip_site` 取 Y / Yes / 1 / TRUE
+  的 total，实测 50），徽章 / 页脚改为 VIP 站点上的当前告警数
+  （`/api/gis/realtime/sites` 里 VIP 站点的 `rt_alarm_count` 之和），与 5G 卡同构：
+  大数字 = 站点数、徽章 / 页脚 = 告警数。两路都成功才更新，任一失败整卡保留旧值
+  （与 `loadKeybiz5g` 同一条）。`kbTableTotal` 同时核对响应 `columns`：
+  列不存在就报错，避免后端「未知列静默忽略」把全表 883 站当成 VIP 数。
+- 卡名：VIP Site Alarms → VIP Sites；5G Sites → 5G Site Performance；
+  DWDM → DWDM Optical Power Status；IPCORE → IP Core Links Utilization。
+- 行标题：Key Business → Key Services Monitoring（中文「关键服务监控」）。
+- 下钻（2026-12-06 追加）：DWDM 也改开 NMS 拓扑视图，与 IP Core 一致；
+  链接由 `?page=ipranTopo&view=weathermap&source=all&layer=dwdm` 改为
+  `?page=ipranTopo&layer=dwdm&lang=zh|en&layout=nms`。`kbPageHref` 不再输出
+  `source` 参数；`keybiz.weathermap` / `keybiz.topoAsOf` 两条词条随之删除。
+- GIS Map 页签顺序：Alarm / Person / Power / MW / IP / Packet Loss / Coverage&User。
+  页签 id、目标页、团队矩阵子键都没变，只改 `MAP_TABS` 数组顺序。
+
+**同时修复的布局回归。** 页签增至 7 个后，单行标题条放不下：1680px 视口下地图面板
+可用宽 771px，页签内容宽约 590px，`.map-tools` 只分到 81px 而三颗按钮约 160px，
+缩放锁图标溢出盖住最后一个页签（命中测试拿到 `.ph-lock`，点不动）。
+按 Knowledge Q&A 的既有做法，把 `#l0Map .p-head` 改成两行（标题 | 工具 + 页签独占
+第二行），`.map-tools` 改 `flex:0 0 auto`，页签条 `flex:1 1 100%`。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：中英字典改名、VIP 口径说明、
+  `KEYBIZ` 的 VIP 单位改 `siteUnit`、DWDM / IP Core 增加 `layerKey`（页脚
+  「拓扑层」不再拿卡名当层名）、`MAP_TABS` 顺序；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：`kbVipCard` 改为站点数 + 告警徽章 / 页脚，
+  `loadKeybizVip` 增加 `master_site_db` 的 total 一路，`kbTopoCard` 页脚用
+  `layerKey`；DWDM 改走 NMS 深链后 `kbPageHref` 去掉 `source` 参数，相关注释同步；
+- `apps/portal/v3/olbrportal/assets/olbr.css`：删除只服务旧 VIP 页脚的
+  `.kb-scope` / `.kb-crit`，`#l0Map` 标题条改两行；
+- `apps/portal/v3/olbrportal/index.html`：`aria-label` 与首屏标题改
+  Key Services Monitoring / 关键服务监控，容器注释同步；
+- `apps/portal/v3/team_portal/assets/*`：由 `sync_team_assets.py` +
+  `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/v3/team_portal/block-manifest.json` / `index.html`：块标题与
+  `aria-label` 同步（这两个是团队门户专有文件，不自动同步）；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-06，真浏览器 1680×1050，Playwright；生产 80/443 静态资产直读）。**
+- 中文界面：`#keybiz` 五卡标题为「VIP 站点 / 5G 站点性能 / VIP 链路状态 /
+  DWDM 光功率状态 / IP Core 链路利用率」，VIP 大数字 50（站点数）、5G 34、
+  VIP 链路 24；行标题「关键服务监控」；`aria-label="Key Services Monitoring"`。
+- 英文界面：标题 `Key Services Monitoring`，卡名为 `VIP Sites / 5G Site Performance /
+  VIP Link Status / DWDM Optical Power Status / IP Core Links Utilization`，
+  VIP 卡 50 sites + `No Alarm`。
+- GIS Map 页签 DOM 顺序为 `Alarm / Person / Power / MW / IP / Packet Loss /
+  Coverage&User`；逐个点击 7 个页签，`aria-selected` 都跟着切换，Coverage 的
+  iframe `data-src` 为 `/myapp/?page=coverage&mwembed=1&embed=1&lang=zh`；
+  最后一页签中心点的命中测试返回 `.tab`（修复前是 `.ph-lock`）。
+- DWDM / IP Core 两张卡的 href 分别为
+  `/myapp/?page=ipranTopo&layer=dwdm&lang=zh&layout=nms` 与
+  `/myapp/?page=ipranTopo&layer=ipcore&lang=zh&layout=nms`；DWDM 实测打开后
+  落到 `view=topo`、层选中 `DWDM`、布局选中「网管」，HTTP 200。
+- `node --check` 两份 JS、`npm run lint`、`npm run build`、`check:team-scope`、
+  `check:v3-i18n`、`check:docs` 全通过；`node ops/deploy/agent-done-check.mjs`
+  快检六道守卫通过（它列出的「my_app 前端构建」未执行，本次未改 my_app）。
+- **没有改后端、没有重启生产服务**：只改 nginx 直接 alias 的静态资产。
+  团队门户生成物已重跑，`check:team-scope` 显示「团队门户生成物全部与上游一致」。
+
+## 九之三十四、2026-12-06 所有组件的 Reload 统一为纯图标（Auto Report / CCH / QC / KPI）
+
+**需求（用户原话）。**「`https://localhost/v3/olbrportal/` 门户页面的组件里面的 reload
+都是只要图标，为什么 Auto Report 等还是显示文字呢」。
+
+**为什么此前只有两颗是纯图标。** 2026-11-11 用户点名的是「GIS Map 的 zoom lock 与
+reload」，2026-12-03 又点名「Knowledge Q&A 的 reload」；两次都只改了被点名的按钮
+（`map-reload` / `qa-reload`），CSS 注释里还写着「其它面板的 Reload 不在这里，别扩大
+选择器」。Auto Report（`email-reload`）、CCH（`cch-reload`）、QC（`qc-reload`）、
+KPI（`kpi-reload`）四颗仍在各自 HTML 里拼 `<span>刷新 / 重试</span>`，所以照旧显示文字。
+Auto Report 那颗还直接挂在 `.p-head` 下、没有 `.map-tools` 包裹，连 GIS Map 那条
+按容器限定的规则都碰不到。
+
+**改动。** 四颗按钮的文字从 DOM 去掉（与地图 / Q&A 同一做法，不用 CSS 藏字，
+宽窄屏口径一致），`title` + `aria-label` 保留可访问名称：QC 报错态用 `qc.retry`
+（动作是「重试」），QC 正常态用 `qc.reload`，KPI 用 `kpi.retry`，CCH / Auto Report
+用 `map.reload`。`olbr.css` 用 `data-act` 直接点名四颗，把左右内边距收到 8px，
+与纯图标那四颗同一档；Open Link 仍带文字，不进选择器。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr.js`：四颗 Reload 的 HTML；
+- `apps/portal/v3/olbrportal/assets/olbr.css`：纯图标内边距规则与注释；
+- `apps/portal/v3/team_portal/assets/*`：由 `patch_team_portal.py` +
+  `sync_team_assets.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-06，真浏览器 Playwright，1680×1050）。**
+- `https://localhost/v3/olbrportal/` 上 Auto Report / CCH 的 `.p-head` 截图只剩
+  箭头图标，Open Link 仍带文字；`[data-act$="-reload"]` 的四颗可见按钮
+  `textContent` 全为空、`aria-label` 为「重新加载 / Reload」。
+- QC / KPI 两处在未登录态不渲染（`#band` 为空），以代码与 `node --check` 为准。
+- `node --check` 两份 `olbr.js`、`check:team-scope`、`check:docs`、`check:i18n`、
+  `agent-done-check` 快检通过。只改 nginx 直接 alias 的静态资产，未改后端、
+  未重启生产服务。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

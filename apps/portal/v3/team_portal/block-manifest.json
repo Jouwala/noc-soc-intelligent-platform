@@ -38,7 +38,7 @@
       "dom": "kpi",
       "sub": null,
       "probe": "s.ok('kpi')",
-      "title": "关键业务行（VIP 告警 / 5G 站点 / VIP 链路 / DWDM / IPCORE）",
+      "title": "关键服务行（VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路）",
       "note": "2026-11-23 加，位于 Network Status 之上。可见性跟 kpi 域整体（不是某个子项）：这一行是 Network Status 的前置摘要，矩阵里没有任何 kpi 子项时整行不显示。⚠️ 判据写成 s.ok('kpi') 而不是 SCOPE.ok('kpi', …)：上游 olbr.js 不引用 patch 注入的 SCOPE 变量，走 window.OLBR_SCOPE（与 wantCxortGroup 同一写法），团队生成物里这段原文就是 s.ok('kpi')。"
     },
     {
@@ -57,7 +57,7 @@
       "sub": null,
       "probe": "SCOPE.mapPages()",
       "title": "GIS MAP 地图",
-      "note": "按 MAP_TABS 的 page 过滤（gis / coverage / person / mwRealTime / ipt_power / olibTopo / packet_loss）。olibTopo 是 IP 页签（2026-11-16 起为物理图），与 packet_loss 只勾 fo / bo / flm；coverage（Coverage&User）2026-12-01 起五个团队全开。"
+      "note": "按 MAP_TABS 的 page 过滤（2026-12-06 顺序：gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。olibTopo_v2 是 IP 页签（地理拓扑），与 packet_loss 只勾 fo / bo / flm；coverage（Coverage&User）2026-12-01 起五个团队全开，2026-12-06 移到页签条最后。"
     },
     {
       "id": "qaSlot",
