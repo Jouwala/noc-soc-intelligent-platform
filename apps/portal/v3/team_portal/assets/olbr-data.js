@@ -324,6 +324,8 @@ window.OLBR_DATA = (function () {
          五张卡：VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路。2026-12-06 改名：
            Key Business → Key Services Monitoring；5G Sites → 5G Site Performance；
            DWDM → DWDM Optical Power Status；IPCORE → IP Core Links Utilization。
+           2026-12-07 按用户要求再改两张卡名：VIP 站点 → VIP 站点告警（VIP Sites Alarm）；
+           VIP 链路 → VIP 链路流量状态（VIP Link Traffic Status）。
            VIP 卡大数字改为 VIP 站点数（与 5G 卡一致：大数字 = 站点数，徽章 / 页脚 = 告警数）。
          口径：
            · VIP 站点数取 /api/tables/master_site_db/data 中 vip_site 为
@@ -340,10 +342,11 @@ window.OLBR_DATA = (function () {
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键服务监控',
-      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 与 IP Core 卡都点开 NMS 拓扑视图',
-      'keybiz.vip': 'VIP 站点',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 与 IP Core 卡都点开 NMS 拓扑视图',
+      /* 2026-12-07 按用户要求改名：VIP 站点 → VIP 站点告警；VIP 链路状态 → VIP 链路流量状态。 */
+      'keybiz.vip': 'VIP 站点告警',
       'keybiz.site5g': '5G 站点性能',
-      'keybiz.vipLink': 'VIP 链路状态',
+      'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
       'keybiz.ipcore': 'IP Core 链路利用率',
       'keybiz.unitAlarm': '条',
@@ -1170,7 +1173,9 @@ window.OLBR_DATA = (function () {
          IP Core Links Utilization. Renamed on 2026-12-06 from Key Business to
          Key Services Monitoring; the VIP card's big number changed from the alarm count
          to the VIP site count (same layout as the 5G card: big number = sites,
-         badge / footer = active alarms). Definitions:
+         badge / footer = active alarms). Two cards renamed again on 2026-12-07 at the
+         user's request: VIP sites → VIP Sites Alarm; VIP link → VIP Link Traffic Status.
+         Definitions:
            · VIP sites: master_site_db rows with vip_site = Y (site count) plus
              rt_alarm_count summed over VIP sites in the real-time alarming-site feed;
            · 5G sites: cm_site_summary rows with Tech=5G (site count) plus
@@ -1182,10 +1187,12 @@ window.OLBR_DATA = (function () {
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Services Monitoring',
-      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM and IP Core cards both open the NMS topology view',
-      'keybiz.vip': 'VIP Sites',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM and IP Core cards both open the NMS topology view',
+      /* 2026-12-07 renamed at the user's request: VIP Sites → VIP Sites Alarm;
+         VIP Link Status → VIP Link Traffic Status. */
+      'keybiz.vip': 'VIP Sites Alarm',
       'keybiz.site5g': '5G Site Performance',
-      'keybiz.vipLink': 'VIP Link Status',
+      'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
       'keybiz.ipcore': 'IP Core Links Utilization',
       'keybiz.unitAlarm': 'alarms',

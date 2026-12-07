@@ -12,6 +12,7 @@
  *
  * 2026-12-06 用户要求：图按名字排（同一站点的图排在一块），不再按 PRTG
  * 地图对象位置铺 —— 排序规则在 prtgKeyLinkOrder.ts，只改顺序、不改标题。
+ * 2026-12-07 用户要求改为倒序（Z → A）：YAKRO 等排在最前。
  * ========================================================================== */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -360,9 +361,9 @@ export default function PrtgKeyLinkView({ viewSwitcher }: { viewSwitcher?: React
     return () => window.clearInterval(timer)
   }, [span, data?.filling, load])
 
-  // 排序只发生在渲染前：接口仍按地图位置下发（top/left 还要用来定位），
-  // 页面上按图名排，YAKRO-1 / YAKRO-2 / YAKRO-3 / YAKRO_LAG 这类同站点图相邻。
-  const graphs = orderKeyLinkGraphs(Array.isArray(data?.graphs) ? data.graphs : [])
+  // 排序只发生在渲染前：接口仍按地图位置下发（top/left 还要用来定位）。
+  // 2026-12-07 用户要求倒序（Z → A）：YAKRO 等排在最前，同站点图相邻。
+  const graphs = orderKeyLinkGraphs(Array.isArray(data?.graphs) ? data.graphs : [], 'desc')
   const spanLabel = data?.window === '7d' ? t('prtg.key.span7d') : null
 
   const noteSections = [

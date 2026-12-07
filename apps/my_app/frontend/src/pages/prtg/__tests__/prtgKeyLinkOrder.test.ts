@@ -1,5 +1,5 @@
 /* ============================================================================
- * Key Link 图表排序单测（2026-12-06 用户要求：按名字排，同一站点聚在一起）
+ * Key Link 图表排序单测（2026-12-06 按名字排；2026-12-07 改为倒序 Z → A）
  * ========================================================================== */
 
 import { describe, expect, it } from 'vitest'
@@ -124,5 +124,40 @@ describe('orderKeyLinkGraphs', () => {
     const ordered = orderKeyLinkGraphs(input)
     expect(ordered).not.toBe(input)
     expect(input.map(row => row.name)).toEqual(['B LINK', 'A LINK'])
+  })
+})
+
+describe('orderKeyLinkGraphs 倒序（2026-12-07 用户要求）', () => {
+  it('整体 Z → A：YAKRO 块在最前，组内也是倒序', () => {
+    const ordered = orderKeyLinkGraphs(rows(LIVE_NAMES), 'desc').map(row => row.name)
+    expect(ordered.slice(0, 4)).toEqual([
+      'YAKRO_LAG(20Gbps)',
+      'YAKRO-3-ID OT-2025 001',
+      '(005) to YAKRO-2 LINK',
+      'YAKRO-1 LINK',
+    ])
+    expect(ordered[ordered.length - 1]).toBe('1G_LINK_ERA')
+    const keys = ordered.map(name => keyLinkSortName(name).toLowerCase())
+    expect(keys).toEqual([...keys].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0)))
+  })
+
+  it('倒序时没有图名的仍排最后（空值位置与方向无关）', () => {
+    const ordered = orderKeyLinkGraphs([
+      { sensor_id: 2, name: null },
+      { sensor_id: 1, name: 'B LINK' },
+      { sensor_id: 3, name: 'A LINK' },
+    ], 'desc')
+    expect(ordered.map(row => row.sensor_id)).toEqual([1, 3, 2])
+  })
+
+  it('倒序同名时兜底顺序不变（地图位置、sensor_id 升序）', () => {
+    const same = [
+      { sensor_id: 9, name: 'SAME LINK', top: 300, left: 5 },
+      { sensor_id: 3, name: 'SAME LINK', top: 100, left: 50 },
+      { sensor_id: 7, name: 'SAME LINK', top: 100, left: 20 },
+      { sensor_id: 1, name: 'SAME LINK', top: 100, left: 20 },
+    ]
+    expect(orderKeyLinkGraphs(same, 'desc').map(row => row.sensor_id)).toEqual([1, 7, 3, 9])
+    expect(compareKeyLinkGraphs(same[1], same[2], 'desc')).toBeGreaterThan(0)
   })
 })

@@ -15529,7 +15529,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <li><strong>数据</strong>：PRTG 地图 control1（map id 2389，View Map）上的流量图，24 条链路。</li>
 <li><strong>「跟地图」</strong>：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，<code>TOTAL TRAFFIC ON AAA eth12</code> 是 24 小时；跨度 &gt;3 小时用 5 分钟平均）。请求 <code>/api/prtg/key-link?window=2h</code>。</li>
 <li><strong>「7 天」</strong>：只读本机 <code>prtg_keylink_points</code> 的 5 分钟曲线，请求 <code>?window=7d</code>，不再向 PRTG 拉 7 天。后台 <code>key_link_store.py</code> 增量补数：首次 / 覆盖不足 / 窗口空洞时拉满 168 小时，其余每次只补最近 1 小时；表保留 180 小时。横轴带 <code>MM-DD</code>。</li>
-<li><strong>图表顺序（2026-12-06 用户要求）</strong>：页面按<strong>图名升序</strong>排列（<code>frontend/src/pages/prtg/prtgKeyLinkOrder.ts</code>），不再照 PRTG 地图对象位置铺开，同一站点的图因此聚在一起（例：<code>YAKRO-1 LINK</code> / <code>(005) to YAKRO-2 LINK</code> / <code>YAKRO-3-ID OT-2025 001</code> / <code>YAKRO_LAG(20Gbps)</code>）。排序时忽略地图对象名前的 <code>(00N)</code> / <code>to</code> 编号前缀 —— 那是地图上的链路编号、不是链路名字；标题仍显示接口返回的原始图名。同分（同名 / 都取不到名字）时按地图位置、<code>sensor_id</code> 兜底，7 天静默轮询刷新不会让图换位置；取不到名字的图排最后。</li>
+<li><strong>图表顺序（2026-12-06 加按名字排，2026-12-07 改倒序）</strong>：页面按<strong>图名倒序</strong>（Z → A）排列（<code>frontend/src/pages/prtg/prtgKeyLinkOrder.ts</code>），不再照 PRTG 地图对象位置铺开，同一站点的图因此聚在一起（例：<code>YAKRO_LAG(20Gbps)</code> / <code>YAKRO-3-ID OT-2025 001</code> / <code>(005) to YAKRO-2 LINK</code> / <code>YAKRO-1 LINK</code> 连成一块、排在最前）。排序时忽略地图对象名前的 <code>(00N)</code> / <code>to</code> 编号前缀 —— 那是地图上的链路编号、不是链路名字；标题仍显示接口返回的原始图名。同分（同名 / 都取不到名字）时按地图位置、<code>sensor_id</code> 升序兜底，7 天静默轮询刷新不会让图换位置；取不到名字的图无论升序降序都排最后。</li>
 <li><strong>门户 VIP 链路状态卡</strong>：同一份 <code>/api/prtg/key-link</code> 的 <code>p90</code> 块（<code>key_link.py</code> 的 <code>same_slot_p90()</code>）。每条链路取最新 Traffic In，与「过去 7 天同一时刻档（±5 分钟，不含今天）」的 5 分钟样本 P90 比较；低于 P90 超过 20%（严格大于）判异常；样本少于 3 天或 P90=0 记 <code>no_baseline</code>，卡面显示「—」，不补 0。2026-12-05 起删除原「相对上一分钟持续波动 ±20%」的 <code>swing</code> 口径。</li>
 <li><strong>已知边界</strong>：P90 基线来自归档表，首次部署 / 新链路需要先跑一轮 7 天补数（后台线程，不阻塞页面）；补数完成前卡片徽章为「7 天基线不足」。</li>
 </ul>
@@ -19146,7 +19146,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-06。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-07。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -22334,7 +22334,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li><strong>每个列头都有 ⓘ 讲这一列怎么算，数字悬浮给出这一格的接口字段与采样时间</strong>（2026-11-24）；取不到的字段显示「—」，不补 0；所有时间为 UTC</li>
 <li>按页刷新建议间隔 60 秒（与 PRTG 采集节拍一致），可在顶栏自行开启 / 关闭</li>
 <li><strong>PRTG 日志与异常原因</strong>（2026-11-26）：状态列悬停直接给 PRTG 的原因（Unusual 时是「1 天平均 213 Mbps，低于同星期几常态」这类基线判定，标签带 ↑ / ↓）；「24h Down / ICMP 超时 · MTTR」列来自 PRTG 日志——PRTG 自身只留约 30 天，后端每 5 分钟增量采集并长期保留（默认 730 天）；点链路的详情里有「PRTG 日志」，可按 ICMP 超时 / SNMP 无响应 / 异常偏低 / 偏高筛选</li>
-<li><strong>Key Link 页签</strong>（2026-12-02，2026-12-05 改为 7 天）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「7 天」读本机已保存的 5 分钟曲线（后台增量补数，打开时不再向 PRTG 拉 7 天），横轴带日期。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图 SVG 标题。<strong>图表按图名排序</strong>（2026-12-06）：忽略地图对象名前的 <code>(00N)</code> / <code>to</code> 编号前缀，<code>YAKRO-1</code> / <code>YAKRO-2</code> / <code>YAKRO-3</code> / <code>YAKRO_LAG</code> 这类同一站点的图排在一起（标题仍显示原始图名）</li>
+<li><strong>Key Link 页签</strong>（2026-12-02，2026-12-05 改为 7 天）：读 PRTG 地图 control1（id 2389，View Map）上的流量图。默认「跟地图」：每张图用 PRTG 那张图自己的时间窗（多数 Live Graph 2 小时，TOTAL TRAFFIC ON AAA eth12 是 24 小时；24 小时图用 5 分钟平均，避免 1 分钟空格子被画成 0）。「7 天」读本机已保存的 5 分钟曲线（后台增量补数，打开时不再向 PRTG 拉 7 天），横轴带日期。青色面积是 Traffic In，粉色线是 Traffic Out，单位 kbit/s；Min/Max 只标 In。地址可用 <code>?page=prtg_links&amp;view=key</code>。图题取自地图 SVG 标题。<strong>图表按图名倒序排列</strong>（2026-12-06 起按名字排，2026-12-07 改倒序）：忽略地图对象名前的 <code>(00N)</code> / <code>to</code> 编号前缀，<code>YAKRO_LAG</code> / <code>YAKRO-3</code> / <code>YAKRO-2</code> / <code>YAKRO-1</code> 这类同一站点的图排在一起、整体 Z → A（标题仍显示原始图名）</li>
 <li><strong>设备事件</strong>：同一设备 120 秒内相继 Down 的传感器合并为一条（例：一台交换机 16 个端口传感器依次 Down 只算 1 次），分「设备不可达 / SNMP 管理面 / 单链路」三类，展开看每个传感器的 Down / 恢复时间；未结束事件显示「未结束」而不是 0；与「异常链路数」口径不同，两者不对账</li>
 </ul>
 <p><a id="ch-15-s149"></a></p>
