@@ -135,7 +135,8 @@
                  "totalEdges": 141, "matchedEdges": 50, "totalPorts": 167,
                  "matchedPorts": 70, "noBandwidthPorts": 0},
     // 只有 ?optical=1 时有
-    "optical": {"table": "ipran_optical_power", "sampledAt": "2026-12-06 00:00:00",
+    "optical": {"table": "IPRAN_OPTICAL_me_1day", "source": "ume",
+                 "sampledAt": "2026-12-06 00:00:00",
                  "rows": 7029, "meCount": 93, "totalEdges": 144, "matchedEdges": 138,
                  "totalLinks": 171, "matchedLinks": 157, "totalPorts": 314, "matchedPorts": 287}
   }
@@ -253,30 +254,47 @@ ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或�
 3.4 GB；IP Core 若按 70 个网元全量采，稳态约为其 9 倍。先确认 UME 查询耗时与
 本机 PG 增长可接受，再长期开启。
 
-## 5d. 光功率（`?optical=1`，2026-12-07 新增）
+## 5d. 光功率（`?optical=1`，2026-12-07 新增；同日改为 UME 自动采集）
 
 给拓扑边补上「这条链路收到的光有多弱」，供前端「按收光功率」着色。
-仅当请求带 `optical=1` 时计算：读 `ipran_optical_power` 表**最新一个 `Begin Time`**
-（当前 7029 行，实测 ~0.1s），**单独占一个缓存槽**（`<layer>|optical`），不带这个参数
-的响应与改动前逐字段一致。口径真相源是 `topo_optical.py` 模块 docstring，这里只列结论。
+仅当请求带 `optical=1` 时计算，**单独占一个缓存槽**（`<layer>|optical`），不带这个
+参数的响应与改动前逐字段一致。口径真相源是 `topo_optical.py` 模块 docstring。
 
-**数据从哪来**：不是 UME 实时采集，也不是定时任务，而是 OSS
-「Performance Management-History Query」导出的端口光功率报表（xlsx，8 列 EAV），
-由人工导入：
+**数据源两条，按优先级**（`meta.optical.source` 会标出本次读的是哪条）：
 
-    # 预览（只解析不写库）
-    python -m backend.services.ipran_topo.optical_import <xlsx> --dry-run
-    # 导入（幂等覆盖写；--replace 先删同一 Begin Time 的旧行）
-    python -m backend.services.ipran_topo.optical_import <xlsx>
+| 优先级 | 表 | 谁写 | 说明 |
+| --- | --- | --- | --- |
+| 1 | `IPRAN_OPTICAL_me_1day` | `ipran_kpi_sync` 每小时 | UME 历史性能查询：配置 `IPRAN_OPTICAL`（1 天粒度、回看 48h、6 个计数器），`source="ume"` |
+| 2 | `ipran_optical_power` | `optical_import` 人工导入 | OSS 报表兜底；自动采集表空/不可用时才读，`source="import"` 且页底常驻提示 |
 
-表 `ipran_optical_power` 在 PG schema `ipran_ume`（便携/回退为
-`data/ipran_ume/ipran_ume_kpi.sqlite3`），主键 `(Begin Time, ME, Measure Object, Counter)`。
-**不要把它并进既有 15 分钟 KPI 表**：`topo_traffic.read_snapshot` 按每个网元各自最新的
-`Begin Time` 取流量，单日光功率混进去会把流量整层顶没。
+自动采集由 `optical_kpi_config.py` 生成配置（**只读 UME**，`--check` 例外：建一条
+探针查询后立即删除）：
+
+    python -m backend.services.ipran_topo.optical_kpi_config            # 打印条目
+    python -m backend.services.ipran_topo.optical_kpi_config --check    # 让 UME 确认条件可接受
+    python -m backend.services.ipran_topo.optical_kpi_config \
+        --merge backend/services/ipran_kpi_config.json                  # 先备份再合并，下一轮生效
+
+条目落在 `ipran_kpi_config.json` 的 `query_configs`（`kind: "optical"`，
+`table_name: IPRAN_OPTICAL_me_1day`）。**必须带 `kind: "optical"`**：`topo_traffic.kpi_tables()`
+只认 `kind=traffic`（缺省即 traffic），否则流量叠加会把这张 1 天粒度的光功率表也当
+端口速率表读一遍。实测 2026-12-07 首轮：94 网元 → 93 个有数据、14058 行（12-05/12-06
+两天），查询+导出+写库 8.1s；**UME 只返回「已完成的那一天」**，所以页面看到的是上一
+自然日的日均值，`sampledAt` 会标出来。
+
+**读端口径**（`topo_optical.read_snapshot`）：
+
+- **按每个网元各自最新的 `Begin Time`** 取（同 `topo_traffic` 的理由：个别网元时钟/
+  时区超前，全表 MAX 会把其它网元整批丢掉）；`sampledAt` 报被最多网元采用的时刻。
+- 两张表都是 EAV（`Begin Time / ME / Measure Object / Counter / Counter Value`），
+  值可能是带前导 `\t` 的文本，读时 `float()`；只认 `Output/Input Optical Power` 日均值
+  与 `Min Value of Input`（当日最差），其余 Max/Min 随行入库不上色。
+- 自动采集表不存在/空 → 静默回退导入表并加 `optical_source_import` 警告；
+  两张都空 → `optical_no_data` / `optical_unreadable` 警告，链路显示 N/A。
 
 **口径**（改之前先读 `topo_optical.py`）：
 
-1. 链路名两端各取 `(网元名, 端口名)`，与报表 `ME` / `Measure Object` 大小写不敏感精确匹配。
+1. 链路名两端各取 `(网元名, 端口名)`，与 `ME` / `Measure Object` 大小写不敏感精确匹配。
 2. `rxDbm` = 该边所有物理链路、两端 `Input Optical Power(dBm)` **日均值的最小值**（最差一端）；
    折叠边取组内最差、不展开。
 3. **只用日均值上色**；Max/Min 只进详情（当日最差收光）—— 瞬时 -40 dBm 抖动会把整图染红。
@@ -284,10 +302,14 @@ ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或�
    问题，照实显示不截断。
 5. 色阶阈值 -6/-10/-14/-18 dBm 在 `frontend/src/pages/ipranTopo/opticalScale.ts`，只改那一处。
 
-**实测覆盖（2026-12-06 报表）**：ipran **138/144** 条边（287 个端口有收光 / 1474 个有发光）、
-metro 45/51、ipcore 0/126、dwdm 0/23 —— 报表里的 93 个 ME 全是 IP RAN 网元
-（与 ipran 层 93/93 同名同 IP），不含 DWDM 的 ZXONE 9700；要 DWDM 光功率需另导
-9700 的 OCH/OMS 端口报表。
+**实测覆盖（2026-12-06 数据）**：ipran **138/144** 条边（287 个端口有收光 / 1474 个有发光）、
+metro 45/51、ipcore 0/126、dwdm 0/23 —— 数据里的 93 个 ME 全是 IP RAN 网元
+（与 ipran 层 93/93 同名同 IP），不含 DWDM 的 ZXONE 9700；要 DWDM 光功率需另配
+9700 的 OCH/OMS 采集或导入报表。
+
+`IPRAN_OPTICAL_me_1day` 按天增长约 1.4 万行（一年约 500 万行），当前**没有保留期清理**；
+读端永远只取每个 ME 最新一天，需要腾空间时按 `Begin Time` 定期删旧行即可（不要在采集
+过程中删当前两天）。
 
 ## 6. 排障
 

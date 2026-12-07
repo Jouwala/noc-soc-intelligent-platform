@@ -384,15 +384,22 @@ SQLite 分支是 `INSERT OR REPLACE`，**不要冲突目标也照样工作**—�
 ③ 给 `PUSH_DOWN_TABLES` 加表时，脚本的 `PLAN` 要按新表**真实谓词**加一条，
 否则又退回全区间扫。
 
-### 光功率表 `ipran_optical_power`（2026-12-07 新增）
+### 光功率表（2026-12-07 新增）
 
-拓扑页「按收光功率」着色用，同一 schema `ipran_ume`。**它不是采集任务写的，也不进 Alembic**：
-由人工导入 OSS 光功率报表时建表（`python -m backend.services.ipran_topo.optical_import <xlsx>`
-内部 `CREATE TABLE IF NOT EXISTS` + 唯一索引 `("Begin Time","ME","Measure Object","Counter")`），
-行来自报表 8 列 EAV；便携/回退模式下落到 `data/ipran_ume/ipran_ume_kpi.sqlite3`。
-**不要把它并进 15 分钟 KPI 表** —— `topo_traffic.read_snapshot` 按每个网元各自最新的
-`Begin Time` 取流量，单日光功率混进去会把流量整层顶没。口径见
-`backend/services/ipran_topo/topo_optical.py` 模块 docstring。
+拓扑页「按收光功率」着色用，同一 schema `ipran_ume`，**两张表按优先级**：
+
+| 优先级 | 表 | 谁写 | 结构 |
+| --- | --- | --- | --- |
+| 1（首选） | `IPRAN_OPTICAL_me_1day` | `ipran_kpi_sync` 的 `IPRAN_OPTICAL` 配置（每小时，1 天粒度、回看 48h、6 个计数器） | UME 导出的 8 列 EAV |
+| 2（兜底） | `ipran_optical_power` | `optical_import` 人工导入 OSS 报表 | 8 列 EAV + `Imported At`，唯一索引 `(Begin Time, ME, Measure Object, Counter)` |
+
+两张表都**不进 Alembic**（表由采集/导入时 `CREATE TABLE IF NOT EXISTS` 建；便携/回退模式落到
+`data/ipran_ume/ipran_ume_kpi.sqlite3`）。读端 `topo_optical.read_snapshot()` 优先读自动表，
+为空/不可用才读导入表并加 `optical_source_import` 警告。
+**不要把任一张并进 15 分钟 KPI 表** —— `topo_traffic.read_snapshot` 按每个网元各自最新的
+`Begin Time` 取流量，1 天粒度的光功率混进去会把流量整层顶没。口径见
+`backend/services/ipran_topo/topo_optical.py` 模块 docstring，采集配置生成见
+`backend/services/ipran_topo/optical_kpi_config.py`。
 
 ### 已知遗留：`ms_sla_sync` 索引创建失败的降级路径
 

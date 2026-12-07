@@ -1,26 +1,26 @@
 # -*- coding: utf-8 -*-
-r"""拓扑链路光功率叠加：把导入的端口光功率贴到拓扑边上。
+r"""拓扑链路光功率叠加：把端口光功率贴到拓扑边上。
 
 为什么单独成文件
 ----------------
-拓扑取数（UME 8 次调用）与光功率取数（`optical_import` 从 OSS 报表导入的
-端口级表）是**两条互不知道对方存在的链路**。本模块只做「把两边对齐」这一件事：
-按 `(网元名, 端口名)` 把 `ipran_optical_power` 表里**最新一天**的收/发光功率
-填进 `ipran_topo_service._aggregate()` 组装出来的 `edges`。结构照
-`topo_traffic.py`，两条叠加链路互不依赖。
+拓扑取数（UME 8 次调用）与光功率取数（UME 历史性能查询 / 报表导入）是**两条
+互不知道对方存在的链路**。本模块只做「把两边对齐」这一件事：按
+`(网元名, 端口名)` 把光功率表里**每个网元各自最新**的收/发光功率填进
+`ipran_topo_service._aggregate()` 组装出来的 `edges`。结构照 `topo_traffic.py`。
 
-数据源（只读）
---------------
-`ipran_optical_power`（PG schema `ipran_ume`；便携/回退为
-`data/ipran_ume/ipran_ume_kpi.sqlite3`）。写入只有一个入口：
+数据源（只读，两份按优先级）
+----------------------------
+1. **自动采集（首选）**：`IPRAN_OPTICAL_me_1day`，由 `ipran_kpi_sync` 按
+   `ipran_kpi_config.json` 的 `IPRAN_OPTICAL` 条目每小时从 UME 历史性能查询采集
+   （1 天粒度、回看 48 小时；配置生成见 `optical_kpi_config.py`）。表名从
+   `IPRAN_KPI_QUERY_CONFIGS` 读，**不在读端另抄**。`meta.optical.source = "ume"`。
+2. **人工导入（兜底）**：`ipran_optical_power`，`optical_import` 从 OSS 报表导入的
+   8 列 EAV 快照（便携/回退库同样落在 `data/ipran_ume/ipran_ume_kpi.sqlite3`）。
+   自动采集表为空/不可用时才读它，`meta.optical.source = "import"`，并带
+   `optical_source_import` 警告 —— 让用户知道当前看到的不是自动采集的数据。
 
-    python -m backend.services.ipran_topo.optical_import <OSS导出的xlsx>
-
-表结构 = OSS「Performance Management-History Query」导出的 8 列原样
-（Begin Time / End Time / Granularity / ME / ME IP / Measure Object /
-Counter / Counter Value）+ `Imported At`，主键 (Begin Time, ME, Measure Object,
-Counter)。**不写进既有 KPI 表**：那会让 15 分钟流量按 ME 取最新时刻时读到
-光功率的行（见 `topo_traffic.read_snapshot` 的按 ME 取 MAX 口径），把流量整层顶没。
+两张表都不写进既有 15 分钟 KPI 表：那会让流量按 ME 取最新时刻时读到光功率的行
+（见 `topo_traffic.read_snapshot` 的按 ME 取 MAX 口径），把流量整层顶没。
 
 口径（改之前先读）
 ------------------
@@ -43,9 +43,10 @@ Counter)。**不写进既有 KPI 表**：那会让 15 分钟流量按 ME 取最�
 
 已知限制（界面必须如实体现，不要静默）
 --------------------------------------
-- 报表是**人工导出的单日快照**，不是实时采集：`meta.optical.sampledAt` 就是
-  报表里的 `Begin Time`，界面必须标出来，不能当实时光功率看。
-- 只有报表里出现过的网元/端口才有值。IP RAN 层 2026-12-06 的快照实测覆盖
+- **UME 每天只给出「已完成的那一天」**（1 天粒度）：实测 2026-12-07 15:03 的
+  查询返回 12-05、12-06 两天，没有当天的部分日。所以页面上的光功率是**上一自然日**
+  的日均值，`meta.optical.sampledAt` 必须标出来，不能当实时值。
+- 只有采集/报表里出现过的网元/端口才有值。IP RAN 层 2026-12-06 的快照实测覆盖
   138/144 条折叠边（287 个端口有收光、1474 个端口有发光）；没有收光计数器的
   端口画灰虚线 + N/A，**不是 0 dBm**。
 - `Measure Object` 与拓扑端口名是**大小写不敏感精确匹配**，不做近似匹配。
@@ -57,12 +58,15 @@ from pathlib import Path
 
 from backend.database import get_raw_connection
 from backend.dialect_helpers import table_columns
+from backend.services.ipran.ipran_ume_kpi_service import IPRAN_KPI_QUERY_CONFIGS
 from backend.services.ipran_topo import layers
 from backend.services.ipran_topo.topo_traffic import DB_PATH, parse_link_ports
 
 logger = logging.getLogger("ipran_topo")
 
-# 表名与计数器名是「导入器 → 叠加层」之间唯一的契约，两边都从这里取
+# 自动采集：ipran_kpi_sync 配置里的 key（表名从该配置读；没有这条配置时只读导入表）
+SYNC_KEY = "IPRAN_OPTICAL"
+# 人工导入表（离线兜底）：表名与计数器名是「导入器 → 叠加层」之间唯一的契约
 TABLE = "ipran_optical_power"
 COL_BEGIN = "Begin Time"
 COL_ME = "ME"
@@ -74,6 +78,9 @@ OUT_AVG = "Output Optical Power (dBm)"
 IN_AVG = "Input Optical Power(dBm)"
 IN_MIN = "Min Value of Input Optical Power(dBm)"
 
+# 参与上色/详情的最小集：其余 Max/Min of Output 等随行入库，本层不读
+_COUNTER_FIELD = {OUT_AVG: "out", IN_AVG: "in", IN_MIN: "inMin"}
+
 # 每条边最多带多少行端口明细：与 `_aggregate()` 的 `ports[:12]`（每条物理链路
 # 两端各一行）对齐，再多也是图上没有的链路，不在这里另取。
 MAX_PORT_ROWS = 24
@@ -84,80 +91,115 @@ def _q(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
+def _sync_table_name() -> str | None:
+    """自动采集表名（来自 ipran_kpi_sync 的配置，不在读端另抄）。"""
+    cfg = IPRAN_KPI_QUERY_CONFIGS.get(SYNC_KEY) or {}
+    name = str(cfg.get("table_name") or "").strip()
+    return name or None
+
+
+def _empty_snapshot() -> dict:
+    return {"rows": {}, "sampledAt": None, "rowCount": 0, "meCount": 0,
+            "source": None, "table": None, "error": None}
+
+
+def _read_table(conn, table: str) -> dict:
+    """读一张 EAV 光功率表：**每个 ME 各自最新的 Begin Time**。
+
+    为什么不是全表 `MAX("Begin Time")`：UME 侧个别网元的时钟/时区会超前，
+    全表 MAX 会只取到那一台网元的行，覆盖率塌成个位数（同 `topo_traffic` 的
+    2026-12-07 实测）。自动采集表是 1 天粒度、各 ME 的「最新一天」可能差一天，
+    按 ME 取各自最新才不会整台网元消失；`sampledAt` 报被最多网元采用的那个时刻。
+
+    返回 `{rows, sampledAt, rowCount, meCount}`；表不存在 / 缺列直接抛异常，
+    由调用方决定是回退还是报错。
+    """
+    cols = set(table_columns(conn, table))
+    need = {COL_BEGIN, COL_ME, COL_PORT, COL_COUNTER, COL_VALUE}
+    if not need <= cols:
+        raise ValueError(f"表 {table} 缺列: {sorted(need - cols)}")
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            f'SELECT {_q(COL_ME)}, MAX({_q(COL_BEGIN)}) FROM {_q(table)} '
+            f'GROUP BY {_q(COL_ME)}')
+        marks = {str(me or "").strip(): str(ts) for me, ts in cur.fetchall() if me and ts}
+        if not marks:
+            return {"rows": {}, "sampledAt": None, "rowCount": 0, "meCount": 0}
+        stamps = sorted(set(marks.values()))
+        holds = ",".join("?" * len(stamps))
+        cur.execute(
+            f'SELECT {_q(COL_BEGIN)}, {_q(COL_ME)}, {_q(COL_PORT)}, '
+            f'{_q(COL_COUNTER)}, {_q(COL_VALUE)} '
+            f'FROM {_q(table)} WHERE {_q(COL_BEGIN)} IN ({holds})', stamps)
+        raw = cur.fetchall()
+    finally:
+        cur.close()
+
+    rows: dict = {}
+    mes = set()
+    votes: dict = {}
+    for stamp, me, port, counter, value in raw:
+        stamp = str(stamp or "")
+        me = str(me or "").strip()
+        port = str(port or "").strip()
+        if not me or not port or stamp != marks.get(me):
+            continue
+        try:
+            val = float(value)
+        except (TypeError, ValueError):
+            continue
+        field = _COUNTER_FIELD.get(str(counter or "").strip())
+        if field is None:
+            # Max/Min of Output 等本次不上色的计数器随行入库，但不进这个最小集
+            continue
+        slot = rows.setdefault((me.lower(), port.lower()),
+                               {"out": None, "in": None, "inMin": None})
+        slot[field] = val
+        mes.add(me)
+        votes[stamp] = votes.get(stamp, 0) + 1
+
+    sampled = max(votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if votes else None
+    return {"rows": rows, "sampledAt": sampled, "rowCount": len(raw), "meCount": len(mes)}
+
+
 def read_snapshot() -> dict:
-    """读表里**最新一个 Begin Time** 的端口光功率。
+    """优先读 UME 自动采集表，读不到再退到人工导入的报表。
 
     返回 ``{"rows": {(me.lower(), port.lower()): {"out","in","inMin"}},
-    "sampledAt": str|None, "rowCount": int, "meCount": int, "error": str|None}``。
+    "sampledAt": str|None, "rowCount": int, "meCount": int,
+    "source": "ume"|"import"|None, "table": str|None, "error": str|None}``。
 
-    表不存在 / 空表 / 读库失败都只转成 `error`，不让一层的叠加数据把拓扑取数带崩。
+    表不存在 / 空表 / 读库失败都只转成 `error`，不让叠加数据把拓扑取数带崩。
     """
-    out = {"rows": {}, "sampledAt": None, "rowCount": 0, "meCount": 0, "error": None}
+    out = _empty_snapshot()
     try:
         conn = get_raw_connection(str(DB_PATH), logical_name="ipran_ume", timeout=20)
     except Exception as exc:  # noqa: BLE001 - 库不可用时拓扑仍要能出图
         out["error"] = str(exc)
         return out
     try:
+        sync_table = _sync_table_name()
+        if sync_table:
+            try:
+                got = _read_table(conn, sync_table)
+                if got["rows"]:
+                    return {**out, **got, "source": "ume", "table": sync_table}
+                logger.debug("[OPTICAL] 自动采集表 %s 为空，回退导入报表", sync_table)
+            except Exception as exc:  # noqa: BLE001 - 表还没建（首次采集前）
+                logger.debug("[OPTICAL] 自动采集表 %s 不可用: %s", sync_table, exc)
+
         try:
-            cols = set(table_columns(conn, TABLE))
-        except Exception as exc:  # 表还没建（从未导入过）
-            logger.debug("[OPTICAL] 表 %s 不可用: %s", TABLE, exc)
-            out["error"] = f"表 {TABLE} 不存在（先运行 optical_import 导入报表）"
+            got = _read_table(conn, TABLE)
+        except Exception as exc:  # noqa: BLE001
+            out["error"] = f"自动采集表不可用，且导入表 {TABLE}: {exc}"
             return out
-        need = {COL_BEGIN, COL_ME, COL_PORT, COL_COUNTER, COL_VALUE}
-        if not need <= cols:
-            out["error"] = f"表 {TABLE} 缺列: {sorted(need - cols)}"
-            return out
-        cur = conn.cursor()
-        try:
-            cur.execute(f'SELECT MAX({_q(COL_BEGIN)}) FROM {_q(TABLE)}')
-            row = cur.fetchone()
-            latest = str(row[0]) if row and row[0] else None
-            if not latest:
-                return out
-            cur.execute(
-                f'SELECT {_q(COL_ME)}, {_q(COL_PORT)}, {_q(COL_COUNTER)}, {_q(COL_VALUE)} '
-                f'FROM {_q(TABLE)} WHERE {_q(COL_BEGIN)} = ?',
-                (latest,),
-            )
-            raw = cur.fetchall()
-        finally:
-            cur.close()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[OPTICAL] 读取 %s 失败: %s", TABLE, exc)
-        out["error"] = str(exc)
+        if got["rows"]:
+            return {**out, **got, "source": "import", "table": TABLE}
+        out["error"] = "光功率表为空（自动采集尚未跑过，也没有导入报表）"
         return out
     finally:
         conn.close()
-
-    rows: dict = {}
-    mes = set()
-    for me, port, counter, value in raw:
-        me = str(me or "").strip()
-        port = str(port or "").strip()
-        if not me or not port:
-            continue
-        try:
-            val = float(value)
-        except (TypeError, ValueError):
-            continue
-        key = (me.lower(), port.lower())
-        slot = rows.setdefault(key, {"out": None, "in": None, "inMin": None})
-        counter = str(counter or "").strip()
-        if counter == OUT_AVG:
-            slot["out"] = val
-        elif counter == IN_AVG:
-            slot["in"] = val
-        elif counter == IN_MIN:
-            slot["inMin"] = val
-        else:
-            # Max/Min of Output 等本次不上色的计数器仍然导入，只是叠加层不用
-            continue
-        mes.add(me)
-
-    out.update({"rows": rows, "sampledAt": latest, "rowCount": len(raw), "meCount": len(mes)})
-    return out
 
 
 def _round(v, nd: int = 2):
@@ -258,7 +300,7 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
     任何异常都只转成 warning —— 拓扑本身必须能出图，不能因为光功率表读不到就整层失败。
     """
     base = {
-        "table": TABLE, "sampledAt": None, "rows": 0, "meCount": 0,
+        "table": TABLE, "source": None, "sampledAt": None, "rows": 0, "meCount": 0,
         "totalEdges": len(edges), "matchedEdges": 0,
         "totalLinks": 0, "matchedLinks": 0,
         "totalPorts": 0, "matchedPorts": 0, "warnings": [],
@@ -268,13 +310,19 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
         base["warnings"].append(f"optical_unreadable: {snap['error']}")
         return base
     base.update({
+        "table": snap.get("table") or TABLE,
+        "source": snap.get("source"),
         "sampledAt": snap.get("sampledAt"),
         "rows": snap.get("rowCount", 0),
         "meCount": snap.get("meCount", 0),
     })
     if not snap.get("rows"):
-        base["warnings"].append("optical_no_data: 光功率表为空，先运行 optical_import 导入 OSS 报表")
+        base["warnings"].append("optical_no_data: 光功率表为空，自动采集还没跑过、也没有导入过报表")
         return base
+    if base["source"] == "import":
+        # 自动采集断了才会走到这里：这是「数据不是最新链路采来的」异常，必须常驻可见
+        base["warnings"].append(
+            "optical_source_import: 自动采集表无数据，当前用的是人工导入的光功率报表")
 
     names = {n["id"]: n.get("name", "") for n in nodes}
     stats = annotate(edges, names, snap, spec)
@@ -284,12 +332,12 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
     if n and m == 0:
         base["warnings"].append(
             f"optical_unmatched: 本层 {n} 条链路没有一条匹配到光功率端口"
-            "（报表里的网元/端口名与 UME 拓扑不一致？）")
+            "（报表/采集里的网元、端口名与 UME 拓扑不一致？）")
     elif m < n:
         base["warnings"].append(
             f"optical_partial: 光功率只覆盖 {m}/{n} 条链路（{round(m * 100 / n)}%），"
             "其余端口显示 N/A（不是 0 dBm）")
-    logger.info("[OPTICAL] layer=%s 表=%s 采样=%s 行=%d 边=%d/%d 物理链路=%d/%d",
-                spec.key, TABLE, base["sampledAt"], base["rows"], m, n,
+    logger.info("[OPTICAL] layer=%s 表=%s 来源=%s 采样=%s 行=%d 边=%d/%d 物理链路=%d/%d",
+                spec.key, base["table"], base["source"], base["sampledAt"], base["rows"], m, n,
                 stats["matchedLinks"], stats["totalLinks"])
     return base

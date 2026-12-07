@@ -50,7 +50,7 @@ interface Props {
   fill?: boolean
   /** 流量负载模式的采样时刻（悬停气泡里标出来，避免把旧数当实时看） */
   trafficAt?: string | null
-  /** 光功率快照的 Begin Time（报表不是实时值，悬停气泡里必须标出来） */
+  /** 光功率采样时刻（日粒度、不是实时值，悬停气泡里必须标出来） */
   opticalAt?: string | null
 }
 

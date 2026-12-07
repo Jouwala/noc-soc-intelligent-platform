@@ -1,5 +1,11 @@
 # -*- coding: utf-8 -*-
-r"""把 OSS 导出的端口光功率 xlsx 导入 `ipran_optical_power` 表。
+r"""把 OSS 导出的端口光功率 xlsx 导入 `ipran_optical_power`（**离线兜底表**）。
+
+> 2026-12-07 起光功率主链路是 UME 自动采集：`ipran_kpi_sync` 按
+> `ipran_kpi_config.json` 的 `IPRAN_OPTICAL` 条目（1 天粒度、回看 48h）写
+> `IPRAN_OPTICAL_me_1day`，`topo_optical.read_snapshot()` **优先读它**。
+> 本工具写的 `ipran_optical_power` 只在自动采集表为空/不可用时被读，
+> 用途是首轮回填、离线排障、以及给暂未接采集的层（如将来的 DWDM）兜底。
 
 报表来源
 --------
@@ -41,6 +47,11 @@ docstring 里 2026-12-07 的实测）。
 - 只写本机配置的库（`MY_APP_DB_MODE`：pg → schema `ipran_ume`；sqlite →
   `data/ipran_ume/ipran_ume_kpi.sqlite3`），不需要额外参数。
 - 导入完成后不必重启后端：拓扑接口按 120s 缓存，点「重新取数」或等缓存过期即可看到。
+- **注意优先级**：自动采集表（`IPRAN_OPTICAL_me_1day`）有数据时页面只用它；
+  导入的这张表要等自动采集表为空/不可用才会被读到，此时页底会常驻提示
+  「当前用的是人工导入的光功率报表」。要验证导入是否生效，可用
+  `python -m backend.services.ipran_topo.optical_import <xlsx> --dry-run` 之外，
+  再查 `meta.optical.source`（`import` = 读的是本表，`ume` = 读的是自动采集）。
 """
 from __future__ import annotations
 
