@@ -171,6 +171,18 @@
 
 ### P2 —— 体验与工程规范
 
+- [ ] **本机机器调用改用 `X-API-Token`，彻底取消「裸回环即信任」（2026-12-07 立）。**
+      2026-12-07 已把 `client_is_local()` 收紧为「对端回环 + **没有任何转发头**」：经 nginx、
+      `tailscale serve`、Cloudflare Tunnel 等代理进来的请求不再算本机，浏览器即使在服务器上开
+      `https://localhost` 也必须登录（细节见 `apps/my_app/docs/manual/05-security-and-credentials.md`
+      「唯一的接口防护」）。**残余**：不追加任何转发头的裸 TCP 转发器（`netsh portproxy` / socat）
+      仍会被当成本机；Host 白名单挡不住它（Host 由客户端自带），只会误伤 `TestClient`。
+      下一步：给本机机器调用（whatsapp-kb-bot 调 my_app 的 `/api/bot-data/*`、`/api/data-agent/ask`、
+      `/api/phone-query-acl`、`/api/vmax-cca-query`；调度/巡检脚本）配 `MY_APP_API_TOKEN` 并发
+      `X-API-Token`，然后删掉 `client_is_local()` 的免登录分支、只留 `has_valid_token()`；
+      迁移前先清单式核对本地调用点，避免机器人数据功能静默 401。
+      领取：lead + 分支 `agent/lead-loopback-trust-hardening`（本批只做代理收口，未含 token 迁移）。
+
 - [ ] **`ran_site_kpi_rt_service.py` 拆分（2026-11-25 立）。**
       站点 KPI 实时查询的服务层已 **942 行**，超过 `AGENTS.md` 三.2 的 500 行上限（2026-11-24 新建时
       已 780 行，后续修「小区名被写成站点 ID」、补大小写归一化、接入服务端单网元过滤与 5G 模板驱动

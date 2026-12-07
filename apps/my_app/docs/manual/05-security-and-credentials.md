@@ -33,7 +33,11 @@
 - **为什么不走后端转发**：用户库仍在门户唯一真相源，myapp 不落地任何账号或密码哈希；少一跳也就少一套要同步维护的错误语义与权限判断。
 - **凭据来源**：localStorage 的 `liberia_noc_auth_v1`（`POST /api/auth/login` 成功后由后端回传写入）。
 
-> ⚠️ **本机身份（username=`local`）下这四项不可用。** 后端对回环访问直接放行且给占位身份（`portal_auth.py:_local_session`），**不签发门户 token**，所以前端拿不到调用门户账号接口的凭据。界面照实显示 `local` 并加「本机」徽章，菜单项会提示原因 —— 这不是功能坏了，从局域网地址真实登录后即可使用。
+> ⚠️ **本机直连身份（username=`local`）下这四项不可用。** 后端对**未经代理的本机直连**
+> 直接放行且给占位身份（`portal_auth.py:_local_session`），**不签发门户 token**，所以前端拿不到
+> 调用门户账号接口的凭据。界面照实显示 `local` 并加「本机」徽章，菜单项会提示原因 ——
+> 这不是功能坏了，从真实登录地址进入后即可使用。
+> 浏览器经 nginx 访问（含服务器上开 `https://localhost`）**不再**命中这条通道，会拿到真实账号。
 
 ### 按角色的可见范围：用户反馈（2026-11-08）
 
@@ -59,24 +63,56 @@
 
 ## 唯一的接口防护：`require_protected`
 
-`backend/security.py` 的 `client_is_local()`：
+`backend/security.py` 的 `client_is_local()`（**2026-12-07 二次收紧后**）：
 
-- 请求来自**真实的本机回环** → 直接放行；
-- 请求来自远程 → 要求请求头 `X-API-Token` 等于环境变量 `MY_APP_API_TOKEN`；
-- `MY_APP_API_TOKEN` **未设置时，远程请求一律 403**（这是"默认拒绝"，比配了弱 token 更安全）。
+- 只有**未经任何代理的本机直连**才算本机，两条同时满足：socket 对端是回环；
+  **没有任何转发头**（`X-Real-IP` / `X-Forwarded-For` / `Forwarded` /
+  `X-Forwarded-Host` / `X-Forwarded-Proto` / `CF-Connecting-IP` / `True-Client-IP`）；
+- 其余请求**一律按远程处理**，必须有登录会话 —— 包括在服务器上开 `https://localhost`，
+  因为它经 nginx。返回给调用方的是 401，不是「本机管理员」；
+- 远程请求要调 `require_protected` 保护的写/导出接口 → 要求请求头 `X-API-Token`
+  等于环境变量 `MY_APP_API_TOKEN`；`MY_APP_API_TOKEN` **未设置时一律 403**
+  （这是"默认拒绝"，比配了弱 token 更安全）。
 
 挂载范围很窄，只有 4 个 router 共 18 处装饰器：`routers/tasks.py`、`routers/upload.py`、`routers/task_configs.py`、`routers/cm_flows.py`。
+
+> ✅ **2026-12-07 二次收紧：经代理进来的请求一律不算本机。**
+>
+> **问题**：上一版把「转发头里的地址是回环」也判成本机。于是任何**在本机终结连接**的
+> 反向代理/隧道（`tailscale serve`、Cloudflare Tunnel、ngrok、本机 nginx 自访）转发进来的
+> 外部访客都会被当成 `local` 管理员：代理连 nginx 的对端是 127.0.0.1，nginx 用
+> `$remote_addr` 写 `X-Real-IP`，值正好是回环 → 中间件放行、`current_user()` 返回
+> `{"username":"local","role":"admin"}`。2026-12-07 实测：`https://localhost/api/auth/me`
+> **不带任何 Cookie** 也返回 `local/admin`；页面助手因此在 localhost 入口拿到 `local`
+> 而不是真实登录名，号码查询被名单拒绝（那次线上问题的直接成因）。
+>
+> **修法**：判据从「转发头里的地址是不是回环」改成「**有没有转发头**」—— 代理总会追加
+> 这些头，头存在 = 一定经过了代理，与头里的值无关。
+>
+> **代价（预期行为）**：服务器本机浏览器访问 `https://localhost/...` 现在必须登录；
+> 旧的回环免登录会话（`username='local'`）在启动读回时被清掉，需用门户账号重新登录。
+> 本机直连的机器调用（whatsapp-kb-bot、调度脚本、看门狗、进程内 `TestClient`）不带转发头，
+> 行为不变。
+>
+> **服务器上要改「仅本机可写」的全局配置时用哪个地址**：`https://localhost/...` 现在按
+> **远程**处理 —— 有登录态，但菜单布局、工具块顺序、AI 模型设置、任务配置、CMDB 写回、
+> IPRAN 拓扑布局、上传导入这些 `require_protected` 保护的写接口会 403（界面按
+> `editable=false` 显示为只读，文案是「非本机只读」）。需要改这些时，在服务器上直接开
+> **`http://127.0.0.1:7038/myapp/`** —— 这是未经代理的直连入口，仍算本机。
+>
+> ⚠️ **残余边界**：**不追加任何转发头**的裸 TCP 转发器（`netsh portproxy` / socat）仍能
+> 冒充本机。加 `Host` 白名单挡不住 —— Host 由客户端自带，攻击者自己发 `Host: 127.0.0.1`
+> 即可，反而会误伤 `TestClient`。彻底关闭需要给本机机器调用发 `X-API-Token` 并取消
+> 「裸回环即信任」（独立迁移）。
 
 > ✅ **2026-10-06 修复：`request.client.host` 被代理头改写导致的鉴权旁路。**
 >
 > **修复前的问题**：uvicorn 以 `--proxy-headers` 启动，其 `ProxyHeadersMiddleware` 会在应用收到请求前，把 `request.client.host` **改写**成 `X-Forwarded-For` 里的值；而它的采信条件仅是「TCP 直连方是 127.0.0.1」（`forwarded_allow_ips` 默认 `"127.0.0.1"`，见 `uvicorn/middleware/proxy_headers.py:35`）。
-> 因此 `client_is_local()` 读到的**根本不是原始 socket 对端**。实测（修复前）：`curl -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:7038/api/tasks/config/export` 返回 **200**（应当 403）。受影响面不止 `require_protected`，还包括 `backend/main.py:323` 的会话中间件 —— 等于**整体鉴权旁路**。
+> 因此 `client_is_local()` 读到的**根本不是原始 socket 对端**。实测（修复前）：`curl -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:7038/api/tasks/config/export` 返回 **200**（应当 403）。受影响面不止 `require_protected`，还包括 `backend/main.py` 的会话中间件 —— 等于**整体鉴权旁路**。
 >
-> **修复内容**（`backend/security.py:79-102`）：不再只看被改写过的 `request.client.host`，而是复刻门户侧 `server/auth/routes.ts:38` 早已采用的写法 —— 先确认 socket 对端为回环，再**优先采信 `X-Real-IP` / `X-Forwarded-For` 还原出的真实客户端地址**（nginx 在 `location /api/` 用 `$remote_addr` / `$proxy_add_x_forwarded_for` 覆盖写入，客户端伪造的值会被替换掉），地址仍属回环才算「本机」。
+> **当时修法**：不再只看被改写过的 `request.client.host`，而是先确认 socket 对端为回环，再按 `X-Real-IP` / `X-Forwarded-For` 还原出的真实客户端地址判断 —— 远程访客因此被正确判为非本机。**该「按头里的值判断」的写法已在 2026-12-07 被上面那节取代**，不要退回去。
 >
-> **修复后实测**：远程访客经 nginx 访问（头里是其真实 IP）被正确判为非本机 → 401/403；非回环对端即使自带 `X-Forwarded-For: 127.0.0.1` 也无法提升权限；同机直连（前端 / 调度脚本 / 看门狗，不带代理头）行为**不变**，受保护端点仍为 200。
->
-> ⚠️ **仍然成立的边界**：本判据信任"对端是回环"这一前提。若某个监听回环的本机组件被用作**面向 LAN 的反向代理且不覆写这两个头**，它仍能把远程请求伪装成本机。因此 `:7038` 收在回环、不额外挂其他本机反代入口，仍是必要的纵深防御（与 `backend/backend_watchdog.py:167-172` 的 B4 整改同源）。
+> **仍然成立的前提**：`:7038` 收在回环、不额外挂其他本机反代入口，仍是必要的纵深防御（与 `backend/backend_watchdog.py:167-172` 的 B4 整改同源）。
 
 > 🔴 **已验证风险 1（原始版本，2026-10-06 已修复，保留供溯源）：Token 校验在反向代理后失效。**
 > 生产链路是 nginx → vite preview → `/api` 反代到 7038，前端 `baseURL: '/api'`（`frontend/src/api.ts:4`）。经同源反代后，后端看到的 `request.client.host` 曾**恒为 `127.0.0.1`**，于是所有请求都命中"回环放行"分支 —— **只要访问走 nginx，Token 形同不存在**。

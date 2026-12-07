@@ -502,7 +502,9 @@ async def require_session_middleware(request: Request, call_next):
     # 公开路径放行
     if request.url.path.startswith(_PUBLIC_API):
         return await call_next(request)
-    # 本机回环放行（内部调度/脚本/看门狗不受浏览器鉴权约束）
+    # 本机**直连**放行（内部调度/脚本/看门狗不受浏览器鉴权约束）。
+    # 判据见 security.client_is_local()：带转发头的请求（nginx / 隧道）一律按远程处理，
+    # 所以浏览器即使在服务器上开 https://localhost 也必须登录（2026-12-07 收紧）。
     if portal_auth.client_is_local(request):
         return await call_next(request)
     # 其余一律要求有效会话。

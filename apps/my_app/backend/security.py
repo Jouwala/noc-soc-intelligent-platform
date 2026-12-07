@@ -38,6 +38,32 @@
 关键性质：**远程访客经 nginx 访问时，其真实 IP 会被还原出来，因而不再被当成本机**
 ——这正是修复要达成的效果；而真正同机的调用（不带这些头，或头里就是回环）行为不变。
 
+===== 2026-12-07 二次收紧：**经代理进来的请求一律不算法本机** =====
+**背景（本次实测）**：上一版把「转发头里的地址是回环」也判成本机。于是任何在**本机**
+终结连接的反向代理/隧道（`tailscale serve`、Cloudflare Tunnel、ngrok、本机 nginx 自访……）
+转发进来的外部访客都会被当成 `local` 管理员：代理连 nginx 的对端是 127.0.0.1，nginx 用
+`$remote_addr` 写 `X-Real-IP`，值正好是回环 → `client_is_local()` 返回 True → 鉴权中间件
+放行、`current_user()` 给出 `{"username":"local","role":"admin"}`。2026-12-07 实测：
+`https://localhost/api/auth/me` 不带任何 Cookie 也返回 `local/admin`。
+
+**新判据（两条同时满足才算本机直连）**：
+  1. socket 对端是回环；
+  2. **没有任何转发头**（`X-Real-IP` / `X-Forwarded-For` / `Forwarded` /
+     `X-Forwarded-Host` / `X-Forwarded-Proto` / `CF-Connecting-IP` / `True-Client-IP`）。
+     只要出现一个，就说明请求是经代理转发来的 —— 不管转发链里的地址是不是回环，
+     都不再算本机。
+
+为什么用「转发头是否存在」而不是「转发头里的 IP 是不是回环」：代理**总会追加**自己的头，
+所以头存在 = 一定经过了代理；而头里的值在「代理就监听在本机」这条链路上恰好是 127.0.0.1，
+拿它判断只会把远程访客误认成本机。浏览器经 nginx 访问（含在服务器上开 `https://localhost`）
+从此一律按远程处理：**必须登录**。
+
+残余风险（已知、未关闭）：一个**不追加任何转发头的裸 TCP 转发器**（`netsh portproxy` /
+socat）仍会被当作本机直连 —— 它的 Host 由客户端自带，加 Host 白名单也拦不住（攻击者自己
+就能发 `Host: 127.0.0.1`），只会误伤 `TestClient`。彻底关闭需要给本机机器调用
+（whatsapp-kb-bot 等）发 `X-API-Token` 并取消「裸回环即信任」，属独立迁移，见
+`docs/manual/05-security-and-credentials.md` 的「唯一的接口防护」一节。
+
 为何不能只信 socket 对端：经 nginx 反代时**所有**请求的对端都是 127.0.0.1，
 只看它会让 LAN 上的匿名请求全部拿到管理员身份。必须结合代理头还原真实来源。
 """
@@ -82,27 +108,41 @@ def _forwarded_client(value: str) -> str:
     return value.split(",")[0].strip()
 
 
-def client_is_local(request: Request) -> bool:
-    """请求是否来自**真实的本机回环**（经 nginx 反代时按代理头还原真实来源）。
+#: 只要出现任意一个，就说明请求是**经代理**转发来的（见模块 docstring 的
+#: 「2026-12-07 二次收紧」）。代理总会追加这些头，因此"存在"比"取值"可靠。
+_PROXY_HEADERS = frozenset(
+    {
+        "x-real-ip",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "forwarded",
+        "cf-connecting-ip",
+        "true-client-ip",
+    }
+)
 
-    见模块 docstring 的「XFF 伪造旁路修复」一节：判定必须基于代理头还原出的
-    真实客户端地址，而不能只看已被 uvicorn 改写的 request.client.host。
+
+def _has_proxy_headers(request: Request) -> bool:
+    return any(key.lower() in _PROXY_HEADERS for key, _ in request.headers.items())
+
+
+def client_is_local(request: Request) -> bool:
+    """请求是否是**未经代理的真本机直连**（内部脚本 / 调度 / 看门狗）。
+
+    两条同时满足才算：对端是回环 + 没有任何转发头。
+    浏览器经 nginx（哪怕是从服务器本机开 `https://localhost`）一律返回 False ——
+    这类请求必须走登录态。判据与理由见模块 docstring 的「2026-12-07 二次收紧」。
     """
     peer = request.client.host if request.client else ""
     if not _is_loopback(peer):
         # 对端本身就不是回环：无需再看代理头（伪造的头不应提升权限）
         return False
 
-    # 对端是回环 → 请求可能来自本机，也可能来自 nginx 转发的远程访客。
-    # nginx 会用 $remote_addr / $proxy_add_x_forwarded_for 覆盖写入这两个头，
-    # 因此这里读到的值是可信的；客户端自带的同名头已被 nginx 替换。
-    real_ip = request.headers.get("X-Real-IP", "")
-    if real_ip.strip():
-        return _is_loopback(_forwarded_client(real_ip))
-
-    xff = request.headers.get("X-Forwarded-For", "")
-    if xff.strip():
-        return _is_loopback(_forwarded_client(xff))
+    # 有任何转发头 = 经过代理。**不看头里的值**：代理监听在本机时，头里就是 127.0.0.1，
+    # 按值判断会把经隧道进来的外部访客当成本机（2026-12-07 修的就是这个）。
+    if _has_proxy_headers(request):
+        return False
 
     # 无任何代理头：确认是同机直连（前端、调度脚本、看门狗）
     return True
