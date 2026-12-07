@@ -375,14 +375,13 @@ if _IPRAN_CONF_QC:
     print(f"[IPRAN] 已加载 ipran_kpi_config.json: 查询={list(IPRAN_KPI_QUERY_CONFIGS.keys())}, "
           f"time_range={TIME_RANGE}")
 
-IPRAN_KPI_TASKS = [
-    {"key": 'HQ_M6K_FW'},
-    {"key": 'IPCORE_HQ_ODC'},
-    {"key": 'Metro_ring'},
-    {"key": 'Gbarnga_Buchanna_RIA_Kakata'},
-    {"key": 'Banjor_ELWA'},
-    {"key": 'OLT'},
-]
+# 要跑哪些查询：**从配置 dict 派生**，不再手抄一份 key 清单。
+# 2026-12-07 之前这里是硬编码的 6 个 key：往 `ipran_kpi_config.json` 加第 7 条
+# 查询（IPRAN_ALL_PORTS，见 port_kpi_config.py）时，配置文件加载成功、日志里
+# 也打出了新 key，但 `run_ipran_kpi_sync` 只遍历这份硬编码清单 —— 新查询永远
+# 不会被调度，且**没有任何报错**（典型的「配了但没采」）。派生之后配置里有什么
+# 就采什么，Settings 页面新增的查询同样会生效。
+IPRAN_KPI_TASKS = [{"key": key} for key in IPRAN_KPI_QUERY_CONFIGS]
 
 
 # ============================================================
@@ -827,10 +826,32 @@ def _calc_start_dt(now_utc: datetime) -> datetime:
 
 
 def build_ipran_kpi_payload(cfg: dict) -> dict:
+    """把一条 query_config 变成 UME 历史查询请求体。
+
+    时间窗口两种模式（2026-12-07 新增第二种）：
+
+    | 模式 | 触发 | 窗口 |
+    | --- | --- | --- |
+    | 默认（全表口径） | cfg 无 `lookback_hours` | `TIME_RANGE` 决定，起点是**今天 00:00 往前 N 天**，终点是**今天 23:59:59** |
+    | 回看小时数 | cfg 有 `lookback_hours` | `now - N 小时 → now` |
+
+    为什么需要第二种：整层端口查询（`IPRAN_ALL_PORTS`，94 网元）一个采样 3592 行，
+    3 天窗口一次要拉 ~140 万行。而**第一轮**远端写服务没有水位、会把整个窗口一次性
+    提交（Metro_ring 32.7 万行实测 36s，再翻 4 倍必然顶穿 900s 超时），内存峰值也翻
+    4 倍。回看 24 小时是同一份数据的「首轮可承受量」：首轮 ~34.5 万行（与 Metro 同量级），
+    此后每小时只增量几十行；代价是断档补采能力从 3 天缩到 1 天，页面看到的仍是最新一刻
+    的 15 分钟值，与其它表一致。
+    """
     now = datetime.now(timezone.utc)
-    end_iso = now.replace(hour=23, minute=59, second=59, microsecond=0).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    start_dt = _calc_start_dt(now)
-    start_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    lookback_hours = cfg.get("lookback_hours")
+    if lookback_hours:
+        end_iso = now.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        start_iso = (now - timedelta(hours=float(lookback_hours))).replace(
+            microsecond=0).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    else:
+        end_iso = now.replace(hour=23, minute=59, second=59, microsecond=0).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        start_dt = _calc_start_dt(now)
+        start_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     payload = {
         "arraycounterinfos": [],

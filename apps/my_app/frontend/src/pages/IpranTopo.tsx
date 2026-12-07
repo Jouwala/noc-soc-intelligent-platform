@@ -140,7 +140,7 @@ export default function IpranTopo() {
   }, [layer])
 
   useEffect(() => { void load() }, [load])
-  /* 着色切到「流量负载」时才去取端口速率（多读 6 张 KPI 表）；已经有这份数据就不重复取。
+  /* 着色切到「流量负载」时才去取端口速率（多读全部端口 KPI 表，当前 7 张）；已经有这份数据就不重复取。
      切走时**不重取** —— 服务端两份响应各自缓存，回来时还能直接命中。 */
   useEffect(() => {
     const on = colorMode === 'traffic'
@@ -152,7 +152,7 @@ export default function IpranTopo() {
   useEffect(() => {
     if (view === 'weathermap' && colorMode !== 'traffic') setColorMode('traffic')
   }, [view, colorMode])
-  /* 点链路看详情时才去读端口流量：拓扑视图默认不带 traffic=1（读 6 张 KPI 表），
+  /* 点链路看详情时才去读端口流量：拓扑视图默认不带 traffic=1（读全部端口 KPI 表），
      用户真要问「这条链路现在跑多少」时再取；后端对带流量/不带流量各占一个缓存槽，
      同一层只自动尝试一次，来回切换不会反复付钱。失败仍可点工具条刷新重试。 */
   useEffect(() => {

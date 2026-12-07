@@ -135,7 +135,7 @@ _nms_layout_lock = threading.Lock()
 def _cache_key(layer: str, with_traffic: bool) -> str:
     """缓存槽键：同一层「纯拓扑」与「带流量利用率」是两份数据。
 
-    流量要额外读 6 张 KPI 表（实测 ~0.5s），不该让不切流量模式的用户一起付；
+    流量要额外读全部端口 KPI 表（当前 7 张，实测 ~2.1s），不该让不切流量模式的用户一起付；
     两份分开缓存，切换着色模式时才补那一次。
     """
     return f"{layer}{TRAFFIC_SLOT_SUFFIX if with_traffic else ''}"

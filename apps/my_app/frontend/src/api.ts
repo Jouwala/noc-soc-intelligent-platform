@@ -1182,7 +1182,7 @@ export function iptPowerWatch() {
 // 数据链路：UME（ZTE NetNumen）四张逻辑拓扑层，8 次上游调用在服务层聚合成一次
 // 响应并**按层**缓存 120s（层清单与口径见 services/ipran_topo/layers.py）。
 // layer 走后端白名单；refresh=1 只绕过当前层缓存（页面「重新取数」按钮用）。
-// traffic=1 额外带端口流量利用率（多读 6 张 15 分钟表，见 services/ipran_topo/topo_traffic.py）。
+// traffic=1 额外带端口流量利用率（多读全部端口 KPI 表，当前 7 张，见 services/ipran_topo/topo_traffic.py）。
 export function getIpranTopoGraph(layer: string, refresh = 0, traffic = 0) {
   return api.get('/ipran-topo/graph', { params: { layer, refresh, traffic } })
 }
