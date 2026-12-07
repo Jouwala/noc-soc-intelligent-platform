@@ -34,17 +34,13 @@
   display: none;
 }
 
-/* 折行后页签会排成两行，给活动页签一点自己的底色，
-   让「当前在哪一页」不依赖那条已隐藏的指示条。 */
-.gis-drilldown-tabs .ant-tabs-tab.ant-tabs-tab-active {
-  border-radius: var(--wh-radius-lg);
-  background: var(--wh-teal-20);
-}
-
-.gis-drilldown-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn span {
-  color: var(--wh-teal) !important;
-  font-weight: 700;
-}
+/* 活动页签的底色 / 字色**一律交给 index.css 的全局胶囊化规则**（约 2574-2611 行）：
+ * 选中 = 实心 --wh-teal 底 + --wh-on-accent 字。这里**不要再自己上色** ——
+ * 2026-12-07 的缺陷就是这么来的：本文件曾写「选中给一点淡青底 + 内层 span 用青字」，
+ * 而全局规则把选中底改成了实心青，青字落在青底上=看不见字（站点下钻的
+ * Site availability / 2G·3G·4G KPI 等页签全变成「只有背景没有字」）。
+ * 也因此页签 label 里**不要再用内联 color**（内联色会压过 .ant-tabs-tab-btn 的
+ * 选中态字色），文案/图标颜色由全局令牌决定即可。 */
 
 /* 折叠式明细表：默认收起，点标题栏展开。
    表头加一条淡淡的分隔线并做成手型，让「可点击」这件事看得出来；
