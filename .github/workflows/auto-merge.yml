@@ -17,8 +17,10 @@
 # 冒烟结果由 D:\02 本机 smoke-watcher 贴回：它在 D:\02 冒烟通过后贴评论并给该 PR 打 smoke-passed 标签
 # （标签需先在仓库里建好；打标签用 GitHub API 或网页，不经过 Muse）。
 #
-# 触发（覆盖两种顺序）：
-#   - PR 被打标签 / 有新提交 / 重新打开时评估本 PR；
+# 触发（覆盖三种顺序）：
+#   - PR 被打标签 / 摘标签 / 有新提交 / 重新打开时评估本 PR；
+#   - 含 review-result: 标记的 PR 评论发表时评估该 PR（覆盖“CI 绿 +
+#     smoke 过 + 标记最后贴”的情况——审核标记是纯评论，之前不触发）；
 #   - quality 工作流跑完时，重新评估所有 open PR（覆盖“先打标签、后 CI 变绿”的情况）。
 #
 # 安全阀：
@@ -69,7 +71,9 @@ name: auto-merge
 
 on:
   pull_request:
-    types: [labeled, synchronize, reopened]
+    types: [labeled, unlabeled, synchronize, reopened]
+  issue_comment:
+    types: [created]
   workflow_run:
     workflows: ["quality"]
     types: [completed]
@@ -148,6 +152,8 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/$REPO"
@@ -170,9 +176,15 @@ jobs:
           }
 
           # 收集待评估的 PR 编号：pull_request 事件只看本 PR；
-          # workflow_run 事件（quality 跑完）列出所有 open PR 逐个评估。
+          # issue_comment 事件只看含 review-result: 标记的 PR 评论；
+          # 其余事件（quality 跑完 / 手动 dispatch）列出所有 open PR 逐个评估。
           if [ "$EVENT" = "pull_request" ]; then
             PRS="$PR_NUMBER"
+          elif [ "$EVENT" = "issue_comment" ]; then
+            case "${COMMENT_BODY:-}" in
+              *review-result:*) PRS="$ISSUE_NUMBER" ;;
+              *) echo "评论不含 review-result: 标记，跳过"; exit 0 ;;
+            esac
           else
             PRS="$(curl -sS "${AUTH[@]}" "$API/pulls?state=open&per_page=100" | jq -r '.[].number')"
           fi
