@@ -227,5 +227,152 @@ def test_unmatched_rows_are_not_counted_as_changed():
     assert out['Severity_Changed'].iloc[0] == 'NO'
 
 
+# ------------------------------------------------------------------ #
+# ④ 2026-12-07：缺列时不猜级别（eflow_tt 的 hub/vip/down 整列为空）
+# ------------------------------------------------------------------ #
+
+def _hub_rules() -> pd.DataFrame:
+    """HUB site P1（266）+ 无条件兜底（275）的最小规则集。"""
+    return M.prepare_rules(pd.DataFrame([
+        {'ID': 266, '规则名称': 'HUB site P1', '严重级别': 'P1', '优先级': 2,
+         '条件': "AND | eflow_ticket_ticket_asset.hubSite = '1' (enums); "
+                 "AND | eflow_ticket_ticket_wo.alarmCode = '9995' (string); "
+                 "AND | eflow_ticket_ticket_asset.downstreamSites >= '5' (number); "
+                 "AND | eflow_ticket_ticket_wo.downSiteCount >= '5' (number)"},
+        {'ID': 275, '规则名称': ' other ticket P4', '严重级别': 'P4', '优先级': 5,
+         '条件': None},
+    ]))
+
+
+def _hub_row(**overrides) -> pd.DataFrame:
+    base = {
+        'alarm_code': '9995', 'hub_site': 'Yes', 'vip_site': 'No',
+        'site_id': '1', 'down_site_count': '8', 'ticket_severity': 'P1',
+        'site_type': 'NORMAL', 'site_information': 'NORMAL', 'domain': 'RAN',
+        'alarm_description': '', 'root_cause': '',
+    }
+    base.update(overrides)
+    return pd.DataFrame([base])
+
+
+def test_hub_p1_hits_when_downstream_and_down_count_known():
+    """站点拓扑 >=5 且当前下挂 >=5 → 命中 266 → P1（用户所说的「按规则应该是 P1」）。"""
+    out = M.match_all(_hub_row(), _hub_rules(), {'1': {'downstreamSites': 9}})
+    assert int(out['Matched_Rule_ID'].iloc[0]) == 266
+    assert out['New_Severity'].iloc[0] == 'P1'
+    assert out['Undecided'].iloc[0] == 'NO'
+
+
+def test_missing_down_count_is_undecided_not_p4():
+    """downSiteCount 缺失时不能落兜底 P4 —— 标「无法判定」，不给级别建议。
+
+    这正是 2026-11-13 之后线上看到的现象：HUB 站 9995 单明明该 P1，
+    检查却显示 P4，因为 eflow_tt.down_site_count 整列为空、266 无法评估。
+    """
+    out = M.match_all(_hub_row(down_site_count=''), _hub_rules(), {'1': {'downstreamSites': 9}})
+    assert out['Matched_Rule_ID'].iloc[0] == 275  # 仍记到兜底规则上，便于追溯
+    assert out['Undecided'].iloc[0] == 'YES'
+    assert out['Undecided_Reason'].iloc[0] == 'downSiteCount'
+    assert out['New_Severity'].iloc[0] == ''
+    assert out['Severity_Changed'].iloc[0] == 'NO'
+
+
+def test_missing_hub_flag_is_undecided():
+    """hubSite 为空（站点主数据也查不到）时同样不能猜 P4。"""
+    out = M.match_all(_hub_row(hub_site=''), _hub_rules(), {'1': {'downstreamSites': 9}})
+    assert out['Undecided'].iloc[0] == 'YES'
+    assert 'hubSite' in out['Undecided_Reason'].iloc[0]
+
+
+def test_missing_vip_flag_on_vip_code_is_undecided():
+    """9920 的 VIP 规则是 P1：vipSite 未知时不能按普通站 P2 给出建议。"""
+    rules = M.prepare_rules(pd.DataFrame([
+        {'ID': 267, '规则名称': ' VIP site P1 for CSD', '严重级别': 'P1', '优先级': 2,
+         '条件': "AND | eflow_ticket_ticket_asset.vipSite = '1' (enums); "
+                 "AND | eflow_ticket_ticket_wo.alarmCode in '9920' (string)"},
+        {'ID': 275, '规则名称': ' other ticket P4', '严重级别': 'P4', '优先级': 5,
+         '条件': None},
+    ]))
+    out = M.match_all(_hub_row(alarm_code='9920', hub_site='No', vip_site='',
+                               down_site_count='0'), rules, {})
+    assert out['Undecided'].iloc[0] == 'YES'
+    assert out['Undecided_Reason'].iloc[0] == 'vipSite'
+
+
+def test_backfill_flags_are_summarized():
+    """SQL 补全留下的 _bf_* 标记汇总成 Data_Backfilled，并原始标记列不外泄。"""
+    out = M.match_all(_hub_row(_bf_hub=1, _bf_vip=1, _bf_down=0), _hub_rules(),
+                      {'1': {'downstreamSites': 9}})
+    assert out['Data_Backfilled'].iloc[0] == 'hubSite,vipSite'
+    assert '_bf_hub' not in out.columns
+
+
+# ------------------------------------------------------------------ #
+# ⑤ 2026-12-07：eflow_site 关联的「双引号 → 字符串字面量」静默失效
+# ------------------------------------------------------------------ #
+
+def _temp_db(tmp_path, rows_sql: list[str]) -> str:
+    import sqlite3
+    p = tmp_path / "app.db"
+    conn = sqlite3.connect(p)
+    for sql in rows_sql:
+        conn.execute(sql)
+    conn.commit()
+    conn.close()
+    return str(p)
+
+
+def test_load_site_attrs_reads_real_eflow_site_columns(tmp_path, monkeypatch):
+    """eflow_site 是 snake_case（site_id / sitesubtype / site_type / trm_type）。
+
+    旧实现写的是 `"Site ID"` 这类导出表头名。SQLite 对不存在的双引号标识符会
+    退化成字符串字面量而不是报错，关联永远 0 行 —— siteSubType/assetType 一直
+    退回 eflow_tt.site_type，规则 273/274 从未命中。本用例钉住真实列名。
+    """
+    db = _temp_db(tmp_path, [
+        'CREATE TABLE master_site_db (site_id INTEGER, victims REAL, hub_site TEXT)',
+        "INSERT INTO master_site_db VALUES (1, 9, 'Y')",
+        'CREATE TABLE eflow_site (site_id TEXT, sitesubtype TEXT, site_type TEXT, '
+        'trm_type TEXT, downstream_sites_count TEXT)',
+        "INSERT INTO eflow_site VALUES ('1', 'ERA', 'COOL', 'Fiber', '9')",
+    ])
+    monkeypatch.setattr(M, 'APP_DB_PATH', db)
+    attrs = M.load_site_attrs(['1'])
+    assert attrs['1']['siteSubType'] == 'ERA'
+    assert attrs['1']['assetType'] == 'COOL'
+    assert attrs['1']['trmType'] == 'Fiber'
+    assert attrs['1']['downstreamSites'] == 9
+
+
+def test_get_eflow_tt_data_backfills_missing_columns(tmp_path, monkeypatch):
+    """hub/vip 从 eflow_site 补、down 从 history_alarm 补，并留 _bf_* 标记。"""
+    import sqlite3
+    db = _temp_db(tmp_path, [
+        'CREATE TABLE eflow_site (site_id TEXT, sitesubtype TEXT, site_type TEXT, '
+        'trm_type TEXT, downstream_sites_count TEXT, hubsite TEXT, vipsite TEXT)',
+        "INSERT INTO eflow_site VALUES ('1', 'REGULAR', 'NORMAL', '', '9', 'Yes', 'No')",
+        'CREATE TABLE history_alarm (id TEXT, impact_site_number TEXT)',
+        "INSERT INTO history_alarm VALUES ('a1', '8')",
+        'CREATE TABLE eflow_tt (wo_no TEXT, tt_no TEXT, ticket_no TEXT, title TEXT, '
+        'alarm_code TEXT, alarm_category TEXT, alarm_subcategory TEXT, alarm_type TEXT, '
+        'alarm_severity TEXT, ticket_severity TEXT, site_id TEXT, site_name TEXT, '
+        'ne_name TEXT, domain TEXT, status TEXT, ticket_type TEXT, project_name TEXT, '
+        'template_name TEXT, vip_site TEXT, hub_site TEXT, site_type TEXT, site_class TEXT, '
+        'down_site_count TEXT, site_information TEXT, alarm_description TEXT, '
+        'root_cause TEXT, created_time TEXT, alarm_occur_time TEXT, alarm_clear_time TEXT, '
+        'alarm_id TEXT)',
+        "INSERT INTO eflow_tt VALUES ('', 'TT1', '', '', '9995', '', '', '', '', 'P1', "
+        "'1', '', '', 'RAN', '', '', '', '', NULL, NULL, 'NORMAL', 'P1', NULL, '', '', '', "
+        "'2026-12-01 00:00:00', '', '', 'a1')",
+    ])
+    monkeypatch.setattr(M, 'APP_DB_PATH', db)
+    df = M.get_eflow_tt_data(limit=10)
+    row = df.iloc[0]
+    assert row['hub_site'] == 'Yes'
+    assert row['vip_site'] == 'No'
+    assert str(row['down_site_count']) == '8'
+    assert int(row['_bf_hub']) == 1 and int(row['_bf_vip']) == 1 and int(row['_bf_down']) == 1
+
+
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-v']))

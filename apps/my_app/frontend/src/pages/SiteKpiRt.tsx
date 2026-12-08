@@ -7,7 +7,7 @@ import { useI18n } from '../i18n'
 import { useTheme } from '../theme'
 import { siteKpiRtSites, siteKpiRtQuery, siteKpiRtJob, siteKpiRtCacheClear } from '../api'
 import {
-  buildMetricOption, carrierColorMap, metricLabelKey,
+  buildMetricOption, cellColorMap, metricLabelKey,
   type CellMeta, type MetricMeta,
 } from './siteKpiRt/chart'
 
@@ -176,8 +176,8 @@ export default function SiteKpiRt() {
   }, [result])
 
   const colorOf = useMemo(() => {
-    const m = carrierColorMap(result?.cells || [], colors)
-    return (label: string) => m.get(label) || colors[0]
+    const m = cellColorMap(result?.cells || [], colors)
+    return (cellName: string) => m.get(cellName) || colors[0]
   }, [result, colors])
 
   const shownMetrics = useMemo(() => {
@@ -340,7 +340,7 @@ export default function SiteKpiRt() {
                   {sec.cells.map(c => (
                     <Tag
                       key={c.cell_name}
-                      style={{ borderColor: colorOf(c.carrier_label), color: colorOf(c.carrier_label), background: 'transparent' }}
+                      style={{ borderColor: colorOf(c.cell_name), color: colorOf(c.cell_name), background: 'transparent' }}
                     >
                       {c.cell_name} · {c.carrier_label}
                     </Tag>

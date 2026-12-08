@@ -643,7 +643,7 @@ DASHBOARDS: List[Dict[str, Any]] = [
                 'pivot': False,
                 'pct': False,
                 'db': 'db_ps_cs_cn.sqlite3',
-                'sql': 'SELECT substr("End Time",1,7) AS t, ROUND(SUM("Mean number of attached subscribers(GSM)"),0) AS "GSM", ROUND(SUM("Mean number of attached subscribers(UMTS)"),0) AS "UMTS", ROUND(SUM("Mean Number of EPS Attach subscribers"),0) AS "EPS" FROM "1month_DATA_SUBSCRIBERS_TEMPLATE_OSS_EMS" GROUP BY 1 ORDER BY 1',
+                'sql': 'SELECT substr("Begin Time",1,7) AS t, ROUND(SUM("Mean number of attached subscribers(GSM)"),0) AS "GSM", ROUND(SUM("Mean number of attached subscribers(UMTS)"),0) AS "UMTS", ROUND(SUM("Mean Number of EPS Attach subscribers"),0) AS "EPS" FROM "1month_DATA_SUBSCRIBERS_TEMPLATE_OSS_UME" GROUP BY 1 ORDER BY 1',
                 'limit': None,
             },
             {

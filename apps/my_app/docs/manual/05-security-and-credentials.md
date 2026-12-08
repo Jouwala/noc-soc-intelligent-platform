@@ -70,11 +70,16 @@
   `X-Forwarded-Host` / `X-Forwarded-Proto` / `CF-Connecting-IP` / `True-Client-IP`）；
 - 其余请求**一律按远程处理**，必须有登录会话 —— 包括在服务器上开 `https://localhost`，
   因为它经 nginx。返回给调用方的是 401，不是「本机管理员」；
-- 远程请求要调 `require_protected` 保护的写/导出接口 → 要求请求头 `X-API-Token`
-  等于环境变量 `MY_APP_API_TOKEN`；`MY_APP_API_TOKEN` **未设置时一律 403**
+- 远程请求要调 `require_protected` 保护的写/导出接口，满足**任一**即可：
+  ① 请求头 `X-API-Token` 等于环境变量 `MY_APP_API_TOKEN`（机器调用）；
+  ② **已登录且 `role=admin` 的会话**（浏览器管理员，2026-12-08 补）。
+  非 admin 会话与匿名请求一律 403；`MY_APP_API_TOKEN` 未设置时机器调用一律 403
   （这是"默认拒绝"，比配了弱 token 更安全）。
 
-挂载范围很窄，只有 4 个 router 共 18 处装饰器：`routers/tasks.py`、`routers/upload.py`、`routers/task_configs.py`、`routers/cm_flows.py`。
+挂载范围（2026-12-08 实测）：13 个 router 共 38 处装饰器，含 `routers/tasks.py`、
+`routers/upload.py`、`routers/task_configs.py`、`routers/cm_flows.py`、
+`routers/ai_model_settings.py`、`routers/ipran_topo.py`、`routers/portal_catalog.py`、
+`routers/cmdb_site_update.py` 等。
 
 > ✅ **2026-12-07 二次收紧：经代理进来的请求一律不算本机。**
 >
@@ -94,11 +99,12 @@
 > 本机直连的机器调用（whatsapp-kb-bot、调度脚本、看门狗、进程内 `TestClient`）不带转发头，
 > 行为不变。
 >
-> **服务器上要改「仅本机可写」的全局配置时用哪个地址**：`https://localhost/...` 现在按
-> **远程**处理 —— 有登录态，但菜单布局、工具块顺序、AI 模型设置、任务配置、CMDB 写回、
-> IPRAN 拓扑布局、上传导入这些 `require_protected` 保护的写接口会 403（界面按
-> `editable=false` 显示为只读，文案是「非本机只读」）。需要改这些时，在服务器上直接开
-> **`http://127.0.0.1:7038/myapp/`** —— 这是未经代理的直连入口，仍算本机。
+> **服务器上要改「仅本机可写」的全局配置时用哪个地址**：`https://localhost/...` 按
+> **远程**处理。2026-12-08 之前，这会让菜单布局、工具块顺序、AI 模型设置、任务配置、
+> CMDB 写回、IPRAN 拓扑布局、上传导入这些 `require_protected` 接口对**已登录的 admin**
+> 也返回 403（界面按 `editable=false` 显示只读）。**2026-12-08 起 admin 会话也算特权**，
+> 用管理员账号登录 `https://localhost/...` 即可正常操作；如需绕过登录/会话排查问题，
+> 仍可在服务器上直接开 **`http://127.0.0.1:7038/myapp/`**（未经代理的直连入口，算本机）。
 >
 > ⚠️ **残余边界**：**不追加任何转发头**的裸 TCP 转发器（`netsh portproxy` / socat）仍能
 > 冒充本机。加 `Host` 白名单挡不住 —— Host 由客户端自带，攻击者自己发 `Host: 127.0.0.1`
@@ -113,6 +119,17 @@
 > **当时修法**：不再只看被改写过的 `request.client.host`，而是先确认 socket 对端为回环，再按 `X-Real-IP` / `X-Forwarded-For` 还原出的真实客户端地址判断 —— 远程访客因此被正确判为非本机。**该「按头里的值判断」的写法已在 2026-12-07 被上面那节取代**，不要退回去。
 >
 > **仍然成立的前提**：`:7038` 收在回环、不额外挂其他本机反代入口，仍是必要的纵深防御（与 `backend/backend_watchdog.py:167-172` 的 B4 整改同源）。
+
+> ✅ **2026-12-08 补齐：已登录管理员也算特权（修「admin 点任务按钮 403」）。**
+>
+> **问题**：12-07 收紧后，浏览器经 nginx（含服务器本机 `https://localhost`）一律按远程处理，
+> 鉴权中间件按会话放行了，但 `require_protected` 仍只认「本机直连 / X-API-Token」——
+> 管理员登录后在页面上点「立即执行任务」直接 403。2026-12-08 实测：
+> `POST /api/tasks/eflow_alarm_rules_collect/run` → 403，而同一会话里只读接口都正常。
+>
+> **修法**：`is_privileged()` = 本机直连 **或** 正确令牌 **或** 已登录且 `role=admin`
+> 的会话；`editable` 类标记与写接口共用同一判据。非 admin 会话仍然 403，
+> 本机直连 / 令牌两条机器路径不变。会话读取失败按「不是 admin」处理（失败关闭）。
 
 > 🔴 **已验证风险 1（原始版本，2026-10-06 已修复，保留供溯源）：Token 校验在反向代理后失效。**
 > 生产链路是 nginx → vite preview → `/api` 反代到 7038，前端 `baseURL: '/api'`（`frontend/src/api.ts:4`）。经同源反代后，后端看到的 `request.client.host` 曾**恒为 `127.0.0.1`**，于是所有请求都命中"回环放行"分支 —— **只要访问走 nginx，Token 形同不存在**。

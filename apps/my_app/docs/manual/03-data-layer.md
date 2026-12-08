@@ -191,10 +191,14 @@ SQLite**。`task_schedule_config` 尤其特殊：判定**只读本地这一份**
 | `db_ps_cs_cn.sqlite3` | `cn_kpi` | CN KPI 全系列（cn_kpi / cn_kpi_split / cn_kpi_5mins / CS·PS 15min / 小时）与 MOU/CCN 邮件；原生看板 33 个组件 |
 | `ran_kpi_daily.sqlite3` | `ran_kpi` | RAN 15 分钟长表 `ran_kpi_15mins`（另含 4 张 OLIB 日表） |
 | `db.sqlite3` | `native_db` | 原生看板（FineBI 重建）6 张日表 + `Eflow_TT_FB` / `Eflow_WO_FB`，共 58 个组件 |
-| `fw_db.sqlite` | `fw_native` | 原生看板 `device_whole_throughput`（2 个组件） |
+| `fw_db.sqlite` | `fw`（**不是** `fw_native`） | 原生看板 `device_whole_throughput`（2 个组件）。FW 采集自 2026-11-25 起只写本机 `fw`；远端 `fw_db` / `fw_native` 镜像停在 2026-11-18，不能再作为看板主源（2026-12-07 修正） |
 
 > `db.sqlite3` 只镜像**被看板 SQL 引用**的 8 张表（`MIRROR_TABLES`）；库里的
 > `2G/3G/4G_Main_Kpi_Cell_Daily`、`umts_PL_Hourly_7` 等百万行表没有消费者，不拉。
+>
+> `__local_app_db__`（spare #35）2026-12-07 起在 PG 模式下优先读 PG `app` schema：
+> `sp_data_sync` 写的是 PG，而本机 `db/app.db` 只是 `pg_to_sqlite_sync` 每 12h
+> 一次的快照；继续读本地会让备件看板慢 2~3 天。本机快照仅作缺表/报错回退。
 
 ### 写入：`backend/services/db/pg_mirror.py`（常驻守护）
 
@@ -384,22 +388,30 @@ SQLite 分支是 `INSERT OR REPLACE`，**不要冲突目标也照样工作**—�
 ③ 给 `PUSH_DOWN_TABLES` 加表时，脚本的 `PLAN` 要按新表**真实谓词**加一条，
 否则又退回全区间扫。
 
-### 光功率表（2026-12-07 新增）
+### 光功率表（2026-12-07 新增；2026-12-08 补 DWDM）
 
-拓扑页「按收光功率」着色用，同一 schema `ipran_ume`，**两张表按优先级**：
+拓扑页「按收光功率」着色用，同一 schema `ipran_ume`。**读端按层取表**
+（`topo_optical.read_snapshot(layer_key)`），不会把两层混在一张快照里：
 
-| 优先级 | 表 | 谁写 | 结构 |
-| --- | --- | --- | --- |
-| 1（首选） | `IPRAN_OPTICAL_me_1day` | `ipran_kpi_sync` 的 `IPRAN_OPTICAL` 配置（每小时，1 天粒度、回看 48h、6 个计数器） | UME 导出的 8 列 EAV |
-| 2（兜底） | `ipran_optical_power` | `optical_import` 人工导入 OSS 报表 | 8 列 EAV + `Imported At`，唯一索引 `(Begin Time, ME, Measure Object, Counter)` |
+| 层 | 优先级 | 表 | 谁写 | 结构 / 口径 |
+| --- | --- | --- | --- | --- |
+| IP RAN | 1（首选） | `IPRAN_OPTICAL_me_1day` | `ipran_kpi_sync` 的 `IPRAN_OPTICAL` 配置（每小时，1 天粒度、回看 48h、6 个计数器） | UME 导出的 8 列 EAV；上一自然日的日均值 |
+| IP RAN | 2（兜底） | `ipran_optical_power` | `optical_import` 人工导入 OSS 报表 | 8 列 EAV + `Imported At`，唯一索引 `(Begin Time, ME, Measure Object, Counter)` |
+| DWDM | 1 | `DWDM_OPTICAL_me_15mins` | `dwdm_optical_sync`（每 15 分钟，UME **当前性能**保存查询 DWDM-Power-KPI，`gr=900`；同 shelf slot±2 扩伙伴板卡，只留 `OTS_TTP` / `OMS_TTP` 线路端口） | 5 列 EAV（`Begin Time / ME / Measure Object / Counter / Counter Value`）；当前 15 分钟区间进行中的值；读端按同 shelf 伙伴板卡配对反向方向，明细标 `inferred` |
 
-两张表都**不进 Alembic**（表由采集/导入时 `CREATE TABLE IF NOT EXISTS` 建；便携/回退模式落到
-`data/ipran_ume/ipran_ume_kpi.sqlite3`）。读端 `topo_optical.read_snapshot()` 优先读自动表，
-为空/不可用才读导入表并加 `optical_source_import` 警告。
+三张表都**不进 Alembic**（表由采集/导入时 `CREATE TABLE IF NOT EXISTS` 建；便携/回退模式落到
+`data/ipran_ume/ipran_ume_kpi.sqlite3`）。IP RAN 的读端优先读自动表，为空/不可用才读导入表
+并加 `optical_source_import` 警告；**DWDM 没有导入兜底**，表空/不可用就返回
+`optical_unreadable` / `optical_no_data`，页面显示 N/A。
+DWDM 的**反向方向不在 UME 拓扑层里**（每 span 只登记单向）：采集端按同 ME 同 shelf
+slot±2 把伙伴板卡一起查，读端按同 shelf 伙伴板卡配对 `OTS_TTP_So → OTS_TTP_Si`，
+明细行标 `inferred: true`；同一站点对有多条并行 span 时配对可能不唯一，界面必须标「推断」。
 **不要把任一张并进 15 分钟 KPI 表** —— `topo_traffic.read_snapshot` 按每个网元各自最新的
-`Begin Time` 取流量，1 天粒度的光功率混进去会把流量整层顶没。口径见
-`backend/services/ipran_topo/topo_optical.py` 模块 docstring，采集配置生成见
-`backend/services/ipran_topo/optical_kpi_config.py`。
+`Begin Time` 取流量，1 天粒度的光功率混进去会把流量整层顶没；DWDM 的 15 分钟快照也不能混进
+IP RAN 的 KPI 表（网元集合不同，还会让 `topo_traffic` 把它的行当端口速率）。
+`Counter Value` 里 UME 的 `-60.00(Incomplete)` 原样入库，读端按「无数据」跳过，不当 -60 dBm。
+口径见 `backend/services/ipran_topo/topo_optical.py` 与 `dwdm_power.py` 的模块 docstring；
+IP RAN 采集配置生成见 `backend/services/ipran_topo/optical_kpi_config.py`。
 
 ### 已知遗留：`ms_sla_sync` 索引创建失败的降级路径
 
@@ -437,6 +449,48 @@ WHERE n.nspname = '<schema>' AND cl.relname = '<表>' AND c.contype IN ('p','u')
 - **告警两表是例外**：`realtime_alarm` / `history_alarm` 由 `eflow_alarm_service` 双写主库与 eflow 副本，页面只读主库；双 schema 下的换表风险与落地写法见上文「新增 upsert 目标前的自检」中的告警段。
 - **物理文件仍有合法读者**（sqlite 模式）：`packet_loss_service` 读其中站点信息（`backend/services/packet_loss_service.py:64`；PG 模式经 `get_raw_connection` 映射到 `eflow` schema），`apps/eflow_Q&A/tools/gen_datadict.py` 用它生成数据字典。删文件或停掉中间库写入前，先处理这两处。
 - 结论出处：`PROJECT_DOCS.md` §2 Phase 0.5 / 0.7（2026-08 查代码闭环，历史档案）；本节是现状固化，后续以本节为准。
+
+#### eFlow 异步导出缺口：`hub_site` / `vip_site` / `down_site_count` 整列为空（2026-11-13 起）
+
+- **现象**：`eflow_tt` 里 2026-11-13 之后新建的每一条 TT，`hub_site` / `vip_site` /
+  `down_site_count` 都是 NULL（`site_information` / `alarm_description` / `down_site_list`
+  同样为空）。最后一条三列有值的 TT 是 `created_time = 2026-11-12 23:44:48`。
+- **原因**：eFlow 的**异步导出接口不再登记导出文件**。`worker_n_*.log` 每小时出现
+  `TT/WO 异步导出未被上游登记（轮询结束仍无文件），改走 base/list 直查`；
+  直接查 `POST /api/eflow-ticket/v1/export/list/eflow-tt` 返回 `[]`（`eflow_api_client.py`
+  的 `_wait_export_ready` 就是轮询这个端点）。`eflow_order_list.fetch_tt_via_list` 的
+  `TT_LIST_HEADERS`（`eflow_order_list.py:76-127`）**没有** hubSite / vipSite / downSiteCount，
+  base/list 的响应里也确实没有这三个 key（2026-12-07 实测首行 key 集合），所以退路只能写空。
+- **影响**：任何依赖这三列的功能都会拿到空值。最典型的是 Email Reports 的
+  **eFlow TT Rules Check**：HUB/VIP 规则（266/267/268/276/277）按 `hubSite` / `vipSite` /
+  `downSiteCount` 判定，全空 → 规则全部无法命中 → 1000 张单落到兜底规则 275（`other ticket P4`），
+  页面显示「建议 P4」，而单子实际是 P1（HUB 站 9995 断站）。这不是规则引擎的错，是输入缺列。
+- **补偿（只读，不改库）**：`eflow_rules_matcher.get_eflow_tt_data()` 在取数 SQL 里做
+  `LEFT JOIN eflow_site`（`hubsite` / `vipsite`，按 `site_id`）与 `LEFT JOIN history_alarm`
+  （`impact_site_number`，按 `alarm_id`），只补空值并留 `_bf_*` 标记；仍取不到的行标「无法判定」，
+  不给级别建议（详见 `11-feature-guide.md` 第 2 节「eFlow TT Rules Check」）。
+- **不要**把补偿当成修复：上游导出恢复后应重新评估这段兜底；在那之前，
+  任何新功能若要用这三列，必须显式处理「为空」而不是当成「否」。
+- **同步期回填（2026-12-08 加）**：`sync_from_eflow_api.py` 的
+  `_backfill_tt_site_fields()` 在每小时同步末尾用同一口径补齐空值
+  （`hub_site/vip_site` ← `eflow_site`，`down_site_count` ← `history_alarm`），
+  **只补空、不覆盖上游值**，失败只记 warning 不影响同步；环境变量
+  `EFLOW_TT_BACKFILL=0` 可关闭。首轮全量回填实测 2338/2338/278 行、2.5 秒。
+  回填后的值会随每小时 `pg_to_sqlite_sync`（:45）同步进 `db/app.db`。
+
+**怎么快速自查导出是否正常（2026-12-08 实测口径）**：
+
+- 正常形态：PM 导出创建后 5 秒内就能在 `POST /api/eflow-pm/v1/export/list/eflow-pm-task`
+  的返回里看到（实测 322KB、含历史记录）；TT/WO 的 list 端点若在创建后 2 分钟仍是 `[]`，
+  就是「任务没登记」，不是「还没生成完」。
+- **已经排除的变量**（都试过，均无效）：空过滤 / 只留 1 天窗口 / 最小 9 列字段集 /
+  重设 `userhabits` 导出列配置 / 换请求体形状与 `?queryDay=7` 查询串。
+  创建接口一律 `200` + 空 body，说明是**上游 eflow-ticket、eflow-wo 的导出服务/权限**问题，
+  客户端改参数修不好（PM 走 `eflow-pm` 服务，同一账号同一会话，导出正常）。
+- 这不是第一次：CR 异步导出自 2026-09-14 起也是同样的「status=failed、从不产出文件」，
+  当时改成 CR 列表直查（`eflow_order_list` 同族做法）才恢复。TT/WO 体量大，
+  列表直查缺的列目前只能按上文补偿，**需要 eFlow 管理员侧恢复导出服务或导出权限**。
+
 
 ### `master_site_db` 整表重建：项目自有列必须登记 + 缺列不得拖垮页面（2026-11-22）
 

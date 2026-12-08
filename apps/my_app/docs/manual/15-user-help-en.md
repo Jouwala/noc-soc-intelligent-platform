@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-07.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-08.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (91 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (92 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (91 tasks)
+### 3.3 Full task catalog (92 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -115,6 +115,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | CN Hourly KPI Sync | `cn_hourly_kpi_sync` | `5 * * * *` | n | `services/cn_kpl/cn_hourly_kpi_service.py → run_cn_hourly_kpi_sync` |
 | SP Spare Data Sync | `sp_data_sync` | `10 * * * *` | s | `services/sp/get_sp_table.py → run_sp_data_sync` |
 | iPRAN UME KPI Sync | `ipran_kpi_sync` | `0 * * * *` | u | `services/ipran/ipran_ume_kpi_service.py → run_ipran_kpi_sync` |
+| DWDM Optical Power Sync | `dwdm_optical_sync` | `13,28,43,58 * * * *` | u | `services/ipran_topo/dwdm_power.py → run_dwdm_power_sync` |
 | Liberia Site-Down 1H Report Email | `liberia_email_1h` | `15 * * * *` | m | `services/email/liberia_email_report.py → run_1h_report` |
 | Liberia Site-Down 8H Report Email | `liberia_email_8h` | `20 */8 * * *` | m | `services/email/liberia_email_report.py → run_8h_report` |
 | MS Contract KPIs Daily Report Email | `kpi_ms_contract` | `30 5 * * *` | m | `services/email/kpi_email_report.py → run_ms_contract_kpi` |
@@ -746,6 +747,25 @@ Workflow & maintenance notes per task:
 
 - Output also feeds ipran_m6k_chart_email (06:45), which reads whichever hourly round finished last; the hourly full pull is the intended cadence (confirmed with the user 2026-11-06, code default now matches)
 
+#### DWDM Optical Power Sync（`dwdm_optical_sync`）
+
+- Default cron: `13,28,43,58 * * * *`　|　worker group: **u**
+- Workflow script: `services/ipran_topo/dwdm_power.py → run_dwdm_power_sync`
+
+**What it does**: Collect ZXONE 9700 port receive/transmit optical power from a UME current-performance query (saved query DWDM-Power-KPI, gr=900); expand same-shelf partner boards (slot±2) and keep only OTS/OMS line ports in DWDM_OPTICAL_me_15mins
+
+**Workflow & data flow**:
+
+1. Log into UME and read the saved query DWDM-Power-KPI
+1. Expand same-shelf partner boards (slot±2, 92 locations); the current-performance query returns about 441 rows
+1. Filter to OTS/OMS line ports (~85 rows), write EAV rows into DWDM_OPTICAL_me_15mins; the topology reader pairs the reverse direction from same-shelf partner boards
+
+**Maintenance**:
+
+- Shares the ipran_ume account/session with ipran_kpi_sync and runs in the same u group; deleting or renaming the saved query fails the task (0 rows is never treated as success)
+- The current-performance value is the in-progress average of the current 15-minute interval; (Incomplete) values are treated as missing, never -60 dBm
+- The reverse direction is inferred by the reader (marked inferred), not a UME topology link; it may be ambiguous when a site pair has parallel spans
+
 #### Liberia Site-Down 1H Report Email（`liberia_email_1h`）
 
 - Default cron: `15 * * * *`　|　worker group: **m**
@@ -1113,12 +1133,12 @@ Workflow & maintenance notes per task:
 - Default cron: `15 7 * * *`　|　worker group: **n**
 - Workflow script: `services/fw_kpi/fw_kpi_services.py → run_fw_kpi_sync`
 
-**What it does**: Fetch whole-device throughput from DPtech UMC, write to remote fw_db.sqlite via API, generate a 14-day chart and email it
+**What it does**: Fetch whole-device throughput from DPtech UMC, write to local PG schema fw (device_whole_throughput), generate a 14-day chart and email it
 
 **Workflow & data flow**:
 
 1. Log into DPtech UMC (credential group fw_kpi), pull throughput
-1. Write to remote fw_db.sqlite via API
+1. Write to local PG schema fw (device_whole_throughput)
 1. Generate the 14-day throughput chart and send it
 
 **Maintenance**:
@@ -2210,11 +2230,13 @@ UME topology in four layers (IP RAN Fiber / IP Core / Metro Ring / DWDM): all fo
 
 - The "Topology layer" tabs hold 4 graphs: IP RAN Fiber (measured caliber) / IP Core / Metro Ring / DWDM. Switching clears the previous layer data and focus, then refetches; each layer caches independently for 120s and auto refresh only hits the current layer. Append &layer=ipcore to the URL to open a single layer directly
 - Labels avoid collisions automatically: they are placed by importance (focused node / tier / degree / fault), trying alternating above/below slots; when space runs out they are hidden and the count is shown at the canvas top right — hidden is preferred over overlapping text. Names are shortened by tier; hover for the full name
-- The three layouts answer different questions: **force (default)** shows rings and clusters and pulls access nodes toward their primary parent; **geographic** shows which city an outage hits; **tiered** shows the hierarchy and is the better export view. Layouts are deterministic. The older force scan of 42 crossings on the real graph is kept as layoutForceClassic
-- Five color modes: tier (default) / online state / highest alarm severity / traffic load / received optical power. **Alarms are deliberately not a fill color**: 74/93 NEs (80%) carry critical alarms, so filling by severity would paint the whole map red; alarms are a small corner dot instead
-- The fourth mode, "Traffic load", paints links on Weathermap's 8-step scale (0-1% light grey … 85-100% red) and splits each link at the midpoint: the first half is source→destination, the second half destination→source, each with its own percentage. Port traffic is fetched only when you switch to this mode (6 more 15-minute tables) and switching away does not refetch. Utilization = port send/receive rate ÷ port bandwidth; **a link with no sample is grey dashed with N/A, never 0%** — port counters only cover the 13 NEs in the KPI config (measured: 50 of 141 edges on the IP RAN layer carry data), and the page footer states how many links are covered
-- The fifth mode, "Received optical power", colors each link by its **worst-end receive level** (daily-average Input Optical Power, minimum of both ends) on a 5-step scale (≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18 dBm, red = weak receive). Switching to it reads the optical power table (`?optical=1`, about 0.1s, its own cache slot) and switching away does not refetch. **The data updates automatically**: ipran_kpi_sync collects it hourly from a UME historical performance query (config `IPRAN_OPTICAL`, 1-day granularity, 48-hour lookback) into `IPRAN_OPTICAL_me_1day`; UME only returns a completed day, so the page shows the previous calendar day's daily average, and the sample time is marked in the footer, details and tooltip. If automatic collection is unavailable it falls back to the manually imported OSS report (`ipran_optical_power`), with a persistent footer notice. **Ports without a receive counter are grey dashed with N/A, never 0 dBm** — the 2026-12-06 data covered 138 of 144 IP RAN links. Click a link to see transmit / receive / loss at both ends of every physical link (loss = local transmit − peer receive; a negative value means the ports are mispaired or the counters use different scopes, and it is shown as-is)
-- The "Weathermap view" button on the right of the toolbar turns the page into a full-screen traffic map; it can be deep-linked with `?page=ipranTopo&view=weathermap&layer=ipran`. Devices are drawn as NMS-style icons, each link is split at its midpoint into per-direction halves on the 8-step scale with the percentage printed over the line, and the legend plus sample time sit in the canvas corners. Positions are reused from the same layout (both views place devices identically); clicking an icon or a link still opens the details drawer. The full network (access included) is drawn by default to keep the map dense — switch "Include access" off to see only the 22 backbone devices. Only core and aggregation devices are labelled by default — switch on "All labels" for access devices; scroll to zoom and drag to pan. "Edit layout" lets you drag nodes and saves the arrangement per layer on drop (write requires the local host or a token); "Reset layout" returns to the automatic arrangement. If the backend has not been restarted yet, edits stay in this browser and the toolbar says so
+- Four layouts: **NMS** is the default (the UME manual arrangement, with the same icons and positions as the NMS screen; link colours follow the Color choice) and the only one the toolbar shows until you expand it; the other three sit under "More" — **force** shows rings and clusters and pulls access nodes toward their primary parent; **geographic** shows which city an outage hits; **tiered** shows the hierarchy and is the better export view. Layouts are deterministic. The older force scan of 42 crossings on the real graph is kept as layoutForceClassic
+- Five color modes, all five always visible in the toolbar. The default follows the layout: **traffic load** for NMS (received optical power for DWDM, which has no port traffic) and **online state** for the other layouts; they can be switched at any time in the NMS view too. **Alarms are deliberately not a fill color**: 74/93 NEs (80%) carry critical alarms, so filling by severity would paint the whole map red; alarms are a small corner dot instead
+- The fourth mode, "Traffic load", also active in the NMS view, paints links on Weathermap's 8-step scale (0-1% light grey … 85-100% red) and splits each link at the midpoint: the first half is source→destination, the second half destination→source, each with its own percentage. Port traffic is fetched only when you switch to this mode (8 more 15-minute tables) and switching away does not refetch. Utilization prefers the value UME already computed (switch ports use the UME Interface utilization); the rest is port send/receive rate ÷ port bandwidth; **a link with no sample is grey dashed with N/A, never 0%** — the IP RAN layer is fully collected (measured: 138/144 edges carry data) and the IP Core layer has used the UME switch performance table since 2026-12-08 (measured: 115/126), and the page footer states how many links are covered
+- The fifth mode, "Received optical power", colors each link by its **worst-end receive level** (daily-average Input Optical Power, minimum of both ends) on a 5-step scale (≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18 dBm, red = weak receive). Switching to it reads the optical power table (`?optical=1`, about 0.1s, its own cache slot) and switching away does not refetch. **The data updates automatically**: ipran_kpi_sync collects it hourly from a UME historical performance query (config `IPRAN_OPTICAL`, 1-day granularity, 48-hour lookback) into `IPRAN_OPTICAL_me_1day`; UME only returns a completed day, so the page shows the previous calendar day's daily average, and the sample time is marked in the footer, details and tooltip. If automatic collection is unavailable it falls back to the manually imported OSS report (`ipran_optical_power`), with a persistent footer notice. **DWDM uses a separate chain**: dwdm_optical_sync collects ZXONE 9700 receive/transmit power every 15 minutes from a UME current-performance query (saved query DWDM-Power-KPI, gr=900). The saved query covers only one direction per span, so the collector also queries the partner boards on the same ME/shelf (slot±2) and keeps only OTS/OMS line ports in `DWDM_OPTICAL_me_15mins`. **The reverse direction is inferred by the reader** from same-shelf partner boards and marked "reverse (inferred)", so a one-way span such as Gbarnga↔Sanniqueline shows 4 rows (both ends of both directions). `(Incomplete)` values are treated as missing. **Ports without a receive counter are grey dashed with N/A, never 0 dBm** — the 2026-12-06 data covered 138 of 144 IP RAN links. Click a link to see transmit / receive / loss at both ends of every physical link (loss = local transmit − peer receive; a negative value means the ports are mispaired or the counters use different scopes, and it is shown as-is)
+- A "DWDM link attenuation (design value)" card appears in the right column of the DWDM layer (new 2026-12-08): the big number is the 14 cross-site links that have a design value, and the badge/footer separate "over design" from "no data". Rule: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB. Design values come from the OSS Optical Attenuation Report (Design Value column), fixed into backend/services/ipran_topo/dwdm_design_values.json; regenerate it after a new report with python -m backend.services.ipran_topo.dwdm_design <xlsx>. Only those 14 cross-site links are judged (intra-site self-loops have no design value), matched exactly by UME link name against the report Link Name (parallel links between the same two sites must not be merged). "View details" — or arriving from the portal DWDM card (`&drill=attenuation`) — opens the detail drawer with 14 links × directions and marks board-pair vs site-pair matches and inferred directions
+- Click any link and the detail drawer shows a **link traffic trend area chart**: the last 24 hours of send (source → peer) and receive (peer → source) utilization, drawn in the same style as the trend chart on `?page=prtg_links&view=key`. The scope is identical to the current value above, so the right-most point equals the utilization line in the drawer; **with no samples it shows "no data" instead of a flat 0% line**, and when the port speed cannot be parsed from the link name (e.g. `ETH:`) it says there is no trend to draw
+- The "Weathermap view" button on the right of the toolbar turns the page into a full-screen traffic map; it can be deep-linked with `?page=ipranTopo&view=weathermap&layer=ipran`. Devices are drawn as NMS-style icons, each link is split at its midpoint into per-direction halves on the 8-step scale with the percentage printed over the line, and the legend plus sample time sit in the canvas corners. Positions are reused from the same layout (both views place devices identically); clicking an icon or a link still opens the details drawer. The full network (access included) is drawn by default to keep the map dense — switch "Include access" off to see only the 22 backbone devices. Only core and aggregation devices are labelled by default — switch on "All labels" for access devices; scroll to zoom and drag to pan. "Edit layout" lets you drag nodes and saves the arrangement per layer on drop (write requires the local host or a token); "Reset layout" returns to the automatic arrangement. If the backend has not been restarted yet, edits stay in this browser and the toolbar says so. A separate "More options" button at the far right of the toolbar expands the layout and color choices hidden from the topology toolbar (they apply to the topology view; click "Back to topology" to see them)
 - Bandwidth is shown by **line width** only (100G / 25G / 10G / others); down links are red dashed and links with alarms turn orange. The "Fold parallel links" switch expands ×N into a fan
 - The right rail (about 25%) puts the stat cards in one row above "NEs with most critical alarms"; both are the same width. The breakdown under each number stays hidden until the number is clicked; the card title still drills. The topology canvas takes the left 75% and all height left under the toolbar. Click a node or a name in that list to focus: other nodes dim and only one-hop neighbors stay lit, and the detail drawer slides in from the right (Overview / Interfaces / Alarms / Impact). Click again, click empty space, click the mask, or press Esc to close. Use the wheel to zoom and drag empty space to pan
 - Impact analysis lists **root-cause candidates**, not a confirmed root cause: only a down device with no failed device further upstream is listed, and the API has no alarm timestamp. Utilization stays N/A when traffic is absent; port speed is never used as a substitute

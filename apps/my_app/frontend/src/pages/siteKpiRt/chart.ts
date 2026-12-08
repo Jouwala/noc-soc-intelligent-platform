@@ -1,14 +1,16 @@
 /* ============================================================================
  * siteKpiRt/chart —— 站点 KPI 实时查询的图表公共构造
  * ============================================================================
- * 两处共用：
+ * 三处共用：
  *   1. `?page=site_kpi_rt`（SiteKpiRt.tsx）—— 按站点查，扇区分组铺卡片；
  *   2. `?page=site5g`（site5g/SiteKpiModal.tsx）—— 地图点 5G 站点后弹窗，
- *      同样按扇区铺「全部指标」。
+ *      同样按扇区铺「全部指标」；
+ *   3. 位置页点扇面后的 PRB 抽屉（location/SectorKpiDrawer.tsx）—— 图表尺寸
+ *      自己排，但配色与指标文案复用本模块。
  *
- * 放在独立模块而不是各写一份：两条链路取的是同一个 `/api/site-kpi-rt`
+ * 放在独立模块而不是各写一份：这几条链路取的是同一个 `/api/site-kpi-rt`
  * 结果结构（grid / cells / metrics / series），曲线名、频点配色、tooltip
- * 单位必须完全一致，否则同一站在两个入口会看到不一样的图例。
+ * 单位必须完全一致，否则同一站在不同入口会看到不一样的图例。
  * 本模块只做**排版**，不重算口径（AGENTS 三.3c）。
  * ========================================================================== */
 import { axisLabel, axisLine, darkTooltip } from '../../theme'
@@ -53,11 +55,18 @@ export function metricLabelKey(key: string) {
   }
 }
 
-/** 同扇区多载波：一条曲线一个小区，颜色按频点固定（同一站点内稳定，切换指标不变）。 */
-export function carrierColorMap(cells: CellMeta[], colors: string[]) {
-  const uniq = Array.from(new Set(cells.map(c => c.carrier_label))).sort()
+/**
+ * 一条曲线一个小区，颜色按**小区**唯一分配（同一站点内稳定，切换指标不变）。
+ *
+ * 不能按载波分配：同一站点的多个扇区经常共用同一频点（例如 Goodridge 的
+ * S0/S1/S2 都是 3450 MHz），按载波取色会让三条曲线拿到同一个颜色，图例
+ * 只剩文字不同、图形完全分不开（2026-12-08 位置页下钻实测）。
+ * 按 cell_name 排序后固定取色，保证同一小区在任何指标/扇区卡片里颜色一致。
+ */
+export function cellColorMap(cells: Array<Pick<CellMeta, 'cell_name'>>, colors: string[]) {
+  const uniq = Array.from(new Set(cells.map(c => c.cell_name))).sort()
   const map = new Map<string, string>()
-  uniq.forEach((label, i) => map.set(label, colors[i % colors.length]))
+  uniq.forEach((name, i) => map.set(name, colors[i % colors.length]))
   return map
 }
 
@@ -67,7 +76,7 @@ export function buildMetricOption(
   cells: CellMeta[],
   result: SiteKpiChartData,
   isDark: boolean,
-  colorOf: (label: string) => string,
+  colorOf: (cellName: string) => string,
 ) {
   const cats = result.grid.map(g => g.slice(5, 16))
   const dense = cats.length > 240
@@ -81,8 +90,8 @@ export function buildMetricOption(
       showSymbol: false,
       connectNulls: true,
       sampling: dense ? ('lttb' as const) : undefined,
-      lineStyle: { width: 1.6, color: colorOf(c.carrier_label) },
-      itemStyle: { color: colorOf(c.carrier_label) },
+      lineStyle: { width: 1.6, color: colorOf(c.cell_name) },
+      itemStyle: { color: colorOf(c.cell_name) },
       emphasis: { focus: 'series' as const },
       data: result.grid.map(g => {
         const v = lookup.get(g)

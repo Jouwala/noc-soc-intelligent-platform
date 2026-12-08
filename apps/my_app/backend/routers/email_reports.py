@@ -151,6 +151,11 @@ _TT_DRILL_COLS = [
     ("ticket_severity", "cur_severity"),
     ("Matched_Rule_ID", "rule_id"), ("Matched_Rule_Name", "rule_name"),
     ("New_Severity", "new_severity"), ("Severity_Changed", "changed"),
+    # 无法判定（2026-12-07）：决定性字段缺失时不给级别建议，页面按「无法判定」展示，
+    # 不能显示成 P4 —— 那会把「数据缺列」误读成「规则认为该降级」。
+    ("Undecided", "undecided"), ("Undecided_Reason", "undecided_reason"),
+    # 该行有哪些字段是从 eflow_site / history_alarm 只读补出来的（hubSite,vipSite,...）
+    ("Data_Backfilled", "data_backfilled"),
     ("Match_Details", "evidence"), ("status", "status"),
     # 站点拓扑属性（来自 eflow_site / master_site_db，不参与判定的 TRM 也一并展示）
     ("TRM_Type", "trm_type"),
@@ -393,6 +398,7 @@ def _load_tt_drill_rows() -> list[dict]:
             for src, dst in _TT_DRILL_COLS:
                 item[dst] = _clean_tt_value(rec.get(src))
             item["changed"] = (item.get("changed") or "").upper() == "YES"
+            item["undecided"] = (item.get("undecided") or "").upper() == "YES"
             rows.append(item)
         _DRILL_CACHE.clear()
         _DRILL_CACHE.update({"key": key, "rows": rows})
@@ -455,13 +461,19 @@ def eflow_tt_rules_check_drill(
         pool = [r for r in rows if r.get("rule_id") is None]
     elif metric == "changed":
         pool = [r for r in rows if r.get("changed")]
-    elif metric in ("rule", "rule_changed"):
+    elif metric in ("rule", "rule_changed", "rule_undecided"):
         if rule_id is None:
             raise HTTPException(status_code=400, detail="metric=rule 需要 rule_id")
         target = _rule_num(rule_id)
         pool = [r for r in rows if _rule_num(r.get("rule_id")) == target]
         if metric == "rule_changed":
             pool = [r for r in pool if r.get("changed")]
+        elif metric == "rule_undecided":
+            pool = [r for r in pool if r.get("undecided")]
+    elif metric == "undecided":
+        # 无法判定（决定性字段缺失，2026-12-07）：与 changed 互斥 —— 不给级别建议，
+        # 页面上的数字必须能点开看到具体缺了哪个字段。
+        pool = [r for r in rows if r.get("undecided")]
     elif metric == "shift":
         if not sev_from or not sev_to:
             raise HTTPException(status_code=400, detail="metric=shift 需要 sev_from 与 sev_to")

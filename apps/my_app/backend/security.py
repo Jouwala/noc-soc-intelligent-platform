@@ -64,12 +64,22 @@ socat）仍会被当作本机直连 —— 它的 Host 由客户端自带，加 
 （whatsapp-kb-bot 等）发 `X-API-Token` 并取消「裸回环即信任」，属独立迁移，见
 `docs/manual/05-security-and-credentials.md` 的「唯一的接口防护」一节。
 
+===== 2026-12-08 补齐：**已登录管理员也算特权** =====
+**背景（本次实测）**：上一条收紧后，浏览器经 nginx（含服务器本机开 `https://localhost`）
+一律按远程处理，必须登录 —— 鉴权中间件按会话放行了，但 `require_protected` 仍只认
+「本机直连 / X-API-Token」。于是 **admin 登录后在页面上点「立即执行任务」直接 403**
+（`POST /api/tasks/eflow_alarm_rules_collect/run`，2026-12-08 实测）。
+
+**新判据**：`is_privileged()` = 本机直连 **或** 正确令牌 **或** 已登录且 `role=admin` 的会话。
+非 admin 会话仍然 403；本机直连与令牌两条路径不变。`editable` 类标记与
+`require_protected` 共用这一判据，避免「界面显示能改、一保存 403」。
+
 为何不能只信 socket 对端：经 nginx 反代时**所有**请求的对端都是 127.0.0.1，
 只看它会让 LAN 上的匿名请求全部拿到管理员身份。必须结合代理头还原真实来源。
 """
 import ipaddress
 import os
-from fastapi import Request, Depends, HTTPException
+from fastapi import Request, HTTPException
 
 API_TOKEN = os.environ.get("MY_APP_API_TOKEN", "")
 _TRUSTED_LOCAL = {"127.0.0.1", "::1", "localhost"}
@@ -171,12 +181,31 @@ def has_valid_token(request: Request) -> bool:
 
 
 def is_privileged(request: Request) -> bool:
-    """是否具备「本机 / 持令牌」写权限，判据与 require_protected 严格一致。
+    """是否具备高危写/触发权限：本机直连 / 正确令牌 / **已登录的管理员会话**。
 
-    供「先告诉前端能不能改」的场景复用（如界面配置接口返回 editable 标记），
-    避免前端看到的权限与真正写入时的判定不一致。
+    2026-12-08 补第三条：2026-12-07 的收紧把「经代理的浏览器请求」判为远程后，
+    `require_protected` 只认「本机直连 / X-API-Token」，于是**已登录的 admin 在页面上
+    点「立即执行任务」也是 403**（实测 `POST /api/tasks/eflow_alarm_rules_collect/run`）。
+    这类端点本来就是给管理员在界面上操作的，把 admin 会话补进特权判据即可；
+    **非 admin 会话仍然拒绝**，本机直连与令牌两条路径不变。
+
+    与 `editable` 类标记共用本函数，保证「前端看到能改」和「后端真的允许改」一致。
     """
-    return client_is_local(request) or has_valid_token(request)
+    return client_is_local(request) or has_valid_token(request) or _session_is_admin(request)
+
+
+def _session_is_admin(request: Request) -> bool:
+    """当前请求是否带着**已登录且 role=admin** 的会话。
+
+    放在函数内 import：`portal_auth` 反向依赖本模块的 `client_is_local`，
+    模块级导入会形成循环。异常一律按「不是 admin」处理（宁可 403，不放行）。
+    """
+    try:
+        from backend.services.portal import portal_auth
+        user = portal_auth.current_user(request)
+    except Exception:  # noqa: BLE001 - 鉴权辅助失败不应变成 500
+        return False
+    return str((user or {}).get("role") or "").strip().lower() == "admin"
 
 
 def require_protected(request: Request):
@@ -184,5 +213,5 @@ def require_protected(request: Request):
         return
     raise HTTPException(
         status_code=403,
-        detail="Forbidden: 需从本机访问或携带正确的 X-API-Token 头",
+        detail="Forbidden: 需从本机访问、携带正确的 X-API-Token 头，或以管理员身份登录",
     )

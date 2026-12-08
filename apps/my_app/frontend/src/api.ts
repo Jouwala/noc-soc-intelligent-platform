@@ -1188,6 +1188,12 @@ export function getIpranTopoGraph(layer: string, refresh = 0, traffic = 0, optic
   return api.get('/ipran-topo/graph', { params: { layer, refresh, traffic, optical } })
 }
 
+/** DWDM 光衰设计值校验摘要（门户「关键服务监控 · DWDM」卡与拓扑下钻共用同一份口径）。
+ *  后端 15 分钟缓存，`refresh=1` 才绕过；返回 `OpticalDesignMeta` + sampledAt。 */
+export function getDwdmAttenuation(refresh = 0) {
+  return api.get('/ipran-topo/dwdm-attenuation', { params: { refresh } })
+}
+
 /** Weathermap 手工布局：按层读取保存的节点坐标（没保存过返回空对象）。 */
 export function getIpranTopoLayout(layer: string) {
   return api.get('/ipran-topo/layout', { params: { layer } })
@@ -1206,6 +1212,23 @@ export function resetIpranTopoLayout(layer: string) {
 /** 页签清单（key / 中英名 / 是否有 UME 人工布局）。页面用静态层定义，此接口供门户与调试。 */
 export function getIpranTopoLayers() {
   return api.get('/ipran-topo/layers')
+}
+
+/**
+ * 一条边的收发利用率时间序列（下钻抽屉里的面积图，2026-12-07 新增）。
+ *
+ * 端口清单由调用方从已取到的 `edges[].ports` 带过去 —— 后端不为这个面板重新跑
+ * 一次 UME 拓扑取数；口径与 `?traffic=1` 完全一致（同一套解析与「折叠边取组内最大」）。
+ * `hours` 上限 168（7 天）。
+ */
+export function getIpranTopoLinkTrend(
+  layer: string, s: string, t: string, ports: string[], hours = 24,
+) {
+  return api.get('/ipran-topo/link-trend', {
+    params: { layer, s, t, hours, ports },
+    // 端口名可达上百字符、最多 12 条，默认序列化会拼成 ports[]=...；后端按同名参数收
+    paramsSerializer: { indexes: null },
+  })
 }
 
 // ========== MW 微波拓扑（NOC 拓扑中心复用，2026-11-19）==========

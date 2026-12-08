@@ -33,12 +33,15 @@ from backend.services.db.pg_sql_compat import (  # noqa: F401 — 对外 re-expo
 
 logger = logging.getLogger("pg_query")
 
-# 远端库 → 本机 PG schema（与 pg_mirror.MIRROR_DBS 保持一致）
+# 远端库 → 本机 PG schema。
+# 注意 fw_db.sqlite 与 pg_mirror.MIRROR_DBS 刻意**不一致**：FW 采集自
+# 2026-11-25 起只写本机 fw schema，远端 fw_db / fw_native 镜像停在 11-18，
+# 所以读侧指向本机权威表 fw（2026-12-07 修正 fw_daily 停更）。
 SCHEMA_BY_DB: Dict[str, str] = {
     "db_ps_cs_cn.sqlite3": "cn_kpi",
     "ran_kpi_daily.sqlite3": "ran_kpi",
     "db.sqlite3": "native_db",
-    "fw_db.sqlite": "fw_native",
+    "fw_db.sqlite": "fw",
 }
 
 READ_ENABLED = os.environ.get("PG_READ_ENABLED", "1").strip().lower() not in (
@@ -78,6 +81,19 @@ def _agg_bare_repl(m: "re.Match[str]") -> str:
     if fn in ("MAX", "MIN") and _TEXTUAL_AGG_COL.search(col):
         return m.group(0)
     return f"{fn}(safe_num({col}))"
+
+
+def _agg_ident_repl(m: "re.Match[str]") -> str:
+    """同 `_agg_bare_repl`，但处理**不带引号**的裸标识符（如 MAX(update_date)）。
+
+    2026-12-07：spare 看板 SQL 写的是 `WHERE update_date=(SELECT MAX(update_date)...)`
+    （FineBI 原样，未加引号）。旧逻辑无条件套 safe_num，把文本日期列变成 numeric，
+    PG 直接报 `text = numeric`。文本列必须保持原样（仅补引号）。
+    """
+    fn, col = m.group(1).upper(), m.group(2)
+    if fn in ("MAX", "MIN") and _TEXTUAL_AGG_COL.search(col):
+        return f"{fn}({_q(col)})"
+    return f"{fn}(safe_num({_q(col)}))"
 
 
 def _wrap_agg_expr(m: "re.Match[str]") -> str:
@@ -244,7 +260,7 @@ def to_pg_sql(sql: str, schema: str = "") -> str:
     s = _AggBare.sub(_agg_bare_repl, s)
     # 别名也常是 text（子查询里 "列" AS v）：SUM(v) / AVG(v) 同样要过 safe_num。
     # safe_num 对 numeric / double / integer 有重载，命中数值别名时原样返回。
-    s = _AggIdent.sub(lambda m: f"{m.group(1).upper()}(safe_num({_q(m.group(2))}))", s)
+    s = _AggIdent.sub(_agg_ident_repl, s)
     # text 列直接参与除法（"列" / 3000000.0）：PG 的 text / numeric 不存在
     s = _DivNumeric.sub(
         lambda m: f"safe_num({m.group('lhs')}) / {m.group('rhs')}", s)
