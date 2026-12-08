@@ -286,6 +286,12 @@ GROUP_TASK_MAP = {
     "u": (  # UME 192.168.170.2 单账号会话：必须串行
         "ran_ume_daily,main_kpi_sync,cell_availability_sync,network_kpi_sync,packet_loss_sync,"
         "packet_loss_email,battery_kpi_sync,ipran_kpi_sync,cm_data_sync,"
+        # dwdm_optical_sync 2026-12-08 注册：UME 当前性能查询（保存查询 DWDM-Power-KPI）
+        # 采集 ZXONE 9700 端口收/发光功率，写 DWDM_OPTICAL_me_15mins 供 DWDM 拓扑上色。
+        # 走同一个 ipran_ume 账号与 shared auth 会话，必须与 ipran_kpi_sync 同组串行，
+        # 否则并发登录会互踢（本组 2026-12-08 新增时已按此登记）。
+        # ⚠ 新任务漏登记本表 → 队列 pending 无人认领直到 300s 超时（本组已踩过多次）。
+        "dwdm_optical_sync,"
         # cells_kpi_sync 2026-09-11 补录：该任务直接调用 ran_cell_availability_sync 的
         # run_cell_availability_sync()（同一 UME 单账号会话 + 同一份原始库
         # data/ran_kpi_avalability_1day.sqlite3），必须与 cell_availability_sync 同组串行。

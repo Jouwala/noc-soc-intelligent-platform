@@ -50,8 +50,10 @@ interface Props {
   fill?: boolean
   /** 流量负载模式的采样时刻（悬停气泡里标出来，避免把旧数当实时看） */
   trafficAt?: string | null
-  /** 光功率采样时刻（日粒度、不是实时值，悬停气泡里必须标出来） */
+  /** 光功率采样时刻（IP RAN 为日粒度、DWDM 为 15 分钟快照，悬停气泡里必须标出来） */
   opticalAt?: string | null
+  /** 光功率是否日粒度（IP RAN）；DWDM 走当前性能，传 false */
+  opticalDaily?: boolean
 }
 
 const W = 760
@@ -78,7 +80,7 @@ const HOME_VB: ViewBox = { x: 0, y: 0, w: W, h: H }
 export default function TopoCanvas({
   nodes, edges, idx, layout, colorMode, focus, showAllLabels, foldParallel, onToggleFocus,
   dimmed, impacted, selectedEdge = -1, onSelectEdge, onBackgroundClick, viewCmd, resetKey, markGeo,
-  fill, trafficAt, opticalAt,
+  fill, trafficAt, opticalAt, opticalDaily = true,
 }: Props) {
   const { t } = useI18n()
   const { colors } = useTheme()
@@ -559,7 +561,9 @@ export default function TopoCanvas({
               )}
               {colorMode === 'optical' && opticalAt && (
                 <div style={{ color: WH.textDim, fontSize: 11 }}>
-                  {t('ipranTopo.optical.sampledAt', { at: opticalAt })}
+                  {t(opticalDaily
+                    ? 'ipranTopo.optical.sampledAt'
+                    : 'ipranTopo.optical.sampledAtDwdm', { at: opticalAt })}
                 </div>
               )}
               {colorMode === 'optical' && !!tipEdge.opticalPorts?.length && (

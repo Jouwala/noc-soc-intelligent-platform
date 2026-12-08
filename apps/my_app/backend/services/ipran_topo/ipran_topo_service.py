@@ -433,6 +433,105 @@ def build_graph(layer: str = DEFAULT_LAYER, force: bool = False,
         return payload
 
 
+# ----------------------------------------------------------------------------
+# 门户摘要：链路利用率（关键服务监控 · IP Core 卡）
+# ----------------------------------------------------------------------------
+# 与 Weathermap 色阶同一口径：70% 是橙档起点、85% 是红档起点（见
+# frontend/src/pages/ipranTopo/trafficScale.ts）。改阈值只改这里，门户不重算。
+UTIL_HIGH_THRESHOLD = 70.0
+UTIL_CRITICAL_THRESHOLD = 85.0
+# 摘要缓存：门户 5 分钟轮询一次，没必要每次都拉一遍 UME 拓扑（3s）
+UTIL_SUMMARY_TTL_SEC = 300
+_util_summary_cache: dict = {}
+_util_summary_lock = threading.Lock()
+
+
+def summarize_edges(edges: list, node_names: dict,
+                    threshold: float = UTIL_HIGH_THRESHOLD,
+                    critical: float = UTIL_CRITICAL_THRESHOLD) -> dict:
+    """把已贴好 `rxUtil/txUtil` 的边汇总成一张卡要的几个数（纯函数，便于单测）。
+
+    双向利用率**取大**（一条链路哪个方向最忙就报哪个），没有数据的边不计入
+    `matchedEdges`；`maxUtil`/`busiest` 只在有数据的边里找，全都没有时是 None
+    —— 门户据此显示「—」，不会写成 0%。
+    """
+    total = len(edges or [])
+    matched = high = crit = 0
+    max_util = None
+    busiest = None
+    for edge in edges or []:
+        values = [v for v in (edge.get("rxUtil"), edge.get("txUtil")) if v is not None]
+        if not values:
+            continue
+        util = max(values)
+        matched += 1
+        if util >= threshold:
+            high += 1
+        if util >= critical:
+            crit += 1
+        if max_util is None or util > max_util:
+            max_util = util
+            busiest = {
+                "s": node_names.get(edge.get("s"), ""),
+                "t": node_names.get(edge.get("t"), ""),
+                "util": round(util, 2),
+                "gb": edge.get("gb"),
+            }
+    return {
+        "totalEdges": total,
+        "matchedEdges": matched,
+        "highEdges": high,
+        "criticalEdges": crit,
+        "maxUtil": None if max_util is None else round(max_util, 2),
+        "busiest": busiest,
+    }
+
+
+def utilization_summary(layer: str = "ipcore", threshold: float = UTIL_HIGH_THRESHOLD,
+                        force: bool = False) -> dict:
+    """某一层链路的利用率摘要（门户「关键服务监控 · IP Core」卡只读这个端点）。
+
+    口径与 `GET /api/ipran-topo/graph?traffic=1` **同一份计算**（`topo_traffic`
+    贴到边上的 `rxUtil/txUtil`），这里只做计数与取最大值，不重新定义利用率。
+    摘要缓存 5 分钟；`force=True` 绕过（门户卡片上的刷新/排障用）。
+
+    失败不在这里吞：由路由把异常转成 200 + `error`，卡片显示「—」而不是 0。
+    """
+    spec = layers.resolve_layer(layer)
+    if spec is None:
+        raise ValueError(f"未知拓扑层: {layer}")
+    cache_key = f"{spec.key}|{threshold:g}"
+    now = time.time()
+    with _util_summary_lock:
+        hit = _util_summary_cache.get(cache_key)
+        if hit and not force and now - hit["ts"] < UTIL_SUMMARY_TTL_SEC:
+            return {**hit["data"], "cached": True}
+
+    payload = build_graph(layer=spec.key, force=force, with_traffic=True)
+    node_names = {n.get("id"): n.get("name") or "" for n in payload.get("nodes") or []}
+    stats = summarize_edges(payload.get("edges") or [], node_names, threshold)
+    traffic = (payload.get("meta") or {}).get("traffic") or {}
+    data = {
+        "layer": spec.key,
+        "threshold": threshold,
+        "criticalThreshold": UTIL_CRITICAL_THRESHOLD,
+        **stats,
+        "sampledAt": traffic.get("sampledAt"),
+        "trafficTables": len(traffic.get("tables") or []),
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "warnings": list(traffic.get("warnings") or []),
+        "cached": False,
+    }
+    if stats["matchedEdges"] == 0:
+        data["warnings"].append("util_no_data: 本层没有一条链路匹配到端口流量")
+    with _util_summary_lock:
+        _util_summary_cache[cache_key] = {"ts": time.time(), "data": data}
+    logger.info("[IPRAN-TOPO] 利用率摘要 layer=%s 覆盖 %d/%d 条边 最高 %.2f%%",
+                spec.key, stats["matchedEdges"], stats["totalEdges"],
+                stats["maxUtil"] or 0.0)
+    return data
+
+
 def _attach_traffic(payload: dict, spec: layers.LayerSpec) -> None:
     """把端口流量利用率贴到 payload 的 edges 上，附加的告警并入 meta.warnings。
 
@@ -539,7 +638,9 @@ def _aggregate(raw: dict, spec: layers.LayerSpec) -> dict:
             "down": down,
             "crit": sum(x.get("criticalcount", 0) or 0 for x in alarms),
             "major": sum(x.get("majorcount", 0) or 0 for x in alarms),
-            "ports": [x.get("displayName") or "" for x in group][:12],
+            # 全部物理链路名都返回：点链路后的 Link details 要能列出所有端口，
+            # 不能再截断到 12 条（2026-12-08 用户要求「隐藏的也要显示」）。
+            "ports": [x.get("displayName") or "" for x in group],
         })
 
     deg: dict = {v["id"]: 0 for v in out_nodes}

@@ -1314,6 +1314,31 @@
       "table_name": "IPRAN_OPTICAL_me_1day",
       "lookback_hours": 48,
       "kind": "optical"
+    },
+    {
+      "key": "IPCORE_SWITCHES",
+      "favoriteconditionname": "IPCORE-Switches_KPI",
+      "filterlayer": "all",
+      "grouplayer": "me,ip_interface",
+      "gr": "900",
+      "displaymode": 0,
+      "motid": "ip_interface",
+      "nfctid": "bn.me.ZXR10.5928,bn.me.ZXR10.5928E(V2),bn.me.ZXR10.5928E,bn.me.ZXR10.5950-36TM-E,bn.me.ZXR10.5950-60SM-E,bn.me.ZXR10.5950-60TM-E,bn.me.ZXR10.5952G,bn.me.ZXR10.5950-36TM,bn.me.ZXR10.5950-60TM,bn.me.ZXR10.5960-4M-HC,bn.me.ZXR10.5960-52TM,bn.me.ZXR10.5960-56QU-HC,bn.me.ZXR10.5960-72DL-H,bn.me.ZXR10.5960.STACK,bn.me.ZXR10.5960X-54DU-HF,bn.me.ZXR10.5960X-56QU-HF,bn.me.ZXR10.8902E,bn.me.ZXR10.9904S",
+      "items": [
+        "C101010019",
+        "C101010020",
+        "C101010021",
+        "C101010022"
+      ],
+      "itemsposition": "0,0,0,0",
+      "itemsposition1": "0,0,0,0",
+      "containvcell": 0,
+      "indexfillingtype": "zeroDenominator",
+      "uilocations": [],
+      "reslocation": [],
+      "invaliditems": [],
+      "table_name": "IPCORE_SWITCHES_ip_interface_15mins",
+      "lookback_hours": 2
     }
   ]
 }

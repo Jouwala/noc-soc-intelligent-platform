@@ -162,8 +162,10 @@ def test_read_snapshot_prefers_ume_and_uses_each_me_latest_day(tmp_path, monkeyp
 
     snap = opt.read_snapshot()
     assert snap["source"] == "ume" and snap["table"] == "SYNC_T"
-    assert snap["rows"][("a", "p1")] == {"out": -2.0, "in": -7.0, "inMin": -8.5}
-    assert snap["rows"][("b", "p2")] == {"out": -4.0, "in": -9.0, "inMin": None}
+    assert snap["rows"][("a", "p1")] == {
+        "out": -2.0, "in": -7.0, "inMin": -8.5, "port": "P1"}
+    assert snap["rows"][("b", "p2")] == {
+        "out": -4.0, "in": -9.0, "inMin": None, "port": "P2"}
     # 多数网元采用的时刻（A 有 3 行在 12-06），不是被超前网元顶出来的最大值
     assert snap["sampledAt"] == "2026-12-06 00:00:00"
 

@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "source": "Optical Attenuation Report_20261028_updated.xlsx",
+  "reportDate": "2026-10-28",
+  "generatedAt": "2026-12-08T21:39:08+00:00",
+  "toleranceDb": 0.0,
+  "links": [
+    {
+      "link": "Kakata-EONA2520[0-2-28]-OTS_TTP_So:1(OUT)_Gbarnga-EONA3120[0-1-6]-OTS_TTP_Si:1(IN)",
+      "a": "Kakata",
+      "b": "Gbarnga",
+      "designDb": 42.2,
+      "directions": [
+        {
+          "src": "Kakata-EONA2520[0-2-28]",
+          "dst": "Gbarnga-EONA3120[0-1-6]",
+          "reportDb": 33.28,
+          "remark": null
+        },
+        {
+          "src": "Gbarnga-EONA2520[0-1-28]",
+          "dst": "Kakata-EONA3120[0-2-6]",
+          "reportDb": 38.22,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Gbarnga-EONA1820[0-3-20]-OTS_TTP_So:1(OUT)_Botota-EONA1820[0-3-6]-OTS_TTP_Si:1(IN)",
+      "a": "Gbarnga",
+      "b": "Botota",
+      "designDb": 32.4,
+      "directions": [
+        {
+          "src": "Gbarnga-EONA1820[0-3-20]",
+          "dst": "Botota-EONA1820[0-3-6]",
+          "reportDb": 31.09,
+          "remark": null
+        },
+        {
+          "src": "Botota-EONA1820[0-3-8]",
+          "dst": "Gbarnga-EONA1820[0-3-6]",
+          "reportDb": 14.78,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Botota-EOBAH2726[0-1-8]-OTS_TTP_So:1(OUT: To Tokadeh)_Tokadeh-EOBAH2726[0-2-8]-OMS_CTP_So:1(IN)",
+      "a": "Botota",
+      "b": "Tokadeh",
+      "designDb": 23.3,
+      "directions": [
+        {
+          "src": "Botota-EOBAH2726[0-1-8]",
+          "dst": "Tokadeh-EOBAH2726[0-2-8]",
+          "reportDb": 26.1,
+          "remark": null
+        },
+        {
+          "src": "Tokadeh-EONA3120[0-2-6]",
+          "dst": "Botota-EONA3120[0-1-6]",
+          "reportDb": 26.39,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Sanniqueline-SEOBA2220[0-1-8]-OTS_TTP_So:1(OUT)_Gbarnga-EONA3120[0-2-6]-OTS_TTP_Si:1(IN)",
+      "a": "Sanniqueline",
+      "b": "Gbarnga",
+      "designDb": 32.4,
+      "directions": [
+        {
+          "src": "Sanniqueline-SEOBA2220[0-1-8]",
+          "dst": "Gbarnga-EONA3120[0-2-6]",
+          "reportDb": 31.11,
+          "remark": null
+        },
+        {
+          "src": "Gbarnga-SEOBA2220[0-2-8]",
+          "dst": "Sanniqueline-EONA3120[0-1-6]",
+          "reportDb": 33.69,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Kakata-SEOBA2220[0-3-8]-OTS_TTP_So:1(OUT)_RIA-EONA1820[0-1-6]-OTS_TTP_Si:1(IN)",
+      "a": "Kakata",
+      "b": "RIA",
+      "designDb": 14.1,
+      "directions": [
+        {
+          "src": "Kakata-SEOBA2220[0-3-8]",
+          "dst": "RIA-EONA1820[0-1-6]",
+          "reportDb": 15.37,
+          "remark": null
+        },
+        {
+          "src": "RIA-SEOBA2220[0-1-8]",
+          "dst": "Kakata-EONA1820[0-3-6]",
+          "reportDb": 5.28,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Danane-EONA1820[0-3-28]-OTS_TTP_So:1(OUT)_Tokadeh-EONA3120[0-1-6]-OTS_TTP_Si:1(IN)",
+      "a": "Danane",
+      "b": "Tokadeh",
+      "designDb": 33.5,
+      "directions": [
+        {
+          "src": "Danane-EONA1820[0-3-28]",
+          "dst": "Tokadeh-EONA3120[0-1-6]",
+          "reportDb": 30.41,
+          "remark": null
+        },
+        {
+          "src": "Tokadeh-EONA1820[0-1-8]",
+          "dst": "Danane-EONA2520[0-3-26]",
+          "reportDb": 28.49,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "ODC-SEOBA2220[0-2-4]-OTS_TTP_So:1(OUT)_Orange-EONA1820[0-4-2]-OTS_TTP_Si:1(IN)",
+      "a": "ODC",
+      "b": "Orange",
+      "designDb": 40.0,
+      "directions": [
+        {
+          "src": "ODC-SEOBA2220[0-2-4]",
+          "dst": "Orange-EONA1820[0-4-2]",
+          "reportDb": 9.41,
+          "remark": null
+        },
+        {
+          "src": "Orange-SEOBA2220[0-4-4]",
+          "dst": "ODC-EONA1820[0-2-2]",
+          "reportDb": 11.96,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Orange-SEOBA2220[0-2-27]-OTS_TTP_So:1(OUT)_RIA-EONA3120[0-2-6]-OTS_TTP_Si:1(IN)",
+      "a": "Orange",
+      "b": "RIA",
+      "designDb": 10.8,
+      "directions": [
+        {
+          "src": "Orange-SEOBA2220[0-2-27]",
+          "dst": "RIA-EONA3120[0-2-6]",
+          "reportDb": 43.1,
+          "remark": "FOC repair recommended to reduce attenuation"
+        },
+        {
+          "src": "RIA-SEOBA2220[0-2-8]",
+          "dst": "Orange-EONA2520[0-2-6]",
+          "reportDb": 31.1,
+          "remark": "FOC repair recommended to reduce attenuation"
+        }
+      ]
+    },
+    {
+      "link": "Sanniqueline-EONA1820[0-3-20]-OTS_TTP_So:1(OUT)_Tokadeh-EONA1820[0-3-6]-OTS_TTP_Si:1(IN)",
+      "a": "Sanniqueline",
+      "b": "Tokadeh",
+      "designDb": 9.0,
+      "directions": [
+        {
+          "src": "Sanniqueline-EONA1820[0-3-20]",
+          "dst": "Tokadeh-EONA1820[0-3-6]",
+          "reportDb": 20.46,
+          "remark": "FOC repair recommended to reduce attenuation"
+        },
+        {
+          "src": "Tokadeh-EONA1820[0-3-8]",
+          "dst": "Sanniqueline-EONA1820[0-3-6]",
+          "reportDb": 18.44,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Kakata-EONA1820[0-1-28]-OTS_TTP_So:1(OUT)_Orange-EONA2520[0-1-6]-OTS_TTP_Si:1(IN)",
+      "a": "Kakata",
+      "b": "Orange",
+      "designDb": 4.6,
+      "directions": [
+        {
+          "src": "Kakata-EONA1820[0-1-28]",
+          "dst": "Orange-EONA2520[0-1-6]",
+          "reportDb": 36.88,
+          "remark": "FOC repair recommended to reduce attenuation"
+        },
+        {
+          "src": "Orange-SEOBA2220[0-1-25]",
+          "dst": "Kakata-EONA1820[0-1-6]",
+          "reportDb": 34.87,
+          "remark": "FOC repair recommended to reduce attenuation"
+        }
+      ]
+    },
+    {
+      "link": "Buchanan-SEOBA2220[0-1-28]-OTS_TTP_So:1(OUT)_RIA-EONA2520[0-3-6]-OTS_TTP_Si:1(IN)",
+      "a": "Buchanan",
+      "b": "RIA",
+      "designDb": 15.7,
+      "directions": [
+        {
+          "src": "Buchanan-SEOBA2220[0-1-28]",
+          "dst": "RIA-EONA2520[0-3-6]",
+          "reportDb": 38.62,
+          "remark": "FOC repair recommended to reduce attenuation"
+        },
+        {
+          "src": "RIA-SEOBA2220[0-3-8]",
+          "dst": "Buchanan-EONA3120[0-1-6]",
+          "reportDb": 40.87,
+          "remark": "FOC repair recommended to reduce attenuation"
+        }
+      ]
+    },
+    {
+      "link": "ODC-SEOBA2220[0-1-12]-OTS_TTP_So:1(OUT)_Orange-EONA1820[0-3-2]-OTS_TTP_Si:1(IN)",
+      "a": "ODC",
+      "b": "Orange",
+      "designDb": 32.0,
+      "directions": [
+        {
+          "src": "ODC-SEOBA2220[0-1-12]",
+          "dst": "Orange-EONA1820[0-3-2]",
+          "reportDb": 25.91,
+          "remark": null
+        },
+        {
+          "src": "Orange-SEOBA2220[0-3-4]",
+          "dst": "ODC-EONA1820[0-1-6]",
+          "reportDb": 26.19,
+          "remark": null
+        }
+      ]
+    },
+    {
+      "link": "Sanniqueline-EONA1820[0-2-20]-OTS_TTP_So:1(OUT)_Danane-EONA3120[0-1-26]-OTS_TTP_Si:1(IN)",
+      "a": "Sanniqueline",
+      "b": "Danane",
+      "designDb": 3.8,
+      "directions": [
+        {
+          "src": "Sanniqueline-EONA1820[0-2-20]",
+          "dst": "Danane-EONA3120[0-1-26]",
+          "reportDb": null,
+          "remark": "FOC outage due to cut; attenuation can not be obtained temporarily"
+        },
+        {
+          "src": "Danane-EONA1820[0-1-28]",
+          "dst": "Sanniqueline-EONA3120[0-2-6]",
+          "reportDb": null,
+          "remark": "FOC outage due to cut; attenuation can not be obtained temporarily"
+        }
+      ]
+    },
+    {
+      "link": "Buchanan-EONA1820[0-2-28]-OTS_TTP_So:1(OUT)_Botota-EONA3120[0-2-6]-OTS_TTP_Si:1(IN)",
+      "a": "Buchanan",
+      "b": "Botota",
+      "designDb": 25.7,
+      "directions": [
+        {
+          "src": "Buchanan-EONA1820[0-2-28]",
+          "dst": "Botota-EONA3120[0-2-6]",
+          "reportDb": null,
+          "remark": "FOC outage due to cut; attenuation can not be obtained temporarily"
+        },
+        {
+          "src": "Botota-EONA1820[0-2-8]",
+          "dst": "Buchanan-EONA3120[0-2-6]",
+          "reportDb": null,
+          "remark": "FOC outage due to cut; attenuation can not be obtained temporarily"
+        }
+      ]
+    }
+  ]
+}

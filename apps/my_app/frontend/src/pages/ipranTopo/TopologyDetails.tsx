@@ -5,9 +5,11 @@ import { Empty, Spin, Table, Tabs } from 'antd'
 import { WH } from '../../theme'
 import { useI18n } from '../../i18n'
 import { formatDateTime } from '../../datetime'
+import { ExplainIcon } from '../../components/MetricExplain'
 import { analyzeNode, type GraphFault } from './faultAnalysis'
 import { linkStateOf } from './graphAlgorithms'
-import type { OpticalMeta, TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
+import TopoTrendChart from './TopoTrendChart'
+import type { LayerKey, OpticalMeta, TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
 
 interface Props {
   nodes: TopoNode[]
@@ -16,6 +18,8 @@ interface Props {
   focus: number
   selectedEdge: number
   fault: GraphFault
+  /** 当前层 key：趋势接口按层的速率规则（10GE/25GE/100GE）解析端口带宽 */
+  layer: LayerKey
   /** 本层端口流量取数结果（点链路时按需取；未取过为 undefined） */
   traffic?: TrafficMeta | null
   /** 正在为本层取端口流量 */
@@ -35,7 +39,7 @@ function dbText(v: number | null | undefined, na: string): string {
 }
 
 export default function TopologyDetails({
-  nodes, edges, idx, focus, selectedEdge, fault, traffic, trafficLoading, optical, onFocus,
+  nodes, edges, idx, focus, selectedEdge, fault, layer, traffic, trafficLoading, optical, onFocus,
 }: Props) {
   const { t } = useI18n()
   const na = t('ipranTopo.detail.na')
@@ -59,6 +63,14 @@ export default function TopologyDetails({
     () => (node ? analyzeNode(idx, nodes, edges, focus, fault) : null),
     [node, idx, nodes, edges, focus, fault],
   )
+  /* DWDM：这条边对应的设计值链路（按 UME 链路名匹配）。折叠边可能对应两条
+     并行链路（ODC↔Orange 40/32 dB），所以是数组；站内 self-loop 没有设计值，
+     返回空数组、不显示这一块。 */
+  const designLinks = useMemo(() => {
+    if (layer !== 'dwdm' || !optical?.design || !edge) return []
+    const names = new Set((edge.ports || []).map((p) => p.toLowerCase()))
+    return (optical.design.links || []).filter((l) => names.has(l.link.toLowerCase()))
+  }, [layer, optical, edge])
 
   if (!node && !edge) return null
 
@@ -111,6 +123,18 @@ export default function TopologyDetails({
           {traffic && edge.rxUtil == null && edge.txUtil == null && (
             <div style={{ color: WH.warn }}>{t('ipranTopo.detail.trafficEdgeNone')}</div>
           )}
+          {/* 趋势：按这条边自己的物理链路名回头查 KPI 历史（近 24 小时）。
+              取数口径与上面那行「当前值」完全同源，所以趋势最右一个点与
+              `接收/发送利用率` 那一行应当一致；不一致就是时间窗或端口取错。 */}
+          <div style={{ marginTop: 8 }}>
+            <TopoTrendChart
+              layer={layer}
+              sName={nodes[idx.byId[edge.s]]?.name || ''}
+              tName={nodes[idx.byId[edge.t]]?.name || ''}
+              ports={edge.ports}
+              hours={24}
+            />
+          </div>
           {(edge.utilPorts?.length ?? 0) > 0 && (
             <Table
               size="small"
@@ -165,11 +189,40 @@ export default function TopologyDetails({
           {optical && edge.rxDbm == null && (
             <div style={{ color: WH.warn }}>{t('ipranTopo.detail.opticalEdgeNone')}</div>
           )}
+          {/* DWDM 设计值校验：实测衰耗 > 设计值 = 超设计（详见后端 dwdm_design.py） */}
+          {designLinks.length > 0 && (
+            <div style={{ marginTop: 6, paddingTop: 6, borderTop: 'var(--wh-card-border)' }}>
+              <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                {t('ipranTopo.detail.designTitle')}
+                <ExplainIcon
+                  text={t('ipranTopo.design.rule', { date: optical?.design?.reportDate || na })}
+                />
+              </div>
+              {designLinks.map((l) => (
+                <div
+                  key={l.link}
+                  style={{ color: l.status === 'high' ? WH.danger : l.status === 'noData' ? WH.warn : WH.ok }}
+                  title={l.link}
+                >
+                  {t('ipranTopo.detail.designLine', {
+                    design: dbText(l.designDb, na),
+                    loss: dbText(l.lossDb, na),
+                    delta: l.deltaDb == null ? na : `${l.deltaDb > 0 ? '+' : ''}${l.deltaDb.toFixed(2)}`,
+                  })}
+                  {' · '}
+                  {l.status === 'high'
+                    ? t('ipranTopo.design.status.high')
+                    : l.status === 'noData'
+                      ? t('ipranTopo.design.status.noData')
+                      : t('ipranTopo.design.status.normal')}
+                </div>
+              ))}
+            </div>
+          )}
           {(edge.opticalPorts?.length ?? 0) > 0 && (
             <Table
               size="small"
               pagination={false}
-              scroll={{ y: 220 }}
               style={{ marginTop: 6 }}
               dataSource={edge.opticalPorts!.map((p, i) => ({ key: i, ...p }))}
               columns={[
@@ -177,11 +230,16 @@ export default function TopologyDetails({
                   title: t('ipranTopo.col.portPair'), dataIndex: 'port',
                   render: (v: string, r) => (
                     <div title={`${r.me} / ${v}`}>
-                      <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</div>
-                      <div style={{ color: WH.textDim, fontSize: 11, whiteSpace: 'nowrap',
-                        overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${r.peerMe} / ${r.peerPort}`}>
+                      <div style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{v}</div>
+                      <div style={{ color: WH.textDim, fontSize: 11, whiteSpace: 'normal',
+                        wordBreak: 'break-all' }} title={`${r.peerMe} / ${r.peerPort}`}>
                         {r.peerPort}
                       </div>
+                      {r.inferred && (
+                        <div style={{ color: WH.warn, fontSize: 10 }}>
+                          {t('ipranTopo.detail.inferred')}
+                        </div>
+                      )}
                     </div>
                   ),
                 },
@@ -208,7 +266,10 @@ export default function TopologyDetails({
               ]}
             />
           )}
-          <div style={{ whiteSpace: 'pre-line', color: WH.textDim }}>{edge.ports.slice(0, 6).join('\n') || na}</div>
+          {/* 全部物理链路名都列出来；之前只显示前 6 条，后面的被隐藏了 */}
+          <div style={{ whiteSpace: 'pre-line', color: WH.textDim }}>
+            {edge.ports.join('\n') || na}
+          </div>
         </div>
       )}
       {node && impact && (
