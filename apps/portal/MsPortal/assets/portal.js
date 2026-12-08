@@ -198,9 +198,12 @@
          **派单规则自动建**的单。手工/测试单压根没有告警，alarm_clear_time
          永远为空，关了也一直挂在「告警未清除」里（TT202603260036 即此类）。
          副行同样必须写出这一层，否则运维会拿手工单去对这个数、对不上。
-         WO 不动（eflow_wo 没有 assign_rule 这一档 creator）。 */
-      'qc.sub.tt': '派单规则自动创建、告警未清除的故障工单 (TT)',
-      'qc.sub.wo': '告警未清除的任务工单 (WO)',
+         2026-12-08 第二轮（用户要求两张卡同一套原则）：两张卡都再加「单子未关闭」
+         （status 不是 Closed / Closed(Suspended)）；WO 的 Creator 白名单换成它的
+         系统自动建单身份 fe_robot / auto_robot / system（eflow_wo 没有 assign_rule
+         这一档）。副行同样要跟，否则运维会拿「已关闭的机器人 WO」来对这个数。 */
+      'qc.sub.tt': '派单规则自动创建、未关闭且告警未清除的故障工单 (TT)',
+      'qc.sub.wo': '机器人自动创建、未关闭且告警未清除的任务工单 (WO)',
       'qc.sub.cr': '未关闭变更单 (CR)',
       'qc.sub.pmt': '未完成的预防性维护 (PMT)',
       /* 2026-09-20 按需求加口径：Status = WaitingForUpdate 的出入库单（尚未生效的在途单）
@@ -653,8 +656,8 @@
          (explaining why the two entry points are not merged), not user guidance. */
       'qc.filterHint': 'Tip: click a column header to sort; the table scrolls horizontally and keeps the first column pinned.',
       'qc.sub.alarm': 'Uncleared site-outage alarms',
-      'qc.sub.tt': 'Trouble tickets auto-created by assign rule (alarm uncleared)',
-      'qc.sub.wo': 'Work orders with uncleared alarm',
+      'qc.sub.tt': 'Trouble tickets auto-created by assign rule: open, alarm uncleared',
+      'qc.sub.wo': 'Work orders auto-created by robots: open, alarm uncleared',
       'qc.sub.cr': 'Unclosed change requests',
       'qc.sub.pmt': 'Pending preventive maintenance',
       /* 2026-09-20: WaitingForUpdate rows are excluded — see the zh block. */
