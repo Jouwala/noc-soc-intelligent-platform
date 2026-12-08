@@ -14,6 +14,20 @@ $portal_ref 的 eflow 规则，故不会被误转给门户上游）。
   alarm_clear_time 为空（NULL 或空串）。原来用的是「未关闭 status <> 'Closed'」，
   那是工单流程状态，与「告警是否消除」并不等价：实测同一时刻 TT 未关闭 8133 条，
   而告警未清除只有 79 条 —— 面板上摆的是质量指标，看的应是告警本身还没消。
+- tt 再收紧（2026-12-08 按需求）：在「告警未清除」之上再加 **Creator 过滤 —— 只算
+  eFlow 派单规则自动建的单（creator = assign_rule）**。
+  原因（实测，不是推测）：eflow_tt 里有 60 条**手工/测试单根本没有告警**
+  （alarm_id / alarm_code 为空、tt_source = Manually），它们的 alarm_clear_time
+  永远不会被填 —— 单子关了也照样挂在「告警未清除」里。用户点名的 TT202603260036
+  就是这一类：手工 test 单，建单 2 分钟后 batch terminate，却一直计数。
+  这类单与「告警有没有消」无关，留在卡片里等于把工单流程噪声冒充成质量指标。
+  改后实测（2026-12-08，全表 43961 行）：未清除 54 → **21**，33 条被剔（含 5 条
+  已 Closed），剩下的 21 条全部真正在途。
+  ⚠️ 刻意**没有**加 `status <> 'Closed'`：工单关了而告警没消本身就是该看的异常，
+  手工单的误计是「压根没有告警」造成的，靠 Creator 过滤解决，不靠状态过滤掩盖。
+- wo：本轮**不动**（仍是纯「告警未清除」）。eflow_wo 的 creator 只有 fe_robot /
+  auto_robot / 人名，没有 assign_rule 这一档，同一套 Creator 规则套不上去；实测
+  未清除 222 条里 210 条同样没有告警（其中 47 条已 Closed），要收口径需另定规则。
 - cr/pmt：沿用 gis.py 的「只有 Closed 是终态」约定
   （eflow_cr 额外把 Canceled 视为终态）。
 - spms：inband_details / outband_details 的未关闭单，closed 词表与
@@ -247,12 +261,34 @@ from backend.services.sp.sp_common import (  # noqa: E402  （放在常量区，
 
 # TT / WO 的口径 = 「告警未清除」：alarm_clear_time 为空（NULL 或空串）。
 # 2026-09-20 由「未关闭 status <> 'Closed'」改来，见模块 docstring 的口径说明。
+# 2026-12-08 起 **TT 再叠一层 Creator 过滤**（只算派单规则自动建的单，
+# 见下面的 _TT_AUTO_CREATOR），WO 不动。
 # 同时判 IS NULL 与 = ''：源表里空值既有 NULL 也有空串（导出链路两种都见过），
 # 只判其中一种会漏（实测 TT 的 79 条全是 NULL，但 WO 侧空串出现过）。
 _ALARM_UNCLEARED = (
     "(alarm_clear_time IS NULL OR TRIM(CAST(alarm_clear_time AS TEXT)) = '')"
 )
-_TT_UNCLEARED = _ALARM_UNCLEARED
+
+# TT 卡的 Creator 白名单（2026-12-08 加）：只算 eFlow **派单规则自动建**的单。
+# 为什么必须有这一条：手工/测试单压根没有告警（alarm_id / alarm_code 为空、
+# tt_source = Manually），alarm_clear_time 永远填不上 —— 单关了也还留在
+# 「告警未清除」里。实测 2026-12-08：未清除 54 条里有 33 条是这类单，
+# 其中 5 条 status 已是 Closed（用户点名的 TT202603260036 即其一）。
+#
+# 两种写法都要认：源表 `creator` 存的是账号裸名 'assign_rule'，但同一套展示链路
+# （services/tt_postmortem 的 _parse_operator → 'Name(Account)'）会把它拼成
+# 'assign_rule(assign_rule)'，用户看到的就是后者（见 tt_postmortem/__init__.py
+# 的 _AUTO_CREATORS 注释）。只认一种，哪天同步/回填改了写法就会静默漏掉全部行。
+#
+# ⚠️ 用 IN + 字面量，**不用** LIKE 'assign_rule%'：带参数时连接包装层会把 SQL 文本
+#    里的字面 '%' 转义成 '%%'（见模块 docstring 最后一段），LIKE 会静默变义。
+_TT_AUTO_CREATOR = (
+    "LOWER(TRIM(COALESCE(CAST(creator AS TEXT), ''))) "
+    "IN ('assign_rule', 'assign_rule(assign_rule)')"
+)
+_TT_UNCLEARED = f"({_ALARM_UNCLEARED} AND {_TT_AUTO_CREATOR})"
+# WO 侧本轮**不动**：eflow_wo 的 creator 只有 fe_robot / auto_robot / 人名，
+# 没有 assign_rule 这一档，同一套白名单套不上去（见模块 docstring 的 wo 条）。
 _WO_UNCLEARED = _ALARM_UNCLEARED
 _CR_OPEN = "status NOT IN ('Closed','Canceled')"
 _PM_OPEN = "status <> 'Closed'"

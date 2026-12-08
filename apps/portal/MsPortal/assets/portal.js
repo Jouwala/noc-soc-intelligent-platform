@@ -193,8 +193,13 @@
       /* 2026-09-20 按需求改口径：TT / WO 的大数字不再是「未关闭工单数」，
          而是「告警未清除的单数」—— 即 my_app 侧 eflow_tt / eflow_wo 的
          alarm_clear_time 为空。副行文案必须跟着改，否则卡片标题在说一件事、
-         数字在说另一件事（旧文案「未关闭」会让人以为数字还是 8000 那一档）。 */
-      'qc.sub.tt': '告警未清除的故障工单 (TT)',
+         数字在说另一件事（旧文案「未关闭」会让人以为数字还是 8000 那一档）。
+         2026-12-08 TT 再收紧（后端 portal_qc.py 的 _TT_AUTO_CREATOR）：只算
+         **派单规则自动建**的单。手工/测试单压根没有告警，alarm_clear_time
+         永远为空，关了也一直挂在「告警未清除」里（TT202603260036 即此类）。
+         副行同样必须写出这一层，否则运维会拿手工单去对这个数、对不上。
+         WO 不动（eflow_wo 没有 assign_rule 这一档 creator）。 */
+      'qc.sub.tt': '派单规则自动创建、告警未清除的故障工单 (TT)',
       'qc.sub.wo': '告警未清除的任务工单 (WO)',
       'qc.sub.cr': '未关闭变更单 (CR)',
       'qc.sub.pmt': '未完成的预防性维护 (PMT)',
@@ -648,7 +653,7 @@
          (explaining why the two entry points are not merged), not user guidance. */
       'qc.filterHint': 'Tip: click a column header to sort; the table scrolls horizontally and keeps the first column pinned.',
       'qc.sub.alarm': 'Uncleared site-outage alarms',
-      'qc.sub.tt': 'Trouble tickets with uncleared alarm',
+      'qc.sub.tt': 'Trouble tickets auto-created by assign rule (alarm uncleared)',
       'qc.sub.wo': 'Work orders with uncleared alarm',
       'qc.sub.cr': 'Unclosed change requests',
       'qc.sub.pmt': 'Pending preventive maintenance',
