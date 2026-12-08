@@ -1345,11 +1345,15 @@ main > .qarow:not(:has(section:not([hidden]):not([data-tl-off]))) {
 /* 字标用页面正文字体渲染（品牌自有字体拿不到）。 */
 .qc-group-logo .ookla-svg text,
 .qc-group-logo .meta-svg text { font-family: var(--sans); }
-/* 显式的组级链接（撑到右端）。它是这一组唯一可见的跳转说明。 */
+/* 显式的组级链接（撑到右端）。它是这一组唯一可见的跳转说明。
+   ⚠️ 2026-12-08：用户要求「页面的组件上面的 open link 全部改成只要图标不要字」——
+   这颗的文字已从 qcGroupHtml() 的 DOM 去掉（不是 CSS 藏字），胶囊里只剩箭头。
+   因此原来给文字留的 gap 归零、左右内边距从 7px 收到 5px，上下留 2px 让箭头
+   在胶囊里垂直居中；可访问名改由 aria-label + title（都是组级 tip）承担。 */
 .qc-group-go {
   flex: none; margin-left: auto;
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 0;
+  padding: 2px 5px; border-radius: 999px;
   border: 1px solid var(--b-line);
   color: var(--b-ink); background: var(--b-tint);
   font-size: var(--fs-2xs); font-weight: 600; text-decoration: none;
@@ -1708,7 +1712,7 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    徽章就在说「这是 Orange」。Orange → --bf-orange-ink，MTN → --bf-mtn。
    字色用 ink 而不是线色本身，原因见令牌处：11.5px 的 #f97316 在浅色卡上读不清。
    外形见下一条：无边框浅底，避免和组头的 Open link 描边胶囊长得一样。 */
-/* 无边框、小圆角、浅底：和组头 .qc-group-go（描边胶囊「Open link ↗」）拉开。
+/* 无边框、小圆角、浅底：和组头 .qc-group-go（描边胶囊，2026-12-08 起只剩一个箭头）拉开。
    那个链接是可点的，领先标记只是展示。圆角用 --r1，不跟链接的 999px 药丸抢样子。
    margin-left:auto 留着：窄屏折到下一行时，space-between 推不动单独一项，
    auto 仍把它顶到右边。 */
@@ -2700,15 +2704,18 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
 /* 2026-11-11：GIS Map 工具条的「缩放锁 / Reload」按用户要求改成纯图标，
    文字已从 mapToolsHtml() 的 DOM 去掉（不是用 CSS 藏字，宽窄屏口径统一）。
    .gb 的 padding:0 10px 是给「图标 + 文字」那一套配的，纯图标下左右偏松；
-   收成 8px，与窄屏那条 `.gb--t { padding-inline:8px }` 一致，宽窄屏不再跳。
-   ⚠️ 只点名这两颗：Open Link 仍带文字。
+   收成 8px（与下面 Reload / Open Link 那几条同一档），宽窄屏不再跳。
+   ⚠️ 当时只点名这两颗：Open Link 还带着文字。
    ⚠️ 2026-12-03：Knowledge Q&A 的缩放锁与 Reload 同样改成纯图标（qaToolsHtml），
-      padding 与 GIS Map 这两颗对齐。Open Link 仍带文字，不进这条选择器。
+      padding 与 GIS Map 这两颗对齐。当时 Open Link 仍带文字，不进这条选择器。
    ⚠️ 2026-12-06：用户要求「门户页面的组件里面的 reload 都只要图标」，范围从
       点名两颗扩到**所有组件的 Reload** —— Auto Report / CCH / QC / KPI 四颗
       的文字已在 olbr.js 的 DOM 里删掉（同样不是 CSS 藏字），这里只把左右内边距
       收到 8px，与上面四颗同一档，避免纯图标在 10px 内边距下偏松。
-      Open Link 仍带文字，依旧不进任何一条。 */
+   ⚠️ 2026-12-08：Open Link 也按用户要求改纯图标（「组件上面的 open link
+      也全部改成只要图标不要字」），四颗的 `<span>` 文字同样从 DOM 删掉，
+      由下面 `#mapOpen/#qaOpen/#cchOpen/#emailOpen` 那条收内边距。
+      至此本页**没有**带文字的 Open Link，`.gb--t` 也全部是纯图标按钮。 */
 #l0Map .map-tools [data-act="map-zoomlock"],
 #l0Map .map-tools [data-act="map-reload"] { padding-inline: 8px; justify-content: center; }
 #qaSlot .map-tools [data-act="qa-zoomlock"],
@@ -2718,6 +2725,10 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    不靠容器结构，四颗在宽窄屏口径一致。 */
 [data-act="cch-reload"], [data-act="email-reload"],
 [data-act="qc-reload"], [data-act="kpi-reload"] { padding-inline: 8px; justify-content: center; }
+/* Open Link 四颗（2026-12-08）：与上面同一档。用 id 点名而不是容器选择器 ——
+   GIS Map / Knowledge Q&A / CCH / Auto Report 四栏的容器各不相同（有的在
+   .map-tools 里，有的直接挂 .p-head 下），按 id 点名宽窄屏口径一致。 */
+#mapOpen, #qaOpen, #cchOpen, #emailOpen { padding-inline: 8px; justify-content: center; }
 .tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r1); background: var(--surface-3); }
 .tab { height: 26px; padding: 0 10px; border-radius: 4px; font-size: var(--fs-sm); font-weight: 600; color: var(--t2); display: inline-flex; align-items: center; gap: 6px; }
 .tab i { font-size: 14px; }   /* 图标字号：单独一档，与 --icon-* 都不等，仅此处使用 */
@@ -3249,8 +3260,10 @@ table.grid a:hover { text-decoration: underline; }
   /* 2026-10-16：.rail-in 的四条窄屏栅格规则随检索轨整块移除（DOM 已不在）。 */
   /* 窄屏：卡片流本身就会掉到一列，这里只把内边距收一档 */
   .card { padding: 10px 11px; }
-  .gb--t > span { display: none; }   /* 地图工具条的「刷新 / 新窗口」退回纯图标 */
-  .gb--t { padding-inline: 8px; }
+  /* 2026-12-08 删除：这里原有 `.gb--t > span{display:none}`（窄屏把地图工具条的
+     「刷新 / 新窗口」藏成纯图标）与 `.gb--t{padding-inline:8px}`。文字已从
+     olbr.js 的 DOM 里彻底删掉、内边距改由上面的 #mapOpen/#qaOpen/#cchOpen/
+     #emailOpen 与 data-act 那几条无条件提供，窄屏不再需要单独一套。 */
 }
 @media (max-width: 640px) {
   .band { padding: var(--s4); }

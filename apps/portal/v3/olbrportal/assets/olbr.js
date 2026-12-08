@@ -173,7 +173,10 @@
        与 kpi 分开存 —— VIP 告警 / 5G 站点 / VIP 链路各有自己的数据源，
        混进 state.kpi 会让任一路的失败或 loading 把另一块也拖成空。
        vip / s5g / link 是按来源分的三份快照。 */
-    keybiz: { vipLoading: true, s5gLoading: true, linkLoading: true, vip: null, s5g: null, link: null, vipErr: '', s5gErr: '', linkErr: '' },
+    keybiz: { vipLoading: true, s5gLoading: true, linkLoading: true, dwdmLoading: true,
+      ipcoreLoading: true,
+      vip: null, s5g: null, link: null, dwdm: null, ipcore: null,
+      vipErr: '', s5gErr: '', linkErr: '', dwdmErr: '', ipcoreErr: '' },
     /* v1 新增：六个视图入口卡里「展开其余 N 项」的开合态。
        与 auxOpen 同一套语义（键 = 视图分组 id），但**分开存** ——
        上面的 L2 辅助区与这里的入口卡是两处独立的 UI，
@@ -2360,11 +2363,18 @@
       ? '<span class="qc-group-n qc-group-logo" role="img" aria-label="' + esc(board) +
           '" title="' + esc(tip) + '">' + logoHtml + '</span>'
       : '<span class="qc-group-n" title="' + esc(tip) + '">' + esc(board) + '</span>';
+    /* 2026-12-08：用户要求「页面的组件上面的 open link 全部改成只要图标不要字」——
+       组头这颗（2026-09-28 起文案是「打开链接 / Open link」）的文字也从 DOM 去掉，
+       与工具条的 Reload / Open Link 同一做法：不用 CSS 藏字，宽窄屏口径统一。
+       可访问名不能丢：aria-label 用 tip（说清这一组卡点下去打开哪个看板、共几张），
+       title 同一份 —— 纯图标没有文字，悬停提示与读屏名称是仅剩的两条说明。
+       ⚠️ kpi.grp.go 这个键仍留在 olbr-data.js 的两份字典里：本页不渲染 ≠ 删文案
+          （同 email.sub 的既有约定），要恢复文字直接把它加回这一行。 */
     return '<section class="qc-group" data-grp="' + esc(g.id) + '" aria-label="' + esc(board) + '">' +
         '<div class="qc-group-h">' +
           headInner +
           '<a class="qc-group-go" href="' + esc(href) + '" target="_blank" rel="noopener nofollow" ' +
-            'title="' + esc(tip) + '">' + esc(t('kpi.grp.go')) +
+            'aria-label="' + esc(tip) + '" title="' + esc(tip) + '">' +
             ic('arrow-up-right') + '</a>' +
         '</div>' +
         /* ⚠️ data-n 给 CSS 用：列数由卡数决定，不写死 3 列 ——
@@ -2829,6 +2839,12 @@
     if (spec.layer) href += '&layer=' + encodeURIComponent(spec.layer);
     href += langQs();
     if (spec.layout) href += '&layout=' + encodeURIComponent(spec.layout);
+    /* color：落地即切到 my_app 的某个着色档（IP Core 卡 → 按流量负载）。
+       参数名与 IpranTopo.tsx 读取的 `color` 一致；未识别的值页面回落默认档。 */
+    if (spec.color) href += '&color=' + encodeURIComponent(spec.color);
+    /* drill：落地即打开 my_app 页面上的某个下钻面板（DWDM 卡 → 光衰明细抽屉）。
+       参数名与 IpranTopo.tsx 的读取一致；其它页面忽略未知 drill 值。 */
+    if (spec.drill) href += '&drill=' + encodeURIComponent(spec.drill);
     return href;
   }
   /* Key Link 的时间是 PRTG 时钟末尾加 Z。按 UTC 字段取时分，
@@ -2912,6 +2928,120 @@
            tf('keybiz.openTip', { b: viewName })
     });
   }
+  /* my_app 返回的采样时刻是 UTC naive（`YYYY-MM-DD HH:MM:SS`）。按 UTC 解读，
+     显示成「MM-DD HH:mm」—— 与 my_app 的 formatDateTime 同口径，不能交给
+     `new Date('2026-12-08 20:58:00')` 让浏览器当本地时区解析。 */
+  function kbUtcStamp(s) {
+    if (!s) return '—';
+    var iso = String(s).trim().replace(' ', 'T');
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(iso)) iso += 'Z';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(s).slice(0, 16);
+    function p(v) { return String(v).padStart(2, '0'); }
+    return p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + ' ' +
+      p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+  }
+  /* DWDM 卡（2026-12-08）：不再是「门户不取数」的占位卡。
+     数据源 /api/ipran-topo/dwdm-attenuation（my_app 的 dwdm_design.attenuation）。
+     · 大数字 = 有设计值的跨站链路数（14）；
+     · 徽章 = 异常链路数（超设计 + 无数据）—— 只有「实测且在预算内」才算确认正常；
+     · 页脚分开写「超设计 / 无数据」，两个数不是一回事，不能合并成一个数；
+     · 点卡打开 NMS 拓扑并直接展开光衰明细（&drill=attenuation）。
+     判定口径在 my_app backend/services/ipran_topo/dwdm_design.py，门户不重算。 */
+  function kbDwdmCard(spec) {
+    var href = kbPageHref(spec);
+    var v = state.keybiz.dwdm;
+    var drill = kbFootCell(t('keybiz.drill'), 'NMS', t('keybiz.dwdmPageName'), 'kb-drill');
+    var tip = tf('keybiz.dwdmTip', { d: (v && v.reportDate) || '—' });
+    if (!v) {
+      var failed = !state.keybiz.dwdmLoading;
+      return kbFrame(spec, {
+        href: href, na: true, value: '—', asof: t('keybiz.noData'),
+        chip: kbChip(failed ? t('keybiz.err') : t('keybiz.noData'), failed ? 'is-hot' : 'neu'),
+        foot: kbFootCell(t('keybiz.dwdmHigh'), '—', t('keybiz.dwdmOverDesignNote'), 'kb-swing') +
+              kbFootCell(t('keybiz.dwdmNoData'), '—', t('keybiz.dwdmNoDataNote'), 'kb-step') +
+              drill,
+        tip: tip + '\n' + tf('keybiz.openTip', { b: t('keybiz.dwdmPageName') })
+      });
+    }
+    var total = Number(v.total) || 0;
+    var high = Number(v.high) || 0;
+    var noData = Number(v.noData) || 0;
+    var abnormal = Number(v.abnormal || (high + noData)) || 0;
+    /* total=0 且没有 error 只可能是「设计值表为空」—— 取不到数据不写 0（与门户其余卡同一条）。 */
+    var has = total > 0;
+    var chip = !has
+      ? kbChip(t('keybiz.noData'), 'neu', tip)
+      : abnormal
+        ? kbChip(tf('keybiz.dwdmChipBad', { n: abnormal }), 'is-hot', tip)
+        : kbChip(t('keybiz.dwdmAllOk'), 'is-ok', tip);
+    var asof = tf('keybiz.dwdmAsOf', {
+      t: kbUtcStamp(v.sampledAt), d: v.reportDate || '—'
+    });
+    return kbFrame(spec, {
+      href: href, na: !has,
+      value: has ? kbNumText(total, 0) : '—',
+      asof: asof,
+      chip: chip,
+      foot: kbFootCell(t('keybiz.dwdmHigh'), kbNumText(high, 0), t('keybiz.dwdmOverDesignNote'), 'kb-swing') +
+            kbFootCell(t('keybiz.dwdmNoData'), kbNumText(noData, 0), t('keybiz.dwdmNoDataNote'), 'kb-step') +
+            drill,
+      tip: tip + '\n' + tf('keybiz.openTip', { b: t('keybiz.dwdmPageName') })
+    });
+  }
+  /* IP Core 卡（2026-12-08）：从「门户不取数」的占位卡改为真实统计。
+     数据源 /api/ipran-topo/link-utilization（my_app 的 utilization_summary），
+     与拓扑页 `?traffic=1` 的 rxUtil/txUtil 是**同一份计算**，门户不重算。
+     · 大数字 = 本层最忙一条链路的双向最大利用率（%）；
+     · 徽章 = ≥70% 的链路条数（Weathermap 橙档起点），没有就是绿色「无高负载」；
+     · 页脚 = 覆盖条数 / 最高值 / 下钻；点卡打开 NMS 拓扑并直接切到流量着色。
+     没有一条链路有数据时保持「—」并把覆盖写成 0/n，不显示 0%。 */
+  function kbIpcoreCard(spec) {
+    var href = kbPageHref(spec);
+    var v = state.keybiz.ipcore;
+    var drill = kbFootCell(t('keybiz.drill'), 'NMS', t('keybiz.ipcorePageName'), 'kb-drill');
+    var thr = (v && v.threshold) || 70;
+    var tipBase = tf('keybiz.ipcoreTip', { p: kbNumText(thr, 0) });
+    var openTip = tf('keybiz.openTip', { b: t('keybiz.ipcorePageName') });
+    if (!v || v.totalEdges == null) {
+      if (state.keybiz.ipcoreLoading && !v) return kbSkFrame();
+      var failed = !state.keybiz.ipcoreLoading;
+      return kbFrame(spec, {
+        href: href, na: true, value: '—', asof: t('keybiz.noData'),
+        chip: kbChip(failed ? t('keybiz.err') : t('keybiz.noData'), failed ? 'is-hot' : 'neu'),
+        foot: kbFootCell(t('keybiz.ipcoreCover'), '—', t('keybiz.ipcoreCoverNote'), 'kb-sites') +
+              kbFootCell(t('keybiz.ipcoreMax'), '—', t('keybiz.ipcoreMaxNote'), 'kb-swing') +
+              drill,
+        tip: tipBase + '\n' + openTip
+      });
+    }
+    var total = Number(v.totalEdges) || 0;
+    var matched = Number(v.matchedEdges) || 0;
+    var high = Number(v.highEdges) || 0;
+    var maxUtil = v.maxUtil == null ? null : Number(v.maxUtil);
+    var hasData = matched > 0 && maxUtil != null;
+    var chip = high
+      ? kbChip(tf('keybiz.ipcoreHot', { n: kbNumText(high, 0), p: kbNumText(thr, 0) }), 'is-hot', tipBase)
+      : kbChip(t('keybiz.ipcoreOk'), 'is-ok', tipBase);
+    var busiest = (v.busiest && v.busiest.s)
+      ? tf('keybiz.ipcoreBusiest', { a: v.busiest.s, b: v.busiest.t }) : '';
+    var asof = tf('keybiz.ipcoreAsOf', {
+      t: kbUtcStamp(v.sampledAt), m: kbNumText(matched, 0), n: kbNumText(total, 0)
+    });
+    return kbFrame(spec, {
+      href: href,
+      value: hasData ? kbNumText(maxUtil, 1) : '—',
+      na: !hasData,
+      asof: asof,
+      chip: chip,
+      foot: kbFootCell(t('keybiz.ipcoreCover'), kbNumText(matched, 0) + '/' + kbNumText(total, 0),
+                       t('keybiz.ipcoreCoverNote'), 'kb-sites') +
+            kbFootCell(t('keybiz.ipcoreMax'), hasData ? kbNumText(maxUtil, 1) : '—',
+                       t('keybiz.ipcoreMaxNote'), 'kb-swing') +
+            drill,
+      tip: tipBase + (busiest ? '\n' + busiest : '') + '\n' + openTip
+    });
+  }
   function kbPlaceholderCard(spec) {
     return kbFrame(spec, {
       static: true, na: true, value: '—',
@@ -2928,6 +3058,8 @@
     if (spec.kind === '5g') return kb5gCard(spec);
     if (spec.kind === 'link') return kbLinkCard(spec);
     if (spec.kind === 'topo') return kbTopoCard(spec);
+    if (spec.kind === 'dwdm') return kbDwdmCard(spec);
+    if (spec.kind === 'ipcore') return kbIpcoreCard(spec);
     return kbPlaceholderCard(spec);
   }
   function renderKeybiz() {
@@ -2945,7 +3077,8 @@
     /* 取数失败常驻可见（AGENTS.md 第四节第 10 条：说「这次算错了 / 算不全」
        的是异常，不能收进 tooltip）。卡片上保留的是上一次的值与它的时间戳，
        这行红字说明「这次没取到」——两者同时存在才不会被误读成数据正常。 */
-    var errMsg = state.keybiz.s5gErr || state.keybiz.vipErr || state.keybiz.linkErr;
+    var errMsg = state.keybiz.s5gErr || state.keybiz.vipErr || state.keybiz.linkErr ||
+      state.keybiz.dwdmErr || state.keybiz.ipcoreErr;
     /* 标题节点只建一次。每次数据回来都 innerHTML 整段的话，
        div.band-k 会被换成新元素，LCP 的计时被重置到这次绘制
        （冷加载实测 14s，元素就是这个标题）。 */
@@ -5373,13 +5506,15 @@
         esc(t('cch.title')) + '</span></span>' +
       '<div class="map-tabs">' + cchTabsHtml() + '</div>' +
       '<div class="map-tools">' +
-        /* 2026-12-06：Reload 只留图标（Open Link 仍带文字）。 */
+        /* 2026-12-06：Reload 只留图标。
+           2026-12-08：Open Link 也按用户要求改成纯图标 —— 文字从 DOM 去掉
+           （不是 CSS 藏字），aria-label + title 用同一个 map.open 保留可访问名。 */
         '<button type="button" class="gb gb--t" data-act="cch-reload" aria-label="' + esc(t('map.reload')) +
         '" title="' + esc(t('map.reload')) + '">' +
         '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
         '<a class="gb gb--t" id="cchOpen" href="' + esc(cchOpenHref()) + '" target="_blank" rel="noopener noreferrer"' +
-        ' title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' +
-        esc(t('map.open')) + '</span></a></div></div>' +
+        ' aria-label="' + esc(t('map.open')) + '" title="' + esc(t('map.open')) + '">' +
+        '<i class="ph ph-arrow-square-out" aria-hidden="true"></i></a></div></div>' +
       '<div class="canvas cch-canvas">' + cchPaneHtml(CCH_TAB_CDR) + cchPaneHtml(CCH_TAB_LOCATION) + '</div>';
   }
   function renderCchSection() {
@@ -5454,13 +5589,15 @@
          文案键 email.sub 仍留在字典里（本页不渲染 ≠ 删文案），要恢复就加回这行。 */
       /* 2026-12-06：用户要求「组件里面的 reload 都只要图标」—— 本面板这颗
          此前是唯一没有 .map-tools 包裹、也没被点名改过的 Reload。文字从 DOM
-         去掉，title + aria-label 保留可访问名称；Open Link 仍带文字。 */
+         去掉，title + aria-label 保留可访问名称。
+         2026-12-08：Open Link 也按同一条要求改成纯图标（用户：「组件上面的
+         open link 也全部改成只要图标不要字」），可访问名同样走 aria-label + title。 */
       '<button type="button" class="gb gb--t" data-act="email-reload" aria-label="' + esc(t('map.reload')) +
       '" title="' + esc(t('map.reload')) + '">' +
       '<i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
       '<a class="gb gb--t" id="emailOpen" href="' + esc(emailSrc()) + '" target="_blank" rel="noopener noreferrer"' +
-      ' title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' +
-      esc(t('map.open')) + '</span></a></div>' +
+      ' aria-label="' + esc(t('map.open')) + '" title="' + esc(t('map.open')) + '">' +
+      '<i class="ph ph-arrow-square-out" aria-hidden="true"></i></a></div>' +
       '<div class="canvas" id="emailHost">' +
       '<div class="embed-boot" id="emailBoot"><i class="embed-ring" aria-hidden="true"></i>' +
       '<span>' + esc(t('map.load')) + '</span></div></div>';
@@ -5817,14 +5954,16 @@
       (on ? DATA.PH.lock : DATA.PH['lock-open']) + '" aria-hidden="true"></i></button>';
     /* 刷新按钮（2026-10-12 加）。2026-12-03 起与 GIS Map 的 map-reload 一样
        只留图标：文字从 DOM 去掉（不是 CSS 藏），title + aria-label 留可访问名称。
-       Open Link 仍带文字 —— 用户只点名了 reload。 */
+       2026-12-08：Open Link 同样改成纯图标（用户：「组件上面的 open link 也全部
+       改成只要图标不要字」）—— 与上面两颗同一做法，可访问名走 aria-label + title。 */
     return lock +
       '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" aria-label="' +
         esc(t('map.reload')) + '" title="' + esc(t('map.reload')) +
         '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
       '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
-        '" target="_blank" rel="noopener noreferrer" title="' + esc(t('map.open')) + '">' +
-        '<i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>' + esc(t('map.open')) + '</span></a>';
+        '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(t('map.open')) +
+        '" title="' + esc(t('map.open')) + '">' +
+        '<i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>';
   }
   function qaSectionHtml() {
     var list = qaItems();
@@ -7775,7 +7914,74 @@
       renderKeybiz();
     });
   }
-  function loadKeybiz() { loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); }
+  /* DWDM 卡（2026-12-08）：读 my_app 的 /api/ipran-topo/dwdm-attenuation。
+     后端把「设计值判定」算好（14 条跨站链路 / 超设计 / 无数据）并缓存 15 分钟，
+     门户只排版；**不在这里按 lossDb 重算**，否则会与拓扑页的下钻表打架。
+     失败不清空上一次的值（与 VIP / 5G / Key Link 同一条纪律）。 */
+  var kbDwdmBusy = false;
+  function loadKeybizDwdm() {
+    if (kbDwdmBusy) return;
+    if (!kbWantRow()) return;
+    kbDwdmBusy = true;
+    state.keybiz.dwdmLoading = true;
+    api('/api/ipran-topo/dwdm-attenuation').then(function (d) {
+      if (!d || (d.total == null && !d.error)) throw new Error('dwdm summary missing');
+      /* 设计值配置/光功率不可用时后端回 total=0 + error。这种情况**不能**把卡
+         显示成「0 条链路」—— 保留上一次的值并在行内报错（见 renderKeybiz）。 */
+      if (d.error) throw new Error(d.error);
+      state.keybiz.dwdm = {
+        total: Number(d.total) || 0,
+        high: Number(d.high) || 0,
+        normal: Number(d.normal) || 0,
+        noData: Number(d.noData) || 0,
+        abnormal: Number(d.abnormal) || 0,
+        sampledAt: d.sampledAt || null,
+        reportDate: d.reportDate || null,
+        topologyLinks: d.topologyLinks == null ? null : Number(d.topologyLinks)
+      };
+      state.keybiz.dwdmErr = '';
+    }).catch(function (e) {
+      state.keybiz.dwdmErr = (e && e.message) || String(e);
+    }).then(function () {
+      kbDwdmBusy = false;
+      state.keybiz.dwdmLoading = false;
+      renderKeybiz();
+    });
+  }
+  /* IP Core 卡（2026-12-08）：读 my_app 的 /api/ipran-topo/link-utilization。
+     后端把「覆盖 / 高负载 / 最忙一条」算好并缓存 5 分钟，门户只排版；
+     失败不清空上一次的值（与 VIP / 5G / Key Link / DWDM 同一条纪律）。 */
+  var kbIpcoreBusy = false;
+  function loadKeybizIpcore() {
+    if (kbIpcoreBusy) return;
+    if (!kbWantRow()) return;
+    kbIpcoreBusy = true;
+    state.keybiz.ipcoreLoading = true;
+    api('/api/ipran-topo/link-utilization?layer=ipcore').then(function (d) {
+      if (!d || d.error) throw new Error((d && d.error) || 'ipcore summary missing');
+      if (d.totalEdges == null) throw new Error('ipcore summary missing');
+      state.keybiz.ipcore = {
+        totalEdges: Number(d.totalEdges) || 0,
+        matchedEdges: Number(d.matchedEdges) || 0,
+        highEdges: Number(d.highEdges) || 0,
+        criticalEdges: Number(d.criticalEdges) || 0,
+        maxUtil: d.maxUtil == null ? null : Number(d.maxUtil),
+        busiest: d.busiest || null,
+        threshold: d.threshold == null ? 70 : Number(d.threshold),
+        sampledAt: d.sampledAt || null
+      };
+      state.keybiz.ipcoreErr = '';
+    }).catch(function (e) {
+      state.keybiz.ipcoreErr = (e && e.message) || String(e);
+    }).then(function () {
+      kbIpcoreBusy = false;
+      state.keybiz.ipcoreLoading = false;
+      renderKeybiz();
+    });
+  }
+  function loadKeybiz() {
+    loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); loadKeybizIpcore();
+  }
 
   /* Benchmark 行的取数：先探两个源的 data_max_date，据此定窗口，再各取一次 overview。
    *
@@ -9298,10 +9504,12 @@
 
 
       /* 2026-11-11：同缩放锁，改为纯图标；title + aria-label 保留可访问名称。
-         ⚠️ Open Link 那一颗仍带文字 —— 用户只点名了 zoom lock 与 reload 两颗。 */
+         ⚠️ 2026-12-08：Open Link 那一颗也改成纯图标了（用户：「组件上面的
+            open link 也全部改成只要图标不要字」）—— 文字从 DOM 去掉，不是 CSS 藏字，
+            aria-label + title 用同一个 map.open 保留可访问名。本栏现在全部是纯图标按钮。 */
       '<button type="button" class="gb gb--t" data-act="map-reload" aria-label="' + esc(t('map.reload')) + '" title="' + esc(t('map.reload')) + '"><i class="ph ph-arrow-clockwise"></i></button>' +
       /* href 用 mapOpenSrc() 而不是 mapSrc()：新窗口要给完整页面，见上方注释。 */
-      '<a class="gb gb--t" id="mapOpen" href="' + esc(mapOpenSrc()) + '" target="_blank" rel="noopener noreferrer" title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out"></i><span>' + esc(t('map.open')) + '</span></a>' +
+      '<a class="gb gb--t" id="mapOpen" href="' + esc(mapOpenSrc()) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(t('map.open')) + '" title="' + esc(t('map.open')) + '"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>' +
       '</div>';
   }
   function stripFrame(f, depth) {
@@ -9959,7 +10167,7 @@
          同源，5 分钟一刷正好。 */
       /* VIP 链路跟这一档（2026-12-01）：粒度是 1 分钟，但取数打 PRTG，
          5 分钟一刷，服务端还有 60 秒缓存。 */
-      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); qcLoopAlarm(); },
+      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); qcLoopAlarm(); },
         qcNextDelay(DATA.QC_ALARM_MIN, DATA.QC_ALARM_OFFSET));
     })();
     /* 切回前台补一发全量：后台标签页的定时器会被降频甚至冻结，不补的话回到页面看到的
@@ -9983,6 +10191,7 @@
     loadKeybizVip();
     loadKeybiz5g();
     loadKeybizLink();
+    loadKeybizDwdm();
     loadEscOrg();
     queueEmbedSync();
   }
