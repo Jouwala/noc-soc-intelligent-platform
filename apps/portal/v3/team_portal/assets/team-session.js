@@ -26,10 +26,12 @@
    是结构性的，不是偶发。**本机管理员看不到**是因为 my_app 对本机回环直接放行
    （portal_auth.current_user → client_is_local），只有局域网其他机器才是真实远端。
 
-   第二个变因：门户会话**只存门户进程内存**（server/auth/store.ts 的 createSession），
+   第二个变因：门户会话原先**只存门户进程内存**（server/auth/store.ts 的 createSession），
    门户一重启，所有人的旧 token 即失效 → my_app 换不到会话 → 症状与上面一模一样
    （日志里表现为 POST /api/auth/portal-login → 401 与
    「[portal-auth] uniplam /me 回 401，视为 token 无效」）。
+   ⚠️ 2026-12-09 起门户会话已持久化到 `portal-auth.db` 的 `sessions` 表，
+   重启不再清空；但**12h 滑动过期**仍然存在，本模块的 401 自愈依旧需要。
 
    本模块解决这两条
    --------------------------------------------------------------------------

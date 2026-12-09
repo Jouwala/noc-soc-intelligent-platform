@@ -100,6 +100,9 @@ SESSION_SLIDING = os.environ.get("MYAPP_SESSION_SLIDING", "1").strip().lower() n
 SESSION_COOKIE_MAX_AGE = int(os.environ.get("MYAPP_SESSION_COOKIE_MAX_AGE", str(30 * 24 * 3600)))
 SESSION_PERSIST_INTERVAL = float(os.environ.get("MYAPP_SESSION_PERSIST_INTERVAL", "60"))
 SESSION_COOKIE = os.environ.get("MYAPP_SESSION_COOKIE", "myapp_session")
+# 门户会话 Cookie（HttpOnly，Path=/，门户与 my_app 同源）。2026-12-09 起浏览器
+# 不再依赖 localStorage 里的 token：portal-login 在 body 没带 token 时直接读它。
+PORTAL_SESSION_COOKIE = "olbr_token"
 KIOSK_KEY = os.environ.get("MYAPP_KIOSK_KEY", "").strip()
 KIOSK_COOKIE_MAX_AGE = int(os.environ.get("MYAPP_KIOSK_COOKIE_MAX_AGE", str(10 * 365 * 24 * 3600)))
 
@@ -684,13 +687,22 @@ async def auth_mode():
 
 @router.post("/portal-login")
 async def portal_login(payload: dict, request: Request, response: Response):
-    """用门户 token 换 myapp 会话 Cookie。"""
+    """用门户 token 换 myapp 会话 Cookie。
+
+    token 来源（按优先级）：
+      1. body 里的 `token` —— `?t=<token>` 深链、CLI、跨域脚本；
+      2. 请求自带的 `olbr_token` Cookie —— 浏览器同源页面。
+    2026-12-09 起浏览器优先走 2：门户种的是 HttpOnly Cookie（Path=/），
+    iframe 导航会自动携带，不需要再把 token 放进 localStorage 然后每个 iframe 换一次。
+    """
     if auth_switch.is_auth_bypass():
         return {"user": dict(DEV_USER), "bypass": True}
     if client_is_local(request):
         return {"user": _local_session(response)}
 
-    token = payload.get("token")
+    token = payload.get("token") if isinstance(payload, dict) else None
+    if not token or not isinstance(token, str):
+        token = request.cookies.get(PORTAL_SESSION_COOKIE)
     if not token or not isinstance(token, str):
         raise HTTPException(status_code=400, detail="缺少门户 token")
     try:

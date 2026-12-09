@@ -71,10 +71,6 @@
     return p || null;
   }
 
-  function currentToken() {
-    try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
-  }
-
   /* 跳转到团队门户。用 replace 而非 assign：不留历史记录，
      用户按「后退」回到主门户会立刻再被跳走（体验上像是弹回来）。
      登录刚完成时 replace 也能把「登录页」从历史里清掉。 */
@@ -85,15 +81,23 @@
     try { location.replace(path); } catch (e) { location.href = path; }
   }
 
-  /* 路径①：本地已有 token → 问服务端「我属于哪个团队」 */
+  /* 路径①：浏览器带着门户的 HttpOnly Cookie（olbr_token）→ 问服务端「我属于哪个团队」
+     ⚠️ 2026-12-09：不再读 localStorage 的 token。那份副本可能已经失效（门户重启/
+     登出），而 Cookie 还有效；带 Bearer 反而会把好会话顶成 401。 */
   function probeMe() {
-    var tk = currentToken();
-    if (!tk) return;
     fetch('/uniplam/api/auth/me', {
       credentials: 'same-origin',
-      headers: { Authorization: 'Bearer ' + tk, Accept: 'application/json' }
+      headers: { Accept: 'application/json' }
     })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) {
+        if (r.status === 401) {
+          /* 会话确实不存在：清掉可能残留的死 token，避免每个页面都重试。
+             同源 iframe 会收到 storage 事件并 reload，不必在这里做别的动作。 */
+          try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then(function (d) {
         var u = d && d.user;
         if (u && u.team) jumpTo(u.team);

@@ -977,13 +977,41 @@ H(
 H(
     "probe-clear-signedout",
     """    return Promise.all([p1, p2]).then(function (a) {
-      state.user = a[1] || a[0] || null;
-      state.authOk = !!state.user;
+      var myAppUser = a[0];
+      var portal = a[1] || {};
+      if (portal.user) {
+        state.user = portal.user;
+        state.authOk = true;
+      } else if (portal.__status === 401) {
+        /* 门户说这个会话不存在：清死 token，并把 myapp 的 30 天 Cookie 一起结束。
+           否则就是"页面看着已登录、Auto Report / Q&A 全 401"的僵尸态。 */
+        clearDeadPortalSession();
+        state.user = null;
+        state.authOk = false;
+      } else {
+        /* 门户暂时不可达 / 5xx：降级到 myapp 会话，保证只读页面还能看。 */
+        state.user = myAppUser;
+        state.authOk = !!myAppUser;
+      }
       renderWho();
     });""",
     """    return Promise.all([p1, p2]).then(function (a) {
-      state.user = a[1] || a[0] || null;
-      state.authOk = !!state.user;
+      var myAppUser = a[0];
+      var portal = a[1] || {};
+      if (portal.user) {
+        state.user = portal.user;
+        state.authOk = true;
+      } else if (portal.__status === 401) {
+        /* 门户说这个会话不存在：清死 token，并把 myapp 的 30 天 Cookie 一起结束。
+           否则就是"页面看着已登录、Auto Report / Q&A 全 401"的僵尸态。 */
+        clearDeadPortalSession();
+        state.user = null;
+        state.authOk = false;
+      } else {
+        /* 门户暂时不可达 / 5xx：降级到 myapp 会话，保证只读页面还能看。 */
+        state.user = myAppUser;
+        state.authOk = !!myAppUser;
+      }
       /* 刷新页面后已有有效会话 → 清掉登出标记（2026-11-02 加）。
          ⚠️ 只在**认到身份**时清：token 已失效时 authOk 为 false，标记保持为假即可，
             由 renderGate() 兜住，不影响任何渲染。 */

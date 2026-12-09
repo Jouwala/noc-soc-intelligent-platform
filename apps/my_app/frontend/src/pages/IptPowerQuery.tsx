@@ -33,13 +33,18 @@
  *      读单站快照序列（/api/ipt-power/site/{id}），含每站最新 diagram
  *      明细（发电机 R/S-T 相电压相电流/电池组容量与今日电压/油箱容量/主源状态）；
  *      「立即刷新」为实时直查 portal（/api/ipt-power/refresh），不依赖 5 分钟节拍。
+ *      2026-12-09（用户：「点下钻里的趋势图能做成一周的吗，目前只要 24 小时的」）：
+ *      曲线时间窗（6h/24h/72h/7d）从**页面筛选条搬进抽屉**——抽屉带遮罩，页面上的
+ *      下拉在抽屉打开时根本点不到，用户因此以为曲线只有 24 小时；长窗口还要按桶取
+ *      均值（./iptPower/trendSeries.ts），否则 7 天近 1900 个点铺在 810px 抽屉里
+ *      每个点不到半个像素，趋势与时间轴都没法看。
  * 查询条件（keyword / hours / site）走 urlState，跨卸载恢复（AGENTS.md 约定）；
  * iptSite 同时也是「抽屉是否打开」的真相源——带该参数的深链会直接弹出对应站点详情。
  * ========================================================================== */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Alert, Button, Col, Drawer, Empty, Grid, Input, Row, Select, Space, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Col, Drawer, Empty, Grid, Input, Row, Segmented, Select, Space, Spin, Table, Tag, Typography } from 'antd'
 import { DownloadOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import ReactECharts from '../components/ECharts'
@@ -55,6 +60,7 @@ import { IptCountyLayer, type IptCountyMode } from './iptPower/IptCountyLayer'
 import { IptMapFit } from './iptPower/IptMapFit'
 import { IptMapFocusGuard } from './iptPower/IptMapFocusGuard'
 import { useTableFit } from './iptPower/useTableFit'
+import { downsample } from './iptPower/trendSeries'
 import MapLegendOverlay from './gismap/MapLegendOverlay'
 import type { MapLegendRow } from './gismap/MapLegendOverlay'
 import {
@@ -123,7 +129,8 @@ type StatusInfo = {
   }
 }
 
-const HOURS_OPTIONS = [6, 24, 72, 168]
+/** 曲线时间窗（小时）：抽屉里用分段开关切，值仍写进 URL 的 iptHrs（旧深链 6/72 可用）。 */
+const TREND_WINDOWS = [6, 24, 72, 168]
 /** 利比里亚国土中心（与 GISMap 的 LB_CENTER 同源：bbox 3.9,-11.7 ~ 8.75,-7.3）。
  *  县名标签的避让投影也吃这两个常量，故 zoom 必须提为模块级常量（引用相等性），
  *  不能只写在 JSX 的 `zoom={8}` 里另给图层传一份字面量 —— 两处漂移会让标签错位。 */
@@ -180,7 +187,7 @@ export default function IptPowerQuery() {
   const [keyword, setKeyword] = useState(() => readParam('iptKw'))
   const [hours, setHours] = useState<number>(() => {
     const v = Number(readParam('iptHrs'))
-    return HOURS_OPTIONS.includes(v) ? v : 24
+    return TREND_WINDOWS.includes(v) ? v : 24
   })
   const [watchOnly, setWatchOnly] = useState(false)
   /* 县底色口径：**默认按县分色**（2026-11-09 如意要求「按照州添加颜色，参考 person」）。
@@ -344,16 +351,21 @@ export default function IptPowerQuery() {
 
   /* ---- 曲线：左轴功率（W），右轴 SOC（%）----
    * 简化为双 y 轴：左 = load_power / solar_power（W），右 = battery_soc（%，0-1 → ×100）。
-   * 电压/温度走详情数字卡，不进曲线（量纲太多互相压扁）。 */
+   * 电压/温度走详情数字卡，不进曲线（量纲太多互相压扁）。
+   * 长窗口先降采样（./iptPower/trendSeries.ts）：72 小时按 30 分钟均值、7 天按 1 小时均值，
+   * 否则近 1900 个 5 分钟点在 810px 抽屉里每点不到半个像素。 */
+  const trendRows = useMemo(() => downsample(history, hours), [history, hours])
   const chartOption = useMemo(() => {
-    const xs = history.map(h => (h.snap_time || '').slice(5, 16))
+    const xs = trendRows.map(h => (h.snap_time || '').slice(5, 16))
     return {
       tooltip: { trigger: 'axis', ...darkTooltip(isDark) },
       legend: { textStyle: { color: isDark ? '#d0d7de' : '#444' }, top: 0 },
       grid: { left: 56, right: 56, top: 36, bottom: 56 },
       xAxis: {
         type: 'category', data: xs,
-        axisLabel: { ...axisLabel(isDark), rotate: 35 },
+        /* 7 天 / 72 小时是等间隔的均值桶，标签不必斜排；hideOverlap 让 ECharts
+           自己抽稀（否则百余个 "MM-DD HH:00" 会糊成一条黑带）。 */
+        axisLabel: { ...axisLabel(isDark), rotate: hours > 24 ? 0 : 35, hideOverlap: true },
         axisLine: axisLine(isDark),
       },
       yAxis: [
@@ -363,15 +375,24 @@ export default function IptPowerQuery() {
       ],
       series: [
         { name: t('ipt.series.load'), type: 'line', showSymbol: false, smooth: true,
-          data: history.map(h => h.load_power), itemStyle: { color: isDark ? '#00d9ff' : '#0d9488' } },
+          data: trendRows.map(h => h.load_power), itemStyle: { color: isDark ? '#00d9ff' : '#0d9488' } },
         { name: t('ipt.series.solar'), type: 'line', showSymbol: false, smooth: true,
-          data: history.map(h => h.solar_power), itemStyle: { color: isDark ? '#ffd666' : '#d48806' } },
+          data: trendRows.map(h => h.solar_power), itemStyle: { color: isDark ? '#ffd666' : '#d48806' } },
         { name: t('ipt.series.soc'), type: 'line', yAxisIndex: 1, showSymbol: false, smooth: true,
-          data: history.map(h => (h.battery_soc == null ? null : Number(h.battery_soc) * 100)),
+          data: trendRows.map(h => (h.battery_soc == null ? null : Number(h.battery_soc) * 100)),
           itemStyle: { color: isDark ? '#ff7a45' : '#d4380d' } },
       ],
     }
-  }, [history, isDark, t])
+  }, [trendRows, hours, isDark, t])
+
+  /* 时间窗分段开关的文案：必须是**字面量键** —— 动态拼 `t('ipt.win.' + h)`
+   * 会被 check:i18n 读成键名 `ipt.win.` 并报字典缺失（AGENTS.md 三.1b 同类坑）。 */
+  const trendWindowOptions = useMemo(() => [
+    { value: 6, label: t('ipt.win.h6') },
+    { value: 24, label: t('ipt.win.h24') },
+    { value: 72, label: t('ipt.win.h72') },
+    { value: 168, label: t('ipt.win.h168') },
+  ], [t])
 
   const exportRows = useCallback(() => {
     if (!rows.length) return
@@ -517,12 +538,6 @@ export default function IptPowerQuery() {
             onSearch={() => void loadSites()}
             style={{ width: 240 }}
           />
-          <Select
-            value={hours}
-            onChange={setHours}
-            options={HOURS_OPTIONS.map(h => ({ value: h, label: t('ipt.hours', { n: h }) }))}
-            style={{ width: 120 }}
-          />
           <Button
             type={watchOnly ? 'primary' : 'default'}
             icon={<ThunderboltOutlined />}
@@ -549,6 +564,9 @@ export default function IptPowerQuery() {
               { title: t('ipt.note.watch'), lines: [t('ipt.note.watchBody')] },
               { title: t('ipt.note.retention'), lines: [t('ipt.note.retentionBody')] },
               { title: t('ipt.note.county'), lines: [t('ipt.note.countyBody')] },
+              // 曲线口径放最后：前 4 段（来源/关注/保留期/县底色）的段号在手册与站内
+              // 帮助里都有引用（「口径说明第 4 段」），插在中间会把那些引用全部错位。
+              { title: t('ipt.note.curve'), lines: [t('ipt.note.curveBody')] },
             ]}
           />
         </Space>
@@ -892,9 +910,35 @@ export default function IptPowerQuery() {
                 message={t('ipt.detail.noDetail')} />
             )}
 
-            {history.length
-              ? <ReactECharts option={chartOption} style={{ height: 320 }} notMerge />
-              : <Empty description={t('ipt.noHistory')} style={{ margin: '24px 0' }} />}
+            {/* ⑦ 电源趋势：时间窗就在曲线自己头上切。
+                2026-12-09 从页面筛选条搬进来 —— 抽屉带遮罩，页面上的下拉在抽屉打开时
+                点不到，用户因此一直以为曲线只有 24 小时（用户原话「能做成一周的吗」）。
+                时间窗仍以 URL 的 iptHrs 为真相源（刷新 / 分享链接后保持所选窗口）。 */}
+            <div style={{ marginTop: 'var(--wh-space-md)' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                gap: 8, flexWrap: 'wrap', marginBottom: 4,
+              }}>
+                <Text strong>{t('ipt.trend.title')}</Text>
+                <Segmented
+                  className="wh-seg"
+                  size="small"
+                  value={hours}
+                  onChange={v => setHours(Number(v))}
+                  options={trendWindowOptions}
+                  aria-label={t('ipt.trend.title')}
+                />
+              </div>
+              {/* 降采样是口径、不是异常：一行小字点明这时的点是均值，原文见口径说明 */}
+              {hours > 24 && (
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                  {hours > 72 ? t('ipt.trend.aggHour') : t('ipt.trend.aggHalf')}
+                </Text>
+              )}
+              {trendRows.length
+                ? <ReactECharts option={chartOption} style={{ height: 320 }} notMerge />
+                : <Empty description={t('ipt.noHistory')} style={{ margin: '24px 0' }} />}
+            </div>
           </Spin>
         )}
       </Drawer>

@@ -7,11 +7,19 @@
  *   - ⏱ 时间都花哪了（分段耗时 + 占比 + 责任方 + 瓶颈定位）
  *   - ① 里程碑时间轴（每跳的 时间 / 执行方 / 操作人 / 数据来源；缺失标红、未证实标金）
  *   - ② 该做的动作 · 实际做的动作（契约必需 vs 实际执行，三态：已执行/未证实/未执行）
- *   - ③ 偏离清单（missing 缺失 / late 超时 / out_of_order 越序 / data_conflict 字段冲突）
- *   - ④ 系统判定根因 vs NOC 填写根因（+ 同站历史告警指纹）
- *   - ⑤ WO 派单机制真相（auto_dispatched / rule_stopped / rule_vacuum / no_rule_or_p4）
- *   - ⑥ 阶段时长 + ⑦ 改进建议
+ *   - ③ 系统判定根因 vs NOC 填写根因（+ 同站历史告警指纹）
+ *   - ④ 改进建议
  *   - "下载 Markdown 报告"按钮（POST /_tt_postmortem_export_md/{tt_no} → Blob 下载）
+ *
+ * 2026-12-09 用户定稿：面板**不再展示**③偏离清单 / ⑤派单机制 / ⑤b 规则逐条比对 /
+ * ⑤c 指派明细 / ⑥阶段时长这五张卡（内容与「责任人」「时间都花哪了」「该做 vs 实做」
+ * 三处重复，且规则名/结论是中文上游数据）。完整版仍在 Markdown 导出里（0~7 节）。
+ * 说明性注释分两档：
+ *   - **常驻**：归属判定依据、`*_detail` 原文、根因错位理由 —— 这些是「为什么这么判」；
+ *   - **收进标题旁的问号**：未证实口径、缺失动作清单、以及「时间都花哪了」的
+ *     瓶颈 / 未覆盖区间 / 统计窗口 —— 各卡片标题后面挂一个 `?`
+ *     （`components/CalcChainNote` 的 `trigger="icon"`），点开在气泡里读。
+ *     这类提示**不占行**：不点就只有一个图标，不做常驻展开条、也不占一整行。
  *
  * 不修改 EflowQa 任何已有代码 —— 仅通过 props 传入 onClose（由父级控制显隐）。
  */
@@ -21,7 +29,6 @@ import {
   Button,
   Card,
   Descriptions,
-  Divider,
   Drawer,
   Empty,
   Input,
@@ -30,7 +37,6 @@ import {
   Table,
   Tag,
   Timeline,
-  Tooltip,
   Typography,
   message,
 } from 'antd'
@@ -47,8 +53,8 @@ import {
 
 import { exportTtPostmortemMd, getTtPostmortem } from '../api'
 import { useI18n } from '../i18n'
-import { evText, nodeTextFromZh, ownerTextFromZh, devTextFromZh } from '../utils/ttVocab'
-import { renderRich } from '../utils/richText'
+import { evText, nodeTextFromZh, ownerTextFromZh } from '../utils/ttVocab'
+import CalcChainNote from './CalcChainNote'
 
 const { Text, Title } = Typography
 
@@ -311,86 +317,11 @@ type Report = {
   suggested_actions?: string[]
 }
 
-const CATEGORY_COLOR: Record<string, string> = {
-  auto_dispatched: 'green',
-  rule_stopped: 'red',
-  rule_vacuum: 'orange',
-  no_rule_or_p4: 'default',
-}
-
-/** 派单分类 → 文案键。显式列出而非用前缀拼键：动态拼键会被
- *  check:i18n 读成截断的键名，且键不存在时 t() 原样返回、界面露出键名。
-    返回空串表示这个词后端没枚举过，调用方回落原始值。 */
-const categoryLabelKey = (v?: string): string => {
-  switch (v) {
-    case 'auto_dispatched': return 'ttPm.cat.auto_dispatched'
-    case 'rule_stopped': return 'ttPm.cat.rule_stopped'
-    case 'rule_vacuum': return 'ttPm.cat.rule_vacuum'
-    case 'no_rule_or_p4': return 'ttPm.cat.no_rule_or_p4'
-    default: return ''
-  }
-}
-
-// 派单归因结论（dispatch_analysis.overall）→ 颜色 / 文案
-const DISPATCH_OVERALL_COLOR: Record<string, string> = {
-  auto_dispatched: 'green',
-  manual_by_design: 'blue',
-  no_wo_by_design_multi: 'blue',
-  routed_to_other_system: 'cyan',
-  rule_should_have_fired: 'red',
-  no_active_rule_matched: 'orange',
-  rule_vacuum: 'orange',
-  ambiguous: 'gold',
-}
-
-const dispatchOverallLabelKey = (v?: string): string => {
-  switch (v) {
-    case 'auto_dispatched': return 'ttPm.overall.auto_dispatched'
-    case 'manual_by_design': return 'ttPm.overall.manual_by_design'
-    case 'no_wo_by_design_multi': return 'ttPm.overall.no_wo_by_design_multi'
-    case 'routed_to_other_system': return 'ttPm.overall.routed_to_other_system'
-    case 'rule_should_have_fired': return 'ttPm.overall.rule_should_have_fired'
-    case 'no_active_rule_matched': return 'ttPm.overall.no_active_rule_matched'
-    case 'rule_vacuum': return 'ttPm.overall.rule_vacuum'
-    case 'ambiguous': return 'ttPm.overall.ambiguous'
-    default: return ''
-  }
-}
-
-// 单条规则的适用性判定 → 颜色 / 文案
-const VERDICT_COLOR: Record<string, string> = {
-  matched: 'green',
-  blocked_by_status: 'red',
-  not_applicable: 'default',
-  unknown_scope: 'gold',
-}
-
-const verdictLabelKey = (v?: string): string => {
-  switch (v) {
-    case 'matched': return 'ttPm.verdict.matched'
-    case 'blocked_by_status': return 'ttPm.verdict.blocked_by_status'
-    case 'not_applicable': return 'ttPm.verdict.not_applicable'
-    case 'unknown_scope': return 'ttPm.verdict.unknown_scope'
-    default: return ''
-  }
-}
-
-// 偏离严重度 → antd Tag 颜色（critical 红 / major 橙 / minor 金）
-const SEVERITY_COLOR: Record<string, string> = {
-  critical: 'red',
-  major: 'orange',
-  minor: 'gold',
-}
-
-const kindLabelKey = (v?: string): string => {
-  switch (v) {
-    case 'missing': return 'ttPm.kind.missing'
-    case 'late': return 'ttPm.kind.late'
-    case 'out_of_order': return 'ttPm.kind.out_of_order'
-    case 'data_conflict': return 'ttPm.kind.data_conflict'
-    default: return ''
-  }
-}
+/* 2026-12-09：偏离清单（③）/ 派单机制（⑤）/ 规则逐条比对（⑤b）/ 指派明细（⑤c）/
+   阶段时长（⑥）五张卡已按用户要求从面板撤下，对应的颜色表与枚举映射
+   （CATEGORY_COLOR / DISPATCH_OVERALL_COLOR / VERDICT_COLOR / SEVERITY_COLOR
+   以及各自的 *LabelKey）一并删除。词条仍留在 i18n 字典里：Markdown 导出与
+   NocAnalyst 的旧口径还会引用，且将来若恢复卡片不必重建译文。 */
 
 /** 置信度枚举（后端只发 high / medium / low 三值） */
 const confLabelKey = (v?: string): string => {
@@ -523,15 +454,6 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
     }
   }, [report, t])
 
-  /* ⑥ 阶段时长用的格式化与 fmtGap 差一处：分钟保留 1 位小数。
-     保持原样输出，避免借 i18n 之名悄悄改了中文模式的数字。 */
-  const fmtSec = (s?: number | null) => {
-    if (s == null) return '-'
-    if (s < 60) return t('ttPm.durSec', { n: s })
-    if (s < 3600) return t('ttPm.durMin', { n: (s / 60).toFixed(1) })
-    return t('ttPm.durHour', { n: (s / 3600).toFixed(2) })
-  }
-
   /* 「Handled by」这一格要同时回答两件事：承接方分类（ZTE 自维 / IPT 第三方）
      与工单实际落到了谁手里。只有分类标签时，有 WO 的单看起来像"没人接"。
      两个值都只读后端已解析好的字段，前端不另做归属判断：
@@ -541,6 +463,41 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
   const woNo = report?.ticket?.wo_no || null
   const woWho = (report?.assignment?.assigned_persons || []).join(', ')
     || report?.people?.wo_current_handler || ''
+
+  /* 「② 该做 vs 实做」标题上的问号里装两段说明：未证实口径、缺失动作清单。
+     2026-12-09 定稿：这类提示不再各占一行，统一收进标题旁的 ?（CalcChainNote icon 形态），
+     点开才显示，不点就只有一个 icon。 */
+  const hasUnproven = (report?.expected_actions || [])
+    .some(a => (a.status || (a.done ? 'done' : 'missing')) === 'unproven')
+  const missingActions = report?.missing_actions || []
+  const actSections = [
+    ...(hasUnproven ? [{
+      title: t('ttPm.unprovenAlert'),
+      lines: [
+        `${t('ttPm.unprovenDesc')}fe_robot${t('ttPm.unprovenDesc2')}${t('ttPm.unprovenDesc3')}。`,
+        t('ttPm.unprovenTip'),
+      ],
+    }] : []),
+    ...(missingActions.length ? [{
+      title: t('ttPm.missingCount', { n: missingActions.length }),
+      lines: missingActions.map(m => `${nodeLabel(m.label)}：${m.reason}`),
+    }] : []),
+  ]
+
+  /* 「⏱ 时间都花哪了」标题上的问号：瓶颈定位 / 未覆盖区间 / 统计窗口。
+     同样是 icon 形态 —— 三段都是长句，常驻会把这卡片撑得比表格还高。 */
+  const ts = report?.time_spent
+  const segSections = [
+    ...(ts?.bottleneck_note ? [{
+      title: t('ttPm.bottleneckNote'), lines: [ts.bottleneck_note],
+    }] : []),
+    ...(ts?.unaccounted_note ? [{
+      title: t('ttPm.unaccountedTitle'), lines: [ts.unaccounted_note],
+    }] : []),
+    ...(ts?.window?.start ? [{
+      lines: [t('ttPm.statWindow', { a: ts.window.start || '-', b: ts.window.end || '-' })],
+    }] : []),
+  ]
 
   return (
     <Drawer
@@ -626,8 +583,12 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                 </div>
               )}
               <Descriptions size="small" column={3} bordered>
-                <Descriptions.Item label={t('ttPm.fAlarmCode')}>{report.ticket?.alarm_code} {report.ticket?.alarm_name ? `(${report.ticket.alarm_name})` : ''}</Descriptions.Item>
-                <Descriptions.Item label={t('ttPm.fAlarmSeverity')}>{report.ticket?.alarm_severity || '-'}</Descriptions.Item>
+                {/* 告警码与告警名分两格：`ticket.alarm_name` 后端**从来不发**
+                    （只有顶层 `alarm_name` 由 resolve_alarm_name() 解析），
+                    原先「告警级别」那格实际显示的是 alarm_severity=告警 ID（如 1005001），
+                    对读者没有意义。2026-12-09 按要求改成「告警名称」= 告警码对应的名字。 */}
+                <Descriptions.Item label={t('ttPm.fAlarmCode')}>{report.ticket?.alarm_code || '-'}</Descriptions.Item>
+                <Descriptions.Item label={t('ttPm.fAlarmName')}>{report.alarm_name || '-'}</Descriptions.Item>
                 <Descriptions.Item label={t('ttPm.fReasonType')}>{report.system_judged?.reason_type || '-'}</Descriptions.Item>
                 <Descriptions.Item label={t('ttPm.fAlarmOccur')}>{report.ticket?.alarm_occur_time || '-'}</Descriptions.Item>
                 <Descriptions.Item label={t('ttPm.fAlarmClear')}>{report.ticket?.alarm_clear_time || '-'}</Descriptions.Item>
@@ -639,7 +600,9 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                 <Descriptions.Item label={t('ttPm.fRegion')}>{report.site?.region || '-'}</Descriptions.Item>
                 <Descriptions.Item label={t('ttPm.fWoNo')}>{report.ticket?.wo_no || <Text type="danger">{t('ttPm.none')}</Text>}</Descriptions.Item>
                 <Descriptions.Item label={t('ttPm.fOwner')} span={2}>
-                  <Space size={6} wrap>
+                  {/* 不用 antd Space：它会给每个子节点再包一层 .ant-space-item，
+                      证据块设不了 flexBasis:100%，会和 Tag 挤在同一行。 */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                     <Tag color={report.dispatch_owner === 'IPT' ? 'purple' : 'blue'}>
                       {report.dispatch_owner === 'IPT' ? t('ttPm.ownerIpt') : t('ttPm.ownerZte')}
                     </Tag>
@@ -656,19 +619,17 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                     ) : (
                       <Text type="danger" style={{ fontSize: 12 }}>{t('ttPm.ownerZteNoWo')}</Text>
                     )}
+                    {/* 归属判定依据：原先藏在 ⓘ 的气泡里，鼠标不悬停就看不到；
+                        用户定稿改为常驻（这类"为什么这么判"的注释必须能直接读到）。 */}
                     {(report.owner_detail?.evidence?.length ?? 0) > 0 && (
-                      <Tooltip title={
-                        <div>
-                          {t('ttPm.ownerWhy')}
-                          <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>
-                            {report.owner_detail!.evidence!.map((e, i) => <li key={i}>{e}</li>)}
-                          </ul>
-                        </div>
-                      }>
-                        <QuestionCircleOutlined style={{ cursor: 'help', opacity: 0.65 }} />
-                      </Tooltip>
+                      <div style={{ flexBasis: '100%', fontSize: 11, color: 'var(--wh-text-3, #8c8c8c)' }}>
+                        <span>{t('ttPm.ownerWhy')}</span>
+                        <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>
+                          {report.owner_detail!.evidence!.map((e, i) => <li key={i}>{e}</li>)}
+                        </ul>
+                      </div>
                     )}
-                  </Space>
+                  </div>
                 </Descriptions.Item>
               </Descriptions>
 
@@ -722,11 +683,18 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
             {/* 时间都花哪了 —— 复盘重点 */}
             {report.time_spent?.segments && report.time_spent.segments.length > 0 && (
               <Card size="small" title={
-                <Space>
+                <Space size={4}>
                   <Text strong>{t('ttPm.segTitle')}</Text>
                   <Tag color="blue">{t('ttPm.totalElapsed')} {fmtGap(report.time_spent.total_seconds)}</Tag>
                   {(report.time_spent.over_threshold_count ?? 0) > 0 && (
                     <Tag color="red">{t('ttPm.overThrCount', { n: report.time_spent.over_threshold_count ?? 0 })}</Tag>
+                  )}
+                  {segSections.length > 0 && (
+                    <CalcChainNote
+                      trigger="icon"
+                      title={t('ttPm.segNoteTitle')}
+                      sections={segSections}
+                    />
                   )}
                 </Space>
               }>
@@ -740,7 +708,6 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                       title: t('ttPm.colPhase'), dataIndex: 'label',
                       render: (v: string, r: TimeSegment) => (
                         <Space size={4} wrap>
-                          {r.key === report.time_spent?.bottleneck?.key && <Tag color="red">{t('ttPm.bottleneck')}</Tag>}
                           {r.phase_label && <Tag color="geekblue">{phaseLabel(r.phase, r.phase_label)}</Tag>}
                           <Text strong={r.key === report.time_spent?.bottleneck?.key}>{segLabel(r) || v}</Text>
                         </Space>
@@ -778,28 +745,6 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                     },
                   ]}
                 />
-                {report.time_spent.window?.start && (
-                  <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-                    {t('ttPm.statWindow', { a: report.time_spent.window?.start || '-', b: report.time_spent.window?.end || '-' })}
-                  </Text>
-                )}
-                {report.time_spent.bottleneck_note && (
-                  <Alert
-                    style={{ marginTop: 8 }}
-                    type="warning"
-                    showIcon
-                    message={t('ttPm.bottleneckNote')}
-                    description={report.time_spent.bottleneck_note}
-                  />
-                )}
-                {report.time_spent.unaccounted_note && (
-                  <Alert
-                    style={{ marginTop: 8 }}
-                    type="info"
-                    showIcon
-                    message={report.time_spent.unaccounted_note}
-                  />
-                )}
               </Card>
             )}
 
@@ -839,13 +784,17 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                           {!missing && (
                             <div style={{ fontSize: 11, color: 'var(--wh-text-3, #999)' }}>
                               {t('ttPm.sourceOf')}{m.source}
-                              {m.raw && (
-                                <Tooltip title={<pre style={{ margin: 0, whiteSpace: 'pre-wrap', maxWidth: 520 }}>{m.raw}</pre>}>
-                                  <Text type="secondary" style={{ fontSize: 11, marginLeft: 6, cursor: 'help' }}>
-                                    {t('ttPm.raw')}
-                                  </Text>
-                                </Tooltip>
-                              )}
+                            </div>
+                          )}
+                          {/* 原文（*_detail 的原始文本）常驻展开：Tooltip 里的长文本
+                              复制不了、移动端也读不到，而复盘恰恰要靠它核对解析是否走样。 */}
+                          {!missing && m.raw && (
+                            <div style={{
+                              fontSize: 11, color: 'var(--wh-text-3, #999)', marginTop: 2,
+                              whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                              fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
+                            }}>
+                              {t('ttPm.raw')} {m.raw}
                             </div>
                           )}
                         </div>
@@ -861,7 +810,18 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
 
             {/* 应做 vs 实做 */}
             {report.expected_actions && report.expected_actions.length > 0 && (
-              <Card size="small" title={t('ttPm.actTitle')}>
+              <Card size="small" title={
+                <Space size={4}>
+                  <Text strong>{t('ttPm.actTitle')}</Text>
+                  {actSections.length > 0 && (
+                    <CalcChainNote
+                      trigger="icon"
+                      title={t('ttPm.actHintTitle')}
+                      sections={actSections}
+                    />
+                  )}
+                </Space>
+              }>
                 <Table
                   size="small"
                   rowKey="key"
@@ -883,11 +843,7 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                         const st = v || (r.done ? 'done' : 'missing')
                         if (st === 'done') return <Tag color="green" icon={<CheckCircleOutlined />}>{t('ttPm.done')}</Tag>
                         if (st === 'unproven') {
-                          return (
-                            <Tooltip title={t('ttPm.unprovenTip')}>
-                              <Tag color="gold" icon={<QuestionCircleOutlined />}>{t('ttPm.unproven')}</Tag>
-                            </Tooltip>
-                          )
+                          return <Tag color="gold" icon={<QuestionCircleOutlined />}>{t('ttPm.unproven')}</Tag>
                         }
                         return <Tag color="red" icon={<CloseCircleOutlined />}>{t('ttPm.notDone')}</Tag>
                       },
@@ -896,84 +852,16 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                     { title: t('ttPm.colOperator'), dataIndex: 'operator', width: 170, render: (v: string | null) => v || '-' },
                   ]}
                 />
-                {report.expected_actions?.some(a => (a.status || (a.done ? 'done' : 'missing')) === 'unproven') && (
-                  <Alert
-                    style={{ marginTop: 8 }}
-                    type="warning"
-                    showIcon
-                    message={t('ttPm.unprovenAlert')}
-                    description={
-                      <Text style={{ fontSize: 12 }}>
-                        {renderRich(t('ttPm.unprovenDesc'))} <Text code>fe_robot</Text>
-                        {t('ttPm.unprovenDesc2')}<Text strong>{t('ttPm.unprovenDesc3')}</Text>。
-                      </Text>
-                    }
-                  />
-                )}
-                {report.missing_actions && report.missing_actions.length > 0 && (
-                  <Alert
-                    style={{ marginTop: 8 }}
-                    type="error"
-                    showIcon
-                    message={t('ttPm.missingCount', { n: report.missing_actions.length })}
-                    description={
-                      <ul style={{ margin: 0, paddingLeft: 18 }}>
-                        {report.missing_actions.map(m => (
-                          <li key={m.key}><Text strong>{nodeLabel(m.label)}</Text>：{m.reason}</li>
-                        ))}
-                      </ul>
-                    }
-                  />
-                )}
               </Card>
             )}
 
-            {/* 偏离清单 */}
-            <Card size="small" title={
-              <Space>
-                <Text strong>{t('ttPm.devTitle')}</Text>
-                {report.deviations && report.deviations.length > 0 && (
-                  <Tag color="red">{t('ttPm.devItems', { n: report.deviations.length })}</Tag>
-                )}
-              </Space>
-            }>
-              {report.deviations && report.deviations.length > 0 ? (
-                <Space direction="vertical" style={{ width: '100%' }} size={8}>
-                  {report.deviations.map(d => (
-                    <div key={d.code} style={{
-                      borderLeft: `3px solid ${d.severity === 'critical' ? '#ff4d4f' : d.severity === 'major' ? '#fa8c16' : '#faad14'}`,
-                      paddingLeft: 8,
-                    }}>
-                      <Space size={6} wrap>
-                        <Tag color={SEVERITY_COLOR[d.severity]}>{d.severity.toUpperCase()}</Tag>
-                        <Tag>{kindLabelKey(d.kind) ? t(kindLabelKey(d.kind)) : d.kind}</Tag>
-                        <Text strong>{devTextFromZh(t, d.label)}</Text>
-                      </Space>
-                      <div style={{ fontSize: 12, marginTop: 2 }}>
-                        <Text type="secondary">{t('ttPm.devExpected')}</Text>{d.expected}
-                      </div>
-                      <div style={{ fontSize: 12 }}>
-                        <Text type="secondary">{t('ttPm.devActual')}</Text><Text type="danger">{d.actual}</Text>
-                      </div>
-                      <div style={{ fontSize: 12 }}>
-                        <Text type="secondary">{t('ttPm.devImpact')}</Text>{d.impact}
-                      </div>
-                    </div>
-                  ))}
-                </Space>
-              ) : (
-                <Alert type="success" showIcon message={t('ttPm.devNone')} />
-              )}
-            </Card>
-
-            {/* 一致性判定 */}
+            {/* ③ 一致性判定（原 ④；③偏离 / ⑤派单 / ⑤b规则 / ⑤c指派 / ⑥阶段时长
+                五张卡 2026-12-09 按用户要求撤下，编号顺延为 ① ② ③ ④） */}
             <Card size="small" title={
               <Space>
                 <Text strong>{t('ttPm.consTitle')}</Text>
                 {report.consistency === false && (
-                  <Tooltip title={report.note}>
-                    <Tag color="red" icon={<ExclamationCircleOutlined />}>{report.mismatch_type}</Tag>
-                  </Tooltip>
+                  <Tag color="red" icon={<ExclamationCircleOutlined />}>{report.mismatch_type}</Tag>
                 )}
                 {report.consistency === true && (
                   <Tag color="green" icon={<CheckCircleOutlined />}>{t('ttPm.consistent')}</Tag>
@@ -982,6 +870,16 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                 <Tag>{t('ttPm.confidence', { c: confLabel(report.confidence) })}</Tag>
               </Space>
             }>
+              {/* 判定理由原先挂在红色 Tag 的 Tooltip 上（不悬停看不到），现常驻。
+                  这是一句"为什么判成错位"的结论，属于必须能直接读到的注释。 */}
+              {report.consistency === false && report.note && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 8 }}
+                  message={report.note}
+                />
+              )}
               <Descriptions size="small" column={1} bordered>
                 <Descriptions.Item label={t('ttPm.nocFilled')}>{report.noc_filled?.root_cause} / {report.noc_filled?.sub_root_cause}</Descriptions.Item>
                 {/* 旧写法把插值放在字符串属性里，花括号不展开、界面会显示字面量；改为 JSX 表达式。 */}
@@ -1027,270 +925,6 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
                   />
                 </div>
               )}
-            </Card>
-
-            {/* 派单机制真相 */}
-            <Card size="small" title={t('ttPm.dispatchTitle')}>
-              <Space direction="vertical" style={{ width: '100%' }} size={6}>
-                <Space>
-                  <Text>{t('ttPm.category')}</Text>
-                  <Tag color={CATEGORY_COLOR[report.dispatch_path?.category || 'default']}>
-                    {(() => { const k = categoryLabelKey(report.dispatch_path?.category); return k ? t(k) : report.dispatch_path?.category })()}
-                  </Tag>
-                  {report.dispatch_path?.wo_no && (
-                    <Text type="secondary">WO: <Text code>{report.dispatch_path.wo_no}</Text></Text>
-                  )}
-                  {report.dispatch_path?.wo_creator && (
-                    <Tag>{report.dispatch_path.wo_creator}</Tag>
-                  )}
-                  {report.dispatch_path?.fo_assign_to && (
-                    <Text type="secondary">FO Assign To: <Text code>{report.dispatch_path.fo_assign_to}</Text></Text>
-                  )}
-                </Space>
-                <Alert type="info" showIcon message={report.dispatch_path?.explanation} />
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('ttPm.ruleCoverage', { a: report.rules_snapshot?.down_alarm_codes_active?.join(', ') || t('ttPm.emptyParen'), b: report.rules_snapshot?.down_alarm_codes_stopped?.join(', ') || t('ttPm.emptyParen') })}
-                </Text>
-              </Space>
-            </Card>
-
-            {/* 为什么走人工派单 —— TT Push Order Rule 逐条比对 */}
-            {report.dispatch_analysis?.rules_at_step && report.dispatch_analysis.rules_at_step.length > 0 && (
-              <Card size="small" title={
-                <Space>
-                  <Text strong>{t('ttPm.whyManualTitle')}</Text>
-                  <Tag color={DISPATCH_OVERALL_COLOR[report.dispatch_analysis.overall] || 'default'}>
-                    {(() => { const k = dispatchOverallLabelKey(report.dispatch_analysis.overall); return k ? t(k) : report.dispatch_analysis.overall })()}
-                  </Tag>
-                </Space>
-              }>
-                <Space direction="vertical" style={{ width: '100%' }} size={8}>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {t('ttPm.triggerStep')} <Text code>{report.dispatch_analysis.trigger_step}</Text>
-                    （{report.dispatch_analysis.step_meaning}）
-                  </Text>
-                  <Space size={6} wrap>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{t('ttPm.ticketSig')}</Text>
-                    <Tag color="blue">siteSubType={report.dispatch_analysis.site_subtype || '-'}</Tag>
-                    <Tag>{report.dispatch_analysis.alarm_name || '-'}</Tag>
-                    {Object.entries(report.dispatch_analysis.signature || {})
-                      .filter(([, v]) => v)
-                      .map(([k]) => <Tag key={k} color="geekblue">{k}</Tag>)}
-                  </Space>
-
-                  <Table
-                    size="small"
-                    rowKey={(r) => `${r.rule_name}-${r.verdict}`}
-                    pagination={false}
-                    dataSource={report.dispatch_analysis.rules_at_step}
-                    columns={[
-                      { title: t('ttPm.colRuleName'), dataIndex: 'rule_name', width: 190 },
-                      {
-                        title: t('ttPm.colStatus'), dataIndex: 'status', width: 80,
-                        render: (v: string | null) => (
-                          <Tag color={v === 'ACTIVE' ? 'green' : 'default'}>{v || '-'}</Tag>
-                        ),
-                      },
-                      {
-                        title: t('ttPm.colTarget'), dataIndex: 'target', width: 80,
-                        render: (v: string) => (
-                          <Tag color={v === 'WO' ? 'purple' : v === 'MANUAL' ? 'orange' : 'default'}>{v}</Tag>
-                        ),
-                      },
-                      {
-                        title: t('ttPm.colWants'), dataIndex: 'wants_keys', width: 150,
-                        render: (v: string[]) => v?.length
-                          ? v.map(k => <Tag key={k} style={{ marginBottom: 2 }}>{k}</Tag>)
-                          : <Text type="secondary">-</Text>,
-                      },
-                      {
-                        title: t('ttPm.colVerdict'), dataIndex: 'verdict', width: 150,
-                        render: (v: DispatchRuleEval['verdict']) => {
-                          const k = verdictLabelKey(v)
-                          return <Tag color={VERDICT_COLOR[v]}>{k ? t(k) : v}</Tag>
-                        },
-                      },
-                      {
-                        title: t('ttPm.colWhy'), dataIndex: 'why',
-                        render: (v: string) => <Text style={{ fontSize: 12 }}>{v}</Text>,
-                      },
-                    ]}
-                  />
-
-                  {report.dispatch_analysis.blocked_rules?.length > 0 && (
-                    <Alert
-                      type="warning"
-                      showIcon
-                      message={t('ttPm.blockedTitle')}
-                      description={
-                        <ul style={{ margin: 0, paddingLeft: 18 }}>
-                          {report.dispatch_analysis.blocked_rules.map((b, i) => (
-                            <li key={i}>
-                              <Text strong>{b.rule_name}</Text>
-                              <Tag style={{ marginLeft: 6 }}>{b.status}</Tag>
-                              <Text type="secondary">
-                                {t('ttPm.blockedItem', { p: b.priority ?? '-', d: b.description || t('ttPm.none'), u: b.update_time || '-' })}
-                              </Text>
-                            </li>
-                          ))}
-                        </ul>
-                      }
-                    />
-                  )}
-
-                  {report.dispatch_analysis.fallback_rules?.length > 0 && (
-                    <div>
-                      <Text type="secondary" style={{ fontSize: 12 }}>{t('ttPm.fallbackTitle')}</Text>
-                      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                        {report.dispatch_analysis.fallback_rules.map((f, i) => (
-                          <li key={i}>
-                            <Text code>{f.rule_name}</Text>
-                            <Tag style={{ marginLeft: 6 }}>{t('ttPm.priorityN', { p: f.priority ?? '-' })}</Tag>
-                            <Tag color={f.status === 'ACTIVE' ? 'green' : 'default'}>{f.status}</Tag>
-                            <Text type="secondary">{f.description || ''}</Text>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <Alert
-                    type={report.dispatch_analysis.overall === 'rule_should_have_fired' ? 'error' : 'info'}
-                    showIcon
-                    message={t('ttPm.conclusion')}
-                    description={<Text>{report.dispatch_analysis.conclusion}</Text>}
-                  />
-                  {report.dispatch_analysis.caveat && (
-                    <Text type="secondary" style={{ fontSize: 11 }}>⚠ {report.dispatch_analysis.caveat}</Text>
-                  )}
-                </Space>
-              </Card>
-            )}
-
-            {/* 这单指派给谁了 */}
-            {report.assignment && (
-              <Card size="small" title={
-                <Space>
-                  <Text strong>{t('ttPm.assignTitle')}</Text>
-                  {report.assignment.effective_scope === 'person' && <Tag color="green">{t('ttPm.scopePerson')}</Tag>}
-                  {report.assignment.effective_scope === 'group' && <Tag color="orange">{t('ttPm.scopeGroup')}</Tag>}
-                  {report.assignment.effective_scope === 'none' && <Tag color="red">{t('ttPm.scopeNone')}</Tag>}
-                </Space>
-              }>
-                <Space direction="vertical" style={{ width: '100%' }} size={8}>
-                  <Alert
-                    type={report.assignment.effective_scope === 'none' ? 'error'
-                      : report.assignment.effective_scope === 'group' ? 'warning' : 'success'}
-                    showIcon
-                    message={report.assignment.conclusion}
-                  />
-                  <Descriptions size="small" column={2} bordered>
-                    <Descriptions.Item label={t('ttPm.channel')}>{report.assignment.channel || '-'}</Descriptions.Item>
-                    <Descriptions.Item label={t('ttPm.assignedPersons')}>
-                      {report.assignment.assigned_persons && report.assignment.assigned_persons.length > 0
-                        ? <Space size={4} wrap>
-                            {report.assignment.assigned_persons.map(p => <Tag key={p} color="blue">{p}</Tag>)}
-                          </Space>
-                        : <Text type="warning">{t('ttPm.emptyParen')}</Text>}
-                    </Descriptions.Item>
-                  </Descriptions>
-
-                  <Divider style={{ margin: '2px 0' }} plain>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{t('ttPm.ttLayer')}</Text>
-                  </Divider>
-                  <Descriptions size="small" column={2} bordered>
-                    <Descriptions.Item label={t('ttPm.ttAssignTo')}>
-                      {report.assignment.tt_create_assign_to
-                        ? <Text code>{report.assignment.tt_create_assign_to}</Text>
-                        : <Text type="warning">{t('ttPm.emptyVal')}</Text>}
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t('ttPm.ttAssigneeGroup')}>
-                      {report.assignment.tt_create_assignee_group
-                        ? <Text code>{report.assignment.tt_create_assignee_group}</Text>
-                        : <Text type="warning">{t('ttPm.emptyVal')}</Text>}
-                    </Descriptions.Item>
-                    <Descriptions.Item label={t('ttPm.ttNextStatus')}>{report.assignment.tt_next_status || '-'}</Descriptions.Item>
-                    <Descriptions.Item label={t('ttPm.ttCurrentHandler')}>
-                      {report.assignment.tt_current_handler
-                        ? <Text code>{report.assignment.tt_current_handler}</Text>
-                        : <Text type="warning">{t('ttPm.emptyVal')}</Text>}
-                    </Descriptions.Item>
-                  </Descriptions>
-
-                  {report.assignment.wo_no && (
-                    <>
-                      <Divider style={{ margin: '2px 0' }} plain>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {t('ttPm.woLayer', { no: report.assignment.wo_no })}
-                        </Text>
-                      </Divider>
-                      <Descriptions size="small" column={2} bordered>
-                        <Descriptions.Item label={t('ttPm.woAssignTo')}>
-                          {report.assignment.wo_create_assign_to
-                            ? <Text code>{report.assignment.wo_create_assign_to}</Text>
-                            : <Text type="warning">{t('ttPm.emptyVal')}</Text>}
-                        </Descriptions.Item>
-                        <Descriptions.Item label={t('ttPm.pWoHandler')}>
-                          {report.assignment.wo_current_handler
-                            ? <Text code>{report.assignment.wo_current_handler}</Text>
-                            : <Text type="warning">{t('ttPm.emptyVal')}</Text>}
-                        </Descriptions.Item>
-                      </Descriptions>
-                      <Text type="secondary" style={{ fontSize: 11 }}>
-                        {t('ttPm.pfxIntro')}<Text code>P:</Text>{t('ttPm.pfxPerson')}<Text code>G:</Text>{t('ttPm.pfxGroup')}
-                        {t('ttPm.pfxNote')}<b>{t('ttPm.pfxBold')}</b>{t('ttPm.pfxEnd')}
-                      </Text>
-                    </>
-                  )}
-
-                  {report.assignment.create_note && (
-                    <Alert type="info" showIcon message={t('ttPm.createNote')}
-                           description={<Text style={{ fontSize: 12 }}>{report.assignment.create_note}</Text>} />
-                  )}
-
-                  {report.assignment.channel_note && (
-                    <Text type="secondary" style={{ fontSize: 12 }}>ℹ {report.assignment.channel_note}</Text>
-                  )}
-
-                  {report.assignment.group_pools && report.assignment.group_pools.length > 0 && (
-                    <div>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('ttPm.groupPoolTitle')}
-                      </Text>
-                      <Table
-                        size="small"
-                        style={{ marginTop: 4 }}
-                        rowKey={(r) => `${r.stage}-${r.rule_name}`}
-                        pagination={false}
-                        dataSource={report.assignment.group_pools}
-                        columns={[
-                          { title: t('ttPm.colStage'), dataIndex: 'stage', width: 130 },
-                          { title: t('ttPm.colRuleName'), dataIndex: 'rule_name', width: 220 },
-                          { title: t('ttPm.colPriority'), dataIndex: 'priority', width: 70 },
-                          {
-                            title: t('ttPm.colCandidates'), dataIndex: 'handler_name',
-                            render: (v: string | null) => (
-                              <Tooltip title={v || ''}>
-                                <Text style={{ fontSize: 12 }}>{v ? v.slice(0, 70) + (v.length > 70 ? '…' : '') : '-'}</Text>
-                              </Tooltip>
-                            ),
-                          },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </Space>
-              </Card>
-            )}
-
-            {/* 阶段时长 */}
-            <Card size="small" title={t('ttPm.durTitle')}>
-              <Descriptions size="small" column={2} bordered>
-                <Descriptions.Item label={t('ttPm.dCreateAccept')}>{fmtSec(report.durations?.create_to_accept_seconds)}</Descriptions.Item>
-                <Descriptions.Item label={t('ttPm.dAcceptProcess')}>{fmtSec(report.durations?.accept_to_process_seconds)}</Descriptions.Item>
-                <Descriptions.Item label={t('ttPm.dProcessConfirm')}>{fmtSec(report.durations?.process_to_confirm_seconds)}</Descriptions.Item>
-                <Descriptions.Item label={t('ttPm.dTotal')}>{fmtSec(report.durations?.total_seconds)}</Descriptions.Item>
-              </Descriptions>
             </Card>
 
             {/* 建议 */}

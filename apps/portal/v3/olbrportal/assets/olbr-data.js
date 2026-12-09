@@ -750,14 +750,18 @@ window.OLBR_DATA = (function () {
          直接当页签名会把页签条撑爆。故页签只显示短名，全称挂 title 悬停可见
          （与六视图列的 subChipLabel 同一套做法：可见短名 + title 全称）。 */
       /* ⚠️ 2026-10-31（用户要求）：「eflow KB 页签名字改为 TT/Alarm Analysis；
-         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」，
-         故 tabRag 的**最终值**是 'O&A'（中英两份字典同值，不是笔误，别再"顺手改回"）。
-         键名仍叫 tabEflow / tabRag —— 它对应的是**条目来源**（eflow_qa 页 /
-         Open WebUI），不是显示名，改名不影响 qaItems() 的识别条件。
+         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」。
+         ⚠️ 2026-12-09（用户要求「Knowledge Q&A 里面的 Q&A 改成 RAG」）：
+         该页签先改成 'RAG'；同一天用户又要求「RAG 页签改为 RAG(Q&A)」，
+         故**最终显示名是 'RAG(Q&A)'**（中英两份字典同值，不是笔误，
+         也别再"顺手改回" 'O&A' / 'RAG'）。同日用户另要求
+         「TT/Alarm Analysis 改成 TT Analysis」，故 tabEflow = 'TT Analysis'。
+         键名仍叫 tabEflow / tabRag（它对应**条目来源**
+         eflow_qa 页 / Open WebUI，不是显示名，改名不影响 qaItems() 的识别条件）。
          全称仍挂 title/aria-label（见 olbr.js 的 qaTabTitle），悬停可见。 */
-      'qa.tabEflow': 'TT/Alarm Analysis', 'qa.tabRag': 'O&A',
+      'qa.tabEflow': 'TT Analysis', 'qa.tabRag': 'RAG(Q&A)',
       /* 2026-11-08 加：Knowledge Q&A 第三页签「Master Site」的短名。
-         用户指定的页签名就是这个写法，中英同值（与 tabRag = 'O&A' 同一处理），
+         用户指定的页签名就是这个写法，中英同值（与 tabRag = 'RAG' 同一处理），
          不是漏翻译；全称（含"默认 master_site_db"说明）挂 title/aria-label。 */
       'qa.tabMasterSite': 'Master Site',
       /* 2026-11-17 加：Knowledge Q&A 第四页签（用户要求「GIS Map 的 IP 页签
@@ -1552,12 +1556,13 @@ window.OLBR_DATA = (function () {
       'fb.needLogin': 'Sign in to view the user feedback',
       /* 2026-10-14 删除 'qa.credTip'（'Login credentials'），与 zh 同因。 */
       /* ⚠️ 2026-10-31（用户要求）：「eflow KB 页签名字改为 TT/Alarm Analysis；
-         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」，
-         故 tabRag 的**最终值**是 'O&A'（中英两份字典同值，不是笔误，别再"顺手改回"）。
-         键名仍叫 tabEflow / tabRag —— 它对应的是**条目来源**（eflow_qa 页 /
-         Open WebUI），不是显示名，改名不影响 qaItems() 的识别条件。
-         全称仍挂 title/aria-label（见 olbr.js 的 qaTabTitle），悬停可见。 */
-      'qa.tabEflow': 'TT/Alarm Analysis', 'qa.tabRag': 'O&A',
+         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」。
+         ⚠️ 2026-12-09（用户要求「Knowledge Q&A 里面的 Q&A 改成 RAG」、
+         「RAG 页签改为 RAG(Q&A)」「TT/Alarm Analysis 改成 TT Analysis」）：
+         两个页签的**最终显示名是 'TT Analysis' 与 'RAG(Q&A)'**，
+         与中文那份同值；键名仍是 tabEflow / tabRag，
+         它对应**条目来源**（eflow_qa 页 / Open WebUI），不是显示名。 */
+      'qa.tabEflow': 'TT Analysis', 'qa.tabRag': 'RAG(Q&A)',
       /* 2026-11-08 加：与 zh 字典同步（说明见中文那份）。用户指定的页签名就是
          'Master Site'，英文界面也不翻译，保持两本字典同值。 */
       'qa.tabMasterSite': 'Master Site',
@@ -2430,8 +2435,11 @@ window.OLBR_DATA = (function () {
        落在完整诊断页并自动展开明细抽屉。 */
     { id: 'dwdm',   kind: 'dwdm', name: 'keybiz.dwdm',   unit: 'keybiz.dwdmUnit', page: 'dwdm',
       tipKey: 'keybiz.dwdmTip' },
-    { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitPct', page: 'ipranTopo',
-      layer: 'ipcore', layout: 'nms', color: 'traffic' }
+    /* 2026-12-09：IPCORE 卡改用 my_app 的专用落地页 ?page=ipcore。
+       那一页固定 IP CORE 层 + NMS 布局 + 按流量负载（首屏即带 traffic=1），
+       所以链接不再重复携带 layer / layout / color —— 默认档由页面自身保证，
+       避免「页面改了默认值、门户还按旧参数覆盖」的两处真相源。 */
+    { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitPct', page: 'ipcore' }
   ];
   /* ---- Benchmark（竞对速率）三张卡：ORANGE vs MTN 关键指标对比 ----------
      数据源 /api/bm-speedtest/overview?start=&end=，即 my_app

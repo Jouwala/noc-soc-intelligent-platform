@@ -60,6 +60,7 @@
 | 36a | NOC 网络拓扑中心 | `nocTopology` | React |
 | 37 | MW 微波拓扑 | `mwUmeTopology` | **iframe** |
 | 37b | IP RAN 光纤拓扑 | `ipranTopo` | React |
+| 37b2 | IP Core 流量拓扑 | `ipcore` | React（门户「关键服务监控 · IPCORE」落地页） |
 | 37c | OLIB 微波拓扑 | `olibTopo` | React |
 | 37d | OLIB 地理网络拓扑 | `olibTopo_v2` | React |
 | 38 | MW 微波实时 | `mwRealTime` | **iframe** |
@@ -636,6 +637,15 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
 - **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
+## 8b3. IP Core 流量拓扑（`?page=ipcore`，2026-12-09 新增）
+
+门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的**落地面**，不是第二个完整拓扑页。用户只要三块，所以页面上只有：**地图**（固定 IP CORE 层 + UME 网管布局 + 按流量负载着色）、**六张统计卡**、**紧急告警最多的网元（Top 10）**；层/布局/着色切换、Weathermap、地理视图、导出与口径面板一律留在完整页 `?page=ipranTopo`（8b）。
+
+- **固定默认档**：层 `ipcore`、布局 `nms`、着色 `traffic` 都是页面常量，不走 URL 开关；首屏第一次 `GET /api/ipran-topo/graph?layer=ipcore&traffic=1` 就带流量，因此不会出现「先按在线状态画一次、再切流量重画」的闪跳。网管布局缺失时 `layoutNms` 自己退回力导向（`layouts.ts` 的 `layoutNms`）。
+- **组件复用，不建第二套口径**：画布 `NmsTopoCanvas`、统计卡 `TopologyMetrics`、告警榜 `TopAlarmList`、详情抽屉 `TopologyDetails`、下钻 `TopoDrillModal` 全部与 8b 同一份；`TopAlarmList` 是为这次第二个真实用例从 `IpranTopo.tsx` 抽出的（候选 = 层内 `crit>0 || major>0`，按 critical、major 降序取前 10）。
+- **流量覆盖不足是异常，常驻**：`meta.traffic.matchedEdges < totalEdges` 时页底常驻 `ipranTopo.warn.trafficPartial`（只覆盖 m/n、pct%），未覆盖的链路画灰虚线 + N/A。IP Core 自 2026-12-08 起接入 UME 交换机 Interface 性能表，实测 115/126 条边有数（见 8b 的流量口径）。
+- **刷新**：`AR_PAGE_DEFAULTS` 建议 300 秒，并登记 `AR_INPLACE_REFRESH_PAGES`；页面监听 `myapp-refresh` 静默重取（`frontend/src/pages/IpCore.tsx`），画布不重建、聚焦与抽屉不丢。
+- **门户侧**：`v3/olbrportal/assets/olbr-data.js` 的 `KEYBIZ` 里 IPCORE 卡从 `page=ipranTopo&layer=ipcore&layout=nms&color=traffic` 改为 `page=ipcore`；默认档由页面自身保证，链接不再重复携带。
 
 ## 8c. OLIB 微波拓扑（`?page=olibTopo`，2026-11-16 新增）
 
@@ -800,7 +810,7 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
 - **四张统计表的读取端降级（2026-09-29）**：`get_sites` 一次性串起 `eflow_tt` / `eflow_wo` / `realtime_alarm` / `history_alarm` 四张表的统计，而这四张都会被定时任务整表重建（实时告警每 1 分钟、历史告警每 3 小时）。现在任一表瞬时不可用时**只让对应计数为 0，不再整页 500**（统一走 `_run_stats_query()`，带 WARNING 日志）。因此**看到某项计数突然为 0，先去 `backend_runtime_<日期>.log` 搜 `[gis/sites]` 确认是否命中降级**，再判断是不是数据真没了。写端空窗的根因与修法见 `13-operations.md` 的「GIS 500：整表重建空窗」。
 - 页头**不再**消费 `useDataTimestamps`（2026-09-28 移除同步时间 Tag）。
 
-### 10a. 图例浮层（2026-09-28 新增，`?page=gis` / `?page=realtime_alarm`）
+### 10a. 图例浮层（2026-09-28 新增，仅 `?page=gis`；实时告警页 2026-12-09 起不显示）
 
 **需求原话：「图例直接在地图上显示，竖排，在地图的最右边」。⇒ 位置随后改为左下（见下）。**
 
@@ -825,7 +835,7 @@ v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB �
   - **地名与道路随缩放自动出现（2026-10-02 曾因「密密麻麻的地理名字」整层关闭）**：根因是 `pmtilesPaint.ts` 里 z8 起的 place 规则**没有任何过滤**，把瓦片里 1.7 万个地名（hamlet 12607 + isolated_dwelling 2590）全标了出来。GIS / 实时告警 / 位置 / Coverage 都不再提供这两个勾选框，改为传入 `AUTO_BASEMAP_DETAIL`：道路与村镇名（neighbourhood / village / town，不是瓦片里几乎不存在的 city）zoom ≥ 10，更小地名（hamlet）zoom ≥ 12。规则在构造时固化，缩放本身不重建图层。`?page=gis` 的 LAYERS 只留「人员」。`PmtilesLayer` 的 `showLabels` 默认仍是 `false`（丢包页等未改的入口保持关）。
     - ⚠️ **`LayerToggleControl` 必须放在 `<MapContainer>` 内部**：它调 `useMap()` 取 Leaflet 实例，放到容器外会抛「useMap 必须在 `<MapContainer>` 内使用」并打崩整页（实测 GIS 页 0 个 leaflet 容器、整页空白）。定位靠 `createPortal` 落进 Leaflet 容器，不依赖它在父级 DOM 中的位置。
     - ⚠️ 该控件与 `MapLegendOverlay` 同约定：**文案不进 i18n**，由页面 `t()` 好再传入（守卫才看得见字面量键）。
-    - **实时告警页例外（2026-12-02）**：`?page=realtime_alarm` 的图例只保留「实时告警」组（超时 / 未超时）。关联工单、站点等级两组不渲染（`GISMap.tsx` 的 `legendGroups` 在 `mode==='realtime'` 时早退）。站点圆点的颜色优先级没改，点站点弹窗里仍有 TT / WO。同一页不挂 `LayerToggleControl`。地名和道路与 `?page=gis` 一样走 `AUTO_BASEMAP_DETAIL`。布局（2026-12-02）：地图在左，统计列在右（`rowStyle.flexDirection = row-reverse`，DOM 仍是统计列在地图前收口）。口径说明用 `gis.legendNoteRealtime`，不再复述已拿掉的两组。
+    - **实时告警页：2026-12-09 起完全不渲染图例**（用户原话「地图 Legend 不要显示，有告警就显示红色就行了」）—— `GISMap.tsx` 的 `MapLegendOverlay` 渲染条件是 `!isVipScoped && mode !== 'realtime'`，`legendGroups` / `legendItems` 等派生数据仍照常计算（同一组件也服务 `?page=gis`）。同一页站点圆点同步改为**有活动告警就统一红色**（`gismap/types.ts::REALTIME_ALARM_DOT_COLOR` = `#ff1e1e`）：超时 / 未超时不再分深红 / 橙两档；判定直接取 `rt_alarm_count > 0`，所以「既有未超时告警、又带 WO / TT」的站（分档会落到 `wo` / `tt`）也照画红色。点站点弹窗里仍分别列出「超时 / 未超时」条数，关联 TT / WO 也仍在弹窗里。**不要改 `siteLegendKey()` / `LEGEND_COLORS`** —— 人员页（`?page=person`）复用同一套分档与图例，会把人员页一起改掉。此前 2026-12-02 的过渡形态是「只保留实时告警一组（超时 / 未超时）」，已被本次取代。同一页不挂 `LayerToggleControl`。地名和道路与 `?page=gis` 一样走 `AUTO_BASEMAP_DETAIL`。布局（2026-12-02）：地图在左，统计列在右（`rowStyle.flexDirection = row-reverse`，DOM 仍是统计列在地图前收口）。`gis.legendNoteRealtime` 仅供该页的口径说明键使用（图例浮层本身已不渲染）。
 
 #### 10a-2. ⚠️ 门户内嵌与直开的主题一致性（2026-10-14 修，两条根因）
 **现象**：`http://localhost/v1/olbrportal/` 的 GIS Map 栏（内嵌 `/myapp/?page=gis&mwembed=1`）在深色门户下，图例观感与直开 `/myapp/?page=gis` 不一致 —— 前者是一块不透明白底 + 深字，后者是透明底 + 白字。
@@ -1280,21 +1290,26 @@ B 选不中、抽屉也不打开）。
 PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open` 的类型是 `number | null`。
 **各人徽标求和 ≠ 全量**，去向见下表第三行，已在筛选条的 ⓘ 里写明。
 
-**站点显色 / 半径 / 动画 / 弹窗：与实时告警页完全对齐**（2026-10-30 改造，取代 2026-10-21 的「三档配色」）。
+**站点显色 / 半径 / 动画 / 弹窗：与实时告警页对齐**（2026-10-30 改造，取代 2026-10-21 的「三档配色」）。
+
+> ⚠️ **2026-12-09 起的分叉**：实时告警页已按用户要求「不显示图例、有活动告警就统一红色」——
+> 该页不再分超时 / 未超时两档，也不再渲染图例浮层；人员页**保持原样**（仍按超时深红 / 未超时橙，
+> 仍复用 `MapLegendOverlay`）。下表凡是「同一份 / 同一实现」的表述，对**色值常量、描边、半径、
+> 弹窗字段**仍然成立；**分档与图例两项已不同**，改任一侧前先看清这一条。
 
 改造前人员页有**自己一套三档配色**（红 = 有实时告警 / 浅蓝 = 该人有未关闭 WO / 绿 = 无单），与 `?page=realtime_alarm` 的分档毫无关系 —— 两页看的是**同一批站点、同一个 `realtime_alarm` 快照**，颜色却对不上（用户报「人员页没有用实时告警页的点显色样式」）。现逐项对齐：
 
 | 项 | 实时告警页 | 人员页（现） |
 | --- | --- | --- |
-| 色值真相源 | `gismap/types.ts::LEGEND_COLORS` | **同一份**（`personmap/siteTone.ts::siteColor` → `colorFor`） |
-| 分档判定 | `GISMap.tsx::getSiteCategory` | `personmap/siteTone.ts::siteCategory`（人员页自有 WO 语义，见下） |
+| 色值真相源 | `gismap/types.ts::LEGEND_COLORS`；告警档 2026-12-09 起取 `REALTIME_ALARM_DOT_COLOR`（= `SITE_COLORS.rt_alarm_overdue`，统一红） | **同一份** `LEGEND_COLORS`（`personmap/siteTone.ts::siteColor` → `colorFor`），仍分 overdue / ontime 两档 |
+| 分档判定 | `GISMap.tsx::getSiteCategory`，但**显示时把 overdue / ontime 折叠成同一种红** | `personmap/siteTone.ts::siteCategory`（人员页自有 WO 语义，见下），两档仍不同色 |
 | pane / 层级 | `sitePane`（z-index 650） | **同一 pane 同一层级**（原为 overlayPane 400，会被县块盖住） |
 | 填充不透明度 | 1 | **1**（原 0.85，半透明会让底图透过来，图例色 ≠ 点色） |
 | 描边 | 按主题反着挑（浅底白边 / 深底近黑边） | **同规则**（`rgba(0,0,0,0.55)` / `#ffffff`） |
 | 半径 | `getMarkerRadius`（realtime 分支）：TT>5→9、TT>0→7、WO>5→8、WO>0→6、有告警→10、其余→4 | `siteTone.ts::siteRadius`：**同一套数字、同一套字段**（`rt_tt_count` / `rt_wo_count` / `rt_alarm_count`），末尾多一档 `wo_count>0→6`（人员页独有的「该人自己手上有单」） |
 | 超时告警动画 | 外圈 `gis-halo` 呼吸光环（CSS 1.8s） | **同一实现**（`SitesLayer.tsx` 叠一圈 `radius+4`、只描边不填充的 CircleMarker，`className="gis-halo"`）—— 改造前完全没有这一项 |
-| 图例浮层 | `gismap/MapLegendOverlay` | **直接复用同一组件**（原先另起一份 `personmap/PersonLegendOverlay`，样式照抄一遍必然分叉，已删除）；标题用 `gis.legendTitle`、组名用 `gis.legendGroup.*` |
-| 图例点击 = 隐藏该档 | `hiddenLegends` | `hiddenSiteCats`（同语义：行加删除线 + 「已隐藏」，圆点与**连线**一起不画；图例数字仍按全量统计，与实时告警页一致） |
+| 图例浮层 | **不渲染**（2026-12-09 起；`MapLegendOverlay` 的渲染条件 `mode !== 'realtime'`） | **直接复用同一组件**（原先另起一份 `personmap/PersonLegendOverlay`，样式照抄一遍必然分叉，已删除）；标题用 `gis.legendTitle`、组名用 `gis.legendGroup.*` |
+| 图例点击 = 隐藏该档 | 实时页已无图例可点；`hiddenLegends` 仍参与可见性判定（初值隐藏 `normal`），`?page=gis` 的图例行为不变 | `hiddenSiteCats`（同语义：行加删除线 + 「已隐藏」，圆点与**连线**一起不画；图例数字仍按全量统计） |
 | 站点提示指标 | 区域 / 类型\|网络类型 / 实时告警（超时·未超时）/ 关联 TT / 关联 WO | **同一组指标**（`SitesLayer.tsx` 的 MapTooltip）+ 人员页自有的「该人未关闭 WO / 未清除」两行 |
 | 默认隐藏 | `normal` 档默认隐藏（827 站里 739 个无状态会淹没告警站） | **一档都不隐藏**（人员页画的是「选中人员的负责站」，人均 35 站，全画才有信息量）—— 这是刻意的唯一差别 |
 
@@ -1476,7 +1491,8 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
   - 手动输入纬度 / 经度后点「应用坐标」。
   - 浏览器定位（`navigator.geolocation`，需 https 或 localhost）；权限拒绝 / 超时分别给出不同提示。
   - 「问问答助手」：向 `POST /api/portal-qa/ask` 提问，再从**答案文字**里解析经纬度（`parseLatLon` 支持 `6.29, -10.78`、`lat: … lng: …`、`6.29 N, 10.78 W` 等写法）。答案原样显示在输入框下方；解析不到坐标时如实提示，**不猜点**。
-- **页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 定为左图右栏）**：地图在**左侧**并占满内容区高度（`index.css` 的 `.loc-page` / `.loc-split`：地图节点写在 `aside.loc-side` 前面，宽屏 `flex-direction: row` 时自然在左；不用 `order`。`flex: 1` + `min-height: 0`，与 GIS 页同一套理由，不写死 `100vh` 减法）。站点列表、链路、订阅者轨迹、口径说明在**右侧**自己滚，不把地图拉高。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面。「查询订阅者」是右侧栏**最上面的单独卡片**（`location/SubscriberSearchCard.tsx`）。经纬度 / 位置搜索（`LocationControls`：应用坐标、浏览器定位、问答助手，以及半径和站点数）紧挨在它下面，再往下才是「最近一圈站点」。右下角原有的「按经纬度定位」浮层 **2026-11-25 起不再显示**（组件 `location/CoordinateSearchOverlay.tsx` 保留）。
+- **页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 定为左图右栏）**：地图在**左侧**并占满内容区高度（`index.css` 的 `.loc-page` / `.loc-split`：地图节点写在 `aside.loc-side` 前面，宽屏 `flex-direction: row` 时自然在左；不用 `order`。`flex: 1` + `min-height: 0`，与 GIS 页同一套理由，不写死 `100vh` 减法）。站点列表、链路、订阅者轨迹、口径说明在**右侧**自己滚，不把地图拉高。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面。「查询订阅者」是右侧栏**最上面的单独卡片**（`location/SubscriberSearchCard.tsx`）。经纬度 / 位置搜索（`LocationControls`：应用坐标、浏览器定位、问答助手，以及半径和站点数）紧挨在它下面，再往下才是「最近一圈站点」。右下角原有的「按经纬度定位」浮层 **2026-11-25 起不再显示**（组件 `location/CoordinateSearchOverlay.tsx` 保留）。**2026-12-09 修正一处布局缺陷**：`.loc-page` 此前只有 `min-height`（页高 auto），宽屏 flex 行会按右栏内容的 max-content 长高 —— 选中位置后右栏出现列表，地图卡被一起拉高到一屏以上，Leaflet 的「中心」落在超过可见画布的几何中心，随后选中的站点画在视口底边甚至视口外。现在 `.loc-page` 用 `max-block-size: var(--wh-page-min-height)` 封顶到正好一屏，右栏卡片固定 `flex: 0 0 auto`（否则默认 `flex-shrink: 1` 会把卡片压扁而不是溢出），由 `.loc-side` 自己的 `overflow: auto` 滚动。
+- **地图左上角的站点搜索框（2026-12-09 用户要求「简单一点，只要搜索框就行」，交互参考人员页地图搜索）**：完整页画布左上角、缩放控件右侧一个输入框（`location/LocationSearchBox.tsx`，位置与人员页 `personmap/MapSearch.tsx` 同一约定：`left: 56, top: 12`），按**站号 / 站名**搜全量站点（`GET /api/gis/sites/search`，与人员页同一个接口，防抖 250 ms、请求序号防陈旧响应）。选中后把该站点当作位置点 —— 与手输经纬度 / 问答助手走同一个 `applyLocation()`：写回 URL 的 `lat` / `lon`，右侧「最近一圈站点」与 MW / 光纤链路按新中心重算，地图由 `location/LocationCenterController.tsx` 取景。**刻意保持最小**：不另做结果列表面板、不搜人员、不打开站点抽屉（抽屉仍由点击站点 / 列表行触发），也不加时间窗。只挂完整页；`?maponly=1` / `?page=coverage` / `?locmap=1`（CCH 页签，已有「搜索电话」浮层）都不显示，判定在 `location/locationEmbed.ts::locationShowsSiteSearch()`，由 `location/__tests__/locationEmbed.test.ts` 守住。
 - **地图浮层：完整页不显示 LAYERS 与站点图例（2026-12-03 用户要求）**：`?page=location` 的画布上不再画左上角「图层」浮层与左下角站点图例，只保留右上角「工参」。`pages/LocationMap.tsx` 的 `renderMapCard` 不再逐处写 `hideChrome`，而是 `locationMapCardFlags(mode)`（`location/locationEmbed.ts`）一次算出 `bare` / `hideChrome` 再传给 `LocationMapCard` → `LocationMapView`：完整页 `bare=false, hideChrome=true`，`locmap=1`（CCH 页签）`bare=true, hideChrome=true`，`?maponly=1` / `?page=coverage` `bare=true, hideChrome=false`。图例的渲染条件因此是 `!isMobile && !bare && !hideChrome`，LAYERS 则靠 `LocationMapLayers` 的 `showLayers` 开关关掉第一块面板（`location/LocationMapLayers.tsx`）。覆盖 RSRP / 用户分布 / 人口密度 / 评估四类数据图层的开关因此只在 **Coverage&User**（`?page=coverage`）和 `?maponly=1` 门户页签上出现 —— 这两个入口本来就是位置页的「只留地图」形态，仍保留 LAYERS。恢复完整页两块浮层只需把 `locationMapCardFlags('full')` 的 `hideChrome` 改成 `false`。
 - **底图与 `?page=gis` 完全同源**：本机自托管 PMTiles 离线瓦片（nginx `/tiles/liberia.pmtiles`），不依赖公网。地名注记与道路**不进「图层」**，与 GIS 共用 `AUTO_BASEMAP_DETAIL`（`gismap/pmtilesPaint.ts`）：道路与村镇名 zoom ≥ 10，更小地名 zoom ≥ 12。全国视图（约 7–8 级）两者都不画。底图归档只到 z14：图层用 `maxNativeZoom` 继续放大同一批 z14 瓦片，不请求空瓦片。右下角 attribution 里的 `© OpenStreetMap contributors` 是**瓦片数据的署名要求**（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。
 - **Find subscriber 的时间窗**：默认查**最近 3 小时**（与 VMAX 页同一默认）；右侧栏查询卡里有起止时间选择器，可改开始/结束时间，最多回看 **24 小时**（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是**已执行**的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。
@@ -2233,9 +2249,55 @@ WO 侧更直白：**WO 建单 → FE 接单 中位数 11.0h、P90 41.9h、最长
 | `assignment` | **这单指派给谁了**：建单 `Assign To` / `Assignee Group` / `current_handler` / 群组池规则，见下方 14f 节 |
 | `ticket` | TT 单信息（面板顶部卡片读的字段）：`ticket_severity / alarm_severity / alarm_code / status / domain / title / alarm_occur_time / alarm_clear_time / created_time / last_modified_time / fault_duration_time / impacted_service / wo_no`。**`wo_no` 是「Handled by」旁边那句红字（in-house 单无 WO = 异常）的唯一判据**，见 14h 节末尾 |
 
-> 界面顺序（`TtPostmortemPanel.tsx`）：**SLA 告警条 → TT 单信息（含责任人） → ⏱ 时间都花哪了
-> → ① 里程碑时间轴 → ② 该做的动作 → ③ 偏离清单 → ④ 根因对比 → ⑤ WO 派单机制 → ⑥ 阶段时长 → ⑦ 改进建议**。
-> Markdown 导出把「时间都花哪了」编为 **0 节**（复盘重点前置），其后 1~7 节编号不变。
+> 界面顺序（`TtPostmortemPanel.tsx`，2026-12-09 用户定稿后）：
+> **SLA 告警条 → TT 单信息（含责任人） → ⏱ 时间都花哪了 → ① 里程碑时间轴
+> → ② 该做的动作 → ③ 根因对比 → ④ 改进建议**。
+> Markdown 导出仍保留完整版（0~7 节：多了 ③ 偏离清单 / ⑤ WO 派单机制 / ⑤b 规则逐条比对 /
+> ⑤c 指派明细 / ⑥ 阶段时长），编号与面板**不再一一对应**。
+>
+> **面板为什么撤掉那五张卡**：③ 偏离清单与 ② 该做/实做、⑤ 派单机制与「Handled by」、
+> ⑤b 规则逐条比对、⑤c 指派明细、⑥ 阶段时长分别与「责任人」「时间都花哪了」重复，
+> 且规则名/结论是中文上游数据，英文界面只能中英混排。用户要求面板只留结论层，
+> 明细去 Markdown 导出里看。被撤卡片的后端字段（`deviations` / `dispatch_analysis` /
+> `assignment` / `durations`）**照旧返回**，前端 `Report` 类型仍按契约声明它们 ——
+> 不是删接口，只是不渲染。
+>
+> **注释分两档**（2026-12-09 两次定稿）：
+>
+> | 档 | 内容 | 形态 |
+> | --- | --- | --- |
+> | 常驻 | 承接方判定依据（`owner_detail.evidence`）、`*_detail` 原文（`timeline[].raw`）、根因错位的判定理由（`note`） | 行内可见 —— 这几类是「为什么这么判」，必须能直接读到、能复制（悬停气泡在移动端与截图里都会丢） |
+> | 标题旁问号 | 「未证实」口径（`ttPm.unprovenAlert` / `ttPm.unprovenTip`）、缺失动作清单（`ttPm.missingCount`）、「时间都花哪了」的瓶颈 / 未覆盖区间 / 统计窗口（`ttPm.segNoteTitle`） | **不占行**：只在对应卡片标题后挂一个 `?`（`CalcChainNote` 的 `trigger="icon"`），点开在气泡里读；不点就只有一个图标 |
+>
+> 这四类都**不常驻、也不占整行**：未证实口径是一整段长句、缺失清单可能十几行、
+> 瓶颈说明比表格还长，常驻展开会把下面的内容全部挤出首屏；给一行「展开/收起」条
+> 又等于白占一行（2026-12-09 用户第二次收口）。表格里「未证实」只保留金色 Tag；
+> 「时间都花哪了」表格不再挂红色 `Bottleneck` 标签（瓶颈行只用**加粗**区分），
+> 瓶颈定位改在标题旁 `?` 里读。
+
+### 英文界面（i18n）
+
+后端 `services/tt_postmortem/` 内部以中文为准，英文渲染在 HTTP 边界完成，分两层：
+
+| 层 | 位置 | 管什么 |
+| --- | --- | --- |
+| 通用句表 | `backend/api_i18n.py` 的 `_EXACT` / `_TEMPLATES` | `suggested_actions`、`missing_actions.reason`、`people.wo_people[].step`，以及一句式的固定说法 |
+| 长句映射 | `backend/api_i18n_tt.py` | 时间轴 `detail`、`sla.cause`、`bottleneck_note`、`unaccounted_note`、`note`、`history_match`、`system_judged.basis`、`timeline_meta.note` —— 这些是模板拼出来的句子，内含人名/单号/阶段名 |
+
+三条硬约束：
+
+1. **只翻"只给人看"的字段**。`timeline[].label`、`people.creator_kind`、
+   `time_spent.segments[].owner / phase_label`、`dispatch_owner`、`linkage`、`status`
+   是前端做精确匹配或反查的依据（`utils/ttVocab.ts`），翻了会让归类**静默出错**；
+   人名、工号、单号、规则名、NOC 填报内容属上游数据，保持原样（规则名是中文时英文界面
+   仍会出现中文，这是数据不是文案）。
+2. **认不出的模板原样返回**。最坏结果是英文界面看到一句中文，绝不能拼出 `A → ` 这种半截文案。
+3. **改 `services/tt_postmortem` 的中文措辞要同步改映射**，否则英文静默退回中文。
+   回归用例：`python tests/test_tt_postmortem_i18n.py`（纯函数，不连库）。
+   线上抽查：`python TMP/_tt_i18n_audit.py 150` —— 抽 150 单，在进程内跑翻译，
+   只报仍含汉字的字段；除「规则名/描述」这类上游数据外应当为 0。
+   NocAnalyst 的时间轴抽屉与单 TT 下钻复用同一套翻译（`_tt_postmortem_timeline`、
+   `_tt_postmortem_tt_detail` 两个端点也走 `translate_postmortem`）。
 
 ### 时间归因（`time_spent`）的分段口径
 
@@ -2420,7 +2482,8 @@ WO 侧更直白：**WO 建单 → FE 接单 中位数 11.0h、P90 41.9h、最长
 ## 14d. 为什么走人工派单 —— TT Push Order Rule 逐条比对（2026-09-23 新增）
 
 回答「这单为什么需要人工派单、为什么没自动建 WO」。返回体字段 `dispatch_analysis`，
-报告 Markdown 落在 **§5b**，界面是 **⑤b 卡片**。
+报告 Markdown 落在 **§5b**。2026-12-09 起**面板不再展示 ⑤b 卡片**（规则名/结论是中文上游
+数据，且与「Handled by」「时间都花哪了」重复），要看逐条比对请下载 Markdown。
 实现：`backend/services/tt_postmortem/__init__.py` 的 `_analyze_dispatch_reason()`
 （规则目录 `_load_rule_catalog()`、特征归一 `_ticket_signature()`、目标判定 `_rule_target()`）。
 
@@ -2606,9 +2669,73 @@ ai.elapsed_sec           判定耗时（页面同时兼容 /tt-ai 的 elapsed_to
 > 再回退 `site_information`（见 `eflow_rules_matcher.build_value_frame`）。
 > 上面的 `COOL` 例子按此口径判，`Regular断站故障手动到FO`（要求 `REGULAR`）不命中。
 
+### 14e-3. UME 处理建议：先判「域」，查不到也要给可执行的兜底（2026-12-09 新增）
+
+页面上的「UME 处理建议」卡来自 `GET /api/eflow-qa/tt-ume-suggestion?tt=<单号>`
+（`backend/routers/eflow_qa.py::tt_ume_suggestion`）。2026-12-09 之前它只有一条路：
+TT → 告警行的 AID → RAN UME 直查，失败再按「站点名 + 告警时刻」关联；两条都 miss
+就只回一句「未找到站点…」——**而很多 TT 的告警根本不在 RAN UME 里**。
+
+实测 `TT202612090054`（site `HQ_Site`、alarmCode `4758` Fiber Break）：
+eFlow 告警行的 `alarmkey` 是 `zte-r22-iprand6e6196e-…,7925,4758`，
+`restype=ZTE_TRM_OTHER_WL_LINK`、`networktype=TRM_OTHER`、`mocname=ZTE_TRM_IPRAN_ZXCTN_9000_8EA`
+—— 这是 **iPRAN 传输域**的告警。RAN UME 按 AID、按告警 id、按站点名、按网元名、
+按「站点 ±7 天」全部 0 条，再怎么换匹配键都不会有结果。
+
+所以现在分三步：
+
+| 步骤 | 用什么键 | 说明 |
+| --- | --- | --- |
+| ① 判域 | `alarmkey` 前缀 | `zte-ume-ran` → RAN UME；`zte-r22-iprand` → iPRAN 传输域；`zte-r22-mw` → 微波。非 RAN 域不再拿 AID/站点去 RAN UME 空转 |
+| ② 实例查询 | AID → 站点名 → **站点 ID** → 网元名，均配告警时刻 | 仍走 `_ume_lookup_light()`；位置是 UME `positionname` 的**包含匹配**，逐候选尝试、取离告警时刻最近的一条（`pick="closest"`），站点 ID 命中还要校验独立数字（防 4792 误配 14792）；关系链只对 `zte-ume-ran` 有意义 |
+| ③ 兜底 | `restype + alarmCode`；`eflow_tt.alarm_code` | 先按工单自带的码直接问 `/api/fm-active/v1/suggestions`（**不需要告警实例**），再给「同码历史工单」画像 |
+
+> **2026-12-09 实测案例（`TT202612090055`）**：站点 `Chase Town 2`、alarmCode `9910`
+> （Partial site down）、AID `1796834544567`。RAN UME 里**没有任何 positionname 含
+> "Chase Town 2" 的告警**（站点名查询 0 条），但用站点 ID `4792` 能命中
+> `ENBCUCPFunction=618-07_4792` 的两条 LTE 告警（`198200001 S1 link is broken`、
+> `198200011 eNodeB is out of service`），且这两条**自带完整处理建议**。
+> 这也是「站点名」不能作为唯一位置键的直接证据。
+
+返回体新增字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `alarm_key` / `restype` / `network_type` / `alarm_code` | 告警行的域标识（`inspect_tt.build_alarm_block` 的 `meta`，原先只留 15 个展示列，这些被丢掉） |
+| `ume_owner` | `ran` / `ipran` / `mw` / 空。前端据此显示「该告警属于 iPRAN 传输域」而不是误导性的「站点名不一致」 |
+| `suggestion_by_code` | 只用 `restype+alarmcode` 查到的建议；查不到为 `null`，原因在 `suggestion_by_code_error` |
+| `same_code_history` | 近 365 天同 `alarm_code` 的工单数、根因 top3、处理组 top3、最近 5 单（可点击直接分析） |
+
+**三个必须知道的坑**：
+
+1. **`positionname` 不是「站点名」，是对象 DN 的包含匹配**：RAN 里形如
+   `站点(ID),小区(...)`，传输里形如 `TransportNetwork=1,Ip=1,SctpAssociation=34`
+   或 UUID 路径。拿站点名去套传输告警必然 0 条。
+2. **时间窗只能收窄，不能当主键**：±2 分钟全网就有 121 条（≈60 条/分钟）；
+   且 `alarmcodefiltermode=1` + `condition.alarmcode` 实测对窗口内确实存在的码
+   也返回 0，服务端按码过滤不可靠，别指望它。
+3. **同码历史只能做统计，拿不到成文建议**：`eflow_tt` 的
+   `assignment_suggestions` / `maintenance_suggestions` 两列在 4758 的 478 单里
+   **全空**，能给的只有根因/处理组分布（Fiber 88 单、`G:ZTE_NOC_FO` 95 单）。
+
+> **同时修复（2026-12-09）**：`inspect_tt` 此前无条件 `sqlite3.connect(db/app.db)`，
+> 而工单与告警写在 PostgreSQL —— SQLite 的 `realtime_alarm` 只有 26 行且停在数小时前，
+> 所以「TT 快速分析」的告警块常年显示「未找到」。现在默认走
+> `backend.database.get_raw_connection()`（由 `backend/.env` 的 `MY_APP_DB_MODE`
+> 决定 sqlite/pg，CLI 与页面读同一份数据），只有显式 `--db <文件>` 或
+> `EFLOW_QA_APP_DB` 时才只读那个 SQLite 文件。
+
+> 真正把这类 TT 查到「实例级建议」需要接 **iPRAN UME 的告警接口**
+> （`services/ipran/ipran_ume_kpi_service.md` 记录其地址 `10.100.2.99:28001`，
+> 但仓库目前只有 KPI 采集，没有告警/建议客户端；`services/ume_alarm/ume_alarm_client.py`
+> 是另一台 UME（`10.121.8.2`），其 `alarmsWithDetail` 告警体里**直接带 `suggestion`**，
+> 可作为接 iPRAN 时的参照）。补齐前，本页对非 RAN 域只能给到域归属 + 同码历史。
+
 ## 14f. 这单指派给谁了 —— 指派归因（2026-09-23 新增）
 
-返回体字段 `assignment`，报告 Markdown 落在 **§5c**，界面是 **⑤c 卡片**。
+返回体字段 `assignment`，报告 Markdown 落在 **§5c**。2026-12-09 起**面板不再展示 ⑤c 卡片**：
+「这单落到谁手里」在面板顶部「Handled by」一格（`ticket.wo_no` + `assigned_persons`）已经能回答，
+指派明细（建单 Assign To / 群组池）只在 Markdown 导出里看。
 实现：`backend/services/tt_postmortem/__init__.py` 的 `_resolve_assignment()`
 （建单明细解析 `_parse_create_detail()`）。
 
@@ -6435,7 +6562,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
   首轮回填日志 `TMP\_soc_trend_sync_backfill2.log`（hour 8 天 + day 90 天，91s）。
 - 手动补数：`cd Task\my_app && Scripts 下生产 Python312 跑 python -m backend.services.soc_trend.soc_trend_sync`。
 
-## 41. IPT 站点电源查询（`?page=ipt_power`，2026-11-03 新增；2026-11-04 两次改造：全站分片轮采 → 全站 2 分钟 KPI + 明细分层；2026-11-05 电源详情改为浮层；2026-11-06 该浮层由居中弹窗改为**右侧通高抽屉**，形态对齐 MW 微波实时页点链路的详情抽屉）
+## 41. IPT 站点电源查询（`?page=ipt_power`，2026-11-03 新增；2026-11-04 两次改造：全站分片轮采 → 全站 2 分钟 KPI + 明细分层；2026-11-05 电源详情改为浮层；2026-11-06 该浮层由居中弹窗改为**右侧通高抽屉**，形态对齐 MW 微波实时页点链路的详情抽屉；2026-12-09 曲线时间窗搬进抽屉，并支持 7 天窗口按小时均值降采样）
 
 对接 **IPT Digital Platform**（RMS 能源监控平台，SaaS 外网），展示全网约 500 个站点的连接状态与电源数据（电池 SOC/电压、负载、太阳能、柴油、油机、活动告警）。
 页面布局（2026-11-04，11-05/11-06 微调）：左侧 **3/5 站点地图**（Leaflet + 自托管 PMTiles 底图，与 GIS 地图同源，点击圆点从右侧滑出电源详情抽屉）、右侧 **2/5 站点清单表**；页面下半屏不再常驻详情卡，口径说明（`CalcChainNote`，默认收起）上移到数字卡之前。抽屉打开时压住的是右列表格那一列：1920 宽屏实测正好贴边、不盖地图；1600 宽屏实测盖掉地图右缘约 135px，地图主体与刚点中的圆点始终可见。
@@ -6474,7 +6601,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
   - **宽度与 GIS 下钻抽屉同宽，与 MW 页只是「同公式」**：本页 `DRAWER_WIDTH` 与 `pages/gismap/SiteDrilldownDrawer.tsx` 都写 `min(95vw, 45rem)`，同一根字号 → 像素级一致（桌面 **810px**）。`public/mw_real_time.html` 那份 legacy HTML 用的是同一个表达式，但它没设 `html{font-size}`，按浏览器默认 16px 算 = **720px**；站内根字号是 `index.css:680` 的 `clamp(14px,.55vw+12.2px,18px)`，桌面取到 18px。该文件 :187 的注释「45rem = 720px，与 GIS 抽屉保持一致」只对了前半句，GIS 那侧实际是 810px —— 位置与观感一致，宽度差 90px。
   - 另一档先例：`pages/personmap/PersonDrilldownDrawer.tsx` 刻意用 `min(95vw, 24rem)`，因为那页要求抽屉一像素都不挡地图；本页地图在左列，45rem 不冲突，所以跟 GIS 那一档。
   - **`iptSite` URL 参数即抽屉开关**：点开写入、关闭清除，带该参数的深链刷新后直接弹出对应站点。原先的「电源详情」常驻卡片已从页面下半屏删除，地图高度相应加大。
-- 抽屉内容：顶部紧凑站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新时间——「连接状态更新」原在弹窗标题栏，抽屉 header 只留标题 + 按钮，meta 收进这里）+ 六张数字卡（SOC / 电池电压 / 充电状态 / 负载 / 太阳能 / 发电机，**一行 3 张**）+ **设备明细卡**（发电机：名称/状态与保持时长/运行模式/额定容量/R-S-T 相电压相电流；电池组：名称/容量 Ah/系统电压/电量/今日电压 Min-Max/温度；油箱：油位/容量/比例/更新时间；市电与整流器：主源开关（AC Off 判定）/主源功率/整流电流/市电电压，**一行 2 张**）+ 活动告警标签列表 + 近 6h/24h/72h/7d 趋势曲线（负载、太阳能左轴 W，SOC 右轴 %）。栅格刻意不写 `lg` 档：断点是**视口**的而不是容器的，照 1100px 弹窗排的 `lg=4`/`lg=6` 在 810px 抽屉里会变成一行 6 格 / 4 格，每格只剩 120~200px，数字卡标题会被挤成竖排。数据加载中显示 Spin，换站失败不再残留上一站内容。
+- 抽屉内容：顶部紧凑站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新时间——「连接状态更新」原在弹窗标题栏，抽屉 header 只留标题 + 按钮，meta 收进这里）+ 六张数字卡（SOC / 电池电压 / 充电状态 / 负载 / 太阳能 / 发电机，**一行 3 张**）+ **设备明细卡**（发电机：名称/状态与保持时长/运行模式/额定容量/R-S-T 相电压相电流；电池组：名称/容量 Ah/系统电压/电量/今日电压 Min-Max/温度；油箱：油位/容量/比例/更新时间；市电与整流器：主源开关（AC Off 判定）/主源功率/整流电流/市电电压，**一行 2 张**）+ 活动告警标签列表 + **电源趋势曲线**（负载、太阳能左轴 W，SOC 右轴 %；时间窗 6h/24h/72h/7d 的 `Segmented` 在**曲线右上角**——2026-12-09 从页面筛选条搬进来，因为抽屉带遮罩、页面上的下拉在抽屉打开时点不到，用户因此以为曲线只有 24 小时；6~24h 画 5 分钟原始快照，72h 按 30 分钟均值、7d 按 1 小时均值降采样，纯函数在 `pages/iptPower/trendSeries.ts`，均值只算非空样本、整桶为空保持断线）。栅格刻意不写 `lg` 档：断点是**视口**的而不是容器的，照 1100px 弹窗排的 `lg=4`/`lg=6` 在 810px 抽屉里会变成一行 6 格 / 4 格，每格只剩 120~200px，数字卡标题会被挤成竖排。数据加载中显示 Spin，换站失败不再残留上一站内容。
 - 采集状态横幅：任务未运行过或上一轮失败时黄色常驻告警（说「这次算错/没算」→ 常驻；口径解释 → `CalcChainNote` 默认收起，现放在页面数字卡之前，不随抽屉关闭而消失）。
 
 ### 41.3 注意事项
@@ -6496,7 +6623,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/ipt-power/sites?keyword=&watch_only=` | 站点清单 + 最新快照摘要（LEFT JOIN 各站 MAX(snap_time)，含告警/柴油/太阳能口径列） |
-| GET | `/api/ipt-power/site/{site_id}?hours=` | 单站详情 + 最新 diagram 明细（`ipt_power_site_detail`）+ 历史序列；**不再下发 raw** |
+| GET | `/api/ipt-power/site/{site_id}?hours=` | 单站详情 + 最新 diagram 明细（`ipt_power_site_detail`）+ 历史序列（`hours` 上限 192，7 天窗口传 168）；**不再下发 raw** |
 | POST | `/api/ipt-power/refresh` | 实时直查平台并落快照 + 明细（body: `{"query": "站名"}`） |
 | GET | `/api/ipt-power/status` | 采集运行状态（`ipt_power_meta.last_run`） |
 | GET | `/api/ipt-power/watch` | 当前关注清单 |

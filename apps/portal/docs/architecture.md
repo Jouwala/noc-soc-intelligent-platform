@@ -194,7 +194,7 @@ types ← password ← store ← guard ← routes ← index
 | # | 缺陷 | 影响 |
 | --- | --- | --- |
 | S1 | 门户 token 经 URL query（`?t=`）传递 | 进入浏览器历史 / Referer / nginx access log；token 有 12h 滑动续期 |
-| S2 | 门户会话仅存进程内存 | 门户重启即全员掉线（my_app 侧已用 SQLite 落盘解决） |
+| S2 | ~~门户会话仅存进程内存~~ **2026-12-09 已修复** | 会话已落到 `portal-auth.db` 的 `sessions` 表（token 只存 sha256，启动加载、12h 滑动续期），门户重启不再掉线；修复前是「重启即全员掉线」 |
 | S4 | 看板目录接口未登录可读 | 白名单是显示层规则，非强制边界 |
 
 > **S3（登录限流全站共用 `127.0.0.1` 一个桶，可被单人锁死全站 60 秒）已于 2026-09-25 修复**：
@@ -2676,7 +2676,7 @@ backbone 这个页签」（my_app 侧，见 `apps/my_app/docs/manual/11-feature-
 
 | 检查 | 结果 |
 | --- | --- |
-| QA 页签条（5 个） | TT/Alarm Analysis · O&A · Master Site · **MW Topology** · **Fiber Topology**，1440/1280/1024/820 四档下**每个页签中心都命中自己**（可点） |
+| QA 页签条（5 个） | TT/Alarm Analysis · RAG · Master Site · **MW Topology** · **Fiber Topology**，1440/1280/1024/820 四档下**每个页签中心都命中自己**（可点） |
 | MW Topology iframe | `?page=olibTopo&view=physical&embed=1&maponly=1&lang=zh`，画布内 `physical.svg` |
 | Fiber Topology iframe | `?page=olibTopo&view=logical&embed=1&maponly=1&lang=zh`，画布内 `logical.svg` |
 | 真实鼠标点击 | 命中 `BUTTON.tab`，`aria-selected=true`，iframe 切到逻辑图 |
@@ -3451,6 +3451,38 @@ https://localhost/myapp/?page=ipranTopo&layer=dwdm&lang=en&layout=nms&drill=atte
 my_app：还原 `App.tsx` / `i18n.tsx` / `helpContent.ts` / `DwdmAttenuationDrawer.tsx`
 并删除 `pages/DwdmPage.tsx`、`pages/ipranTopo/DwdmAttenuationTable.tsx`，再 `npm run build`。
 前端产物回滚：把 `apps/_fe_dist/index.html` 换回上一版即可（旧 chunk 仍在磁盘上）。
+## 九之三十九、2026-12-09 打开页面时三个组件固定落在默认页签；Knowledge Q&A 的 RAG 页签改名
+
+**需求（用户原话）。**「打开 https://localhost/v3/olbrportal/ 页面的时候 GIS Map
+默认加载 ALARM 地图，Knowledge Q&A 默认加载 TT/ALARM Analysis。Knowledge Q&A
+里面的 Q&A 改成 RAG，Customer Complaint Handling 默认加载 CDR」。
+
+**做法。**
+- **默认页签固定**（`v3/olbrportal/assets/olbr.js` 的 `state.mapTab / qaTab / cchTab`）：
+  由「读 `localStorage`、跨会话记住上次点的那一个」改为**每次打开页面都落在
+  第一项**：`gis`（Alarm）/ `eflow`（TT/Alarm Analysis）/ `cdr`（CDR）。
+  同时删掉三个页签点击处的 `ss('olbr.maptab'|'olbr.qatab'|'olbr.cchtab', …)`
+  写入，并在启动时 `purgeLegacyTabPrefs()` 清掉老版本留在用户浏览器里的这三把键
+  —— 只清这三把，主题 / 语言 / 两把滚轮锁的偏好不动。
+  为什么必须清：这三栏的页签是「打开时看哪一页」的唯一入口，旧版本正是用
+  `ls('olbr.maptab'|'olbr.qatab'|'olbr.cchtab', 默认值)` 读它们 —— 用户机器上的
+  旧值会直接顶掉代码里的默认。新版把 localStorage 预置成
+  coverage / fiber_topology / location 再打开，仍落在三个默认页签且键被清空。
+- **改名**：`v3/olbrportal/assets/olbr-data.js` 的 `qa.tabRag`
+  中英两份字典都从 `'O&A'` 改为 `'RAG'`（键名 `tabRag` 与条目识别条件不变，
+  它对应**条目来源** Open WebUI，不是显示名）。页签的 title / aria-label 仍是
+  目录全称（`qaTabTitle`），悬停可见。
+- 团队门户副本由 `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改。
+
+**验证（2026-12-09，真浏览器 Playwright，未登录也能读到页签骨架）。**
+- 全新 profile：选中项 `Alarm / TT/Alarm Analysis / CDR`；QA 页签条为
+  `TT/Alarm Analysis · RAG · Master Site · MW Topology · Fiber Topology`。
+- 预置旧值 `olbr.maptab=coverage, olbr.qatab=fiber_topology, olbr.cchtab=location`
+  再打开：仍选中 `Alarm / TT/Alarm Analysis / CDR`，三把键均已被清空。
+- 切到 EN：页签显示 `RAG`（两本字典同值），其余选中项不变。
+
+**回滚。** 还原 `olbr.js` / `olbr-data.js` 三个页签的初始化与 `ss()` 写入、
+去掉 `purgeLegacyTabPrefs()`，再重跑两个生成脚本即可。
 
 ## 十、相关文档
 

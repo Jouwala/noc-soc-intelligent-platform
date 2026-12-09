@@ -34,7 +34,7 @@ import { MapCanvasBackground } from '../location/MapCanvasBackground'
 import CountyLayer, { type CountyPolygon } from './CountyLayer'
 import GeoTopologyLayer from './GeoTopologyLayer'
 import type { CoreLinkType } from '../networkTopology/topologyData'
-import type { FiberLink, GeoLink, GeoSite } from './types'
+import type { FiberLink, GeoLink, GeoSite, LinkSelection } from './types'
 
 export const LB_CENTER: [number, number] = [6.35, -9.5]
 export const LB_ZOOM = 8
@@ -67,13 +67,15 @@ export interface GeoTopologyMapProps {
   isDark: boolean
   onSelect: (index: number) => void
   typeLabel: (site: GeoSite) => string
-  clusterLabel: (count: number) => string
-  linkTypeLabel: (type: CoreLinkType) => string
+  selectedLink: LinkSelection | null
+  onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
+  /** 该站点对的 IPRAN 利用率（null = 无匹配 / 尚未匹配好） */
+  trafficUtil: ((a: number, b: number) => number | null) | null
 }
 
 export default function GeoTopologyMap({
   sites, links, fiberLinks, selected, focus, resetToken, isDark, onSelect,
-  typeLabel, clusterLabel, linkTypeLabel,
+  typeLabel, selectedLink, onSelectLink, trafficUtil,
 }: GeoTopologyMapProps) {
   const [counties, setCounties] = useState<CountyPolygon[]>([])
 
@@ -127,8 +129,9 @@ export default function GeoTopologyMap({
         focus={focus}
         onSelect={onSelect}
         typeLabel={typeLabel}
-        clusterLabel={clusterLabel}
-        linkTypeLabel={linkTypeLabel}
+        selectedLink={selectedLink}
+        onSelectLink={onSelectLink}
+        trafficUtil={trafficUtil}
         isDark={isDark}
       />
     </MapContainer>

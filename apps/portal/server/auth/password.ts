@@ -48,6 +48,17 @@ export function newResetToken(): string {
 }
 
 /**
+ * 会话 token 的存储哈希（2026-12-09 会话持久化）。
+ *
+ * 会话 token 与重置 token 一样是 32 字节高熵随机值，用 SHA-256 足够；
+ * 库里只存这份哈希，明文 token 只存在于浏览器 Cookie / 内存中。
+ * 校验时对请求带来的 token 现算哈希再查，等值比较不涉及用户输入长度差异。
+ */
+export function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+/**
  * 重置 token 的存储哈希。
  * token 本身是 32 字节高熵随机值，无需 scrypt 那种抗暴力慢哈希 —— 用 SHA-256 即可。
  * 服务端只存这份哈希，原始 token 仅出现在发给用户的邮件链接里（且走 URL fragment，

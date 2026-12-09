@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Checkbox,
@@ -48,6 +48,9 @@ import * as XLSX from 'xlsx'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
+import { trimTtConclusion } from './eflowQa/ttConclusion'
+import { ttLagSeconds } from './eflowQa/ttTiming'
+import { localizeTtMessage } from './eflowQa/ttMessages'
 import TtPostmortemPanel from '../components/TtPostmortemPanel'
 import WoClosePanel from '../components/WoClosePanel'
 import { useIsMobile, useTheme } from '../theme'
@@ -267,9 +270,10 @@ function verdictColor(status: string): string {
  * 所以这里的「命中规则 / 目标级别 / 匹配详情」与那两处逐字一致。
  * 作用：在结论文本之外给出可核对的事实，并指明规则来自哪个文件、谁维护、
  * 工单当前谁在处理 —— 避免结论只说级别却说不清依据。 */
-function TtRuleEvidence({ ev, t, isDark, isMobile, border, onOpenRule }: {
+function TtRuleEvidence({ ev, t, lang, isDark, isMobile, border, onOpenRule }: {
   ev: any
   t: (k: string, params?: Record<string, string | number>) => string
+  lang: string
   isDark: boolean
   isMobile: boolean
   border: string
@@ -371,7 +375,7 @@ function TtRuleEvidence({ ev, t, isDark, isMobile, border, onOpenRule }: {
           )}
         </>
       ) : (
-        !!ev.error && <Alert type="info" showIcon style={{ marginTop: 4 }} message={ev.error} />
+        !!ev.error && <Alert type="info" showIcon style={{ marginTop: 4 }} message={localizeTtMessage(ev.error, lang)} />
       )}
 
       {(xlsx.name || rf.report?.name) && (
@@ -455,7 +459,7 @@ function TtRuleEvidence({ ev, t, isDark, isMobile, border, onOpenRule }: {
             </div>
           )}
           {!pr.available && !!pr.error && (
-            <Alert type="info" showIcon style={{ marginTop: 4 }} message={pr.error} />
+            <Alert type="info" showIcon style={{ marginTop: 4 }} message={localizeTtMessage(pr.error, lang)} />
           )}
         </div>
       )}
@@ -670,8 +674,9 @@ function RelAlarmTabs({ t, isDark, isMobile, border, rel }: {
   )
 }
 
-function UmeAlarmView({ t, isDark, isMobile, border, umeKey, loading, error, data, onBack, onRetry }: {
+function UmeAlarmView({ t, lang, isDark, isMobile, border, umeKey, loading, error, data, onBack, onRetry }: {
   t: (k: string, p?: Record<string, string | number>) => string
+  lang: string
   isDark: boolean
   isMobile: boolean
   border: string
@@ -707,7 +712,7 @@ function UmeAlarmView({ t, isDark, isMobile, border, umeKey, loading, error, dat
       <div>
         {header}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <Text type="danger">{error}</Text>
+          <Text type="danger">{localizeTtMessage(error, lang)}</Text>
           <Button size="small" icon={<ReloadOutlined />} onClick={onRetry}>{t('qa.tt.retry')}</Button>
         </div>
       </div>
@@ -719,7 +724,7 @@ function UmeAlarmView({ t, isDark, isMobile, border, umeKey, loading, error, dat
       <div>
         {header}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <Alert type="warning" showIcon message={data.error || t('qa.ume.failed')} />
+          <Alert type="warning" showIcon message={localizeTtMessage(data.error, lang) || t('qa.ume.failed')} />
           <Button size="small" icon={<ReloadOutlined />} onClick={onRetry}>{t('qa.tt.retry')}</Button>
         </div>
       </div>
@@ -952,9 +957,6 @@ export default function EflowQa() {
   const [ttAiLoading, setTtAiLoading] = useState(false)
   // 程序化结论请求本身失败（服务不可达等）时的原因；与结论内容无关
   const [ttAiError, setTtAiError] = useState('')
-  const [ttAlarm, setTtAlarm] = useState<any>(null)
-  const [ttAlarmLoading, setTtAlarmLoading] = useState(false)
-  const [ttAlarmLookup, setTtAlarmLookup] = useState<any>(null)
 
   // ===== TT → AID → RAN UME 处理建议 =====
   const [ttAid, setTtAid] = useState('')
@@ -1156,33 +1158,16 @@ export default function EflowQa() {
     setTtBatchView(false)
     setTtLoading(true)
     setTtError('')
-    setTtAlarm(null)
-    setTtAlarmLookup(null)
-    setTtAlarmLoading(false)
     // RAN UME 处理建议（后端按 TT → 告警 AID → UME suggestions 链路），独立加载不阻塞
     setTtAid('')
     setTtUme(null)
     setTtUmeFailed(false)
     setTtUmeLoading(true)
-    // 基础报告（本地 sqlite，快）先到先显；告警、程序化结论、UME 建议各自独立加载
+    // 基础报告（本地 sqlite，快）先到先显；程序化结论、UME 建议各自独立加载
     // 三个请求都走 ttGet：瞬时故障自动重试，消除「首次点分析失败、再点一次就好」
     ttGet('/eflow-qa/inspect-tt', { tt: clean }).then(res => {
       if (!alive()) return
-      const rep = res.data.report
-      setTtReport(rep)
-      if (rep?.found && rep.alarm?.found) {
-        setTtAlarm(rep.alarm)
-        setTtAlarmLookup({ mode: 'local', source: rep.alarm.source })
-      } else if (rep?.found) {
-        // 本地告警库未命中 → 单独查 eFlow 活接口（较慢，不阻塞其它块）
-        setTtAlarmLoading(true)
-        ttGet('/eflow-qa/tt-alarm', { tt: clean }).then(r2 => {
-          if (!alive()) return
-          setTtAlarm(r2.data.alarm)
-          setTtAlarmLookup(r2.data.alarm_lookup)
-        }).catch(() => { if (alive()) setTtAlarmLookup({ mode: 'error', error: t('qa.tt.alarmQueryFailed') }) })
-          .finally(() => { if (alive()) setTtAlarmLoading(false) })
-      }
+      setTtReport(res.data.report)
     }).catch((e) => {
       if (!alive()) return
       setTtError(`${t('qa.tt.failed')}（${ttFailReason(e, t)}）`)
@@ -1195,8 +1180,6 @@ export default function EflowQa() {
     ttGet('/eflow-qa/tt-ai-fast', { tt: clean, lang: locale }).then(res => {
       if (!alive()) return
       setTtAi(res.data.ai)
-      const rep = res.data.report
-      if (rep?.alarm?.found) setTtAlarm((prev: any) => prev || rep.alarm)
     }).catch((e) => {
       if (!alive()) return
       setTtAiError(ttFailReason(e, t))
@@ -2015,7 +1998,7 @@ export default function EflowQa() {
             )}
             {!ttLoading && !ttError && ttReport && !ttReport.found && (
               <div>
-                <Alert type="warning" showIcon message={`${t('qa.tt.notFound')}${ttReport.error ? `：${ttReport.error}` : ''}`} />
+                <Alert type="warning" showIcon message={`${t('qa.tt.notFound')}${ttReport.error ? `：${localizeTtMessage(ttReport.error, locale)}` : ''}`} />
                 {!!ttReport.suggestions?.length && (
                   <div style={{ marginTop: 12 }}>
                     <Text type="secondary">{t('qa.tt.suggestions')}</Text>
@@ -2031,6 +2014,8 @@ export default function EflowQa() {
             {!ttLoading && !ttError && ttReport?.found && (() => {
               const ruleDoc = items?.find(i => i.path.includes('掉站工单派单归属判定规则'))
               const cardStyle = { border, borderRadius: 8, padding: '10px 14px', marginBottom: 10, background: isDark ? 'rgba(0, 217, 255,0.04)' : '#fafcfe' }
+              // 时间差用两个时刻在前端重算：后端 lag_text 写死中文，英文界面会露中文
+              const lagSec = ttLagSeconds(ttReport.timing.alarm_occur_time, ttReport.timing.created_time)
               return (
                 <div>
                   {/* 判定结论（本地规则引擎程序化算出，无模型参与；页面顶部） */}
@@ -2053,10 +2038,12 @@ export default function EflowQa() {
                         <Tag color="orange">{t('qa.tt.progTag')}</Tag>
                       </div>
                       <div className="eflowqa-md" style={{ fontSize: 13, lineHeight: 1.7 }}>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{ttAi.conclusion || ttAi.fallback_conclusion}</ReactMarkdown>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {trimTtConclusion(ttAi.conclusion || ttAi.fallback_conclusion, locale)}
+                        </ReactMarkdown>
                       </div>
                       {/* 规则命中证据（本地规则引擎，确定性；与 eFlow TT Rules Check 页签同源） */}
-                      <TtRuleEvidence ev={ttAi.rules} t={t} isDark={isDark} isMobile={isMobile}
+                      <TtRuleEvidence ev={ttAi.rules} t={t} lang={locale} isDark={isDark} isMobile={isMobile}
                         border={border} onOpenRule={ruleDoc ? () => loadDoc(ruleDoc.path) : undefined} />
                       <div style={{ marginTop: 8, fontSize: 12, color: isDark ? '#aebbd4' : '#64748b' }}>
                         {ttAi.alarm_source && <Tag color="cyan" style={{ marginRight: 6 }}>{t('qa.tt.alarmSource')}: {ttAi.alarm_source}</Tag>}
@@ -2069,45 +2056,8 @@ export default function EflowQa() {
                     </div>
                   )}
 
-                  {/* 告警信息（本地告警库命中即显；未命中则 eFlow 活查，期间只在本卡内 loading） */}
-                  {ttAlarmLoading && (
-                    <div style={{ ...cardStyle, background: isDark ? 'rgba(0, 217, 255,0.06)' : '#f4fbfa' }}>
-                      <Spin size="small" style={{ marginRight: 8 }} />
-                      <Text strong>{t('qa.tt.alarmCard')}</Text>
-                      <div style={{ marginTop: 6, color: isDark ? '#aebbd4' : '#64748b', fontSize: 13 }}>
-                        {t('qa.tt.alarmEflowLoading')}
-                      </div>
-                    </div>
-                  )}
-                  {!ttAlarmLoading && ttAlarm?.found && (
-                    <div style={cardStyle}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                        <Text strong>{t('qa.tt.alarmCard')}</Text>
-                        <Tag color={ttAlarm.source?.startsWith('eflow') ? 'gold' : 'green'}>{t('qa.tt.alarmSource')}: {ttAlarm.source}</Tag>
-                        {ttAlarmLookup?.elapsed_sec ? <Text type="secondary" style={{ fontSize: 12 }}>{ttAlarmLookup.elapsed_sec}s</Text> : null}
-                      </div>
-                      <div style={{ fontSize: 13, lineHeight: 1.9 }}>
-                        {ttAlarm.items.map((it: any) => (
-                          <div key={it.key} style={isMobile
-                            ? { display: 'flex', flexDirection: 'column', padding: '2px 0' }
-                            : { display: 'flex', gap: 10 }}>
-                            <Text type="secondary" style={isMobile
-                              ? { fontFamily: 'monospace', fontSize: 11 }
-                              : { width: 180, flexShrink: 0, fontFamily: 'monospace', fontSize: 12 }}>{it.key}</Text>
-                            <span style={{ wordBreak: 'break-all' }}>{it.value}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {!ttAlarmLoading && !ttAlarm?.found && ttAlarmLookup && (
-                    <div style={cardStyle}>
-                      <Text strong>{t('qa.tt.alarmCard')}</Text>
-                      <Alert type="info" showIcon style={{ marginTop: 6 }}
-                        message={t('qa.tt.alarmNotFound')}
-                        description={ttAlarmLookup.error || ttAlarmLookup.mode} />
-                    </div>
-                  )}
+                  {/* 告警信息卡与「结论要点」卡自 2026-12-09 起隐藏：告警字段已并入结论第 1 节
+                      「告警侧字段」与「工单关键字段」表，结论要点与上方判定结论重复。 */}
 
                   {/* RAN UME 处理建议：有链路时整块横向页签（含主建议）；无链路才直出长文本 */}
                   {(() => {
@@ -2120,7 +2070,13 @@ export default function EflowQa() {
                           <ThunderboltOutlined style={{ color: '#13c2c2' }} />
                           <Text strong>{t('qa.tt.umeCard')}</Text>
                           {!!ttAid && <Tag color="cyan" style={{ fontFamily: 'monospace' }}>AID: {ttAid}</Tag>}
-                          {ume?.ok && ume?.strategy === 'site_time' && <Tag color="purple">{t('qa.tt.umeMatched')}</Tag>}
+                          {ume?.ok && ume?.strategy === 'site_time' && (
+                            <Tag color="purple">
+                              {ume?.matched_by && ume.matched_by !== ttReport?.site_name
+                                ? t('qa.tt.umeMatchedBy', { key: ume.matched_by })
+                                : t('qa.tt.umeMatched')}
+                            </Tag>
+                          )}
                           {ume?.ok && fullKey && !ttUmeLoading && (
                             <Button size="small" type="link" style={{ marginLeft: 'auto', padding: 0 }}
                               onClick={() => runUme(fullKey)}>{t('qa.tt.umeFull')}</Button>
@@ -2132,8 +2088,67 @@ export default function EflowQa() {
                           </div>
                         )}
                         {!ttUmeLoading && (ttUmeFailed || (ttUme && !ume?.ok)) && !hasRel && (
-                          <Alert type="info" showIcon style={{ marginTop: 4 }}
-                            message={ttUme?.error || ume?.error || t('qa.tt.umeFailed')} />
+                          <>
+                            {ttUme?.ume_owner !== 'ipran' && ttUme?.ume_owner !== 'mw' && (
+                              <Alert type="info" showIcon style={{ marginTop: 4 }}
+                                message={localizeTtMessage(ttUme?.error || ume?.error, locale) || t('qa.tt.umeFailed')} />
+                            )}
+                            {ttUme?.ume_owner === 'ipran' && (
+                              <Alert type="warning" showIcon style={{ marginTop: 6 }}
+                                message={t('qa.tt.umeIpran', { key: ttUme?.alarm_key || '—' })} />
+                            )}
+                            {ttUme?.ume_owner === 'mw' && (
+                              <Alert type="warning" showIcon style={{ marginTop: 6 }}
+                                message={t('qa.tt.umeMw', { key: ttUme?.alarm_key || '—' })} />
+                            )}
+                            {(ttUme?.suggestion_by_code?.customer || ttUme?.suggestion_by_code?.default) && (
+                              <div style={{ marginTop: 8 }}>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                  {t('qa.tt.umeByCode', { code: ttUme?.alarm_code || '—' })}
+                                </Text>
+                                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '4px 0 0', fontFamily: 'inherit', fontSize: 13, lineHeight: 1.6 }}>
+                                  {ttUme.suggestion_by_code.customer || ttUme.suggestion_by_code.default}
+                                </pre>
+                              </div>
+                            )}
+                            {ttUme?.same_code_history && (
+                              <div style={{ marginTop: 8 }}>
+                                <Text strong style={{ fontSize: 13 }}>
+                                  {t('qa.tt.sameCodeTitle', {
+                                    days: ttUme.same_code_history.days,
+                                    n: ttUme.same_code_history.total,
+                                  })}
+                                </Text>
+                                {!!ttUme.same_code_history.root_causes?.length && (
+                                  <div style={{ marginTop: 4 }}>
+                                    <Text type="secondary" style={{ fontSize: 12 }}>{t('qa.tt.sameCodeRoot')}: </Text>
+                                    {ttUme.same_code_history.root_causes.map((r: any) => (
+                                      <Tag key={`r-${r.name}`} color="blue">{r.name} × {r.count}</Tag>
+                                    ))}
+                                  </div>
+                                )}
+                                {!!ttUme.same_code_history.groups?.length && (
+                                  <div style={{ marginTop: 4 }}>
+                                    <Text type="secondary" style={{ fontSize: 12 }}>{t('qa.tt.sameCodeGroup')}: </Text>
+                                    {ttUme.same_code_history.groups.map((g: any) => (
+                                      <Tag key={`g-${g.name}`}>{g.name} × {g.count}</Tag>
+                                    ))}
+                                  </div>
+                                )}
+                                {!!ttUme.same_code_history.recent?.length && (
+                                  <div style={{ marginTop: 4, fontSize: 12 }}>
+                                    <Text type="secondary">{t('qa.tt.sameCodeRecent')}: </Text>
+                                    {ttUme.same_code_history.recent.map((r: any) => (
+                                      <Tag key={r.tt_no} style={{ cursor: 'pointer', margin: '4px 6px 4px 0' }}
+                                        onClick={() => runTt(r.tt_no)}>
+                                        {r.tt_no} · {r.site_name || '—'}
+                                      </Tag>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
                         )}
                         {hasRel ? (
                           <RelAlarmTabs t={t} isDark={isDark} isMobile={isMobile} border={cardStyle.border} rel={ttUme?.related_ume} />
@@ -2174,23 +2189,24 @@ export default function EflowQa() {
                     )
                   })()}
 
-                  {/* 结论要点 */}
-                  <div style={{ ...cardStyle, background: isDark ? 'rgba(250,173,20,0.08)' : 'rgba(250,173,20,0.08)' }}>
-                    <Text strong>{t('qa.tt.conclusion')}</Text>
-                    <ol style={{ margin: '8px 0 0', paddingLeft: isMobile ? 18 : 20, lineHeight: 1.9, fontSize: isMobile ? 13 : undefined }}>
-                      <li>{t('qa.tt.rootCause')} <b>{ttReport.root_cause}</b> / {ttReport.sub_root_cause} —— {t('qa.tt.conc1')}</li>
-                      <li>{t('qa.tt.assigned')}：<b>{ttReport.assigned_group}</b></li>
-                      <li>{t('qa.tt.timing')}：{ttReport.timing.lag_text}</li>
-                    </ol>
-                  </div>
-
                   {/* 时间差 */}
                   <div style={cardStyle}>
                     <Text strong>{t('qa.tt.timing')}</Text>
                     <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.8 }}>
                       <div>alarm_occur_time：{ttReport.timing.alarm_occur_time}</div>
                       <div>created_time：{ttReport.timing.created_time}</div>
-                      <div>{ttReport.timing.lag_text}</div>
+                      <div>
+                        {locale === 'en'
+                          ? (lagSec != null && lagSec >= 0
+                            ? t('qa.tt.lagText', {
+                              h: Math.floor(lagSec / 3600),
+                              m: Math.floor((lagSec % 3600) / 60),
+                              s: lagSec % 60,
+                              h2: (lagSec / 3600).toFixed(2),
+                            })
+                            : t('qa.tt.lagMissing'))
+                          : ttReport.timing.lag_text}
+                      </div>
                     </div>
                     {ttReport.timing.delayed_over_1h && (
                       <Alert type="warning" showIcon style={{ marginTop: 8 }} message={t('qa.tt.delayWarn')} />
@@ -2477,6 +2493,7 @@ export default function EflowQa() {
         {umeView && (
           <UmeAlarmView
             t={t}
+            lang={locale}
             isDark={isDark}
             isMobile={isMobile}
             border={border}

@@ -67,3 +67,14 @@ export function locationInitialZoomDelta(mode: LocationEmbedMode): number {
 export function locationShowsPhoneSearch(mode: LocationEmbedMode): boolean {
   return mode === 'locmap'
 }
+
+/* ------------------------------------------------------------------ *
+ * 完整页（`?page=location`）地图左上角的站点搜索框（2026-12-09）
+ * ------------------------------------------------------------------ *
+ * 只挂完整页：用户明确只要求这个入口；`?maponly=1` / `?page=coverage` 是
+ * 「只留地图」的看板画布，`?locmap=1` 已有「搜索电话」浮层，三者都不加，
+ * 避免小画布上叠两个搜索框、把地图挤得没法看。
+ * 与 locmap 的两个专属行为同样做成纯函数，由单元测试守住这条不变量。 */
+export function locationShowsSiteSearch(mode: LocationEmbedMode): boolean {
+  return mode === 'full'
+}

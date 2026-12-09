@@ -366,17 +366,25 @@ def _dt_from_ms(v):
     """
     if v is None:
         return None
-    s = str(v).strip().rstrip("0").rstrip(".")
-    digits = s.replace(".", "")
-    if digits.isdigit() and len(digits) >= 10:
-        try:
-            ts = int(float(s))
-            if len(digits) >= 13:
-                ts = ts / 1000.0
-            return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        except (OverflowError, OSError, ValueError):
-            return None
-    return s if s else None
+    s = str(v).strip()
+    if not s:
+        return None
+    try:
+        ts = float(s)
+    except ValueError:
+        return s  # 已经是 'YYYY-MM-DD HH:MM:SS' 之类的原文
+    # 2026 年的 epoch 秒 ≈ 1.7e9、毫秒 ≈ 1.7e12；更小的是秒表/时长
+    # （如 faultDurationTime 的 5.2e6 毫秒），不是时刻，原样返回。
+    # ⚠ 这里**不能**先 rstrip('0')：`1796828170`（2026-12-09 16:16:10）会被削成
+    # 9 位 `179682817`，既转不成时刻、又原样显示在「时间差」卡片上（2026-12-09 实测）。
+    if ts >= 1e11:
+        ts /= 1000.0
+    elif ts < 1e9:
+        return s
+    try:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _normalize_tt_live_row(raw: dict) -> dict:

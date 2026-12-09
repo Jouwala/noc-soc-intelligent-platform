@@ -222,7 +222,7 @@ allowedPages?: string[] | null;   // 页面级白名单
 | # | 问题 | 位置 | 说明 |
 | --- | --- | --- | --- |
 | S1 | **门户 token 经 URL query 传递** | `src\config.ts:141,170` | `?t=<token>` 会进入浏览器历史、Referer 头、nginx access log。token 本身是 64 hex 内存态凭证，泄漏后可直用到 12h 滑动续期结束 |
-| S2 | 会话仅存门户进程内存 | `server\auth.ts:94-99` | 门户进程重启 → 全部会话失效（my_app 侧已用 SQLite 落盘解决，门户侧未做）。日常运维重启会打断所有在线用户 |
+| S2 | ~~会话仅存门户进程内存~~ **2026-12-09 已修复** | `server\auth\store.ts`（`sessions` 表） | 会话已持久化到 `portal-auth.db`：token 只存 sha256，启动加载、12h 滑动续期、登出/改密即时删除。门户重启不再打断在线用户 |
 | S3 | **限流与申请配额在 nginx 之后共用同一个 IP 桶**（本次修订由"可能"改为**已证实**） | `server\auth.ts:592,620` | 代码只读 `req.socket.remoteAddress`。nginx 在 `location /uniplam/` 明确设了 `X-Real-IP` 与 `X-Forwarded-For`（`nginx.conf:360-366`）而门户**不读它们**，且 nginx 与 9267 同机 —— 所以**所有经门户访问的用户共用 `'127.0.0.1'` 这一个桶**。后果不是初稿写的"互相误伤"，而是：任何人连续 10 次登录失败 → **全站登录锁死 60s**（`LOGIN_MAX_FAILURES=10` / `LOGIN_LOCK_MS=60_000`，`:100-101`）；`MAX_PENDING_PER_IP=5`（`:91`）同步退化成**全站只能有 5 条待审申请**。且计数只在内存，重启清零（同 S2）。修法只有几行：只信任本机 nginx 前置时取 `X-Real-IP` |
 | S4 | **全局看板目录未登录可读**（本次修订新增） | `vite.config.ts:93-106` | `GET /uniplam/api/portal-default` 的 GET 分支**零校验**（同一文件的 POST 分支反倒写了完整守卫），未登录即可取到全量看板目录：所有看板名称 + FineBI / my_app 的相对路径。与问题 3 同源 —— 门户的鉴权目前管得住"写"，管不住"读" |
 

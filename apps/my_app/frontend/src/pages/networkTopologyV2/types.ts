@@ -67,6 +67,13 @@ export interface GeoSite extends TopoSite {
 
 export type GeoViewMode = 'geo' | 'physical' | 'logical' | 'core'
 
+/** 地图上被选中的链路：哪一层 + 在该层 links / fiberLinks 数组里的下标。
+ *  用下标而不是 id：PDF 链路允许同一对端点、同一分组出现多条平行边，id 会撞。 */
+export interface LinkSelection {
+  kind: 'backbone' | 'fiber'
+  index: number
+}
+
 /* ---------------------------------------------------------------------------
  * PDF 链路图层（第 1 页数字化，见 backend/scripts/gen_olib_fiber_links.py）
  *

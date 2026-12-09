@@ -2,7 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
-import { runAuthBootstrap } from './api'
+import { runAuthBootstrap, watchPortalTokenChanges } from './api'
+
+/* 2026-12-09：父页面登录/登出后同步本 iframe 的会话。
+ * 直接 reload 一次，让下面的 bootstrapAuth 带着新 Cookie 重新跑。 */
+watchPortalTokenChanges()
 
 /* 鉴权引导必须先于 React 渲染完成。
  * 原因：门户深链 ?t=<门户token> 换 myapp 会话 Cookie 是异步请求，若与页面挂载并行，

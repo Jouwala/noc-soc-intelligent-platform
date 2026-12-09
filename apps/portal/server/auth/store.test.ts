@@ -94,3 +94,61 @@ test('交付文档与代码的默认密码保持一致', () => {
   )
 })
 
+
+
+test('会话持久化：门户重启后旧 token 仍然有效（2026-12-09）', (t) => {
+  const dir = tempDir(t)
+  delete process.env.PORTAL_INITIAL_ADMIN_PASSWORD
+
+  const first = new AuthStore(dir)
+  first.ensureLoaded()
+  const admin = first.listUsers()[0]
+  const token = first.createSession(admin.id)
+  assert.ok(first.getUserByToken(token), '同一进程内应立刻可用')
+
+  // 同一数据目录再起一个 store = 模拟门户进程重启
+  const second = new AuthStore(dir)
+  second.ensureLoaded()
+  const restored = second.getUserByToken(token)
+  assert.ok(restored, '重启后旧 token 必须仍然有效，否则每次发版都会把全员登出')
+  assert.equal(restored.id, admin.id)
+
+  // 登出后内存与库都要清掉，再重启也不能复活
+  second.destroySession(token)
+  assert.equal(second.getUserByToken(token), null)
+  const third = new AuthStore(dir)
+  third.ensureLoaded()
+  assert.equal(third.getUserByToken(token), null, '登出后的 token 不允许被重启复活')
+})
+
+test('会话持久化：改密清理后重启不复活该用户的会话', (t) => {
+  const dir = tempDir(t)
+  delete process.env.PORTAL_INITIAL_ADMIN_PASSWORD
+
+  const first = new AuthStore(dir)
+  first.ensureLoaded()
+  const admin = first.listUsers()[0]
+  const token = first.createSession(admin.id)
+  assert.ok(first.getUserByToken(token))
+
+  first.destroySessionsForUser(admin.id)
+
+  const second = new AuthStore(dir)
+  second.ensureLoaded()
+  assert.equal(second.getUserByToken(token), null, '改密/重置后旧会话必须失效')
+})
+
+test('会话持久化：库里只出现 sha256，不出现明文 token', (t) => {
+  const dir = tempDir(t)
+  delete process.env.PORTAL_INITIAL_ADMIN_PASSWORD
+
+  const store = new AuthStore(dir)
+  store.ensureLoaded()
+  const admin = store.listUsers()[0]
+  const token = store.createSession(admin.id)
+
+  const dbPath = join(dir, 'portal-auth.db')
+  if (!existsSync(dbPath)) return // 无 node:sqlite 时走 JSON 兜底，跳过此断言
+  const raw = readFileSync(dbPath).toString('latin1')
+  assert.equal(raw.includes(token), false, '库文件里绝不能出现明文会话 token')
+})

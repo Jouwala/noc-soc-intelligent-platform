@@ -48,6 +48,21 @@ export interface BackupEntry {
   mtime: string;
 }
 
+/**
+ * 持久化的会话。
+ *
+ * ⚠️ 只存 token 的 sha256（`tokenHash`），**不存明文 token**：库文件会被备份、
+ * 拷走、甚至被误发，明文 token 等同于账号口令。校验时把请求里的 token 现算 hash 再查。
+ * 时间字段统一用毫秒时间戳（与 store 里的 Date.now() 同一口径）。
+ */
+export interface StoredSession {
+  tokenHash: string;
+  userId: string;
+  createdAt: number;
+  expiresAt: number;
+  lastSeenAt: number;
+}
+
 /** 供前端「用户管理」展示的存储位置信息 */
 export interface StorageInfo {
   backend: 'sqlite' | 'json';
@@ -67,6 +82,13 @@ export interface AuthPersistence {
   load(): AuthSnapshot;
   saveUsers(users: StoredUser[]): void;
   saveRequests(requests: RegistrationRequest[]): void;
+  /** 启动时加载未过期会话（过期行由 store 在加载后清理） */
+  loadSessions(): StoredSession[];
+  /** 新建或续期一条会话（tokenHash 主键，重复写即续期） */
+  upsertSession(session: StoredSession): void;
+  deleteSession(tokenHash: string): void;
+  deleteSessionsForUser(userId: string): void;
+  deleteExpiredSessions(now: number): void;
   info(): StorageInfo;
 }
 
@@ -75,6 +97,8 @@ export interface AuthPersistence {
 const DB_FILE_NAME = 'portal-auth.db';
 const USERS_FILE = 'users.json';
 const REQUESTS_FILE = 'requests.json';
+/** JSON 兜底后端的会话文件（SQLite 后端对应 sessions 表） */
+const SESSIONS_FILE = 'sessions.json';
 const BACKUP_DIR_NAME = 'backups';
 const BACKUP_PREFIX = 'portal-auth-';
 const MAX_BACKUPS = clampInt(process.env.PORTAL_AUTH_MAX_BACKUPS, 30, 1, 500);
@@ -236,6 +260,18 @@ const SCHEMA_STATEMENTS = [
       email TEXT
     )`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  /* 2026-12-09：会话从内存搬到库。此前每次重启/发版都会清空全部会话，
+     浏览器里的 token 静默失效，页面看起来"还登着"、组件却拿不到身份。
+     token 只存 sha256；expires_at/last_seen_at 为毫秒时间戳。 */
+  `CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL
+    )`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at)`,
 ];
 
 class SqlitePersistence implements AuthPersistence {
@@ -515,6 +551,60 @@ class SqlitePersistence implements AuthPersistence {
     this.afterWrite();
   }
 
+  /* —— 会话（2026-12-09 持久化）——
+   * 会话写入**不调用 afterWrite**：它每 5 分钟就可能因滑动续期写一次，
+   * 而 afterWrite 会按写入次数触发整库热备份，几十个在线用户就会把备份目录写爆。
+   * 会话是"可丢"数据（丢了最多让用户重登），users/requests 才是必须备份的。
+   * 因此这里用单条自动提交语句，不做事务、不做快照。 */
+  loadSessions(): StoredSession[] {
+    const rows = this.db
+      .prepare('SELECT token_hash, user_id, created_at, expires_at, last_seen_at FROM sessions')
+      .all() as unknown as {
+      token_hash: string;
+      user_id: string;
+      created_at: number;
+      expires_at: number;
+      last_seen_at: number;
+    }[];
+    return rows.map((row) => ({
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      createdAt: Number(row.created_at),
+      expiresAt: Number(row.expires_at),
+      lastSeenAt: Number(row.last_seen_at),
+    }));
+  }
+
+  upsertSession(session: StoredSession): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(token_hash) DO UPDATE SET
+           expires_at = excluded.expires_at,
+           last_seen_at = excluded.last_seen_at`
+      )
+      .run(
+        session.tokenHash,
+        session.userId,
+        session.createdAt,
+        session.expiresAt,
+        session.lastSeenAt
+      );
+  }
+
+  deleteSession(tokenHash: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+  }
+
+  deleteSessionsForUser(userId: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  }
+
+  deleteExpiredSessions(now: number): void {
+    this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+  }
+
   /** 单事务执行；失败回滚并把错误抛给调用方（调用方负责打印，绝不静默吞掉） */
   private transact(body: () => void): void {
     this.db.exec('BEGIN IMMEDIATE');
@@ -661,7 +751,8 @@ class JsonPersistence implements AuthPersistence {
   constructor(
     private readonly dataDir: string,
     private readonly usersFile: string,
-    private readonly requestsFile: string
+    private readonly requestsFile: string,
+    private readonly sessionsFile: string
   ) {
     this.location = usersFile;
     this.backupDir = path.join(dataDir, BACKUP_DIR_NAME);
@@ -755,6 +846,54 @@ class JsonPersistence implements AuthPersistence {
     this.write(this.requestsFile, requests, 'requests');
   }
 
+  /* —— 会话（JSON 兜底后端）：只存 token 的 sha256，写文件走原子替换 —— */
+  private readSessions(): StoredSession[] {
+    const { items, error } = readJsonArray<StoredSession>(this.sessionsFile);
+    if (items) return items;
+    if (error) {
+      this.quarantine(this.sessionsFile, error);
+      return [];
+    }
+    return [];
+  }
+
+  private writeSessions(rows: StoredSession[]): void {
+    try {
+      const tmp = `${this.sessionsFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(rows, null, 2), 'utf-8');
+      fs.renameSync(tmp, this.sessionsFile);
+      this.writeCount += 1;
+      this.lastWriteAt = new Date().toISOString();
+    } catch (e) {
+      console.error(`[auth-db] 写入 ${this.sessionsFile} 失败：`, e);
+      throw e;
+    }
+  }
+
+  loadSessions(): StoredSession[] {
+    return this.readSessions();
+  }
+
+  upsertSession(session: StoredSession): void {
+    const list = this.readSessions();
+    const idx = list.findIndex((s) => s.tokenHash === session.tokenHash);
+    if (idx >= 0) list[idx] = session;
+    else list.push(session);
+    this.writeSessions(list);
+  }
+
+  deleteSession(tokenHash: string): void {
+    this.writeSessions(this.readSessions().filter((s) => s.tokenHash !== tokenHash));
+  }
+
+  deleteSessionsForUser(userId: string): void {
+    this.writeSessions(this.readSessions().filter((s) => s.userId !== userId));
+  }
+
+  deleteExpiredSessions(now: number): void {
+    this.writeSessions(this.readSessions().filter((s) => s.expiresAt > now));
+  }
+
   info(): StorageInfo {
     const backups = [
       ...listBackups(this.backupDir, 'users-json-', '.json'),
@@ -799,6 +938,7 @@ export function createAuthPersistence(dataDir: string): AuthPersistence {
   const dbFile = path.join(dataDir, DB_FILE_NAME);
   const usersFile = path.join(dataDir, USERS_FILE);
   const requestsFile = path.join(dataDir, REQUESTS_FILE);
+  const sessionsFile = path.join(dataDir, SESSIONS_FILE);
   const forced = (process.env.PORTAL_AUTH_BACKEND || '').trim().toLowerCase();
 
   const sqlite = forced === 'json' ? null : tryRequireSqlite();
@@ -808,7 +948,7 @@ export function createAuthPersistence(dataDir: string): AuthPersistence {
     } else {
       console.warn('[auth-db] 当前 Node 不支持内置 node:sqlite（需 >= 22.5），回退到 JSON 文件存储');
     }
-    return new JsonPersistence(dataDir, usersFile, requestsFile);
+    return new JsonPersistence(dataDir, usersFile, requestsFile, sessionsFile);
   }
 
   try {
@@ -823,6 +963,6 @@ export function createAuthPersistence(dataDir: string): AuthPersistence {
     return persistence;
   } catch (e) {
     console.error('[auth-db] SQLite 初始化失败，回退到 JSON 文件存储：', e);
-    return new JsonPersistence(dataDir, usersFile, requestsFile);
+    return new JsonPersistence(dataDir, usersFile, requestsFile, sessionsFile);
   }
 }
