@@ -592,13 +592,16 @@ def match_all(tt_df: pd.DataFrame, rules_ready: pd.DataFrame,
     out['Undecided'] = np.where(_und, 'YES', 'NO')
     out['Undecided_Reason'] = [_reason(i) if bool(_und.loc[i]) else '' for i in out.index]
     # 无法判定的行不给级别建议（置空），页面按「—」展示；
-    # Severity_Changed 随后统一按「新级别非空且与当前不同」计算，自然为 NO。
+    # Severity_Changed 随后统一按「新级别非空、不是 No Change 哨兵、且与当前不同」计算，
+    # 自然为 NO。哨兵必须单独排除：规则本身没给级别时 fillna('No Change') 会命中，
+    # 若只判 new_sev != ''，会把「未给级别」误算成级别变更。
     out.loc[_und, 'New_Severity'] = ''
 
     cur_sev = out['ticket_severity'].fillna('').astype(str).str.strip().str.upper()
     new_sev = out['New_Severity'].astype(str).str.strip().str.upper()
     out['Severity_Changed'] = np.where(
-        (out['Matched_Rule_ID'] != 'No Match') & (new_sev != '') & (cur_sev != new_sev),
+        (out['Matched_Rule_ID'] != 'No Match') & (new_sev != '')
+        & (new_sev != 'NO CHANGE') & (cur_sev != new_sev),
         'YES', 'NO',
     )
     return out

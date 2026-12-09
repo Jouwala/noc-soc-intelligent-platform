@@ -227,6 +227,24 @@ def test_unmatched_rows_are_not_counted_as_changed():
     assert out['Severity_Changed'].iloc[0] == 'NO'
 
 
+def test_blank_rule_severity_is_not_counted_as_changed():
+    """规则本身没给严重级别时，No Change 哨兵不能被算成「级别变更」。
+
+    回归 PR #396 审核意见：`Severity_Changed` 只判 `new_sev != ''`，而
+    `rule_sev.fillna('No Change')` 会把 Excel 空单元格变成 `NO CHANGE`，
+    于是一条命中但没给级别的规则会误报 YES，虚增「需变更」计数。
+    """
+    vf = _match_frame([{'alarm_code': 'x', 'ticket_severity': 'P3'}])
+    rules = pd.DataFrame([
+        {'ID': 10, '规则名称': 'blank severity', '严重级别': None, '优先级': 1,
+         '条件': "AND | eflow_ticket_ticket_wo.alarmCode = 'x' (string)"},
+    ])
+    out = M.match_all(vf, M.prepare_rules(rules))
+    assert int(out['Matched_Rule_ID'].iloc[0]) == 10
+    assert out['New_Severity'].iloc[0] == 'No Change'
+    assert out['Severity_Changed'].iloc[0] == 'NO'
+
+
 # ------------------------------------------------------------------ #
 # ④ 2026-12-07：缺列时不猜级别（eflow_tt 的 hub/vip/down 整列为空）
 # ------------------------------------------------------------------ #
