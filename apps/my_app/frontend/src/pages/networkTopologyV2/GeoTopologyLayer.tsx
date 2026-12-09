@@ -211,8 +211,10 @@ export default function GeoTopologyLayer({
       const lat = members.reduce((n, s) => n + (s.lat as number), 0) / count
       const lng = members.reduce((n, s) => n + (s.lng as number), 0) / count
       const px = Math.min(62, 26 + Math.log2(count) * 7)
-      const html = `<div class="olibv2-cluster" style="width:${px.toFixed(0)}px;height:${px.toFixed(0)}px">`
-        + `<span>${count}</span></div>`
+      /* 2026-12-09（用户要求）：聚合圈上不再写站点数 —— 全国视图几十个数字压在地图上
+         像一层噪点。数量仍由圆的**大小编码**（px 随 log2(count) 增长）＋悬浮 tooltip
+         （clusterLabel）表达，点击展开的交互不变。 */
+      const html = `<div class="olibv2-cluster" style="width:${px.toFixed(0)}px;height:${px.toFixed(0)}px"></div>`
       const icon = L.divIcon({
         className: 'olibv2-cluster-icon', html,
         iconSize: [px, px], iconAnchor: [px / 2, px / 2],

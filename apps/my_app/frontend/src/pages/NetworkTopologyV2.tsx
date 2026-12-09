@@ -117,9 +117,10 @@ const PAGE_CSS = `
 .olibv2-labels-major .olibv2-site--isp .olibv2-name,
 .olibv2-labels-major .olibv2-site--5g .olibv2-name{display:block}
 .olibv2-labels-all .olibv2-site .olibv2-name{display:block}
+/* 聚合圈只保留「大小 + 位置」，不写站点数（2026-12-09 用户要求，见 GeoTopologyLayer.drawCluster） */
 .olibv2-cluster{display:flex;align-items:center;justify-content:center;border-radius:50%;
-  background:rgba(37,140,255,.16);border:2px solid rgba(37,140,255,.8);color:var(--wh-text);
-  font-size:12px;font-weight:600;box-shadow:0 0 0 4px rgba(37,140,255,.10);cursor:pointer}
+  background:rgba(37,140,255,.16);border:2px solid rgba(37,140,255,.8);
+  box-shadow:0 0 0 4px rgba(37,140,255,.10);cursor:pointer}
 .olibv2-county{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:10px;
   font-weight:600;letter-spacing:.08em;white-space:nowrap;pointer-events:none;opacity:.85}
 .leaflet-tooltip.olibv2-tip{background:#0d1c33;color:#e6f0ff;border:1px solid rgba(90,130,190,.55);
