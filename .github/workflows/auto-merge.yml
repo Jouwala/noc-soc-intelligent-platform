@@ -193,6 +193,11 @@ jobs:
             echo "=== PR #$PR ==="
             PR_JSON="$(curl -sS "${AUTH[@]}" "$API/pulls/$PR")"
             STATE="$(echo "$PR_JSON" | jq -r '.state')"
+            # 先判 STATE 再提 LABELS：非 PR 的 issue 号走 /pulls 返回 404，
+            # 响应体没有 labels 数组，`jq -r '.labels[].name'` 报错（rc=5），
+            # set -e 下整个 run 变红；.state 在 404 体上是 null 不报错，
+            # 在此跳过即干净收尾（#394 审出，失败关闭、不可能误合）。
+            if [ "$STATE" != "open" ]; then echo "已关闭，跳过"; continue; fi
             DRAFT="$(echo "$PR_JSON" | jq -r '.draft')"
             BASE="$(echo "$PR_JSON" | jq -r '.base.ref')"
             HEAD_SHA="$(echo "$PR_JSON" | jq -r '.head.sha')"
@@ -201,7 +206,6 @@ jobs:
 
             has_label() { echo "$LABELS" | grep -qx "$1"; }
 
-            if [ "$STATE" != "open" ]; then echo "已关闭，跳过"; continue; fi
             if [ "$DRAFT" = "true" ]; then echo "草稿，跳过"; continue; fi
             if [ "$BASE" != "main" ]; then echo "目标分支不是 main，跳过"; continue; fi
             if ! has_label 'smoke-passed'; then echo "没有 smoke-passed 标签，跳过"; continue; fi
