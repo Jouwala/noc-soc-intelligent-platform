@@ -34,7 +34,7 @@ import { MapCanvasBackground } from '../location/MapCanvasBackground'
 import CountyLayer, { type CountyPolygon } from './CountyLayer'
 import GeoTopologyLayer from './GeoTopologyLayer'
 import type { CoreLinkType } from '../networkTopology/topologyData'
-import type { FiberLink, GeoLink, GeoSite } from './types'
+import type { FiberLink, GeoLink, GeoSite, LinkSelection } from './types'
 
 export const LB_CENTER: [number, number] = [6.35, -9.5]
 export const LB_ZOOM = 8
@@ -69,11 +69,13 @@ export interface GeoTopologyMapProps {
   typeLabel: (site: GeoSite) => string
   clusterLabel: (count: number) => string
   linkTypeLabel: (type: CoreLinkType) => string
+  selectedLink: LinkSelection | null
+  onSelectLink: (sel: LinkSelection | null) => void
 }
 
 export default function GeoTopologyMap({
   sites, links, fiberLinks, selected, focus, resetToken, isDark, onSelect,
-  typeLabel, clusterLabel, linkTypeLabel,
+  typeLabel, clusterLabel, linkTypeLabel, selectedLink, onSelectLink,
 }: GeoTopologyMapProps) {
   const [counties, setCounties] = useState<CountyPolygon[]>([])
 
@@ -129,6 +131,8 @@ export default function GeoTopologyMap({
         typeLabel={typeLabel}
         clusterLabel={clusterLabel}
         linkTypeLabel={linkTypeLabel}
+        selectedLink={selectedLink}
+        onSelectLink={onSelectLink}
         isDark={isDark}
       />
     </MapContainer>

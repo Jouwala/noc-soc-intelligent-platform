@@ -20,7 +20,7 @@ import { isMapAlive, useMap } from '../../components/LeafletMap'
 import type { CoreLinkType } from '../networkTopology/topologyData'
 import { siteKind } from './geoData'
 import { FIBER_STYLES, type FiberStyle } from './fiberMeta'
-import type { FiberLink, GeoLink, GeoSite } from './types'
+import type { FiberLink, GeoLink, GeoSite, LinkSelection } from './types'
 
 const esc = (s: string) => s
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -58,6 +58,14 @@ function zoomScale(zoom: number): number {
 const FIBER_NATIONAL = 1.5
 const FIBER_BASE_NATIONAL = 1.3
 const BACKBONE_NATIONAL_WEIGHT = 3.2
+
+/** 链路命中区宽度（屏幕像素）。
+ *  线本身只有 1–3px，鼠标很难点中；项目里 ?page=nocTopology 的 DirectionalLink、
+ *  ?page=ipranTopo 的 TopoCanvas / WeathermapCanvas 都是**再画一条透明加粗线**当命中区
+ *  （见 DirectionalLink.tsx 的「透明加粗命中区：细线也能点中」）。Leaflet 同理：
+ *  多挂一条 opacity=0、weight=命中区的 polyline，事件与 tooltip 都绑在它上面。 */
+const FIBER_HIT_WEIGHT = 14
+const BACKBONE_HIT_WEIGHT = 18
 
 /** 缩放过程中每帧最多重算一次（滚轮/触控板/捏合会连续触发 zoom 事件），
  *  zoomend 再兜底算一次，保证停下来时一定是最终线宽。 */
@@ -102,31 +110,44 @@ export interface GeoTopologyLayerProps {
   typeLabel: (site: GeoSite) => string
   clusterLabel: (count: number) => string
   linkTypeLabel: (type: CoreLinkType) => string
+  /** 当前选中的链路（图层 + 下标）；null = 未选中 */
+  selectedLink: LinkSelection | null
+  /** 选中 / 取消选中链路 */
+  onSelectLink: (sel: LinkSelection | null) => void
   /** 深色主题：决定线条描边（halo）颜色 */
   isDark?: boolean
 }
 
 export default function GeoTopologyLayer({
   sites, links, fiberLinks, selected, focus, onSelect, typeLabel, clusterLabel, linkTypeLabel,
-  isDark = false,
+  selectedLink, onSelectLink, isDark = false,
 }: GeoTopologyLayerProps) {
   const map = useMap()
 
   /* ---------- PDF 链路（第 1 页数字化，细线背景网） ----------
      单独一个 pane（zIndex 390）压在 overlayPane(400) 之下：这一层是底衬，
-     既不能盖住站点圆点，也不能因为开关重建而跑到粗骨干线上面去。 */
+     既不能盖住站点圆点，也不能因为开关重建而跑到粗骨干线上面去。
+     命中区单独放 395 的 pane：压在细线之上、粗骨干线之下（交叉处让骨干优先）。 */
   useEffect(() => {
     if (!isMapAlive(map)) return
     if (!map.getPane('olibFiberPane')) {
       const pane = map.createPane('olibFiberPane')
       pane.style.zIndex = '390'
     }
+    if (!map.getPane('olibFiberHitPane')) {
+      const pane = map.createPane('olibFiberHitPane')
+      pane.style.zIndex = '395'
+    }
     /* 两个 group：所有描边先画、所有彩线后画，避免后画的描边在交叉处把先画的彩线"切断" */
     const casingGroup = L.layerGroup().addTo(map)
     const lineGroup = L.layerGroup().addTo(map)
+    const hitGroup = L.layerGroup().addTo(map)
     const halo = isDark ? '#0a1428' : '#ffffff'
-    const items: { line: L.Polyline; casing: L.Polyline | null; style: FiberStyle; isBase: boolean }[] = []
-    for (const link of fiberLinks) {
+    const selectedIndex = selectedLink?.kind === 'fiber' ? selectedLink.index : -1
+    const items: {
+      line: L.Polyline; casing: L.Polyline | null; style: FiberStyle; isBase: boolean; index: number
+    }[] = []
+    fiberLinks.forEach((link, index) => {
       const isBase = !FIBER_STYLES[link.group] || link.group === 'base'
       const style = FIBER_STYLES[link.group] ?? FIBER_STYLES.base
       const latlngs: L.LatLngExpression[] = [
@@ -139,6 +160,7 @@ export default function GeoTopologyLayer({
         lineCap: 'round', interactive: false,
       })
       casing?.addTo(casingGroup)
+      /* 可见线不接事件：鼠标命中交给下面那条更宽的透明线，避免同一条线两份 tooltip */
       const line = L.polyline(latlngs, {
         pane: 'olibFiberPane',
         color: style.color,
@@ -146,26 +168,49 @@ export default function GeoTopologyLayer({
         opacity: style.opacity,
         dashArray: link.dash ? (style.dash ?? '6 5') : undefined,
         lineCap: 'round',
+        interactive: false,
       })
-      line.bindTooltip(
+      const hit = L.polyline(latlngs, {
+        pane: 'olibFiberHitPane',
+        color: '#000',
+        weight: FIBER_HIT_WEIGHT,
+        opacity: 0,
+        lineCap: 'round',
+        /* 不把 click 冒泡给地图：地图的 click 是「点空白取消选中」，
+           冒泡会让刚选中的链路被同一次点击立刻清掉。 */
+        bubblingMouseEvents: false,
+      })
+      hit.bindTooltip(
         `<strong>${esc(link.a.name)}</strong> ↔ <strong>${esc(link.b.name)}</strong><br/>${esc(link.type)}`,
         { sticky: true, className: 'olibv2-tip', opacity: 0.96 },
       )
+      hit.on('click', (ev: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(ev.originalEvent)
+        onSelectLink({ kind: 'fiber', index })
+      })
       line.addTo(lineGroup)
-      items.push({ line, casing, style, isBase })
-    }
+      hit.addTo(hitGroup)
+      items.push({ line, casing, style, isBase, index })
+    })
 
     /* 线宽 = 全国基准 × zoomScale(zoom)，随缩放连续变化。
-       基础链路颜色加深（#64748b → #475569），否则灰线压在灰色道路底图上分不出来。 */
+       基础链路颜色加深（#64748b → #475569），否则灰线压在灰色道路底图上分不出来。
+       选中的那条加粗、去掉透明降级，作为「点到了哪条」的唯一反馈。 */
     const restyle = () => {
       if (!isMapAlive(map)) return
       const k = zoomScale(map.getZoom())
       for (const it of items) {
         const { style } = it
+        const sel = it.index === selectedIndex
         const weight = style.weight * (it.isBase ? FIBER_BASE_NATIONAL : FIBER_NATIONAL) * k
-        const opacity = it.isBase ? Math.max(style.opacity, 0.65) : Math.max(style.opacity, 0.92)
-        it.line.setStyle(it.isBase ? { weight, opacity, color: '#475569' } : { weight, opacity })
-        it.casing?.setStyle({ weight: weight + 2 * Math.max(1, k), opacity: 0.75 })
+          + (sel ? 1.4 : 0)
+        const opacity = sel
+          ? 1
+          : (it.isBase ? Math.max(style.opacity, 0.65) : Math.max(style.opacity, 0.92))
+        it.line.setStyle(it.isBase
+          ? { weight, opacity, color: sel ? '#334155' : '#475569' }
+          : { weight, opacity })
+        it.casing?.setStyle({ weight: weight + 2 * Math.max(1, k), opacity: sel ? 0.95 : 0.75 })
       }
     }
     restyle()
@@ -173,9 +218,10 @@ export default function GeoTopologyLayer({
     return () => {
       offZoom()
       lineGroup.remove()
+      hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, fiberLinks, isDark])
+  }, [map, fiberLinks, isDark, selectedLink, onSelectLink])
 
   /* ---------- 站点 + 聚合 ---------- */
   useEffect(() => {
@@ -276,49 +322,69 @@ export default function GeoTopologyLayer({
   /* ---------- 骨干链路（示意直线） ---------- */
   useEffect(() => {
     if (!isMapAlive(map)) return
+    if (!map.getPane('olibBackboneHitPane')) {
+      const pane = map.createPane('olibBackboneHitPane')
+      pane.style.zIndex = '405'
+    }
     const casingGroup = L.layerGroup().addTo(map)
     const lineGroup = L.layerGroup().addTo(map)
+    const hitGroup = L.layerGroup().addTo(map)
     const halo = isDark ? '#0a1428' : '#ffffff'
-    const items: { link: GeoLink; line: L.Polyline; casing: L.Polyline }[] = []
+    const selectedIndex = selectedLink?.kind === 'backbone' ? selectedLink.index : -1
+    const items: { link: GeoLink; line: L.Polyline; casing: L.Polyline; index: number }[] = []
 
-    for (const link of links) {
+    links.forEach((link, index) => {
       const ends = offsetEnds(map, link, map.getZoom(), BACKBONE_NATIONAL_WEIGHT)
       const label = linkTypeLabel(link.type)
       const casing = L.polyline(ends, {
         color: halo, weight: BACKBONE_NATIONAL_WEIGHT + 2.6, opacity: 0.8, lineCap: 'round', interactive: false,
       })
+      /* 可见线不接事件（命中交给下面的透明线）；原先的 bindPopup 已去掉 ——
+         默认气泡是个白底方框，和页面主题不搭；改为选中后在右栏看「链路详情」。 */
       const line = L.polyline(ends, {
         color: link.color,
         weight: BACKBONE_NATIONAL_WEIGHT,
         opacity: 0.95,
         dashArray: DASH[link.type],
         lineCap: 'round',
+        interactive: false,
       })
-      line.bindTooltip(
+      const hit = L.polyline(ends, {
+        pane: 'olibBackboneHitPane',
+        color: '#000',
+        weight: BACKBONE_HIT_WEIGHT,
+        opacity: 0,
+        lineCap: 'round',
+        bubblingMouseEvents: false,
+      })
+      hit.bindTooltip(
         `<strong>${esc(link.a.name)}</strong> ↔ <strong>${esc(link.b.name)}</strong><br/>${esc(label)}`,
         { sticky: true, className: 'olibv2-tip', opacity: 0.96 },
       )
-      line.bindPopup(
-        `<div class="olibv2-link-pop"><strong>${esc(link.a.name)}</strong> ↔ `
-        + `<strong>${esc(link.b.name)}</strong><br/>${esc(label)}</div>`,
-      )
+      hit.on('click', (ev: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(ev.originalEvent)
+        onSelectLink({ kind: 'backbone', index })
+      })
       casing.addTo(casingGroup)
       line.addTo(lineGroup)
-      items.push({ link, line, casing })
-    }
+      hit.addTo(hitGroup)
+      items.push({ link, line, casing, index })
+    })
 
     /* 线宽 = 3.2px × zoomScale(zoom)，随缩放连续变化（z6≈2.4px · z8=3.2px · z10≈4.2px · z12≈5.6px）；
-       同端点多条骨干的像素偏移跟着线宽一起重算，任何缩放级别都不叠线。 */
+       同端点多条骨干的像素偏移跟着线宽一起重算，任何缩放级别都不叠线。
+       偏移量固定用基准线宽算，选中时线只变粗、不位移。 */
     const restyle = () => {
       if (!isMapAlive(map)) return
       const zoom = map.getZoom()
       const weight = BACKBONE_NATIONAL_WEIGHT * zoomScale(zoom)
       for (const it of items) {
-        const ends = offsetEnds(map, it.link, zoom, weight)
+        const sel = it.index === selectedIndex
+        const ends = offsetEnds(map, it.link, zoom, BACKBONE_NATIONAL_WEIGHT)
         it.casing.setLatLngs(ends)
-        it.casing.setStyle({ weight: weight + 2.6, opacity: 0.8 })
+        it.casing.setStyle({ weight: weight + 2.6 + (sel ? 2 : 0), opacity: sel ? 1 : 0.8 })
         it.line.setLatLngs(ends)
-        it.line.setStyle({ weight, opacity: 0.95 })
+        it.line.setStyle({ weight: weight + (sel ? 2 : 0), opacity: 1 })
       }
     }
     restyle()
@@ -326,9 +392,20 @@ export default function GeoTopologyLayer({
     return () => {
       offZoom()
       lineGroup.remove()
+      hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, links, linkTypeLabel, isDark])
+  }, [map, links, linkTypeLabel, isDark, selectedLink, onSelectLink])
+
+  /* ---------- 点地图空白处取消链路选中 ----------
+     打开右栏「链路详情」后，点空白（底图 / 县界）即收起；点站点、聚合圈、链路本身
+     都已经 stopPropagation，不会误触这里。 */
+  useEffect(() => {
+    if (!isMapAlive(map)) return
+    const clear = () => onSelectLink(null)
+    map.on('click', clear)
+    return () => { map.off('click', clear) }
+  }, [map, onSelectLink])
 
   /* ---------- 外部定位（搜索结果 / 详情按钮） ---------- */
   useEffect(() => {

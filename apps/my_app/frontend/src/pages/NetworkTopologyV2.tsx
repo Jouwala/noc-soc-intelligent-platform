@@ -35,11 +35,12 @@ import V2SiteSearch from './networkTopologyV2/V2SiteSearch'
 import V2SiteDetail from './networkTopologyV2/V2SiteDetail'
 import V2Legend from './networkTopologyV2/V2Legend'
 import V2MatchModal from './networkTopologyV2/V2MatchModal'
+import V2LinkDetail, { type LinkDetail } from './networkTopologyV2/V2LinkDetail'
 import { buildGeoLinks, buildFiberLinks, buildGeoSites, filterGeoSites, linksOfSite } from './networkTopologyV2/geoData'
 import { siteTypeLabel } from './networkTopologyV2/labels'
 import { useOlibSiteGeo } from './networkTopologyV2/useSiteGeo'
 import { useOlibFiberLinks } from './networkTopologyV2/useFiberLinks'
-import type { GeoViewMode, GeoSite } from './networkTopologyV2/types'
+import type { GeoViewMode, GeoSite, LinkSelection } from './networkTopologyV2/types'
 
 /** 页面的四种视图：01 地理（默认）/ 02 物理 / 03 逻辑 / 04 骨干核心。 */
 const MODES: { value: GeoViewMode; key: string }[] = [
@@ -127,7 +128,6 @@ const PAGE_CSS = `
   border-radius:6px;font-size:12px;line-height:1.4;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .leaflet-tooltip-top.olibv2-tip::before{border-top-color:#0d1c33}
 .leaflet-tooltip.olibv2-tip strong{color:#fff}
-.olibv2-link-pop{font-size:12px;line-height:1.5}
 
 /* ---------- 右侧面板 ---------- */
 .olibv2-filter-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
@@ -227,6 +227,7 @@ export default function NetworkTopologyV2() {
 
   const [mode, setMode] = useState<GeoViewMode>(readInitialMode)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+  const [selectedLink, setSelectedLink] = useState<LinkSelection | null>(null)
   const [focus, setFocus] = useState<{ index: number; token: number; zoom?: number } | null>(null)
   const [query, setQuery] = useState('')
   const [sector, setSector] = useState('')
@@ -240,6 +241,16 @@ export default function NetworkTopologyV2() {
   const viewerRef = useRef<TopologyViewerHandle>(null)
 
   const selected = selectedIndex != null ? (sites[selectedIndex] ?? null) : null
+  /* 右栏详情卡：站点与链路互斥（点链路清站点、点站点清链路），同一格只显示一个 */
+  const linkDetail = useMemo<LinkDetail | null>(() => {
+    if (!selectedLink) return null
+    if (selectedLink.kind === 'backbone') {
+      const link = links[selectedLink.index]
+      return link ? { kind: 'backbone', link } : null
+    }
+    const link = fiberLinks[selectedLink.index]
+    return link ? { kind: 'fiber', link } : null
+  }, [selectedLink, links, fiberLinks])
   const results = useMemo(
     () => filterGeoSites(sites, query, sector, filter),
     [sites, query, sector, filter],
@@ -277,7 +288,16 @@ export default function NetworkTopologyV2() {
     viewerRef.current?.focusHere(site)
   }, [mode])
 
-  const onSelectIndex = useCallback((index: number) => setSelectedIndex(index), [])
+  const onSelectIndex = useCallback((index: number) => {
+    setSelectedLink(null)
+    setSelectedIndex(index)
+  }, [])
+
+  /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。 */
+  const onSelectLink = useCallback((sel: LinkSelection | null) => {
+    setSelectedLink(sel)
+    if (sel) setSelectedIndex(null)
+  }, [])
 
   const onViewerSelect = useCallback((site: TopoSite | null) => {
     if (!site) { setSelectedIndex(null); return }
@@ -323,7 +343,7 @@ export default function NetworkTopologyV2() {
                 className="wh-seg"
                 size="small"
                 value={mode}
-                onChange={(v) => setMode(v as GeoViewMode)}
+                onChange={(v) => { setMode(v as GeoViewMode); setSelectedLink(null) }}
                 options={MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
               />
               <div className="olibv2-toolbar-spacer" />
@@ -358,6 +378,8 @@ export default function NetworkTopologyV2() {
                   resetToken={resetToken}
                   isDark={isDark}
                   onSelect={onSelectIndex}
+                  selectedLink={selectedLink}
+                  onSelectLink={onSelectLink}
                   typeLabel={typeLabel}
                   clusterLabel={clusterLabel}
                   linkTypeLabel={linkTypeLabel}
@@ -417,15 +439,23 @@ export default function NetworkTopologyV2() {
               onPick={pick}
               onShowUnmatched={openUnmatched}
             />
-            <V2SiteDetail
-              site={selected}
-              links={selectedLinks}
-              locateEnabled={mode !== 'geo' || !!selected?.located}
-              onLocate={locate}
-              onZoom={zoomTo}
-              onSelect={onSelectIndex}
-              onClear={() => setSelectedIndex(null)}
-            />
+            {linkDetail ? (
+              <V2LinkDetail
+                detail={linkDetail}
+                linkTypeLabel={linkTypeLabel}
+                onClose={() => setSelectedLink(null)}
+              />
+            ) : (
+              <V2SiteDetail
+                site={selected}
+                links={selectedLinks}
+                locateEnabled={mode !== 'geo' || !!selected?.located}
+                onLocate={locate}
+                onZoom={zoomTo}
+                onSelect={onSelectIndex}
+                onClear={() => setSelectedIndex(null)}
+              />
+            )}
             <V2Legend
               drawnSites={locatedCount}
               totalSites={sites.length}
