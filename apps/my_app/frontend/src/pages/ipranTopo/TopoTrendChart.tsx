@@ -179,7 +179,15 @@ export default function TopoTrendChart({ layer, sName, tName, ports, hours = 24 
           return (
             <g key={`${s.key}-${si}`}>
               <path d={area} fill={`url(#${s.gid})`} stroke="none" />
-              <path d={line} fill="none" stroke={s.color} strokeWidth={1.8}
+              {/* 线宽 1.5px + non-scaling-stroke：口径对齐门户「RAN KPI 15分钟」那页的
+                  趋势图（`pages/ranKpi15m/helpers.tsx` 的 `lineStyle: { width: 1.5 }`，
+                  ECharts 的宽度是屏幕像素，不随容器缩放）。
+                  ⚠️ 这里**必须**带 vectorEffect：本 SVG 的 viewBox 固定 560 宽、外层用
+                  `width:100%`，链路抽屉最宽到 64rem（≈900px 内容宽，缩放 ≈1.6 倍）——
+                  只写字面宽度时，1.8 会画成约 2.9px，看上去比参考图粗一倍。
+                  non-scaling-stroke 让描边始终是 1.5 个 CSS 像素，与 ECharts 那页同观感。 */}
+              <path d={line} fill="none" stroke={s.color} strokeWidth={1.5}
+                vectorEffect="non-scaling-stroke"
                 strokeLinejoin="round" strokeLinecap="round" />
             </g>
           )

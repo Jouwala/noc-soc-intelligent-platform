@@ -4,6 +4,7 @@ import {
   locationInitialZoomDelta,
   locationMapCardFlags,
   locationShowsPhoneSearch,
+  locationShowsSiteSearch,
   readLocationEmbedMode,
 } from '../locationEmbed'
 
@@ -72,5 +73,13 @@ describe('CCH Location (locmap) only extras', () => {
     expect(locationShowsPhoneSearch('locmap')).toBe(true)
     expect(locationShowsPhoneSearch('full')).toBe(false)
     expect(locationShowsPhoneSearch('maponly')).toBe(false)
+  })
+})
+
+describe('full-page site search box (2026-12-09)', () => {
+  it('shows the site search box only on the full location page', () => {
+    expect(locationShowsSiteSearch('full')).toBe(true)
+    expect(locationShowsSiteSearch('maponly')).toBe(false)
+    expect(locationShowsSiteSearch('locmap')).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-﻿import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Plugin } from 'vite';
@@ -10,8 +10,10 @@ import { TeamScopeStore, sanitizeMatrix, sanitizeLayout, type TeamScopeMatrix, t
 import type { SqliteModuleLike } from '../authDb';
 import {
   MIN_PASSWORD_LENGTH,
+  SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
   USERNAME_PATTERN,
+  parseCookies,
   readJsonBody,
   readSessionToken,
   sanitizeLanding,
@@ -203,12 +205,10 @@ async function handleAuthRoute(store: AuthStore, req: IncomingMessage, res: Serv
      *   （即在 `if (!caller)` 之前），原因有两条，都很要紧：
      *
      *   ① nginx 的 auth_request **子请求不带 Authorization 头** —— 它只带
-     *      原始请求的 Cookie。resolveCaller 只认 Authorization 头，所以
-     *      在闸门之后的话，caller 恒为 null → 一律 401 → 「已登录但团队不对」
-     *      与「压根没登录」被混成同一个结果，nginx 只能一律拒绝，
-     *      用户看不到「你没权限」和「请先登录」的区别。
-     *      故这两个端点**自己**用 readSessionToken() 解析身份
-     *      （Authorization 头优先、Cookie 其次）。
+     *      原始请求的 Cookie。2026-12-09 起 resolveCaller 也认 olbr_token Cookie，
+     *      但这两个端点仍自己用 readSessionToken() 解析身份：它们要在
+     *      「未登录就 401」闸门之前拿到「有身份但没团队」的结论（见 ②），
+     *      不能套用闸门的 null/非 null 二分。
      *
      *   ② /team-landing 的语义是「无团队归属 → 200 放行；未登录 → 也 200 放行」，
      *      若被闸门拦成 401，nginx 会把它当成拒绝 → 主门户对未登录用户也 401，
@@ -508,6 +508,14 @@ async function handleAuthRoute(store: AuthStore, req: IncomingMessage, res: Serv
     }
 
     if (method === 'GET' && url === '/me') {
+      /* 滑动续期必须同时续浏览器那份 Cookie：服务端会话在 getUserByToken 里
+         每访问一次就往后滑，但 Cookie 的 Max-Age 只在登录时写过一次 ——
+         不回写的话，活跃用户仍会在首次登录 SESSION_TTL 之后被浏览器丢掉
+         Cookie（服务端会话却还有效），前端就会误判为「掉线」。
+         仅在本次请求确实带 Cookie 时回写：CLI/脚本用 Bearer 时不该被塞 Cookie。 */
+      if (token && parseCookies(req)[SESSION_COOKIE_NAME] === token) {
+        setSessionCookie(res, token, SESSION_TTL_MS / 1000);
+      }
       sendJson(res, 200, { user: caller });
       return;
     }

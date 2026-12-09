@@ -437,6 +437,37 @@ export const LEGEND_COLORS: Record<string, string> = {
    未知 key 回落到 SITE_COLORS.normal（与改动前一致，不臆造颜色）。 */
 export const colorFor = (key: string): string => LEGEND_COLORS[key] || SITE_COLORS.normal
 
+/* 实时告警页（`?page=realtime_alarm`）的站点圆点色 —— **只有这一页用**（2026-12-09 用户要求）。
+ *
+ * 用户原话：「Legend 不要显示，有告警就显示红色就行了」。
+ * 该页自此不再渲染图例，也不再区分「超时 / 未超时」两档 —— 只要有活动告警就统一红色。
+ * 取 `SITE_COLORS.rt_alarm_overdue`（#ff1e1e），即原「超时」那一档的深红：
+ * 它是本页原有配色里最明确的告警红，「未超时」站从此不再用橙色区分。
+ *
+ * ⚠️ **不要把它写进 LEGEND_COLORS、也不要改 `siteLegendKey()`**：
+ *    `?page=person`（人员页）仍复用同一套 overdue / ontime 分档与图例，
+ *    改上面两处会把人员页一起改掉（用户只点名实时告警页）。
+ *    本页图例不渲染，故不存在「图例色与圆点色不一致」的问题。
+ *
+ * ⚠️ 值必须是十六进制实值：它最终喂给 Leaflet 的 SVG fillColor，解析不了 CSS 变量。 */
+export const REALTIME_ALARM_DOT_COLOR = SITE_COLORS.rt_alarm_overdue
+
+/**
+ * 实时告警页圆点取色：**有活动告警 → 统一红**；没有告警返回 `null`，由调用方回落到
+ * `colorFor()` 的常规分档（TT / WO / VIP / normal）。
+ *
+ * 为什么按 `rt_alarm_count` 判定、而不是按 `siteLegendKey()` 返回的分档 key：
+ * 分档优先级是 `overdue > wo > tt > ontime > vip > normal`，一个「有未超时告警、
+ * 同时带 WO」的站会落到 `wo`（绿）。用户要求「有告警就显示红色」，这种站也必须红，
+ * 所以这里看原始计数字段，不看分档结果。
+ *
+ * ⚠️ 只有 `?page=realtime_alarm` 调用本函数。人员页（`?page=person`）仍按
+ *    `siteLegendKey()` 的 overdue / ontime 两档着色，不要拿本函数去替换它。
+ */
+export function realtimeAlarmDotColor(site: Pick<Site, 'rt_alarm_count'>): string | null {
+  return (site.rt_alarm_count || 0) > 0 ? REALTIME_ALARM_DOT_COLOR : null
+}
+
 /* VIP 专页（?page=vip_gis）上「无实时告警的 VIP 站点」的默认圆点色（2026-12-05 用户要求）。
  *
  * 用户原话：「VIP 站点默认是深绿色」。本页站点集合已固定在 VIP 上（见 isVipScoped），

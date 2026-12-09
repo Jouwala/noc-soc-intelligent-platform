@@ -1685,6 +1685,12 @@ button.gis-rank-more {
   flex: 1;
   min-height: 0;
   min-block-size: 0;
+  /* 2026-12-09：封顶到内容区高度（= 同一令牌的 min-height）。
+     此前只有 min-height，页高是 auto：宽屏 flex 行会按右栏内容的 max-content 长高，
+     选中位置后右栏出现「最近一圈 / 链路」列表，地图卡被一起拉高到超过一屏；Leaflet
+     的中心落在**容器几何中心**，于是随后选中的站点画在视口底边甚至视口外（地图搜索
+     只搜到、看不到）。封顶后页面正好一屏，右栏本来就有 overflow:auto，由它自己滚。 */
+  max-block-size: var(--wh-page-min-height);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1700,7 +1706,12 @@ button.gis-rank-more {
   overflow: auto;
 }
 .loc-map {
-  flex: 0 0 100%;
+  /* 2026-12-09：原来写 `flex: 0 0 100%`，窄容器（上下排）下 100% 的 flex-basis
+     在「高度由内容决定」的列里解析成 auto，地图卡塌成 39px 的标题条（实测 390×844：
+     `.ant-card-body` 0px、Leaflet 容器 0px）。改成明确的页面高度令牌：窄容器下
+     地图正好占满当前一屏，其余卡片由 .loc-split 继续滚；宽容器由下面的容器查询
+     覆盖成 `flex: 1 1 auto`，行为不变。 */
+  flex: 0 0 var(--wh-page-min-height);
   min-height: 0;
   min-block-size: 0;
   min-inline-size: 0;
@@ -1721,6 +1732,10 @@ button.gis-rank-more {
 }
 .loc-side > .ant-card {
   margin-block-end: 0;
+  /* 2026-12-09：右栏是 overflow:auto 的 flex 列，卡片默认 flex-shrink:1，会被
+     压扁去适配高度（实测封顶后「查询订阅者」从约 260px 压到 77px，输入框被裁掉），
+     而不是溢出后滚动。固定 basis，让卡片保持自然高度、由 .loc-side 滚动。 */
+  flex: 0 0 auto;
 }
 @container loc-page (inline-size >= 56rem) {
   .loc-split {
@@ -2125,6 +2140,15 @@ button.gis-rank-more {
 /* 表格单元格超长文本处理 */
 .ant-table-cell {
   overflow-wrap: anywhere;
+}
+
+/* DWDM 光衰专页（?page=dwdm）右栏只有 1/4 页宽：默认 8px 横向内边距下，
+   五个定宽列的首选宽度比可视区宽约 22px，Status 胶囊会顶到卡片边框外。
+   紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
+   表格回到可视区内、Link 列也多出约 30px。抽屉里的完整列宽不受影响。 */
+.wh-dwdm-atten-compact .ant-table-thead > tr > th,
+.wh-dwdm-atten-compact .ant-table-tbody > tr > td {
+  padding-inline: 5px !important;
 }
 
 /* 分页器在小屏下允许横向滚动 */

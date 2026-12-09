@@ -27,7 +27,7 @@ import type { Site, DrilldownData, DrilldownAnalytics, TopologyLink, LegendKey, 
 // KML_LINK_COLORS 已不在本模块使用：利用率叠加恒开（showUtil 恒真），
 // 于是「按 kml_mw_links 原色分组」的那份图例成了不可达分支，2026-09-28 随图例迁移一并删除。
 // 该常量仍留在 gismap/types.ts（链路数据自带 color，那里的注释是它的说明处）。
-import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, VIP_PAGE_SITE_COLOR, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
+import { SITE_COLORS, LEGEND_COLORS, colorFor, siteLegendKey, isVipSite, VIP_PAGE_SITE_COLOR, realtimeAlarmDotColor, UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, utilLevelOf } from './gismap/types'
 import { BASEMAP_PMTILES_URL, BASEMAP_ATTRIBUTION, BASEMAP_MAX_ZOOM } from './gismap/basemap'
 import { PmtilesLayer } from './gismap/PmtilesLayer'
 import { AUTO_BASEMAP_DETAIL } from './gismap/pmtilesPaint'
@@ -1474,12 +1474,24 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
      改配色时若只改了图例、没改这里，就会出现「图例红、地图黄」这种最难排查的
      不一致；集中到 colorFor 后只有一个真相源。
 
-     ⚠️ 唯一例外：VIP 专页（?page=vip_gis）的 VIP 档改深绿（2026-12-05 用户要求）。
+     ⚠️ 例外一：实时告警页（?page=realtime_alarm，2026-12-09 用户要求
+        「Legend 不要显示，有告警就显示红色就行了」）—— 超时 / 未超时两档不再分
+        深红 / 橙，只要有活动告警就统一红色（`REALTIME_ALARM_DOT_COLOR`）。该页
+        图例已不渲染（见下方 MapLegendOverlay 的渲染条件），故不存在
+        「图例与圆点不同色」；人员页不走本函数，仍按两档着色。
+     ⚠️ 例外二：VIP 专页（?page=vip_gis）的 VIP 档改深绿（2026-12-05 用户要求）。
         本页不渲染图例（2026-12-03 只留地图），所以不存在「图例与圆点不同色」的问题；
         只改「无实时告警的 VIP 站」这一档，告警站仍按告警色（红）——「默认深绿」指的就是默认态。
         色值与理由见 gismap/types.ts 的 VIP_PAGE_SITE_COLOR。 */
   const getMarkerColor = (site: Site) => {
     const key = getSiteCategory(site)
+    /* 实时告警页：**有活动告警就红色**（2026-12-09 用户要求），判定与色值收在
+       `realtimeAlarmDotColor()`（见该函数注释：按 rt_alarm_count 判，不按分档 key ——
+       否则「未超时告警 + WO」的站会被分到 wo 而画成绿色）。 */
+    if (mode === 'realtime' && activeLayers.has('rt_alarm')) {
+      const alarmDot = realtimeAlarmDotColor(site)
+      if (alarmDot) return alarmDot
+    }
     if (isVipScoped && key === 'vip') return VIP_PAGE_SITE_COLOR
     return colorFor(key)
   }
@@ -3118,8 +3130,12 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
               会留下一个空的分组标题，看起来像渲染坏了。
               ⚠️ 只影响图例，不影响地图上的链路绘制（见 showUtilLegend 的注释）。 */}
           {/* VIP 专页（2026-12-03 用户要求）不显示 LEGEND —— 地图上不再有图例浮层，
-              只保留右侧 MAINTENANCE ALERTS。 */}
-          {!isVipScoped && (
+              只保留右侧 MAINTENANCE ALERTS。
+              实时告警页（2026-12-09 用户要求「地图 Legend 不要显示，有告警就显示
+              红色就行了」）同样不渲染图例：该页只有一种语义 —— 有活动告警的站是红点，
+              图例没有要解释的色档；`legendGroups` 等派生数据仍照常计算（供 ?page=gis
+              复用同一份组件，不做模式分支的话改坏全量页的风险更大）。 */}
+          {!isVipScoped && mode !== 'realtime' && (
           <MapLegendOverlay
             title={t('gis.legendTitle')}
             groups={legendGroups}

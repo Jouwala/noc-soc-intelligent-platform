@@ -382,14 +382,25 @@ def _hist_raw_by_site_time(position: str, raised_ms: int,
 def find_alarm_by_event(site_name: str, raised_ms: int,
                         days: int = DEFAULT_HISTORY_DAYS,
                         limit: int = DEFAULT_HISTORY_LIMIT,
-                        with_history: bool = False) -> Dict[str, Any]:
+                        with_history: bool = False,
+                        window_ms: int = 120000,
+                        pick: str = "earliest") -> Dict[str, Any]:
     """按 站点名 + 告警发生时刻 关联 UME 告警（TT 场景专用）。
 
     eFlow 与 UME 的告警 ID 分属两个体系（eflow_tt/告警表的 alarm_id 在 UME
     查不到），但同一条底层告警在两边的 alarmraisedtime 毫秒值一致、站点名
-    即 UME 的 positionname 前缀。故用「站点 + 时刻」关联，取窗口内最早一条
-    （同站同刻的 Cell interruption 等衍生告警成组出现，最早的通常是根告警），
-    再走与 lookup_alarm 相同的建议/历史组装。
+    即 UME 的 positionname 片段。故用「位置 + 时刻」关联。
+
+    `position` 实为 UME 的 positionname 包含匹配，**不一定是人读站点名**：
+    2026-12-09 实测 `Chase Town 2` 在 UME 里是 `ENBCUCPFunction=618-07_4792`，
+    只有站点 ID `4792` 能命中，站点名反而 0 条。调用方可依次传站点名/站点 ID/
+    网元名（见 `routers/eflow_qa.py::_ume_lookup_light`）。
+
+    `pick`：
+      - `earliest`（默认，保持旧行为）：取窗口内最早一条（同站同刻的
+        Cell interruption 等衍生告警成组出现，最早的通常是根告警）；
+      - `closest`：取离 raised_ms 最近的一条 —— 按站点 ID 这类宽匹配时更稳，
+        避免把窗口内更早的无关告警当成根因。
 
     返回结构与 lookup_alarm 一致，额外多一个 "match": "site_time"。
     """
@@ -411,7 +422,7 @@ def find_alarm_by_event(site_name: str, raised_ms: int,
         out["elapsed_sec"] = round(time.time() - t0, 2)
         return out
 
-    rows, err = _hist_raw_by_site_time(site, raised_ms)
+    rows, err = _hist_raw_by_site_time(site, raised_ms, window_ms=window_ms)
     if err:
         out["error"] = f"UME 历史告警查询失败: {err}"
         out["elapsed_sec"] = round(time.time() - t0, 2)
@@ -422,7 +433,11 @@ def find_alarm_by_event(site_name: str, raised_ms: int,
         out["elapsed_sec"] = round(time.time() - t0, 2)
         return out
 
-    alarm = min(rows, key=lambda a: int(a.get("alarmraisedtime") or 0))
+    if pick == "closest":
+        alarm = min(rows, key=lambda a: (abs(int(a.get("alarmraisedtime") or 0) - raised_ms),
+                                         int(a.get("alarmraisedtime") or 0)))
+    else:
+        alarm = min(rows, key=lambda a: int(a.get("alarmraisedtime") or 0))
     out["match_count"] = len(rows)
     out["match_codes"] = sorted({str(a.get("alarmcode") or "") for a in rows if a.get("alarmcode")})
 

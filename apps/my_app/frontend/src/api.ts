@@ -795,8 +795,8 @@ export function setOnUnauthorized(fn: (() => void) | null) {
 }
 
 /** 用门户深链 token 换取 myapp 会话 Cookie（成功后前端再 replaceState 抽走 ?t=） */
-export function portalLogin(token: string) {
-  return api.post('/auth/portal-login', { token })
+export function portalLogin(token?: string) {
+  return api.post('/auth/portal-login', token ? { token } : {})
 }
 
 /**
@@ -1102,16 +1102,35 @@ export function getBootRole(): string | null {
   return _bootRole
 }
 
-/** 启动前把门户 token 换成 myapp 会话 Cookie，返回「是否已具备访问数据的身份」。 */
+/** 启动前把门户会话换成 myapp 会话 Cookie，返回「是否已具备访问数据的身份」。
+ *
+ * 2026-12-09 起不再依赖 localStorage 的 token：
+ *   门户种的是 HttpOnly Cookie（olbr_token，Path=/），同源 iframe 导航会自动带上，
+ *   后端 `/auth/portal-login` 在 body 没 token 时直接读这个 Cookie。
+ *   localStorage 里的 token 只保留给 `?t=` 深链 / 非 Cookie 客户端。
+ *
+ * 关键规则：门户**明确拒绝**（401/403）时，必须把 myapp 侧一起登出。
+ *   否则 myapp 的 30 天 Cookie 会让页面停在「看着已登录、门户接口全 401」的僵尸态
+ *   —— 这正是 2026-12-09 门户重启后 Auto Report / Knowledge Q&A 空白的成因。
+ */
 export async function bootstrapAuth(): Promise<boolean> {
   const token = readPortalToken()
-  if (token) {
-    try {
-      const resp = await portalLogin(token)
-      const u = resp?.data?.user
-      if (u?.role) _bootRole = String(u.role)
-      return true
-    } catch { /* token 失效 / 门户不可达：继续往下探测会话 */ }
+  try {
+    const resp = await portalLogin(token || undefined)
+    const u = resp?.data?.user
+    if (u?.role) _bootRole = String(u.role)
+    return true
+  } catch (e) {
+    const status = (e as { response?: { status?: number } })?.response?.status
+    if (status === 401 || status === 403) {
+      /* 门户说这个会话不存在（重启清空 / 过期 / 改密 / 登出）。
+         清掉死 token + 主动结束 myapp 会话，让页面回到真正的登录态。 */
+      try { localStorage.removeItem(PORTAL_TOKEN_KEY) } catch { /* 忽略 */ }
+      try { await api.post('/auth/logout') } catch { /* 忽略 */ }
+      return false
+    }
+    /* 400 = 既没 body token 也没门户 Cookie → 正常未登录；
+       503 / 网络错误 = 门户暂时不可达 → 允许回退到 myapp 自己的会话（降级只读）。 */
   }
   try {
     const mode = await getAuthMode()
@@ -1134,6 +1153,22 @@ let _bootstrapPromise: Promise<boolean> | null = null
 export function runAuthBootstrap(): Promise<boolean> {
   if (!_bootstrapPromise) _bootstrapPromise = bootstrapAuth()
   return _bootstrapPromise
+}
+
+/**
+ * 跨文档同步门户会话变化（2026-12-09）。
+ *
+ * 父页面登录/登出/清理死 token 时都会写或删 `liberia_noc_auth_v1`，
+ * 同源 iframe 会收到 storage 事件。这里整页 reload 一次，让 React 带着
+ * 新的 Cookie 重新跑 bootstrapAuth —— 用户不再需要手动 F5 才能让
+ * Auto Report / Knowledge Q&A 恢复。
+ */
+export function watchPortalTokenChanges(): void {
+  if (typeof window === 'undefined') return
+  window.addEventListener('storage', (e) => {
+    if (e.key !== PORTAL_TOKEN_KEY) return
+    window.location.reload()
+  })
 }
 
 api.interceptors.response.use(

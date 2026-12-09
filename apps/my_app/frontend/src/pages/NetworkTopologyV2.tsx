@@ -35,11 +35,13 @@ import V2SiteSearch from './networkTopologyV2/V2SiteSearch'
 import V2SiteDetail from './networkTopologyV2/V2SiteDetail'
 import V2Legend from './networkTopologyV2/V2Legend'
 import V2MatchModal from './networkTopologyV2/V2MatchModal'
+import V2LinkDetail, { type LinkDetail } from './networkTopologyV2/V2LinkDetail'
 import { buildGeoLinks, buildFiberLinks, buildGeoSites, filterGeoSites, linksOfSite } from './networkTopologyV2/geoData'
 import { siteTypeLabel } from './networkTopologyV2/labels'
 import { useOlibSiteGeo } from './networkTopologyV2/useSiteGeo'
 import { useOlibFiberLinks } from './networkTopologyV2/useFiberLinks'
-import type { GeoViewMode, GeoSite } from './networkTopologyV2/types'
+import { useIpRanTraffic } from './networkTopologyV2/ipranTraffic'
+import type { GeoViewMode, GeoSite, LinkSelection } from './networkTopologyV2/types'
 
 /** 页面的四种视图：01 地理（默认）/ 02 物理 / 03 逻辑 / 04 骨干核心。 */
 const MODES: { value: GeoViewMode; key: string }[] = [
@@ -75,7 +77,12 @@ const PAGE_CSS = `
 .olibv2-toolbar-spacer{flex:1 1 auto}
 .olibv2-fiber-toggle{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;
   color:var(--wh-text-muted);cursor:pointer;white-space:nowrap}
-.olibv2-map-wrap{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
+/* 地图区高度：正常情况下由 flex 链撑满（嵌入门户 iframe 时 Content 有确定高度），
+   但**直开 ?page=olibTopo_v2**（外壳未隐藏）时 #main-content 没有确定高度，
+   本页的 height:100% 解析成 auto，卡片只剩工具条那 80px、地图 0 高。
+   2026-12-09 给 wrap 一个 62vh 的下限兜住这种场景（窄屏原本就有同值规则，
+   现在合并到这里，只有「算出来更小」时才生效，嵌入模式不受影响）。 */
+.olibv2-map-wrap{position:relative;flex:1 1 auto;min-height:62vh;overflow:hidden}
 .olibv2-map{position:absolute;inset:0}
 .olibv2-map.is-dark .olibv2-name{background:rgba(6,14,28,.78);color:#dfe9fa}
 .olibv2-overlay{position:absolute;inset:0;z-index:500;display:flex;align-items:flex-start;
@@ -90,7 +97,7 @@ const PAGE_CSS = `
 
 /* ---------- Leaflet 覆盖层 ---------- */
 /* iconSize 为 0×0 时必须 overflow:visible，否则站名会被裁掉 */
-.olibv2-site-icon,.olibv2-cluster-icon,.olibv2-county-icon{background:transparent!important;border:0!important;
+.olibv2-site-icon,.olibv2-county-icon{background:transparent!important;border:0!important;
   overflow:visible!important}
 .leaflet-marker-icon.olibv2-site-icon{overflow:visible!important}
 .olibv2-site{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none}
@@ -106,27 +113,20 @@ const PAGE_CSS = `
 .olibv2-site.is-selected .olibv2-dot::after{content:'';position:absolute;inset:-7px;
   border-radius:inherit;border:2px solid #ff7900;animation:olibv2-pulse 1.6s ease-out infinite}
 @keyframes olibv2-pulse{0%{opacity:.95;transform:scale(.85)}70%{opacity:0;transform:scale(1.5)}100%{opacity:0;transform:scale(1.5)}}
+/* 站名默认不显示；由 GeoTopologyLayer 按缩放级别 + 像素避让逐个挂 .is-labeled
+   （2026-12-09 用户要求「站点的标签要地图放大了再显示」——此前 z8 起就显 ISP/5G、
+   z10 起显全部，蒙罗维亚一带标签把站点圆点整个盖住）。 */
 .olibv2-name{position:absolute;left:10px;top:-9px;display:none;max-width:190px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.25;padding:1px 5px;
   border-radius:4px;background:rgba(225,236,250,.92);color:#1c2c44;pointer-events:none;
   box-shadow:0 1px 4px rgba(0,0,0,.18);z-index:2}
-/* 骨干核心站名始终显示（数量少，国家尺度也要认得出来） */
-.olibv2-site--core .olibv2-name,
-.olibv2-site.is-selected .olibv2-name{display:block}
-/* zoom≥8（默认全国视图）：ISP/5G；zoom≥10：全部站名 */
-.olibv2-labels-major .olibv2-site--isp .olibv2-name,
-.olibv2-labels-major .olibv2-site--5g .olibv2-name{display:block}
-.olibv2-labels-all .olibv2-site .olibv2-name{display:block}
-.olibv2-cluster{display:flex;align-items:center;justify-content:center;border-radius:50%;
-  background:rgba(37,140,255,.16);border:2px solid rgba(37,140,255,.8);color:var(--wh-text);
-  font-size:12px;font-weight:600;box-shadow:0 0 0 4px rgba(37,140,255,.10);cursor:pointer}
+.olibv2-site.is-labeled .olibv2-name{display:block}
 .olibv2-county{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:10px;
   font-weight:600;letter-spacing:.08em;white-space:nowrap;pointer-events:none;opacity:.85}
 .leaflet-tooltip.olibv2-tip{background:#0d1c33;color:#e6f0ff;border:1px solid rgba(90,130,190,.55);
   border-radius:6px;font-size:12px;line-height:1.4;padding:4px 8px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .leaflet-tooltip-top.olibv2-tip::before{border-top-color:#0d1c33}
 .leaflet-tooltip.olibv2-tip strong{color:#fff}
-.olibv2-link-pop{font-size:12px;line-height:1.5}
 
 /* ---------- 右侧面板 ---------- */
 .olibv2-filter-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
@@ -200,7 +200,7 @@ const PAGE_CSS = `
   .olibv2-pane{height:auto}
   .olibv2-pane-map{flex:1 1 100%}
   .olibv2-pane-side{flex:1 1 100%}
-  .olibv2-map-wrap{min-height:62vh}
+  /* .olibv2-map-wrap 的 62vh 下限已在上面统一给，不再按断点重复 */
   .olibv2-side{overflow:visible}
   .olibv2-unmatched-row{grid-template-columns:1fr 1fr}
   .olibv2-unmatched-reason{grid-column:1 / -1}
@@ -214,8 +214,23 @@ export default function NetworkTopologyV2() {
   const { file: fiberFile, error: fiberError } = useOlibFiberLinks()
 
   const sites = useMemo(() => buildGeoSites(file), [file])
+  /* IPRAN 真实链路（15 分钟利用率）按站点对折叠，供点链路时的详情抽屉使用 */
+  const { index: ipranTraffic, loading: ipranLoading, error: ipranError } = useIpRanTraffic(sites)
   const { links, skipped: skippedLinks } = useMemo(() => buildGeoLinks(sites), [sites])
   const { links: fiberLinks } = useMemo(() => buildFiberLinks(sites, fiberFile), [sites, fiberFile])
+  /* 该站点对的 IPRAN 利用率（max(rx,tx)）：有值就按分级着色，无值淡显 */
+  const trafficUtil = useCallback(
+    (a: number, b: number) => ipranTraffic?.pair(a, b)?.util ?? null,
+    [ipranTraffic],
+  )
+  const backboneWithTraffic = useMemo(
+    () => (ipranTraffic ? links.filter((l) => trafficUtil(l.a.index, l.b.index) != null).length : 0),
+    [links, ipranTraffic, trafficUtil],
+  )
+  const fiberWithTraffic = useMemo(
+    () => (ipranTraffic ? fiberLinks.filter((l) => trafficUtil(l.a.index, l.b.index) != null).length : 0),
+    [fiberLinks, ipranTraffic, trafficUtil],
+  )
   const locatedCount = useMemo(() => sites.filter((s) => s.located).length, [sites])
   const unmatched = useMemo(() => sites.filter((s) => !s.located), [sites])
   const fiberSites = useMemo(() => {
@@ -226,6 +241,11 @@ export default function NetworkTopologyV2() {
 
   const [mode, setMode] = useState<GeoViewMode>(readInitialMode)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+  const [selectedLink, setSelectedLink] = useState<LinkSelection | null>(null)
+  /* 选中链路的两端站点下标快照。ipranTraffic 异步到达 / 刷新会改变 shownLinks 的
+     成员，仅靠数组下标会把选中项重新解释成另一条链路（甚至空）。解析详情时用两端
+     核对，对不上就当作没选中：宁可不显示，也不显示错的链路。 */
+  const selectedLinkEnds = useRef<{ kind: 'backbone' | 'fiber'; a: number; b: number } | null>(null)
   const [focus, setFocus] = useState<{ index: number; token: number; zoom?: number } | null>(null)
   const [query, setQuery] = useState('')
   const [sector, setSector] = useState('')
@@ -233,17 +253,69 @@ export default function NetworkTopologyV2() {
   const [resetToken, setResetToken] = useState(0)
   const [sitesVisible, setSitesVisible] = useState(true)
   const [fiberOn, setFiberOn] = useState(true)
+  /* 只看有流量的链路：隐藏无 IPRAN 匹配的线，并且地图上只保留这些链路的端点站点。
+     2026-12-09 用户要求默认打开（「Only links with traffic 开关要默认打开」），
+     打开时「只显示 IPRAN 相关的站点，其他站点不要显示」。 */
+  const [onlyTraffic, setOnlyTraffic] = useState(true)
   const [matchOpen, setMatchOpen] = useState(false)
   const [matchAnchor, setMatchAnchor] = useState<{ x: number; y: number } | null>(null)
   const tokenRef = useRef(0)
   const viewerRef = useRef<TopologyViewerHandle>(null)
 
+  const shownLinks = useMemo(
+    () => (onlyTraffic && ipranTraffic
+      ? links.filter((l) => trafficUtil(l.a.index, l.b.index) != null)
+      : links),
+    [onlyTraffic, ipranTraffic, links, trafficUtil],
+  )
+  const shownFiberLinks = useMemo(
+    () => (onlyTraffic && ipranTraffic
+      ? fiberLinks.filter((l) => trafficUtil(l.a.index, l.b.index) != null)
+      : fiberLinks),
+    [onlyTraffic, ipranTraffic, fiberLinks, trafficUtil],
+  )
+
   const selected = selectedIndex != null ? (sites[selectedIndex] ?? null) : null
+  /* 右栏详情卡：站点与链路互斥（点链路清站点、点站点清链路），同一格只显示一个 */
+  const linkDetail = useMemo<LinkDetail | null>(() => {
+    if (!selectedLink) return null
+    if (selectedLink.kind === 'backbone') {
+      const link = shownLinks[selectedLink.index]
+      if (!link) return null
+      const ends = selectedLinkEnds.current
+      if (ends && (link.a.index !== ends.a || link.b.index !== ends.b)) return null
+      return { kind: 'backbone', link }
+    }
+    const link = shownFiberLinks[selectedLink.index]
+    if (!link) return null
+    const ends = selectedLinkEnds.current
+    if (ends && (link.a.index !== ends.a || link.b.index !== ends.b)) return null
+    return { kind: 'fiber', link }
+  }, [selectedLink, shownLinks, shownFiberLinks])
   const results = useMemo(
     () => filterGeoSites(sites, query, sector, filter),
     [sites, query, sector, filter],
   )
-  const mapSites = useMemo(() => results.filter((s) => s.located), [results])
+  /* 「只看有流量的链路」打开时，图上只画这张 IPRAN 子图的站点：
+     端点落在当前显示的（有流量的）链路里的站点保留，其余站点不画。
+     用 `fiberOn` 之后的链路集合算，保证「画出来的线」与「画出来的点」是同一张子图；
+     流量还没匹配好（ipranTraffic 为空）时返回 null，即不筛，避免开局空图。 */
+  const trafficSites = useMemo(() => {
+    if (!onlyTraffic || !ipranTraffic) return null
+    const keep = new Set<number>()
+    for (const l of shownLinks) { keep.add(l.a.index); keep.add(l.b.index) }
+    if (fiberOn) for (const l of shownFiberLinks) { keep.add(l.a.index); keep.add(l.b.index) }
+    return keep
+  }, [onlyTraffic, ipranTraffic, shownLinks, shownFiberLinks, fiberOn])
+  const mapSites = useMemo(() => {
+    const located = results.filter((s) => s.located)
+    if (!trafficSites) return located
+    const kept = located.filter((s) => trafficSites.has(s.index))
+    /* 从右栏搜索点进来的站点即使不在 IPRAN 子图里也要能看见 ——
+       否则「定位」会把地图飞到一个没有点的位置。 */
+    if (selected?.located && !kept.some((s) => s.index === selected.index)) kept.push(selected)
+    return kept
+  }, [results, trafficSites, selected])
   const selectedLinks = useMemo(() => linksOfSite(selected, links), [selected, links])
 
   const nextToken = () => { tokenRef.current += 1; return tokenRef.current }
@@ -276,7 +348,25 @@ export default function NetworkTopologyV2() {
     viewerRef.current?.focusHere(site)
   }, [mode])
 
-  const onSelectIndex = useCallback((index: number) => setSelectedIndex(index), [])
+  const onSelectIndex = useCallback((index: number) => {
+    setSelectedLink(null)
+    setSelectedIndex(index)
+  }, [])
+
+  /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。
+     选中的同时把两端下标记进 ref —— ipranTraffic 到达/刷新会改变 shownLinks 的成员，
+     只靠下标会被重新解释成另一条链路。 */
+  const onSelectLink = useCallback((sel: LinkSelection | null) => {
+    if (sel) {
+      const src = sel.kind === 'backbone' ? shownLinks : shownFiberLinks
+      const l = src[sel.index]
+      selectedLinkEnds.current = l ? { kind: sel.kind, a: l.a.index, b: l.b.index } : null
+    } else {
+      selectedLinkEnds.current = null
+    }
+    setSelectedLink(sel)
+    if (sel) setSelectedIndex(null)
+  }, [shownLinks, shownFiberLinks])
 
   const onViewerSelect = useCallback((site: TopoSite | null) => {
     if (!site) { setSelectedIndex(null); return }
@@ -286,7 +376,6 @@ export default function NetworkTopologyV2() {
   }, [])
 
   const typeLabel = useCallback((site: GeoSite) => siteTypeLabel(site, t), [t])
-  const clusterLabel = useCallback((n: number) => t('olibV2.map.cluster', { n }), [t])
   const linkTypeLabel = useCallback((type: CoreLinkType) => {
     switch (type) {
       case 'dwdm': return t('olibV2.legend.link.dwdm')
@@ -318,26 +407,57 @@ export default function NetworkTopologyV2() {
             bodyStyle={{ padding: 0, overflow: 'hidden', flex: '1 1 auto', minHeight: 0 }}
           >
             <div className="olibv2-toolbar">
-              <Segmented
-                className="wh-seg"
-                size="small"
-                value={mode}
-                onChange={(v) => setMode(v as GeoViewMode)}
-                options={MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
-              />
-              <div className="olibv2-toolbar-spacer" />
+              {/* 2026-12-09 用户要求：地理视图下不再显示四视图切换（这页就叫 IP GIS Map，
+                  默认就该只有一张地图；门户 IP 页签此前也是用 CSS 把这排按钮藏掉的）。
+                  三张 PDF 参考图仍可用 ?view=physical|logical|core 打开；只有不在默认
+                  地理视图时才把切换器露出来，避免从 URL 进来的用户没有回去的入口。 */}
+              {mode !== 'geo' && (
+                <>
+                  <Segmented
+                    className="wh-seg"
+                    size="small"
+                    value={mode}
+                    onChange={(v) => { setMode(v as GeoViewMode); setSelectedLink(null) }}
+                    options={MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
+                  />
+                  {/* 只有切换器在左边时，后面的统计/开关才靠右；地理视图没有切换器，
+                      整行从左边排起，免得工具栏左半截空着。 */}
+                  <div className="olibv2-toolbar-spacer" />
+                </>
+              )}
               {mode === 'geo' && (
                 <>
                   <span className="olibv2-toolbar-info">
                     {t('olibV2.map.stats', {
                       sites: mapSites.length,
-                      links: links.length,
-                      fiber: fiberOn ? fiberLinks.length : 0,
+                      links: shownLinks.length,
+                      fiber: fiberOn ? shownFiberLinks.length : 0,
                     })}
                   </span>
+                  {ipranTraffic && (
+                    <span className="olibv2-toolbar-info">
+                      {t('olibV2.traffic.stats', {
+                        n: backboneWithTraffic + (fiberOn ? fiberWithTraffic : 0),
+                        total: links.length + (fiberOn ? fiberLinks.length : 0),
+                      })}
+                    </span>
+                  )}
                   <label className="olibv2-fiber-toggle">
-                    <Switch size="small" checked={fiberOn} onChange={setFiberOn} />
+                    <Switch
+                      size="small"
+                      checked={fiberOn}
+                      onChange={setFiberOn}
+                    />
                     <span>{t('olibV2.fiber.toggle')}</span>
+                  </label>
+                  <label className="olibv2-fiber-toggle">
+                    <Switch
+                      size="small"
+                      checked={onlyTraffic}
+                      disabled={!ipranTraffic}
+                      onChange={(v) => { setOnlyTraffic(v); setSelectedLink(null) }}
+                    />
+                    <span>{t('olibV2.traffic.onlyWith')}</span>
                   </label>
                 </>
               )}
@@ -350,16 +470,17 @@ export default function NetworkTopologyV2() {
               <div className="olibv2-map-wrap">
                 <GeoTopologyMap
                   sites={mapSites}
-                  links={links}
-                  fiberLinks={fiberOn ? fiberLinks : []}
+                  links={shownLinks}
+                  fiberLinks={fiberOn ? shownFiberLinks : []}
                   selected={selected}
                   focus={focus}
                   resetToken={resetToken}
                   isDark={isDark}
                   onSelect={onSelectIndex}
+                  selectedLink={selectedLink}
+                  onSelectLink={onSelectLink}
                   typeLabel={typeLabel}
-                  clusterLabel={clusterLabel}
-                  linkTypeLabel={linkTypeLabel}
+                  trafficUtil={ipranTraffic ? trafficUtil : null}
                 />
                 {(loading || error) && (
                   <div className="olibv2-overlay">
@@ -426,13 +547,19 @@ export default function NetworkTopologyV2() {
               onClear={() => setSelectedIndex(null)}
             />
             <V2Legend
-              drawnSites={locatedCount}
+              /* 图例的「已绘制」= 当前真正落在地图上的站点数（受搜索/类型筛选与
+                 「只看有流量的链路」影响），不再是「已定位」数 —— 否则打开
+                 流量开关后图例说 541 个、图上只有几十个，自相矛盾。 */
+              drawnSites={mapSites.length}
               totalSites={sites.length}
-              drawnLinks={links.length}
+              drawnLinks={shownLinks.length}
               skippedLinks={skippedLinks}
               fiberLinks={fiberOn ? fiberLinks.length : 0}
               fiberSites={fiberSites}
               fiberError={fiberError}
+              trafficReady={!!ipranTraffic}
+              backboneWithTraffic={backboneWithTraffic}
+              fiberWithTraffic={fiberOn ? fiberWithTraffic : 0}
             />
           </div>
         </div>
@@ -481,6 +608,16 @@ export default function NetworkTopologyV2() {
         onClose={() => setMatchOpen(false)}
         sites={unmatched}
         anchor={matchAnchor}
+      />
+
+      {/* 链路详情抽屉：点地图上的线打开，含同站点对的 IPRAN 实时流量 */}
+      <V2LinkDetail
+        detail={linkDetail}
+        traffic={ipranTraffic}
+        loading={ipranLoading}
+        error={ipranError}
+        linkTypeLabel={linkTypeLabel}
+        onClose={() => setSelectedLink(null)}
       />
     </div>
   )

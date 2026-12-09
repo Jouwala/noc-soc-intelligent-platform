@@ -43,7 +43,7 @@ import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
 import { useNearestAround } from './location/useNearestAround'
 import { siteFromAnswer } from './location/answerSite'
-import { locationMapCardFlags, readLocationEmbedMode, locationInitialZoomDelta, locationShowsPhoneSearch } from './location/locationEmbed'
+import { locationMapCardFlags, readLocationEmbedMode, locationInitialZoomDelta, locationShowsPhoneSearch, locationShowsSiteSearch } from './location/locationEmbed'
 import {
   fmtKm, fmtLatLon, isValidLatLon, parseLatLon, type LatLon,
 } from './location/geo'
@@ -67,6 +67,8 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
      判定在 location/locationEmbed.ts，其余入口（完整页 / coverage / maponly）保持原样。 */
   const initialZoomDelta = locationInitialZoomDelta(mode)
   const showsPhoneSearch = locationShowsPhoneSearch(mode)
+  /* 地图左上角的站点搜索框（2026-12-09）：只挂完整页，判定见 locationEmbed.ts。 */
+  const showsSiteSearch = locationShowsSiteSearch(mode)
 
   /* ---------------- 位置与半径 ---------------- */
   const initial = useMemo<LatLon | null>(() => {
@@ -310,6 +312,14 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
     void sub.run(q)
   }, [sub])
 
+  /* 站点搜索框选中一个站点 → 当作位置点（与手输坐标 / 问答助手同一条路径）：
+     写回 URL、右侧「最近一圈」与 MW / 光纤链路按新中心重算，地图由
+     LocationCenterController 取景。只做定位，不打开站点抽屉 —— 用户要的是
+     「在地图上找到这个站」，抽屉仍由点击站点 / 列表行触发。 */
+  const pickSearchSite = useCallback((site: { lat: number; lng: number }) => {
+    applyLocation({ lat: Number(site.lat), lon: Number(site.lng) })
+  }, [applyLocation])
+
   const layerErrors = [data.sitesError, data.mwError, data.fiberError].filter(Boolean)
   /* 直开（带 Header 与内容区 margin/padding）时画布高度用 --wh-page-min-height，
      不能再写 100vh —— 那样地图会从 Header 下方多出 60 多 px，右下角图例停靠区
@@ -342,6 +352,7 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
         missing: track.missing,
         error: sub.error,
       } : undefined}
+      siteSearch={showsSiteSearch ? { onPick: pickSearchSite } : undefined}
             center={location}
             radiusKm={ring.radiusKm}
             ringSites={ring.items}

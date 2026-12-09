@@ -324,6 +324,9 @@ window.OLBR_DATA = (function () {
          五张卡：VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路。2026-12-06 改名：
            Key Business → Key Services Monitoring；5G Sites → 5G Site Performance；
            DWDM → DWDM Optical Power Status；IPCORE → IP Core Links Utilization。
+           2026-12-09 按用户要求把 IP Core 卡的大数字从「利用率百分比」改为「链路数」，
+           卡名随之改成 IP Core 链路数 / IP Core Links（名字与数字必须同一件事，
+           利用率退到页脚「最高」，徽章仍是 ≥70% 的链路条数）。
            2026-12-07 按用户要求再改两张卡名：VIP 站点 → VIP 站点告警（VIP Sites Alarm）；
            VIP 链路 → VIP 链路流量状态（VIP Link Traffic Status）。
            VIP 卡大数字改为 VIP 站点数（与 5G 卡一致：大数字 = 站点数，徽章 / 页脚 = 告警数）。
@@ -342,13 +345,13 @@ window.OLBR_DATA = (function () {
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键服务监控',
-      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示最忙一条链路的双向最大利用率与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示本层链路总数与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
       /* 2026-12-07 按用户要求改名：VIP 站点 → VIP 站点告警；VIP 链路状态 → VIP 链路流量状态。 */
       'keybiz.vip': 'VIP 站点告警',
       'keybiz.site5g': '5G 站点性能',
       'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
-      'keybiz.ipcore': 'IP Core 链路利用率',
+      'keybiz.ipcore': 'IP Core 链路数',
       'keybiz.unitAlarm': '条',
       'keybiz.unitLink': '条',
       'keybiz.vipAsOf': '站点台账 + 实时告警 · {t}',
@@ -382,7 +385,7 @@ window.OLBR_DATA = (function () {
       'keybiz.dwdmAllOk': '全部正常',
       'keybiz.dwdmAsOf': '光功率采样 {t} · 设计值 {d}',
       'keybiz.dwdmPageName': 'DWDM 光衰明细',
-      'keybiz.ipcoreTip': '来源：my_app 的 /api/ipran-topo/link-utilization（UME 的 IP Core 拓扑 + 交换机/路由器端口性能表，与拓扑页「按流量负载」同一份计算）。大数字 = 本层最忙一条链路的双向最大利用率；徽章 = 双向最大利用率 ≥{p}% 的链路条数（{p}% 是 Weathermap 色阶橙档起点）；页脚写有流量的链路数。门户不重算，点卡在 my_app 打开 IP Core 层的 NMS 拓扑并直接切到「按流量负载」着色。',
+      'keybiz.ipcoreTip': '来源：my_app 的 /api/ipran-topo/link-utilization（UME 的 IP Core 拓扑 + 交换机/路由器端口性能表，与拓扑页「按流量负载」同一份计算）。大数字 = 本层链路总数；徽章 = 双向最大利用率 ≥{p}% 的链路条数（{p}% 是 Weathermap 色阶橙档起点）；页脚写有流量的链路数与最高的双向利用率。门户不重算，点卡在 my_app 打开 IP Core 层的 NMS 拓扑并直接切到「按流量负载」着色。',
       'keybiz.ipcoreAsOf': '链路采样 {t} · 覆盖 {m}/{n}',
       'keybiz.ipcoreHot': '{n} 条 ≥{p}%',
       'keybiz.ipcoreOk': '无高负载',
@@ -750,14 +753,18 @@ window.OLBR_DATA = (function () {
          直接当页签名会把页签条撑爆。故页签只显示短名，全称挂 title 悬停可见
          （与六视图列的 subChipLabel 同一套做法：可见短名 + title 全称）。 */
       /* ⚠️ 2026-10-31（用户要求）：「eflow KB 页签名字改为 TT/Alarm Analysis；
-         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」，
-         故 tabRag 的**最终值**是 'O&A'（中英两份字典同值，不是笔误，别再"顺手改回"）。
-         键名仍叫 tabEflow / tabRag —— 它对应的是**条目来源**（eflow_qa 页 /
-         Open WebUI），不是显示名，改名不影响 qaItems() 的识别条件。
+         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」。
+         ⚠️ 2026-12-09（用户要求「Knowledge Q&A 里面的 Q&A 改成 RAG」）：
+         该页签先改成 'RAG'；同一天用户又要求「RAG 页签改为 RAG(Q&A)」，
+         故**最终显示名是 'RAG(Q&A)'**（中英两份字典同值，不是笔误，
+         也别再"顺手改回" 'O&A' / 'RAG'）。同日用户另要求
+         「TT/Alarm Analysis 改成 TT Analysis」，故 tabEflow = 'TT Analysis'。
+         键名仍叫 tabEflow / tabRag（它对应**条目来源**
+         eflow_qa 页 / Open WebUI，不是显示名，改名不影响 qaItems() 的识别条件）。
          全称仍挂 title/aria-label（见 olbr.js 的 qaTabTitle），悬停可见。 */
-      'qa.tabEflow': 'TT/Alarm Analysis', 'qa.tabRag': 'O&A',
+      'qa.tabEflow': 'TT Analysis', 'qa.tabRag': 'RAG(Q&A)',
       /* 2026-11-08 加：Knowledge Q&A 第三页签「Master Site」的短名。
-         用户指定的页签名就是这个写法，中英同值（与 tabRag = 'O&A' 同一处理），
+         用户指定的页签名就是这个写法，中英同值（与 tabRag = 'RAG' 同一处理），
          不是漏翻译；全称（含"默认 master_site_db"说明）挂 title/aria-label。 */
       'qa.tabMasterSite': 'Master Site',
       /* 2026-11-17 加：Knowledge Q&A 第四页签（用户要求「GIS Map 的 IP 页签
@@ -1192,11 +1199,13 @@ window.OLBR_DATA = (function () {
       'kpi.pp': 'pp',
       /* ---- Key Business row (#keybiz, 2026-11-23; five cards since 2026-12-03) ----
          Five cards: VIP sites / 5G Site Performance / VIP link / DWDM Optical Power Status /
-         IP Core Links Utilization. Renamed on 2026-12-06 from Key Business to
+         IP Core Links. Renamed on 2026-12-06 from Key Business to
          Key Services Monitoring; the VIP card's big number changed from the alarm count
          to the VIP site count (same layout as the 5G card: big number = sites,
          badge / footer = active alarms). Two cards renamed again on 2026-12-07 at the
          user's request: VIP sites → VIP Sites Alarm; VIP link → VIP Link Traffic Status.
+         On 2026-12-09 the IP Core big number changed from the utilization percentage to
+         the link count (card renamed accordingly); utilization moved to the footer.
          Definitions:
            · VIP sites: master_site_db rows with vip_site = Y (site count) plus
              rt_alarm_count summed over VIP sites in the real-time alarming-site feed;
@@ -1209,14 +1218,14 @@ window.OLBR_DATA = (function () {
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Services Monitoring',
-      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows the busiest link\'s larger-direction utilization and how many links are at or above 70%, and opens the NMS topology already coloured by traffic load',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows how many links the layer has and how many are at or above 70%, and opens the NMS topology already coloured by traffic load',
       /* 2026-12-07 renamed at the user's request: VIP Sites → VIP Sites Alarm;
          VIP Link Status → VIP Link Traffic Status. */
       'keybiz.vip': 'VIP Sites Alarm',
       'keybiz.site5g': '5G Site Performance',
       'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
-      'keybiz.ipcore': 'IP Core Links Utilization',
+      'keybiz.ipcore': 'IP Core Links',
       'keybiz.unitAlarm': 'alarms',
       'keybiz.unitLink': 'links',
       'keybiz.vipAsOf': 'Site ledger + live alarms · {t}',
@@ -1248,7 +1257,7 @@ window.OLBR_DATA = (function () {
       'keybiz.dwdmAllOk': 'All normal',
       'keybiz.dwdmAsOf': 'Optical power {t} · design {d}',
       'keybiz.dwdmPageName': 'DWDM attenuation details',
-      'keybiz.ipcoreTip': 'Source: my_app /api/ipran-topo/link-utilization (UME IP Core topology + switch/router port performance tables; the same calculation as the topology page\'s "Traffic load" mode). The big number is the busiest link\'s larger direction utilization; the chip is the number of links at or above {p}% (the start of the orange Weathermap bin); the footer shows how many links carry traffic. The portal does not recompute anything; click to open the IP Core NMS topology in my_app already coloured by traffic load.',
+      'keybiz.ipcoreTip': 'Source: my_app /api/ipran-topo/link-utilization (UME IP Core topology + switch/router port performance tables; the same calculation as the topology page\'s "Traffic load" mode). The big number is the number of links in the layer; the chip is the number of links at or above {p}% (the start of the orange Weathermap bin); the footer shows how many links carry traffic and the peak larger-direction utilization. The portal does not recompute anything; click to open the IP Core NMS topology in my_app already coloured by traffic load.',
       'keybiz.ipcoreAsOf': 'Link sample {t} · coverage {m}/{n}',
       'keybiz.ipcoreHot': '{n} link(s) ≥{p}%',
       'keybiz.ipcoreOk': 'No high load',
@@ -1552,12 +1561,13 @@ window.OLBR_DATA = (function () {
       'fb.needLogin': 'Sign in to view the user feedback',
       /* 2026-10-14 删除 'qa.credTip'（'Login credentials'），与 zh 同因。 */
       /* ⚠️ 2026-10-31（用户要求）：「eflow KB 页签名字改为 TT/Alarm Analysis；
-         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」，
-         故 tabRag 的**最终值**是 'O&A'（中英两份字典同值，不是笔误，别再"顺手改回"）。
-         键名仍叫 tabEflow / tabRag —— 它对应的是**条目来源**（eflow_qa 页 /
-         Open WebUI），不是显示名，改名不影响 qaItems() 的识别条件。
-         全称仍挂 title/aria-label（见 olbr.js 的 qaTabTitle），悬停可见。 */
-      'qa.tabEflow': 'TT/Alarm Analysis', 'qa.tabRag': 'O&A',
+         RAG Q&A 改为 Knowledge Q&A」；同日再次要求 RAG 页签只显示「O&A」。
+         ⚠️ 2026-12-09（用户要求「Knowledge Q&A 里面的 Q&A 改成 RAG」、
+         「RAG 页签改为 RAG(Q&A)」「TT/Alarm Analysis 改成 TT Analysis」）：
+         两个页签的**最终显示名是 'TT Analysis' 与 'RAG(Q&A)'**，
+         与中文那份同值；键名仍是 tabEflow / tabRag，
+         它对应**条目来源**（eflow_qa 页 / Open WebUI），不是显示名。 */
+      'qa.tabEflow': 'TT Analysis', 'qa.tabRag': 'RAG(Q&A)',
       /* 2026-11-08 加：与 zh 字典同步（说明见中文那份）。用户指定的页签名就是
          'Master Site'，英文界面也不翻译，保持两本字典同值。 */
       'qa.tabMasterSite': 'Master Site',
@@ -2430,8 +2440,12 @@ window.OLBR_DATA = (function () {
        落在完整诊断页并自动展开明细抽屉。 */
     { id: 'dwdm',   kind: 'dwdm', name: 'keybiz.dwdm',   unit: 'keybiz.dwdmUnit', page: 'dwdm',
       tipKey: 'keybiz.dwdmTip' },
-    { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitPct', page: 'ipranTopo',
-      layer: 'ipcore', layout: 'nms', color: 'traffic' }
+    /* 2026-12-09：IPCORE 卡改用 my_app 的专用落地页 ?page=ipcore。
+       那一页固定 IP CORE 层 + NMS 布局 + 按流量负载（首屏即带 traffic=1），
+       所以链接不再重复携带 layer / layout / color —— 默认档由页面自身保证，
+       避免「页面改了默认值、门户还按旧参数覆盖」的两处真相源。
+       同日起大数字是「链路数」，单位改 unitLink（条）；利用率百分比退到页脚。 */
+    { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitLink', page: 'ipcore' }
   ];
   /* ---- Benchmark（竞对速率）三张卡：ORANGE vs MTN 关键指标对比 ----------
      数据源 /api/bm-speedtest/overview?start=&end=，即 my_app

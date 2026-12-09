@@ -33,6 +33,7 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'ipranTopo' },
   /* 2026-12-09：门户「关键服务监控 · DWDM」卡的落点（不进侧栏，但要有帮助条目） */
   { key: 'dwdm' },
+  { key: 'ipcore' },
   { key: 'olibTopo' },
   { key: 'olibTopo_v2' },
   { key: 'nocTopology' },
@@ -124,6 +125,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   mwUmeTopology: 'nav.mwUmeTopology',
   ipranTopo: 'nav.ipranTopo',
   dwdm: 'nav.dwdm',
+  ipcore: 'nav.ipcore',
   olibTopo: 'nav.olibTopo',
   olibTopo_v2: 'nav.olibTopoV2',
   nocTopology: 'nav.nocTopology',
@@ -188,7 +190,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -320,7 +322,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '输入 TT 单号一键分析：派单归属、时间差、根因分布与结论要点',
         '结论卡片与下方「规则命中证据」都由本地规则引擎程序化算出（与 Email Reports → eFlow TT Rules Check 页签同源）：命中规则名称与 ID、逐条条件匹配详情、规则来源文件 eflow_TT_rules.xlsx（可下载）、规则维护人与工单处理人',
         '判定不调用任何模型（2026-10-19 起）：毫秒级返回，级别判定、命中规则、规则来源与处置建议全部由本地规则引擎按 eFlow「TT Update Severity Rule」推出，与每天 04:20 的 eflow_tt_rules_check 定时任务逐字一致',
-        '「规则来源与责任人」另给推单规则（TT Push Order Rule，触发步骤 FO Accept）：Rule Name / Rule Type / Rule Trigger Step / Push Order Path / *Auto Operator / Target Handler，说明这单会不会自动推 WO、推给谁、谁自动处理（来源 eflow_push_rules.xlsx，可下载）',
+        '「规则命中证据」另给推单规则（TT Push Order Rule，触发步骤 FO Accept）：Rule Name / Rule Type / Rule Trigger Step / Push Order Path / *Auto Operator / Target Handler，说明这单会不会自动推 WO、推给谁、谁自动处理（来源 eflow_push_rules.xlsx，可下载）',
         'TT 批量核查：上传 xlsx/csv/txt 单号清单或直接粘贴，逐单判定工单级别是否正常（正常/需调整/无法判定），可导出 Excel',
         'TT 批量核查支持「下载模板 → 填写 → 上传核查」闭环：点「下载模板」得到带表头的 xlsx，填好单号后把同一个文件传回来即可',
         '**页面各处的计数都能悬浮问怎么算**（2026-11-05）：UME 历史告警的「命中 N」取接口 history.total（UME 的 totalcount），而这一项按**同站点 + 告警发生时刻 ±2 分钟**查询、**单次最多回传 30 条**，所以表格行数常常少于 N（取不到时显示 —，不冒充 0）；批量核查的六枚汇总全部取接口 summary / input 字段（有效单号旁接口还有 invalid、duplicated、truncated 三个数，页面上没显示）；规则条数来自后端读 eflow_TT_rules.xlsx；同站小区数与检索命中数是前端取数组长度，其中小区标签**最多只画 60 个**',
@@ -450,13 +452,24 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
        所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
     dwdm: {
-      desc: 'DWDM 光衰专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；布局与着色可切，默认就是 DWDM — 网管 — 按收光功率。',
+      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率，左图与 IP Core 专页同宽。',
       usage: [
         '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
-        '默认「网管」布局 + 「按收光功率」着色，与门户 DWDM 卡同一口径；地址栏同步 layout / color，可以分享同一视角。切到力导向 / 地理 / 分层只换摆法，不改变着色档',
-        '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。点每一行展开看方向明细（板卡对 / 站点对匹配、反向是否推断）',
+        '布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）',
+        '右栏宽度与 IP Core 页右栏一致，所以表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动',
+        '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB',
         '站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它',
         '点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建',
+      ],
+    },
+    ipcore: {
+      desc: 'IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。',
+      usage: [
+        '地图默认档是固定的：IP CORE 层 + 网管（NMS）布局 + 按流量负载；首屏就带 `traffic=1` 取端口性能，不存在「先按在线状态画一次再切流量」的闪跳',
+        '六张统计卡与 Top 10 和 `?page=ipranTopo` 的 IP CORE 层同一份接口、同一套组件：点卡仍可下钻构成行，点榜上网元名仍可在地图上聚焦并滑出详情抽屉',
+        '需要切层 / 布局 / 着色，或使用 Weathermap、地理视图、导出，请打开完整页 `?page=ipranTopo`；本页刻意不重复这些入口',
+        '流量没覆盖到的链路画中性灰虚线 + N/A，页底常驻提示本层覆盖了多少条（m/n），不静默也不冒充 0%',
+        '自动刷新建议 300 秒；已登记原地刷新，到点只重拉数据，画布不重建、聚焦与详情不丢',
       ],
     },
     olibTopo: {
@@ -471,11 +484,12 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     olibTopo_v2: {
-      desc: 'OLIB 光纤网络的**地理版拓扑**：把 PDF 里的 667 个站点按 master_site_db 的真实 GPS 落到 Liberia 地图上（自托管 PMTiles 底图 + 县界），默认就是地理视图；PDF 的物理/逻辑/骨干原图保留为参考视图。右栏可搜索站点、查看 GPS 匹配来源与相连骨干链路。',
+      desc: 'OLIB 光纤网络的**地理版拓扑**（页面显示名 2026-12-09 起为 IP GIS Map）：把 PDF 里的 667 个站点按 master_site_db 的真实 GPS 落到 Liberia 地图上（自托管 PMTiles 底图 + 县界），默认就是地理视图；PDF 的物理/逻辑/骨干原图保留为参考视图。右栏可搜索站点、查看 GPS 匹配来源与相连骨干链路。',
       usage: [
-        '四种视图：地理地图（默认）/ 物理拓扑 / 逻辑拓扑 / 骨干核心。后三种复用 v1 的 PDF 原图查看器，v1 页面本身没有改动',
-        '地图上站点按类型区分：紫环=骨干核心、蓝菱形=ISP、红点=5G、灰点=普通；密集区自动聚合成圆圈，点圆圈展开。只有选中站点有脉冲光环',
-        '缩放/平移后自动重算聚合；站名在放大后分级出现（重点站点更早），悬浮可看站名、类型与县。县界为虚线，放大后显示县名',
+        '四种视图：地理地图（默认）/ 物理拓扑 / 逻辑拓扑 / 骨干核心。**地理视图下不显示这排切换按钮**（2026-12-09 用户要求，这页默认就是一张地图）；后三种仍可用 ?view=physical|logical|core 打开，进入后切换器才出现。后三种复用 v1 的 PDF 原图查看器，v1 页面本身没有改动',
+        '地图上站点按类型区分：紫环=骨干核心、蓝菱形=ISP、红点=5G、灰点=普通；已定位站点一律单独画点（2026-12-09 起不再做像素聚合），只有选中站点有脉冲光环',
+        '站名只在放大后分级出现：骨干核心始终显示，ISP/5G 从 z11 起、全部站名从 z13 起；同一屏内互相遮挡的站名只保留一个（避免标签糊住站点圆点），更低倍率悬浮即可看站名、类型与县。县界为虚线，放大后显示县名',
+        '工具条「只看有流量的链路」**默认打开**：只保留有 IPRAN 流量的链路，并且**只显示这些链路的端点站点**，其余站点不上图；关掉即恢复全量站点。点链路可看同站点对的 IPRAN 实时流量，有匹配的线按 max(RX, TX) 分级着色并加粗，没匹配的淡显',
         '定位口径：站名规范化后唯一命中主数据 → 精确匹配；拼写差异走人工别名表；同名多坐标或无同名站点一律标「未定位」不上图。实测 541/667 已定位，未定位名单从右栏「未定位 N」逐条查看原因',
         '链路分两层：粗线是 PDF 第 2 页梳理的骨干链路中两端都有 GPS 的 11 条（共 18 条）；细线是**PDF 第 1 页链路数字化图层**（592 条站点对边，涉及 411 个已定位站点），可在工具条用「PDF 链路」开关显隐',
         'PDF 链路图层按原图颜色分组：40G 光缆、10G 光缆、IPRAN/DWDM、P26A–D 项目、在建/规划、基础链路（原图黑色细线）；虚线表示规划中。端点是把 PDF 坐标用薄板样条投到经纬度后吸附到最近站点，**位置误差约 1–10 km**，密集区可能吸到邻站；它只表示「原图上画了这条链路」，不代表光缆走向、容量或时延',
@@ -571,7 +585,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     realtime_alarm: {
       desc: 'GIS 地图的实时模式：当前活跃告警站点的地图分布（带红色「实时」标识），含根因聚合分析。',
       usage: [
-        '左下角图例只保留实时告警（超时 / 未超时），不列关联工单和站点等级。没有 LAYERS 开关：放大到 10 级起自动显示道路和村镇名，12 级起显示更小的地名；全国默认视野（约 8 级）两者都不画',
+        '地图上不显示图例（2026-12-09 起）：有活动告警的站点统一画成红色圆点，不再区分「超时 / 未超时」，也不再用颜色区分关联工单和站点等级（这些明细仍在点站点的弹窗里）。没有 LAYERS 开关：放大到 10 级起自动显示道路和村镇名，12 级起显示更小的地名；全国默认视野（约 8 级）两者都不画',
         '地图在左，站点统计、优先级和根因聚合在右；右侧内容超出时自己滚动，不把地图顶出屏幕',
         '数据来自 eFlow 活动告警（eflow_active_alarm），每分钟同步一次',
         '「根因聚合分析」卡片：把当前高级筛选范围内的断站聚成簇 —— 拓扑根因（上游站断，其传输链下挂站跟着断）/ 同因聚集（无链路站按告警问题 + 10 分钟时间窗聚集），并给出根因类型、受影响站数与置信度；点条目可看成员明细与证据（链路路径、时间窗、eFlow 影响面），成员站名可点开下钻抽屉',
@@ -588,7 +602,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '地图左上角搜索框同时搜人员与站点：选中人员后地图只保留该人员（其余人员隐藏），选中站点则自动居中定位、其他站点照常显示',
         '人员针的姓名/电话徽标默认隐藏，鼠标悬浮在针上才显示（两行：第一行姓名 + 电话，第二行「负责站点数 | 未关闭 WO 数 | 未关闭 PMT 数」）；人员图标默认较小，点中后放大以便看清当前选中了谁',
         '电话原样显示（不脱敏）；部分人的号码上游入库时已打成 `231****7417`，后端按「人名一致 + 尾 4 位一致」从站点主数据唯一补回，补不回的按星号原样显示 —— 那是数据事实',
-        '站点显色与 `?page=realtime_alarm` 完全对齐（同一套色值真相源与分档），两页看的是同一批站点、同一份快照',
+        '站点显色与 `?page=realtime_alarm` 同源（同一套色值真相源 `LEGEND_COLORS` 与分档），但本页仍按「超时 / 未超时」两档着色；实时告警页 2026-12-09 起改为「有活动告警就统一红色」并不再显示图例，两页看的是同一批站点、同一份快照',
         'PMT 取不到时显示 `—` 而不是 0；各人徽标求和 ≠ 全量（口径见筛选条 ⓘ 说明）',
         '表格行与地图选中双向联动，仅有坐标的行可点；无坐标的人走「查看工单」按钮',
         '**四张 KPI 卡与表格四个人数列都能悬浮看算法**（2026-11-05）：People 卡的分子分母都取接口 coverage 的 **FE 口径**（person.isfe=Yes 的人数 / 其中有有效坐标的人数），刻意不用 with_coords / total_all 那一对全表值（那是地图针数与表行数，含不属于 FE 的人）；未清除 / 未关闭 / 总数三张卡是**把当前表格里每个人的接口字段相加**，逐人的数由后端一次扫描算出（未清除 = alarm_clear_time 为空**且**状态未关闭，与「未关闭工单」是两个概念）；站点卡未选中个人时刻意显示 —（全量人员涉及站点的去重数接口没下发）；TT 列是**带 tt_no 的工单行数**，按行计、不是去重单号',
@@ -1237,7 +1251,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'Enter a TT number for one-click analysis: assignment, time gap, root-cause distribution and key conclusions',
         'The verdict card and the "Rule match evidence" block below it are both computed by the local rule engine (same source as Email Reports → eFlow TT Rules Check): matched rule name/ID, per-condition match details, the rule source file eflow_TT_rules.xlsx (downloadable), the rule owner and the ticket handler',
         'No model is called (since 2026-10-19): the verdict returns in milliseconds — severity verdict, matched rule, rule source and recommended actions are all derived by the local rule engine from the eFlow "TT Update Severity Rule" table, word-for-word consistent with the daily 04:20 eflow_tt_rules_check job',
-        'Rule source & owners also lists the push order rule (TT Push Order Rule, triggerStep=FO Accept): Rule Name / Rule Type / Rule Trigger Step / Push Order Path / *Auto Operator / Target Handler — i.e. whether the TT is auto-pushed to a WO, to whom, and which operator acts automatically (source: eflow_push_rules.xlsx, downloadable)',
+        'The "Rule match evidence" block also lists the push order rule (TT Push Order Rule, triggerStep=FO Accept): Rule Name / Rule Type / Rule Trigger Step / Push Order Path / *Auto Operator / Target Handler — i.e. whether the TT is auto-pushed to a WO, to whom, and which operator acts automatically (source: eflow_push_rules.xlsx, downloadable)',
         'TT batch check: upload an xlsx/csv/txt list of TT numbers or paste them to judge each ticket severity (OK / needs adjustment / undetermined) and export to Excel',
         'The batch check supports a "download template → fill in → upload" loop: download the templated xlsx, fill in the numbers and upload the same file back',
         '**Every count on this page answers "how is this computed" on hover** (2026-11-05): the UME history "N matched" reads API history.total (UME totalcount), while this lookup queries **the same site ± 2 minutes around the alarm time and returns at most 30 rows per call**, so the table usually holds fewer rows than N (a dash when unavailable, never a fake 0); all six batch-check chips read the API summary / input fields (the endpoint also returns invalid, duplicated and truncated, which this page does not display); the rule count comes from the backend reading eflow_TT_rules.xlsx; same-site cell counts and search hits are frontend array lengths, and the cell tags render **at most 60**',
@@ -1366,13 +1380,24 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     },
     /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
     dwdm: {
-      desc: 'DWDM attenuation page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); layout and color remain selectable and default to DWDM — NMS — By received power.',
+      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power, with the left map as wide as the IP Core page.',
       usage: [
         'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
-        'Defaults are "NMS" layout + "By received power" coloring, exactly the portal card caliber; layout / color are mirrored into the URL so a view can be shared. Switching to force / geo / tier only changes placement, not the color mode',
-        'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB. Expand a row for per-direction details (card-pair vs site-pair match, inferred reverse directions)',
+        'Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)',
+        'The rail is as narrow as the IP Core page rail, so the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling',
+        'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB',
         'Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads',
         'Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas',
+      ],
+    },
+    ipcore: {
+      desc: 'IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export.',
+      usage: [
+        'The map defaults are fixed: IP CORE layer + NMS layout + traffic load; the first request already carries `traffic=1`, so the canvas never draws once by online state and then jumps to traffic',
+        'The six stat cards and the Top 10 use the same API and components as the IP CORE layer of `?page=ipranTopo`: cards still drill into their constituent rows, and clicking a name in the list still focuses that NE on the map and opens the details drawer',
+        'To switch layer / layout / coloring, or to use Weathermap, the geographic view and export, open the full `?page=ipranTopo` page; this page intentionally does not duplicate those entries',
+        'Links without a traffic sample are drawn as neutral grey dashed lines with N/A, and a persistent footer note states how many links the layer covers (m/n) — never silently, never as 0%',
+        'Suggested auto-refresh is 300s; the page is registered for in-place refresh, so a scheduled refresh only refetches data and keeps the canvas, focus and details drawer',
       ],
     },
     olibTopo: {
@@ -1387,11 +1412,12 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     olibTopo_v2: {
-      desc: 'The **geographic version** of the OLIB fiber topology: the 667 PDF sites are placed on the real Liberia map using master_site_db GPS (self-hosted PMTiles basemap + county borders). The geographic map is the default; the PDF physical / logical / backbone drawings stay available as reference views. The right panel searches sites and shows GPS provenance plus connected backbone links.',
+      desc: 'The **geographic version** of the OLIB fiber topology (page title changed to IP GIS Map on 2026-12-09): the 667 PDF sites are placed on the real Liberia map using master_site_db GPS (self-hosted PMTiles basemap + county borders). The geographic map is the default; the PDF physical / logical / backbone drawings stay available as reference views. The right panel searches sites and shows GPS provenance plus connected backbone links.',
       usage: [
-        'Four views: Geographic map (default) / Physical topology / Logical topology / Backbone core. The last three reuse the v1 PDF viewer; the v1 page itself is unchanged',
-        'Site shapes encode type: purple ring = backbone core, blue diamond = ISP, red dot = 5G, grey dot = regular. Dense areas collapse into a count circle; click it to expand. Only the selected site pulses',
-        'Clusters are recomputed after every pan/zoom; site names appear progressively when zooming in (major types first), and hovering shows name, type and county. County borders are dashed and get labels when zoomed in',
+        'Four views: Geographic map (default) / Physical topology / Logical topology / Backbone core. The view switcher is **hidden in the geographic view** (requested 2026-12-09 - this page is meant to be a map page); the other three are still reachable via ?view=physical|logical|core, and the switcher appears once you are in one. The last three reuse the v1 PDF viewer; the v1 page itself is unchanged',
+        'Site shapes encode type: purple ring = backbone core, blue diamond = ISP, red dot = 5G, grey dot = regular. Every located site is drawn as its own point (pixel clustering was removed on 2026-12-09); only the selected site pulses',
+        'Site names only appear once you zoom in: backbone-core names are always shown, ISP/5G from z11 and every site from z13. Names that would overlap on screen are culled so the labels never bury the site dots; below those zooms hover a dot for name, type and county. County borders are dashed and get labels when zoomed in',
+        'The toolbar switch "Only links with traffic" is **on by default**: only links carrying IPRAN traffic stay, and **only the endpoint sites of those links are drawn** - all other sites disappear from the map. Turn it off to get the full site set back. Clicking a link shows the IPRAN traffic of that site pair; matched lines are coloured by max(RX, TX) and thickened, unmatched ones are dimmed',
         'Matching rules: a normalized unique name match against master data is exact; known spelling variants use a curated alias table; duplicate names with different coordinates and missing names stay "not located" and are never plotted. 541 of 667 are located; open "not located N" on the right to see each reason',
         'Links come in two layers: thick lines are the 11 of 18 backbone links whose both endpoints have GPS; thin lines are the **digitised page-1 layer** (592 site-pair edges covering 411 located sites), toggled by "PDF links" in the toolbar',
         'The PDF layer is coloured as in the PDF legend: 40G fibre, 10G fibre, IPRAN/DWDM, P26A-D project links, planned/under construction and base links (the untyped black lines); dashed means planned. Endpoints are projected from PDF coordinates with a thin-plate spline and snapped to the nearest site, so **position error is about 1-10 km** and dense areas may snap to a neighbouring site. It shows which links are drawn on the PDF only - not the cable route, capacity or latency',
@@ -1486,7 +1512,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     realtime_alarm: {
       desc: 'Realtime mode of the GIS map: current active-alarm sites on the map (red "realtime" badge), with Root Cause Aggregation.',
       usage: [
-        'The bottom-left legend keeps only realtime alarms (Overdue / On Time); related tickets and site class are not listed. There is no LAYERS control: roads and town, village and neighbourhood names appear from zoom 10, and smaller place names from zoom 12. The default country view (about zoom 8) shows neither',
+        'No legend is shown on the map (since 2026-12-09): every site with an active alarm is drawn as a red dot — overdue and on-time are no longer different colors, and related tickets / site class are no longer color-coded either (those details stay in the site popup). There is no LAYERS control: roads and town, village and neighbourhood names appear from zoom 10, and smaller place names from zoom 12. The default country view (about zoom 8) shows neither',
         'The map is on the left. Site stats, priority and root-cause aggregation sit on the right and scroll on their own, so they do not push the map off the screen',
         'Data comes from eFlow active alarms (eflow_active_alarm) synced every minute',
         'The "Root Cause Aggregation" card clusters the down sites within your current advanced-filter scope — topology roots (an upstream site is down, so the sites hanging off its link path go down with it) and same-cause clusters (sites without a link path grouped by alarm problem + a 10-minute time window), each with cause type, affected-site count and a confidence score; click an entry to see member details and evidence (link paths, time window, eFlow impact list); member site names open the site drill-down drawer',
@@ -1503,7 +1529,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'The map search box finds people and sites alike: picking a person narrows the map to that person only (other people are hidden); picking a site centres the map on it and keeps other sites visible',
         'The name/phone badge on each pin is hidden by default and appears on hover (two lines: name + phone on the first, "sites handled | open WOs | open PMTs" on the second); pins are small by default and enlarge when selected so the current selection is obvious',
         'Phone numbers are shown in full (not masked); some upstream records were already stored as `231****7417`, and the backend restores them uniquely by "same name + same last 4 digits" from the site master — the ones it cannot restore stay masked, which is a data fact',
-        'Site coloring is fully aligned with `?page=realtime_alarm` (same color source and same grading): both pages look at the same sites from the same snapshot',
+        'Site coloring comes from the same source as `?page=realtime_alarm` (same `LEGEND_COLORS` truth source and grading), but this page still splits Overdue / On Time into two colors; since 2026-12-09 the realtime alarm page paints any active alarm red and shows no legend. Both pages look at the same sites from the same snapshot',
         'PMT shows — rather than 0 when unavailable; the per-person badge sum is not the full set (see the filter-bar info note for the caliber)',
         'Table rows and map selection are two-way linked; only rows with coordinates are clickable, others use the "View tickets" button',
         '**The four KPI cards and the four numeric table columns all explain themselves on hover** (2026-11-05): the People card takes both numbers from the API coverage **FE scope** (staff with person.isfe=Yes, and of those those with valid coordinates) and deliberately not from with_coords / total_all (map pins and table rows, which include non-FE staff); the Uncleared / Unclosed / Total cards **sum the API per-person fields over the rows currently in the table** — each person value comes from one backend scan (uncleared = alarm_clear_time empty **and** status not closed, a different concept from "unclosed tickets"); the Sites card shows a dash until a person is selected (the API never publishes a de-duplicated all-staff site count); the TT column counts **WO rows carrying a tt_no**, per row, not distinct TT numbers',

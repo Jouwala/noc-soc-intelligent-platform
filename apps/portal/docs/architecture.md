@@ -114,6 +114,16 @@ QC 卡片 ──► 门户后端 /uniplam/api/portal-qc/*
 | 全量 | 60 分钟 | +390 秒 | 每小时 `:06:30`，紧跟 `eflow_sync` 跑完 |
 | 告警 | 5 分钟 | +30 秒 | `:00:30` / `:05:30` …，紧跟 `eflow_active_alarm` 每 5 分钟的同步 |
 
+**告警卡口径（2026-12-09 按用户要求调整）：** `alarm` 指标 = `realtime_alarm` 未清除且
+命中 `eflow_alarm_service.ALARM_CODE_CONDS`，**再排除告警码 4758**
+（`backend/routers/portal_qc.py` 的 `ALARM_EXCLUDED_CODES`）。排除落在本面板的
+`_ALARM_WHERE` 上，所以**卡片大数字（`/summary`、`?only=alarm`）、下钻明细
+（`/detail?metric=alarm`）、新增量趋势、小时快照四处同一口径**，不会出现
+「卡片 33 / 点开 29」这种对不上。⚠️ **不要改 `ALARM_CODE_CONDS`** —— 那是
+`eflow_active_alarm` 同步任务的白名单，改了会停止写入 `realtime_alarm` 并连带
+影响 GIS / Alarm Dashboard。改后实测（2026-12-09）：白名单命中 33 条中含 4758 共 4 条
+（`ZTE_TRM_DWDM_ZXONE_9700` 1 + `ZTE_TRM_OTHER_WL_LINK` 3）。
+
 **为什么不用 interval 累加**：interval 从进页面那一刻起算，进页面时若是 `:07`，`:06` 已同步好的数据要再等 59 分钟才上屏。网格以「本地当天 0 点」为原点（而非 epoch），这样 `+05:30` 这类半小时时区也能对齐到本地的 `:06`。
 
 ## 五、状态管理
@@ -194,7 +204,7 @@ types ← password ← store ← guard ← routes ← index
 | # | 缺陷 | 影响 |
 | --- | --- | --- |
 | S1 | 门户 token 经 URL query（`?t=`）传递 | 进入浏览器历史 / Referer / nginx access log；token 有 12h 滑动续期 |
-| S2 | 门户会话仅存进程内存 | 门户重启即全员掉线（my_app 侧已用 SQLite 落盘解决） |
+| S2 | ~~门户会话仅存进程内存~~ **2026-12-09 已修复** | 会话已落到 `portal-auth.db` 的 `sessions` 表（token 只存 sha256，启动加载、12h 滑动续期），门户重启不再掉线；修复前是「重启即全员掉线」 |
 | S4 | 看板目录接口未登录可读 | 白名单是显示层规则，非强制边界 |
 
 > **S3（登录限流全站共用 `127.0.0.1` 一个桶，可被单人锁死全站 60 秒）已于 2026-09-25 修复**：
@@ -2676,7 +2686,7 @@ backbone 这个页签」（my_app 侧，见 `apps/my_app/docs/manual/11-feature-
 
 | 检查 | 结果 |
 | --- | --- |
-| QA 页签条（5 个） | TT/Alarm Analysis · O&A · Master Site · **MW Topology** · **Fiber Topology**，1440/1280/1024/820 四档下**每个页签中心都命中自己**（可点） |
+| QA 页签条（5 个，名称为当时版本；2026-12-09 已改为 `TT Analysis · RAG(Q&A)`） | TT/Alarm Analysis · RAG · Master Site · **MW Topology** · **Fiber Topology**，1440/1280/1024/820 四档下**每个页签中心都命中自己**（可点） |
 | MW Topology iframe | `?page=olibTopo&view=physical&embed=1&maponly=1&lang=zh`，画布内 `physical.svg` |
 | Fiber Topology iframe | `?page=olibTopo&view=logical&embed=1&maponly=1&lang=zh`，画布内 `logical.svg` |
 | 真实鼠标点击 | 命中 `BUTTON.tab`，`aria-selected=true`，iframe 切到逻辑图 |
@@ -3451,6 +3461,136 @@ https://localhost/myapp/?page=ipranTopo&layer=dwdm&lang=en&layout=nms&drill=atte
 my_app：还原 `App.tsx` / `i18n.tsx` / `helpContent.ts` / `DwdmAttenuationDrawer.tsx`
 并删除 `pages/DwdmPage.tsx`、`pages/ipranTopo/DwdmAttenuationTable.tsx`，再 `npm run build`。
 前端产物回滚：把 `apps/_fe_dist/index.html` 换回上一版即可（旧 chunk 仍在磁盘上）。
+
+**2026-12-09 追加调整（用户看完落地页后提的两点）。** 原话：「页面的第一行不要显示。只要下面
+内容，另外下面的左边图站点宽度和 `?page=ipcore` 页面一致」。改动只在 my_app 的
+`DwdmPage.tsx` / `DwdmAttenuationTable.tsx`：
+- **去掉顶部工具条卡**（原来第一行是 布局 / 着色 / 重新取数）：页面只剩「左图 + 右表」，
+  `Refetch` 与取数时刻收进地图卡标题栏。
+- **左图改 3:1 分栏**，与 `?page=ipcore` 用同一组 `flex: 3 1 640px` / `1 1 260px`。两页的
+  网管布局都是 1880×1030 坐标系，同样的页宽下画布宽度相同 → 站点图标的屏幕宽度逐像素一致
+  （1600×1000 实测两页画布均 1096.25px，站点 25.66px）。
+- **右栏变窄后的表格**：`DwdmAttenuationTable` 新增 `compact` 列宽（只有专页传，抽屉仍用
+  完整列宽），每行省掉方向子行（展开行里本来就有 `src → dst`），五列都在可视区，不靠横向滚动。
+- 布局 / 着色不再有 UI 开关（仍认 `layout` / `color` 深链，非法值回落 nms / optical）；
+  `helpContent.ts` 中英两份与 `11-feature-guide.md` 8b2 同步，`npm run docs` 重生成用户帮助。
+- **显示名（同日，用户要求）**：页标题由「DWDM Attenuation / DWDM 光衰监控」改为
+  **「DWDM Optical Power Status / DWDM 光功率状态」**，与门户「关键服务监控 · DWDM」卡名
+  （`keybiz.dwdm`）逐字一致。只改 `i18n.tsx` 的 `nav.dwdm`（中英两处）；页头、浏览器标签、
+  站内帮助页面名都取这一个键。路由仍是 `?page=dwdm`，页面内容与数据接口不变。
+
+**验证（2026-12-09）。** Playwright（mock 鉴权 + 真实 `/api/ipran-topo/graph` 数据）在
+1600×1000 与 1920×1080、中英两版复核：顶部工具条消失、首行即地图卡；画布宽度与 ipcore 相同、
+站点宽度一致；点节点打开「Focus: …」抽屉、`Refetch` 发出 `refresh=1`、展开行仍有方向明细；
+无 pageerror。`npx tsc --noEmit`、`npm run check:i18n`、`npm run build`、
+`python tests/test_doc_consistency.py`（18/18）通过。回滚：还原 `DwdmPage.tsx` /
+`DwdmAttenuationTable.tsx` / `helpContent.ts` 后 `npm run build`。
+
+## 九之三十九、2026-12-09 打开页面时三个组件固定落在默认页签；Knowledge Q&A 的 RAG 页签改名
+
+**需求（用户原话）。**「打开 https://localhost/v3/olbrportal/ 页面的时候 GIS Map
+默认加载 ALARM 地图，Knowledge Q&A 默认加载 TT/ALARM Analysis。Knowledge Q&A
+里面的 Q&A 改成 RAG，Customer Complaint Handling 默认加载 CDR」。
+
+**做法。**
+- **默认页签固定**（`v3/olbrportal/assets/olbr.js` 的 `state.mapTab / qaTab / cchTab`）：
+  由「读 `localStorage`、跨会话记住上次点的那一个」改为**每次打开页面都落在
+  第一项**：`gis`（Alarm）/ `eflow`（TT Analysis）/ `cdr`（CDR）。
+  同时删掉三个页签点击处的 `ss('olbr.maptab'|'olbr.qatab'|'olbr.cchtab', …)`
+  写入，并在启动时 `purgeLegacyTabPrefs()` 清掉老版本留在用户浏览器里的这三把键
+  —— 只清这三把，主题 / 语言 / 两把滚轮锁的偏好不动。
+  为什么必须清：这三栏的页签是「打开时看哪一页」的唯一入口，旧版本正是用
+  `ls('olbr.maptab'|'olbr.qatab'|'olbr.cchtab', 默认值)` 读它们 —— 用户机器上的
+  旧值会直接顶掉代码里的默认。新版把 localStorage 预置成
+  coverage / fiber_topology / location 再打开，仍落在三个默认页签且键被清空。
+- **改名**：`v3/olbrportal/assets/olbr-data.js` 的 `qa.tabRag` / `qa.tabEflow`
+  中英两份字典同值，最终显示名为 `'RAG(Q&A)'` 与 `'TT Analysis'`（当天先改成
+  `'RAG'`，用户随后又要求 `'RAG(Q&A)'`、并把 `TT/Alarm Analysis` 简化为
+  `TT Analysis`；键名 `tabRag` / `tabEflow` 与条目识别条件不变，它对应
+  **条目来源** Open WebUI，不是显示名）。页签的 title / aria-label 仍是
+  目录全称（`qaTabTitle`），悬停可见。
+- 团队门户副本由 `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改。
+
+**验证（2026-12-09，真浏览器 Playwright，未登录也能读到页签骨架）。**
+- 全新 profile：选中项 `Alarm / TT Analysis / CDR`；QA 页签条为
+  `TT Analysis · RAG(Q&A) · Master Site · MW Topology · Fiber Topology`。
+- 预置旧值 `olbr.maptab=coverage, olbr.qatab=fiber_topology, olbr.cchtab=location`
+  再打开：仍选中 `Alarm / TT Analysis / CDR`，三把键均已被清空。
+- 切到 EN：页签显示 `RAG(Q&A)`（两本字典同值），其余选中项不变。
+
+**回滚。** 还原 `olbr.js` / `olbr-data.js` 三个页签的初始化与 `ss()` 写入、
+去掉 `purgeLegacyTabPrefs()`，再重跑两个生成脚本即可。
+
+## 九之四十、2026-12-09 「关键服务监控」IP Core 卡大数字由利用率百分比改为链路数
+
+**需求（用户原话）。**「`https://localhost/v3/olbrportal/`的Key Services Monitoring
+里面的IP CORE的统计百分比，换成链路数。」
+
+**口径。** 数据源与后端一个字节都没改（my_app `GET /api/ipran-topo/link-utilization?layer=ipcore`，
+唯一真相源仍是 `ipran_topo_service.utilization_summary`），只换卡面主数字：
+
+| 卡面位置 | 改前 | 改后 |
+| --- | --- | --- |
+| 卡名 | `IP Core 链路利用率` / `IP Core Links Utilization` | `IP Core 链路数` / `IP Core Links` |
+| 大数字 | 最忙一条链路的双向最大利用率（`maxUtil`，%） | 本层链路总数（`totalEdges`，`126 条`） |
+| 徽章 | ≥70% 的链路条数；0 条时绿色「无高负载」 | 同左；**但一条都没采到流量时改中性「暂无数据」** |
+| 页脚三格 | 有流量 `115/126` / 最高 `47.4` / 下钻 `NMS` | 有流量 `115` / 最高 `47.4%` / 下钻 `NMS` |
+| 口径行 | `链路采样 MM-DD HH:mm · 覆盖 115/126` | 不变（覆盖率的唯一出口） |
+| 下钻 | `/myapp/?page=ipcore&lang=zh|en` | 不变 |
+
+几个必须写清的选择：
+
+- **大数字用 `totalEdges`（126），不是 `matchedEdges`（115）。** 「链路数」问的是这一层
+  有多少条链路，那是拓扑事实；11 条暂时没有端口流量数据的链路仍然存在，只是不参与
+  利用率统计 —— 覆盖率由口径行和页脚「有流量 115」交代，不能把它们从链路数里抹掉。
+  这也与 DWDM 卡「大数字 = 有设计值的跨站链路数」的量级语义一致。
+- **利用率没有删，退到页脚「最高」。** 用户要换的是主统计量，不是把利用率这个维度扔掉；
+  `47.4%` 仍是同一次 `maxUtil`，页脚补了 `%`（卡面单位改成「条」后，不能只写裸数字）。
+- **徽章在无流量数据时改「暂无数据」。** 改前 `matchedEdges=0` 时大数字是 `—`、徽章却
+  仍按 `highEdges=0` 染绿「无高负载」——把「没采到」说成「没问题」。既然现在大数字固定
+  显示链路总数，这个歧义会更容易被误读，故一并收口（`keybiz.noData`，中性色）。
+- 卡名与数字必须同一件事：仍叫「利用率」却摆一个「126 条」，是比不改更糟的口径错误。
+
+**一并修复（代码核对发现，不是用户报障）。** IP Core 卡自 2026-12-08 上线起，
+`loadKeybizIpcore()` 只被 `loadKeybiz()` 带到，而 `loadKeybiz()` 只挂在
+`visibilitychange` 上 —— 首屏放行的 `startHeavy()` 与 5 分钟告警档 `qcLoopAlarm`
+**都漏了这张卡**。表现是新开标签页时卡片一直停在骨架屏，切走再切回才出数；这与
+2026-12-08 记录里「跟 QC 告警 5 分钟档」的说法也不一致。本次把
+`loadKeybizIpcore()` 补进这两处，验证时首屏（不切页签）直接出数。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：中英卡名 / `keybiz.sub` /
+  `keybiz.ipcoreTip`，`KEYBIZ` 里 ipcore 的 `unit` 由 `keybiz.unitPct` 改
+  `keybiz.unitLink`；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：`kbIpcoreCard`（大数字、页脚、无数据徽章）、
+  `startHeavy()` / `qcLoopAlarm()` 补 `loadKeybizIpcore()`，相关注释；
+- `apps/portal/v3/olbrportal/index.html`：`#keybiz` 容器注释；
+- `apps/portal/v3/team_portal/assets/*`：由 `sync_team_assets.py` +
+  `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-09，生产静态资产 + Playwright）。**
+- 生产 7038 实测 `GET /api/ipran-topo/link-utilization?layer=ipcore`：
+  `totalEdges=126, matchedEdges=115, highEdges=0, maxUtil=47.36,
+  sampledAt=2026-12-09 19:30`。
+- 真页面 `https://localhost/v3/olbrportal/`（1680×1050；Playwright 路由拦截**只**用于
+  伪造登录态与回放上面这份 payload，不写服务端）**首屏不切页签**的第 5 张卡：
+  - zh：`IP Core 链路数` / `126 条` / `链路采样 12-09 19:30 · 覆盖 115/126` /
+    `无高负载` / `有流量 115 条链路` / `最高 47.4% 双向取大` / `下钻 NMS`；
+    href `/myapp/?page=ipcore&lang=zh`；
+  - en：`IP Core Links` / `126 links` / `Link sample 12-09 19:30 · coverage 115/126` /
+    `No high load` / `With traffic 115 links` / `Peak 47.4% larger direction`；
+    href `/myapp/?page=ipcore&lang=en`；
+  - 两种语言 `pageerror` 均为 0；截图留在 `apps/portal/TMP/_ipcore_links_{zh,en}.png`
+    （TMP 已被 `.gitignore` 覆盖，不入库）。
+- 无流量数据态（把同一份 payload 的 `matchedEdges` 改 0、`maxUtil` 改 null 回放）：
+  大数字仍是 `126 条`，徽章 `暂无数据`（中性色），页脚 `有流量 0 条链路` / `最高 —`。
+- `node --check` 两份 `olbr.js`；`patch_team_portal.py --check` 与
+  `sync_team_assets.py --check` 均显示与上游一致。
+
+**回滚。** 还原 `olbr.js` / `olbr-data.js` / `index.html`，重跑
+`sync_team_assets.py` + `patch_team_portal.py`；`loadKeybizIpcore()` 的两处调用属于
+独立修复，可保留（回滚后卡面会回到 2026-12-08 的利用率口径）。
 
 ## 十、相关文档
 

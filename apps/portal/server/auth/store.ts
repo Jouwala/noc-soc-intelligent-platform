@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { createAuthPersistence, type AuthPersistence, type StorageInfo } from '../authDb';
-import { hashPassword, verifyPassword, newId, newSessionToken, newResetToken, hashResetToken } from './password';
+import { hashPassword, verifyPassword, newId, newSessionToken, newResetToken, hashResetToken, hashSessionToken } from './password';
 import {
   LOGIN_LOCK_MS,
   LOGIN_MAX_FAILURES,
@@ -37,12 +37,16 @@ import {
 //  - 用户/账号申请/看板权限统一由 ../authDb 持久化：默认 SQLite
 //    （<dataDir>/portal-auth.db，WAL + 单事务 + 自动滚动备份），老数据首次启动
 //    自动从 users.json / requests.json 迁移；无 node:sqlite 时回退 JSON 文件存储。
-//  - 会话仅存内存：随机 token，12h 滑动续期，服务重启后需重新登录
+//  - 会话持久化到同一 SQLite 库（2026-12-09 起）：随机 token 明文只留在浏览器
+//    Cookie 与内存，库里只存 sha256；12h 滑动续期，进程重启后会话仍在。
 //  - 首次启动自动播种 admin（默认密码，控制台不打印明文，强制首次改密）
 //  - 登录失败限流：同来源连续失败 10 次锁 60s
 //
 // 本文件只有状态与业务规则，不含 HTTP 分发（那是 routes.ts）与调用者解析（guard.ts）。
 // ============================================================================
+
+/** 滑动续期写库节流：同一 token 最多每 5 分钟写一次库（避免每个请求一次写） */
+const SESSION_PERSIST_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * 默认初始管理员密码 —— 只在「全新数据目录第一次播种」时使用。
@@ -341,6 +345,44 @@ setProfile(id: string, patch: PageProfilePatch): PublicUser | null {
     // 只有「此前确实不存在任何数据文件」时才播种初始 admin。
     // 旧实现是在 users.json 解析失败时也走这条路 —— 会用一个全新 admin 覆盖整个账号表。
     if (this.users.length === 0 && snapshot.fresh) this.seedAdmin();
+    this.loadPersistedSessions();
+  }
+
+  /**
+   * 启动时把未过期的会话从库里装回内存。
+   * 这是 2026-12-09 那次"门户重启 → 全员静默登出 → 组件 401 白屏"的正面修复：
+   * 进程重启不再等于会话清零，浏览器里的 token 继续有效。
+   */
+  private loadPersistedSessions(): void {
+    let rows: {
+      tokenHash: string;
+      userId: string;
+      createdAt: number;
+      expiresAt: number;
+      lastSeenAt: number;
+    }[];
+    try {
+      rows = this.getPersistence().loadSessions();
+    } catch (e) {
+      console.error('[auth] 读取持久化会话失败（本次按无会话启动）：', e);
+      return;
+    }
+    const now = Date.now();
+    for (const row of rows) {
+      if (!row.tokenHash || !row.userId || row.expiresAt <= now) continue;
+      this.sessions.set(row.tokenHash, {
+        userId: row.userId,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        lastSeenAt: row.lastSeenAt,
+        persistedAt: now,
+      });
+    }
+    try {
+      this.getPersistence().deleteExpiredSessions(now);
+    } catch (e) {
+      console.error('[auth] 清理库内过期会话失败：', e);
+    }
   }
 
   /** 提交申请；失败时抛 Error，message 为机器可读的原因码 */
@@ -440,47 +482,107 @@ setProfile(id: string, patch: PageProfilePatch): PublicUser | null {
     return toPublicRequest(record);
   }
 
-  // —— 会话（内存）——
+  // —— 会话（内存 + 持久化，2026-12-09）——
+  // 内存里仍以 tokenHash 为键：明文 token 只出现在 Cookie 与返回给前端的响应里，
+  // 库里/内存里都不留明文（库泄露 = 会话泄露，不能接受）。
 
   createSession(userId: string): string {
+    this.ensureLoaded();
     this.purgeExpiredSessions();
     const token = newSessionToken();
-    this.sessions.set(token, { userId, expiresAt: Date.now() + SESSION_TTL_MS });
+    const now = Date.now();
+    const session: Session = {
+      userId,
+      createdAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+      lastSeenAt: now,
+    };
+    const tokenHash = hashSessionToken(token);
+    this.sessions.set(tokenHash, session);
+    this.persistSession(tokenHash, session);
     return token;
   }
 
   /** 校验 token 并滑动续期；无效/过期返回 null */
   getUserByToken(token: string): PublicUser | null {
     this.ensureLoaded();
-    const session = this.sessions.get(token);
+    const tokenHash = hashSessionToken(token);
+    const session = this.sessions.get(tokenHash);
     if (!session) return null;
-    if (session.expiresAt < Date.now()) {
-      this.sessions.delete(token);
+    const now = Date.now();
+    if (session.expiresAt < now) {
+      this.sessions.delete(tokenHash);
+      this.safeDeleteSession(tokenHash);
       return null;
     }
     const user = this.users.find((u) => u.id === session.userId);
     if (!user) {
-      this.sessions.delete(token);
+      this.sessions.delete(tokenHash);
+      this.safeDeleteSession(tokenHash);
       return null;
     }
-    session.expiresAt = Date.now() + SESSION_TTL_MS;
+    session.expiresAt = now + SESSION_TTL_MS;
+    session.lastSeenAt = now;
+    /* 滑动续期写库节流：每个请求都写会把库和 WAL 打满。
+       内存里的过期时间每个请求都续，落库最多 5 分钟一次 —— 最坏情况是
+       进程崩溃时丢掉最近 5 分钟的续期，但会话本身不会因此提前过期。 */
+    if (!session.persistedAt || now - session.persistedAt >= SESSION_PERSIST_INTERVAL_MS) {
+      this.persistSession(tokenHash, session);
+    }
     return toPublic(user);
   }
 
   destroySession(token: string): void {
-    this.sessions.delete(token);
+    const tokenHash = hashSessionToken(token);
+    this.sessions.delete(tokenHash);
+    this.safeDeleteSession(tokenHash);
   }
 
   destroySessionsForUser(userId: string): void {
-    for (const [token, session] of this.sessions) {
-      if (session.userId === userId) this.sessions.delete(token);
+    for (const [tokenHash, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.delete(tokenHash);
+    }
+    try {
+      this.getPersistence().deleteSessionsForUser(userId);
+    } catch (e) {
+      console.error('[auth] 按用户清理会话写库失败：', e);
     }
   }
 
   private purgeExpiredSessions(): void {
     const now = Date.now();
-    for (const [token, session] of this.sessions) {
-      if (session.expiresAt < now) this.sessions.delete(token);
+    for (const [tokenHash, session] of this.sessions) {
+      if (session.expiresAt < now) this.sessions.delete(tokenHash);
+    }
+    try {
+      this.getPersistence().deleteExpiredSessions(now);
+    } catch (e) {
+      console.error('[auth] 清理过期会话写库失败：', e);
+    }
+  }
+
+  private persistSession(tokenHash: string, session: Session): void {
+    try {
+      this.getPersistence().upsertSession({
+        tokenHash,
+        userId: session.userId,
+        createdAt: session.createdAt,
+        expiresAt: session.expiresAt,
+        lastSeenAt: session.lastSeenAt,
+      });
+      session.persistedAt = Date.now();
+    } catch (e) {
+      /* 写库失败不阻断登录：本次会话至少在本进程内存里有效。
+         但这意味着重启后会丢，必须留下日志。 */
+      console.error('[auth] 会话写库失败（本次仅内存有效）：', e);
+    }
+  }
+
+  private safeDeleteSession(tokenHash: string): void {
+    try {
+      this.getPersistence().deleteSession(tokenHash);
+    } catch (e) {
+      console.error('[auth] 删除会话写库失败：', e);
     }
   }
 

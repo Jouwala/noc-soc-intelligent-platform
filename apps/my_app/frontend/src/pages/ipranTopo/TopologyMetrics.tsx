@@ -21,6 +21,9 @@ interface Props {
   edges: TopoEdge[]
   explain: { ne: string; links: string; down: string; crit: string }
   onDrill: (kind: 'ne' | 'links' | 'down' | 'crit') => (e: ReactMouseEvent<HTMLDivElement>) => void
+  /** 每行几张卡。默认 6（完整页右栏一行排开）；窄栏落地页可给 3，排成 3×2，
+   *  标题不再被压成「NEs with critical…」这种省略。 */
+  columns?: number
 }
 
 function linkAvailability(edges: TopoEdge[]): { pct: string; up: number; total: number } {
@@ -48,7 +51,7 @@ export default function TopologyMetrics(p: Props) {
   return (
     <div style={{
       display: 'grid',
-      gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+      gridTemplateColumns: `repeat(${p.columns ?? 6}, minmax(0, 1fr))`,
       gap: 6,
       flexShrink: 0,
       alignItems: 'stretch',

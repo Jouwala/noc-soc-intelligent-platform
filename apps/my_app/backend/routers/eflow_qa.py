@@ -2,7 +2,7 @@
 """
 eflow_qa.py - eFlow 知识库 API
 ==============================
-知识库源目录：`<仓库根>\apps\eflow_Q&A`（可用环境变量 EFLOW_QA_DIR 覆盖）。
+知识库源目录：`<仓库根>/apps/eflow_Q&A`（可用环境变量 EFLOW_QA_DIR 覆盖）。
 纯只读：列目录树 / 读单篇 Markdown / 全文检索，不做任何写操作。
 
 - GET /api/eflow-qa/tree                文档树（含 front-matter 的 状态/来源）
@@ -16,7 +16,7 @@ import os
 import re
 import threading
 import time
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -369,23 +369,56 @@ _UME_SUG_TTL_HIT = 300   # UME 命中缓存 5 分钟
 _UME_SUG_TTL_MISS = 60   # 无 AID / UME 未命中缓存 60 秒
 
 
+def _id_token_in(text: str, token: str) -> bool:
+    """token 是否在 text 中作为**独立数字**出现（避免 4792 误配 14792 / 47921）。"""
+    if not text or not token:
+        return False
+    return re.search(rf"(?<!\d){re.escape(str(token))}(?!\d)", str(text)) is not None
+
+
 def _ume_lookup_light(ume_svc, aid: str, site_name: str, raised_ms: Optional[int],
-                      with_history: bool = False) -> dict:
-    """单个 UME AID 轻量查询：先按 aid 直查，miss 再按 站点+时刻 兜底。
+                      with_history: bool = False, site_id: str = "",
+                      ne_name: str = "") -> Optional[dict]:
+    """单个 UME 告警的轻量查询：先按 aid 直查，miss 再按「位置 + 时刻」逐候选兜底。
+
+    位置候选依次为 站点名 → 站点 ID → 网元名。UME 的 `positionname` 是包含匹配，
+    且**不一定带人读站点名**：2026-12-09 实测 `Chase Town 2` 在 UME 里只有
+    `ENBCUCPFunction=618-07_4792`，只有站点 ID `4792` 能命中（站点名查询 0 条）。
+    站点 ID 命中后还要校验它作为独立数字出现，避免 4792 误配 14792。
+
+    2026-12-09 同时修掉一个真 bug：此前失败时返回的是 `ok=false` 的 dict，
+    调用方 `if ume:` 判真 → 主建议被当成「成功」，新增的按码建议/同码历史兜底
+    永远不触发。现在失败统一返回 None。
 
     与旧 /tt-ume-suggestion 单 aid 逻辑一致，供「关系链全量建议」逐 aid 复用。
     """
-    ume = None
-    if aid and aid.isdigit():
-        ume = ume_svc.lookup_alarm(aid, days=30, limit=50, with_history=with_history)
-        if ume.get("ok"):
+    if aid and str(aid).isdigit():
+        ume = ume_svc.lookup_alarm(str(aid), days=30, limit=50, with_history=with_history)
+        if ume and ume.get("ok"):
             ume["strategy"] = "alarm_id"
             return ume
-    if site_name and raised_ms:
-        ume = ume_svc.find_alarm_by_event(site_name, raised_ms or 0, with_history=with_history)
-        if ume.get("ok"):
-            ume["strategy"] = "site_time"
-    return ume
+
+    if not raised_ms:
+        return None
+    candidates: List[str] = []
+    for p in (site_name, site_id, ne_name):
+        p = str(p or "").strip()
+        if p and p not in candidates:
+            candidates.append(p)
+    for p in candidates:
+        ume = ume_svc.find_alarm_by_event(
+            p, raised_ms, with_history=with_history, pick="closest")
+        if not ume or not ume.get("ok"):
+            continue
+        if p == str(site_id or "").strip() and p != site_name:
+            # 站点 ID 走的是"包含匹配"，必须确认它作为独立数字出现才采信
+            pos = ((ume.get("site_cell") or {}).get("position") or "")
+            if not _id_token_in(pos, p):
+                continue
+        ume["strategy"] = "site_time"
+        ume["matched_by"] = p
+        return ume
+    return None
 
 
 def _chain_related(ume_svc, chain, site_name, raised_ms):
@@ -422,16 +455,114 @@ def _chain_related(ume_svc, chain, site_name, raised_ms):
     return related_ume, items
 
 
+def _ume_owner(alarm_key: str) -> str:
+    """按 eFlow 告警键前缀判断这条告警归属哪台网管（2026-12-09 新增）。
+
+    实测样本：
+      zte-ume-ran…      → RAN UME（10.100.28.27，本模块 lookup_alarm 支持）
+      zte-r22-iprand…   → iPRAN 传输 UME（10.100.2.99，只有 KPI 客户端，告警未接）
+      zte-r22-mw…       → 微波 UME（mw_ume）
+    空串 = 无法判断（仍按 RAN UME 尝试，保持旧行为）。
+    """
+    ak = (alarm_key or "").strip().lower()
+    if ak.startswith("zte-ume-ran"):
+        return "ran"
+    if ak.startswith("zte-r22-iprand") or "iprand" in ak:
+        return "ipran"
+    if ak.startswith("zte-r22-mw") or "microwave" in ak:
+        return "mw"
+    return ""
+
+
+def _suggestion_by_code(ume_svc, restype: str, alarm_code: str):
+    """只凭 restype + alarmcode 查 UME 处理建议 —— 不需要告警实例。
+
+    `/api/fm-active/v1/suggestions` 的入参本来就只有 restype/alarmcode/reasoncode，
+    与「有没有查到告警行」无关；TT 工单本身带 alarmCode，所以实例 miss 时仍可能
+    拿到成文建议。返回 (suggestion|None, error|None)。
+    """
+    code = str(alarm_code or "").strip()
+    if not code:
+        return None, "工单没有 alarm_code"
+    sug, err = ume_svc.fetch_suggestions(restype, code, code)
+    if sug and (sug.get("default") or sug.get("customer")):
+        sug["match"] = "alarmcode"
+        return sug, None
+    return None, err or "UME 建议库中没有该告警码"
+
+
+def _same_code_history(alarm_code: str, exclude_tt: str = "",
+                       days: int = 365, limit: int = 5) -> Optional[dict]:
+    """同告警码的历史 TT 画像（本地 eflow_tt，只读 SELECT）。
+
+    网管里根本没有这条告警时（如 IPRAN 告警被拿到 RAN UME 查），这是唯一还能
+    回答「历史上这类告警怎么处理」的兜底。只用已有列：root_cause /
+    last_processer_group / site_name / alarm_occur_time。
+    """
+    code = str(alarm_code or "").strip()
+    if not code.isdigit():
+        return None
+    try:
+        from backend.database import get_raw_connection
+        conn = get_raw_connection()
+    except Exception:  # noqa: BLE001
+        logger.debug("同码历史统计：取连接失败", exc_info=True)
+        return None
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    base = ("FROM eflow_tt WHERE CAST(alarm_code AS TEXT)=? "
+            "AND COALESCE(alarm_occur_time,'')>=?")
+    args = (code, since)
+    try:
+        total = conn.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
+        if not total:
+            return None
+        roots = conn.execute(
+            f"SELECT root_cause, COUNT(*) AS c {base} "
+            "AND COALESCE(TRIM(root_cause),'') NOT IN ('','--') "
+            "GROUP BY root_cause ORDER BY c DESC LIMIT 3", args).fetchall()
+        groups = conn.execute(
+            f"SELECT last_processer_group, COUNT(*) AS c {base} "
+            "AND COALESCE(TRIM(last_processer_group),'') NOT IN ('','--') "
+            "GROUP BY last_processer_group ORDER BY c DESC LIMIT 3", args).fetchall()
+        recent = conn.execute(
+            f"SELECT tt_no, site_name, alarm_occur_time, root_cause {base} "
+            "AND COALESCE(tt_no,'')<>? ORDER BY alarm_occur_time DESC LIMIT ?",
+            args + (exclude_tt or "", limit)).fetchall()
+        return {
+            "alarm_code": code,
+            "days": days,
+            "total": int(total),
+            "root_causes": [{"name": r[0], "count": int(r[1])} for r in roots],
+            "groups": [{"name": (r[0] or "").strip(), "count": int(r[1])} for r in groups],
+            "recent": [{"tt_no": r[0], "site_name": r[1],
+                        "alarm_occur_time": r[2], "root_cause": r[3]} for r in recent],
+        }
+    except Exception:  # noqa: BLE001
+        logger.debug("同码历史统计失败（忽略）", exc_info=True)
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            logger.debug("关闭连接失败", exc_info=True)
+
+
 @router.get("/tt-ume-suggestion")
 def tt_ume_suggestion(tt: str = Query(..., min_length=2, max_length=64, description="TT 单号")):
     """TT 单 → 告警 AID → RAN UME 处理建议（供「TT 快速分析」内嵌展示）。
 
-    链路（2026-09 新增关系链全量建议）：
+    链路（2026-09 新增关系链全量建议；2026-12-09 补「非 RAN 域」兜底）：
+      0. 先用告警行的 alarmkey 前缀判域（`_ume_owner`）：`zte-r22-iprand…`
+         这类根本不是 RAN UME 的告警，不再拿 AID/站点去 RAN UME 空转。
       1. 用 TT 告警的 eFlow alarm_id 递归 relatedAlarms/table，收集全部「原始
          RAN UME 告警」的真实 AID（alarmkey 以 zte-ume-ran 开头）；对这些
          aid 逐一 lookup_alarm 取建议，返回 related_ume 全量列表。
       2. 关系链为空时退 旧逻辑：按告警行 aid 直查 → miss 再按 站点名+发生时刻
          关联（同一条底层告警两边的 alarmraisedtime 毫秒一致）。
+      3. 全部 miss 时不再只回一句错误：再用工单自带的 restype+alarmCode 直接
+         问一次 `/suggestions`（不需要告警实例），并附「同码历史工单」画像。
+         返回新增字段：alarm_key / restype / network_type / ume_owner /
+         alarm_code / suggestion_by_code / same_code_history。
     """
     tt_clean = tt.strip().upper()
     if not re.fullmatch(r"[A-Z0-9_\-]+", tt_clean):
@@ -449,12 +580,21 @@ def tt_ume_suggestion(tt: str = Query(..., min_length=2, max_length=64, descript
     occur = mod.parse_dt((report.get("timing") or {}).get("alarm_occur_time"))
     raised_ms = int(occur.replace(tzinfo=timezone.utc).timestamp() * 1000) if occur else None
 
+    # 告警行的「域标识」：alarmkey 前缀决定该去哪台网管，restype/alarmCode 决定
+    # 能不能在实例 miss 时直接问处理建议（见模块注释与 _ume_owner）。
+    alarm_meta = (report.get("alarm") or {}).get("meta") or {}
+    alarm_key = str(alarm_meta.get("alarmkey") or "").strip()
+    restype = str(alarm_meta.get("restype") or "").strip()
+    network_type = str(alarm_meta.get("networktype") or "").strip()
+    alarm_code = str((report.get("tt_prompt_fields") or {}).get("alarm_code") or "").strip()
+    owner = _ume_owner(alarm_key)
+
     from backend.services.ran_ume import ran_ume_alarm_service as ume_svc
 
     # 1) 关系链：压缩告警 → 原始 RAN UME AID → 全量建议（含完整层级 chain）
     related_ume = None
     rec = {"aid": "", "ume": None}
-    if alarm_id and alarm_id.isdigit():
+    if alarm_id and alarm_id.isdigit() and owner in ("", "ran"):
         from backend.services.eflow import eflow_ume_link
         chain = eflow_ume_link.resolve_alarm_chain(alarm_id)
         related_ume, items = _chain_related(ume_svc, chain, site_name, raised_ms)
@@ -464,23 +604,51 @@ def tt_ume_suggestion(tt: str = Query(..., min_length=2, max_length=64, descript
                 rec = {"aid": it["aid"], "ume": it["ume"]}
                 break
 
-    # 2) 无关系链或链取不到 → 退 旧逻辑：单 aid 直查 + 站点时间兜底
-    if rec["ume"] is None:
-        ume = _ume_lookup_light(ume_svc, aid, site_name, raised_ms)
-        if ume:
+    # 2) 无关系链或链取不到 → 退 旧逻辑：单 aid 直查 + 位置候选兜底
+    if rec["ume"] is None and owner in ("", "ran"):
+        ume = _ume_lookup_light(ume_svc, aid, site_name, raised_ms,
+                                site_id=str(alarm_meta.get("site_id") or report.get("site_id") or ""),
+                                ne_name=str(alarm_meta.get("mename") or report.get("ne_name") or ""))
+        if ume and ume.get("ok"):
             rec = {"aid": aid, "ume": ume}
 
-    if rec["ume"] is None:
-        err = "告警记录中没有 AID，且缺少站点/发生时刻，无法查询 RAN UME 建议"
-        if not aid and not (site_name and raised_ms):
-            return {"found": True, "tt_no": tt_clean, "aid": "", "ume": None,
-                    "related_ume": related_ume, "error": err}
-        return {"found": True, "tt_no": tt_clean, "aid": aid, "ume": None,
-                "related_ume": related_ume, "error": err}
+    base = {
+        "found": True, "tt_no": tt_clean,
+        "related_ume": related_ume, "cached": False,
+        "alarm_key": alarm_key, "restype": restype,
+        "network_type": network_type, "alarm_code": alarm_code,
+        "ume_owner": owner,
+    }
 
-    out = {"found": True, "tt_no": tt_clean, "aid": rec["aid"], "ume": rec["ume"],
-           "related_ume": related_ume, "cached": False}
-    return out
+    if rec["ume"] is None:
+        # 兜底 1：用工单自带的 restype+alarmCode 直接问建议（不需要告警实例）
+        by_code, by_code_err = _suggestion_by_code(ume_svc, restype, alarm_code)
+        # 兜底 2：同告警码的历史 TT 画像（网管根本没有这条告警时唯一还能答的）
+        same_code = _same_code_history(alarm_code, exclude_tt=tt_clean)
+
+        if owner == "ipran":
+            err = "该告警属于 iPRAN 传输域（告警键前缀 zte-r22-iprand），RAN UME 中没有这条告警"
+        elif owner == "mw":
+            err = "该告警属于微波 UME 域（告警键前缀 zte-r22-mw），RAN UME 中没有这条告警"
+        elif not aid and not (site_name and raised_ms):
+            err = "告警记录中没有 AID，且缺少站点/发生时刻，无法查询 RAN UME 建议"
+        else:
+            err = ("RAN UME 中未找到该告警（已试 AID / 站点名 / 站点ID / 网元名），"
+                   "已改用告警码建议与同码历史兜底")
+
+        base.update({
+            "aid": rec["aid"] or aid,
+            "ume": None,
+            "error": err,
+            "suggestion_by_code": by_code,
+            "suggestion_by_code_error": by_code_err,
+            "same_code_history": same_code,
+        })
+        return base
+
+    base["aid"] = rec["aid"]
+    base["ume"] = rec["ume"]
+    return base
 
 
 # ------------------------- RAN UME 告警分析（Alarm Key → 详情/建议/历史） -------------------------
@@ -832,15 +1000,20 @@ def tt_postmortem_noc_sites(
 
 @router.get("/_tt_postmortem_tt_detail")
 def tt_postmortem_tt_detail(
+    request: Request,
     tt_no: str = Query(..., description="TT 单号"),
     noc: Optional[str] = Query(None, description="发起下钻的 NOC（仅用于回显）"),
 ):
-    """单张 TT 的下钻明细：告警链路 + 系统判定根因 vs NOC 填报根因。"""
+    """单张 TT 的下钻明细：告警链路 + 系统判定根因 vs NOC 填报根因。
+
+    英文请求同样走展示字段翻译：这里的 `note` / `system_judged.basis` 与复盘报告
+    是同一批句子（同一套判定函数产出），不翻会出现「报告是英文、下钻是中文」。
+    """
     from backend.services.tt_postmortem import build_noc_tt_detail
     res = build_noc_tt_detail(tt_no=tt_no, noc=noc)
     if not res.get("found"):
         raise HTTPException(status_code=404, detail=res.get("message") or "未找到该工单")
-    return res
+    return translate_postmortem(res, request)
 
 
 # ========== 里程碑时间轴批量聚合（2026-09-23 新增）==========
@@ -852,17 +1025,19 @@ def tt_postmortem_tt_detail(
 # （backend/data/tt_timeline_cache/），首次计算慢、之后毫秒级。口径变更时须
 # 提升 services/tt_postmortem 里的 _TIMELINE_CACHE_VERSION 使旧缓存失效。
 @router.get("/_tt_postmortem_timeline/{tt_no}")
-def tt_postmortem_timeline(tt_no: str):
+def tt_postmortem_timeline(request: Request, tt_no: str):
     """单张 TT 的「里程碑时间轴 + 应做/实做 + 偏离清单 + 时间归因」。
 
     与 /_tt_postmortem/{tt_no} 的区别：本端点直接给出 build_tt_timeline 的原生结构
     （含 time_spent 时间归因分段），供页面「单 TT 复盘」视图使用。
+    英文请求走与复盘面板同一套展示字段翻译（api_i18n.translate_postmortem）——
+    NocAnalyst 的时间轴抽屉与面板读的是同一份 detail / bottleneck_note。
     """
     from backend.services.tt_postmortem import build_tt_timeline
     res = build_tt_timeline(tt_no)
     if not res.get("found"):
         raise HTTPException(status_code=404, detail=res.get("message") or "未找到该工单")
-    return res
+    return translate_postmortem(res, request)
 
 
 @router.get("/_tt_postmortem_noc_timeline")

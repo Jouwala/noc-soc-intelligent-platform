@@ -37,7 +37,7 @@ import dayjs from 'dayjs'
 import { useI18n } from '../i18n'
 import { WH } from '../theme'
 import { CardBase } from '../components/cards'
-import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
+import { ExplainIcon } from '../components/MetricExplain'
 import CalcChainNote, { type CalcChainSection } from '../components/CalcChainNote'
 import { exportReport } from '../utils/excelReport'
 import { formatDateTime } from '../datetime'
@@ -53,6 +53,7 @@ import TopologyControls, { COLOR_OPTIONS, LAYOUT_OPTIONS, type StatusFilter, typ
 import TopologyDetails from './ipranTopo/TopologyDetails'
 import TopologyLegend from './ipranTopo/TopologyLegend'
 import TopologyMetrics from './ipranTopo/TopologyMetrics'
+import TopAlarmList from './ipranTopo/TopAlarmList'
 import { buildIndex } from './ipranTopo/layouts'
 import { cachedLayout } from './ipranTopo/layoutCache'
 import { analyzeGraph } from './ipranTopo/faultAnalysis'
@@ -490,19 +491,6 @@ export default function IpranTopo() {
   }
 
   const bumpView = (kind: ViewCmd['kind']) => setViewCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }))
-
-  /* ---- 告警 Top 10：点网元名聚焦到画布 ---- */
-  const topRows = useMemo(
-    () => nodes
-      .filter((v) => v.tier > 0 && (v.crit > 0 || v.major > 0))
-      .sort((a, b) => b.crit - a.crit || b.major - a.major)
-      .slice(0, 10),
-    [nodes],
-  )
-
-  /* 右栏大约 340px，七列表格会把「网元」列压成 0 宽，名字逐字竖排，一行能到 600px。
-     这里跟微波实时页的风险榜一样：固定 3rem 一行，名字省略，紧急数贴右。
-     层级 / 站点 / 其余告警级放在第二行，悬停数字仍是原来的分项说明。 */
 
   const inLayer = useMemo(() => nodes.filter((v) => v.tier > 0).length, [nodes])
 
@@ -1039,66 +1027,8 @@ export default function IpranTopo() {
             />
           )}
           {/* flex:1 把告警榜接到统计卡下面，两块加起来正好等于左侧地图的高度。
-              名单超出时只在这张卡里滚动，不把地图顶高。 */}
-          <CardBase
-            style={{
-              flex: '1 1 0%', minHeight: 0,
-              display: 'flex', flexDirection: 'column', overflow: 'hidden',
-            }}
-            bodyStyle={{ flex: '1 1 0%', minHeight: 0, height: 'auto', overflow: 'auto' }}
-            title={
-            <span style={{ whiteSpace: 'normal', lineHeight: 1.35 }}>{t('ipranTopo.alarmTitle')}</span>
-          }>
-            {topRows.length
-              ? (
-                <>
-                  <div style={{ fontSize: 12, color: WH.textDim, marginBottom: 6 }}>
-                    {t('ipranTopo.alarmHint')}
-                  </div>
-                  <div style={{
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    fontSize: 12, color: WH.textDim, padding: '0 4px 4px',
-                  }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>{t('ipranTopo.col.name')}</span>
-                    <span>{t('ipranTopo.col.crit')} <ExplainIcon text={t('ipranTopo.critExplain')} /></span>
-                  </div>
-                  {topRows.map((r) => {
-                    const sub = `${tierName(r.tier)} · ${r.site || '—'} · ${t('ipranTopo.col.major')} ${r.major} · ${t('ipranTopo.col.minor')} ${r.minor} · ${t('ipranTopo.col.warn')} ${r.warn}`
-                    return (
-                      <div key={r.id} style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        height: '3rem', padding: '0 4px', overflow: 'hidden',
-                        borderTop: 'var(--wh-card-border)',
-                      }}>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <a
-                            title={r.name}
-                            onClick={() => setFocus(idx.byId[r.id])}
-                            style={{
-                              display: 'block', fontWeight: 600, fontSize: 12, lineHeight: '1.1rem',
-                              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                            }}
-                          >{r.name}</a>
-                          <div title={sub} style={{
-                            color: WH.textDim, fontSize: 11, lineHeight: '1rem',
-                            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                          }}>{sub}</div>
-                        </div>
-                        <ExplainPopover text={t('ipranTopo.critTip', {
-                          name: r.name, crit: r.crit, major: r.major, minor: r.minor, warn: r.warn,
-                        })}>
-                          <b style={{
-                            fontVariantNumeric: 'tabular-nums', fontSize: 16, lineHeight: 1,
-                            color: r.crit > 0 ? WH.sev.Critical : WH.textMuted,
-                          }}>{r.crit}</b>
-                        </ExplainPopover>
-                      </div>
-                    )
-                  })}
-                </>
-              )
-              : <Empty description={t('ipranTopo.alarmEmpty')} />}
-          </CardBase>
+              名单超出时只在这张卡里滚动，不把地图顶高。组件与 ?page=ipcore 共用。 */}
+          <TopAlarmList nodes={nodes} idx={idx} onFocus={(i) => setFocus(i)} />
         </div>
       </div>
 

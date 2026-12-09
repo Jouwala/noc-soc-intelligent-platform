@@ -163,6 +163,10 @@ export type PublicRequest = Omit<RegistrationRequest, 'passwordHash'>;
 export interface Session {
   userId: string;
   expiresAt: number;
+  createdAt: number;
+  lastSeenAt: number;
+  /** 上次写库时间（仅内存，用于把滑动续期的写库节流到 5 分钟一次） */
+  persistedAt?: number;
 }
 
 // —— 上限与策略常量（集中一处，避免散落在各文件后被改漏）——

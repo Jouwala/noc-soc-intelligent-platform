@@ -21,6 +21,8 @@ import re
 
 from fastapi import Request
 
+from backend.api_i18n_tt import translate_postmortem_en
+
 # ---------------- 精确匹配：不含变量 ----------------
 _EXACT = {
     "站点表不存在": "Site table does not exist",
@@ -81,7 +83,12 @@ _EXACT = {
         "No password is configured for this portal — please enter the account, password and captcha in the browser",
     "该门户登录需人工输入图形验证码，不支持客户端会话登录":
         "This portal's login requires a human-typed image captcha, so client-side session sign-in is not supported",
-    # ---- TT 复盘面板：只登记「纯展示字段」的句子 ----
+     # ---- TT 复盘面板：只登记「纯展示字段」的句子 ----
+    # 责任方固定词（只出现在拼好的展示句里，如「责任方 系统/流程」；
+    # segments[].owner 字段本身**不经过这里**，前端仍按中文精确匹配）。
+    "系统/流程": "system / process",
+    "系统/自愈": "system / self-heal",
+    "（未记录操作人）": "(no operator recorded)",
     # wo_people[].step（表格直接 dataIndex 显示，前端不匹配它）
     "WO 接单": "WO accepted",
     "出发": "Departure",
@@ -116,7 +123,7 @@ _EXACT = {
     "该单告警码不在任何 ACTIVE 推单规则命中范围，需新增兜底或人工甄别":
         "This ticket's alarm codes are not covered by any ACTIVE dispatch rule; add a fallback rule or triage manually",
     "建议针对该阶段做专项分析": "Recommend a dedicated analysis of this stage",
-    "当前处理人也为空": "The current handler is also empty",
+    "当前处理人也为空": "the current handler is also empty",
     "提交关单耗时过长：建议核查 FO 填报环节的作业与审批阻塞点":
         "Submitting the close report took too long: check the work and approval blockers in the FO reporting step",
     "关单确认耗时过长：建议核查确认/自动关闭规则（ttAutoCloseRule）是否生效":
@@ -439,19 +446,27 @@ def translate_ui_fields(payload, request: Request, _depth: int = 0):
 
 
 def translate_postmortem(report, request: Request):
-    """翻译 TT 复盘报告里**只用于展示**的三个字段。
+    """翻译 TT 复盘报告里**只用于展示**的字段。
 
     刻意不做整棵树递归：timeline 的 label、people.creator_kind、owner、dev 的
     detail 都是前端做精确匹配 / 反查的依据（TtPostmortemPanel 比较
     creator_kind === '系统自动'，ttVocab 用 BY_ZH 反查 label、用
     startsWith('缺少「') 解析 dev 明细）。改写这些值不会报错，只会让匹配
     静默失效 —— 表现为「界面看着正常但归类全错」，所以按字段白名单逐个翻译。
+
+    长句（时间轴 detail / SLA 归因 / 瓶颈 / 根因一致性 note）交给
+    `api_i18n_tt.translate_postmortem_en()`：那些句子是模板拼出来的，
+    内含人名/单号/阶段名，通用模板表匹配不了，且认不出模板时要原样回落。
     """
     if not isinstance(report, dict) or lang_of(request) != "en":
         return report
     actions = report.get("suggested_actions")
     if isinstance(actions, list):
-        report["suggested_actions"] = [translate_text(s, request) for s in actions]
+        # 人名之间后端用「、」分隔（数据本身，不翻译），英文里换成逗号更易读。
+        report["suggested_actions"] = [
+            (translate_text(s, request) or s).replace("、", ", ")
+            if isinstance(s, str) else s for s in actions
+        ]
     for item in report.get("missing_actions") or []:
         if isinstance(item, dict):
             item["reason"] = translate_text(item.get("reason"), request)
@@ -460,4 +475,4 @@ def translate_postmortem(report, request: Request):
         for row in people.get("wo_people") or []:
             if isinstance(row, dict):
                 row["step"] = translate_text(row.get("step"), request)
-    return report
+    return translate_postmortem_en(report)

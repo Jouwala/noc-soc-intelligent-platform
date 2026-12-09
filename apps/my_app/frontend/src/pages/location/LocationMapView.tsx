@@ -42,6 +42,7 @@ import { useG2Cells, useG3Cells, useLteCells, useNrCells } from './useLteCells'
 import { CountyBoundaryLayer } from './CountyBoundaryLayer'
 import { MapCanvasBackground } from './MapCanvasBackground'
 import PhoneSearchOverlay, { type PhoneSearchOverlayProps } from './PhoneSearchOverlay'
+import { LocationSearchBox, type SearchSite } from './LocationSearchBox'
 import LocationCenterController from './LocationCenterController'
 
 export type RingSite = { site: Site; km: number }
@@ -74,7 +75,7 @@ function personIconHtml(isDark: boolean): string {
 export function LocationMapView({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
   trackCells, fitToken, onSite, onMw, onFiber, onTrack, bare = false, hideChrome = false,
-  initialZoomDelta = 0, phoneSearch,
+  initialZoomDelta = 0, phoneSearch, siteSearch,
 }: {
   /** null = 还没有位置点：地图只取景全国，不画半径圈 / 位置点 / 最近一圈强调 */
   center: LatLon | null
@@ -104,6 +105,10 @@ export function LocationMapView({
   /** CCH Location 页签的「搜索电话」浮层。只在该入口传；其余形态（完整页 /
    *  Coverage&User）已有自己的搜索入口，不在地图上再叠一个。 */
   phoneSearch?: PhoneSearchOverlayProps
+  /** 完整页（`?page=location`）地图左上角的站点搜索框（2026-12-09 用户要求）。
+   *  选中站点后由页面把它当作位置点，与手输坐标 / 问答助手走同一个 applyLocation。
+   *  只在完整页由页面传入（判定见 locationEmbed.ts::locationShowsSiteSearch）。 */
+  siteSearch?: { onPick: (site: SearchSite) => void }
 }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -377,6 +382,10 @@ export function LocationMapView({
           </CircleMarker>
         )}
       </MapContainer>
+
+      {/* 完整页地图左上角的站点搜索框（2026-12-09 用户要求「只要搜索框」）。
+          只在该入口由页面传入；portal 页签（maponly / locmap）不渲染。 */}
+      {siteSearch && <LocationSearchBox onPick={siteSearch.onPick} />}
 
       {/* CCH Location 页签的「搜索电话」：左上角、紧贴 Leaflet +/− 右侧。
           只在该入口由页面传入；完整页 / Coverage&User 不渲染。 */}

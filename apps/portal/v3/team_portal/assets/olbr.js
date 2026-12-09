@@ -145,6 +145,17 @@
     if (hasThemeChoice()) return ls('olbr.theme', 'light') === 'dark' ? 'dark' : 'light';
     return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
   }
+  /* 2026-12-09：清掉三个页签的**旧记忆键**（maptab / qatab / cchtab）。
+     用户要求「打开页面的时候 GIS Map 默认加载 ALARM 地图、Knowledge Q&A 默认
+     加载 TT/ALARM Analysis、CCH 默认加载 CDR」，故这三栏不再跨会话记忆；
+     但老版本已经把上次点的页签写进了用户浏览器，不清掉的话「不读 localStorage」
+     还不够 —— 万一将来有人恢复记忆功能，几天前的旧值会立刻复活。
+     只清这三把，主题 / 语言 / 两把滚轮锁那些「记忆有价值」的偏好一律不动。 */
+  (function purgeLegacyTabPrefs() {
+    ['olbr.maptab', 'olbr.qatab', 'olbr.cchtab'].forEach(function (k) {
+      try { localStorage.removeItem(k); } catch (e) { /* 隐私模式禁用存储时忽略 */ }
+    });
+  })();
   var state = {
     lang: detectLang(),
     theme: detectTheme(),
@@ -230,35 +241,22 @@
     recall: false,
     /* 当前选中的地图页签（按 2026-12-06 的顺序：
        gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。
-       跨会话记住上次看的那一页。
+       ⚠️ 2026-12-09（用户要求「打开 /v3/olbrportal/ 页面的时候 GIS Map 默认加载
+       ALARM 地图」）：**不再跨会话记住上次看的那一页** —— 每次打开页面都落在
+       第一项 Alarm（page=gis）。旧版本写入的 olbr.maptab 会在启动时清掉
+       （见上方 purgeLegacyTabPrefs），否则用户机器上的旧值会顶掉这个默认。
        2026-09-29：本栏恢复成两个页签后它重新有了消费方（curMap / mapHeadHtml /
        mapClick）；2026-10-19 起三页签，2026-11-06 起四页签，2026-12-03 起六页签
-       （IP 地理拓扑回归），2026-12-06 起七页签（Coverage 移到最后）。
-       默认 'gis' 与 DATA.MAP_TABS 的第一项一致。 */
-    mapTab: (function () {
-       /* 2026-11-16：IP 页签的 page 从 ipranTopo 换成 olibTopo。旧会话记着旧值时
-          直接回落到第一页（Alarm），这里改读成新页，用户上次停在 IP 上就还停在 IP。
-          2026-11-17：IP 页签（olibTopo）已整体移到 Knowledge Q&A（页签 Topology），
-          本栏 MAP_TABS 不再有它 —— 旧会话记着的 'olibTopo' 经 curMap() 的兜底
-          回落到第一页（Alarm），与「页签没了就回落」的既有口径一致，不必再迁移。 */
-       var v = ls('olbr.maptab', 'gis');
-       if (v === 'ipranTopo') return 'olibTopo';
-       /* 2026-12-01：Location 页签改成 Coverage&User，page 从 location 换成 coverage。 */
-       if (v === 'location') return 'coverage';
-       return v;
-     })(),
+       （IP 地理拓扑回归），2026-12-06 起七页签（Coverage 移到最后）。 */
+    mapTab: 'gis',
     /* 知识问答栏当前选中的页签（'rag' / 'eflow'，2026-10-12 加）。
-       与 mapTab 同一口径：持久化到 localStorage，跨会话记住上次看的那一个。
-       默认 'eflow' 与 qaItems() 返回的第一项（eFlow，2026-10-12 起排在前面）一致。 */
-    qaTab: ls('olbr.qatab', 'eflow'),
+       2026-12-09 起不再持久化（与 mapTab 同因：用户要求打开页面时默认落在
+       TT/Alarm Analysis）—— 默认 'eflow' 与 qaItems() 返回的第一项一致。 */
+    qaTab: 'eflow',
     /* CCH 面板当前页签（'cdr' / 'location'，2026-11-30 加）。
-       与 mapTab / qaTab 同一口径持久化，跨会话记住上次看的那一个；
-       默认 'cdr' = 原来的 VMAX 诊断内容（升级后看到的还是原来那一页）。
-       ⚠️ 认不出的旧值一律回落 'cdr'：将来页签增删时不能让面板停在空白页。 */
-    cchTab: (function () {
-      var v = ls('olbr.cchtab', 'cdr');
-      return v === 'location' ? 'location' : 'cdr';
-    })(),
+       2026-12-09 起不再持久化（与 mapTab / qaTab 同因）：每次打开页面都落在
+       第一页 CDR（原来的 VMAX 诊断内容）。 */
+    cchTab: 'cdr',
     /* 地图滚轮缩放锁（2026-10-22 加）：true = 锁定，鼠标在地图上滚动**滚页面**，
        滚轮不会缩放地图；false = 解锁，滚轮直接缩放地图。
        ⚠️ 默认 true 是这次改动的**全部意义**所在 —— 见 applyMapWheelLock 上方那段
@@ -2721,6 +2719,9 @@
      2026-12-06 由「关键业务 / Key Business」改名
      「关键服务监控 / Key Services Monitoring」）
      ----------------------------------------------------------------------------
+     2026-12-09 用户要求：IP Core 卡的大数字由「利用率百分比」改为「链路数」。
+       大数字 = 本层链路总数（totalEdges），利用率退到页脚「最高」，
+       徽章仍是 ≥70% 的链路条数；卡名随之改为 IP Core 链路数 / IP Core Links。
      2026-12-06 用户要求：
        · 行标题 Key Business → Key Services Monitoring；
        · VIP 卡大数字由告警条数改为 VIP 站点数，与 5G 卡同构：
@@ -2745,7 +2746,7 @@
      口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点 ② 5G 站点性能 ③ VIP 链路状态
-       ④ DWDM 光功率状态 ⑤ IP Core 链路利用率
+       ④ DWDM 光功率状态 ⑤ IP Core 链路数
 
      数据源与口径：
        · ①：VIP 站点数取 /api/tables/master_site_db/data 的 total
@@ -2763,10 +2764,15 @@
        · ② 的下钻：点卡进 /myapp/?page=site5g（5G 站点告警与指标页），
          不再是告警看板。
        · ③：/api/prtg/key-link 的 count + p90（7 天同时刻 P90），与 Key Link 页同一份。
-       · ④⑤：门户不取数（不重复打 UME），点卡进 my_app 的 NMS 拓扑视图：
-         ④ DWDM（page/layer/layout=nms）；⑤ IP Core（page/layer/layout=nms）。
+       · ④⑤：门户只读 my_app 算好的摘要，不重算、也不重复打 UME：
+          ④ DWDM 取 /api/ipran-topo/dwdm-attenuation（设计值校验）；
+          ⑤ IP Core 取 /api/ipran-topo/link-utilization（利用率摘要）。
+          两张卡都点进 my_app 的专用页（?page=dwdm / ?page=ipcore）。
 
-     刷新节奏：三路都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
+     刷新节奏：五张卡都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
+     ⚠️ 2026-12-09 修：IP Core 卡此前**首屏与 5 分钟档都漏了加载**，只有
+        visibilitychange 那一发会取数，新开标签页时停在骨架屏。已把
+        loadKeybizIpcore 补进 startHeavy 与 qcLoopAlarm。
      不按 1 分钟打 PRTG；5G 告警是实时快照，5 分钟与 eflow_active_alarm 的
      整表替换同档，够用且不打穿上游。
 
@@ -3072,13 +3078,17 @@
       tip: tip + '\n' + tf('keybiz.openTip', { b: t('keybiz.dwdmPageName') })
     });
   }
-  /* IP Core 卡（2026-12-08）：从「门户不取数」的占位卡改为真实统计。
+  /* IP Core 卡（2026-12-08 从占位卡改为真实统计；2026-12-09 按用户要求
+     把大数字由利用率百分比换成链路数）。
      数据源 /api/ipran-topo/link-utilization（my_app 的 utilization_summary），
      与拓扑页 `?traffic=1` 的 rxUtil/txUtil 是**同一份计算**，门户不重算。
-     · 大数字 = 本层最忙一条链路的双向最大利用率（%）；
+     · 大数字 = 本层链路总数（totalEdges，含暂未采到流量数据的链路）；
      · 徽章 = ≥70% 的链路条数（Weathermap 橙档起点），没有就是绿色「无高负载」；
-     · 页脚 = 覆盖条数 / 最高值 / 下钻；点卡打开 NMS 拓扑并直接切到流量着色。
-     没有一条链路有数据时保持「—」并把覆盖写成 0/n，不显示 0%。 */
+     · 页脚 = 有流量的链路数 / 最高的双向利用率 / 下钻；点卡打开 NMS 拓扑
+       并直接切到流量着色。
+     ⚠️ 「没有一条链路采到流量」时大数字仍显示链路总数（那是拓扑事实），但徽章
+        改中性的「暂无数据」、最高值写「—」—— 不能因为高负载数为 0 就染绿
+        「无高负载」，那是把「没采到」说成「没问题」。 */
   function kbIpcoreCard(spec) {
     var href = kbPageHref(spec);
     var v = state.keybiz.ipcore;
@@ -3102,10 +3112,14 @@
     var matched = Number(v.matchedEdges) || 0;
     var high = Number(v.highEdges) || 0;
     var maxUtil = v.maxUtil == null ? null : Number(v.maxUtil);
+    var hasLinks = total > 0;
     var hasData = matched > 0 && maxUtil != null;
-    var chip = high
-      ? kbChip(tf('keybiz.ipcoreHot', { n: kbNumText(high, 0), p: kbNumText(thr, 0) }), 'is-hot', tipBase)
-      : kbChip(t('keybiz.ipcoreOk'), 'is-ok', tipBase);
+    /* 有链路但一条都没采到流量：中性「暂无数据」；有数据才按高负载分绿 / 红。 */
+    var chip = !hasData
+      ? kbChip(t('keybiz.noData'), 'neu', tipBase)
+      : high
+        ? kbChip(tf('keybiz.ipcoreHot', { n: kbNumText(high, 0), p: kbNumText(thr, 0) }), 'is-hot', tipBase)
+        : kbChip(t('keybiz.ipcoreOk'), 'is-ok', tipBase);
     var busiest = (v.busiest && v.busiest.s)
       ? tf('keybiz.ipcoreBusiest', { a: v.busiest.s, b: v.busiest.t }) : '';
     var asof = tf('keybiz.ipcoreAsOf', {
@@ -3113,13 +3127,13 @@
     });
     return kbFrame(spec, {
       href: href,
-      value: hasData ? kbNumText(maxUtil, 1) : '—',
-      na: !hasData,
+      value: hasLinks ? kbNumText(total, 0) : '—',
+      na: !hasLinks,
       asof: asof,
       chip: chip,
-      foot: kbFootCell(t('keybiz.ipcoreCover'), kbNumText(matched, 0) + '/' + kbNumText(total, 0),
+      foot: kbFootCell(t('keybiz.ipcoreCover'), kbNumText(matched, 0),
                        t('keybiz.ipcoreCoverNote'), 'kb-sites') +
-            kbFootCell(t('keybiz.ipcoreMax'), hasData ? kbNumText(maxUtil, 1) : '—',
+            kbFootCell(t('keybiz.ipcoreMax'), hasData ? kbNumText(maxUtil, 1) + '%' : '—',
                        t('keybiz.ipcoreMaxNote'), 'kb-swing') +
             drill,
       tip: tipBase + (busiest ? '\n' + busiest : '') + '\n' + openTip
@@ -5530,7 +5544,7 @@
      CCH 原本是 Knowledge Q&A 的第三个页签（qaItems() 里的 vmax，短标签取
      qa.tabVmaxUser = 'CCH'），指向 my_app 的 /myapp/?page=vmax_user_query。
      现在它脱离页签条、独占 .qarow 右列上半（原 User Feedback 的槽位）：
-       · qaItems() 只剩 eFlow / O&A 两个页签，state.qaTab 里残留的 'vmax'
+       · qaItems() 只剩 eFlow / RAG 两个页签，state.qaTab 里残留的 'vmax'
          由 curQa() 的 list[0] 兜底自然回落，不用清 localStorage；
        · 目录匹配与内置兜底项从原 vmax 页签整段搬过来，仍是「目录有就用目录、
          没有就用兜底」，不另建第二份真相源；
@@ -6041,7 +6055,7 @@
     if (tab.key === 'rag') return t('qa.tabRag');
     if (tab.key === 'eflow') return t('qa.tabEflow');
     /* 2026-11-08：第三页签短名。用户指定的页签名就是 "Master Site"，
-       中英同值（与 qa.tabRag = 'O&A' 同一处理），不是漏翻译。 */
+       中英同值（与 qa.tabRag = 'RAG' 同一处理），不是漏翻译。 */
     if (tab.key === 'master_site') return t('qa.tabMasterSite');
     /* 2026-11-17：第四页签短名。用户指定的页签名就是 "Topology"，
        中英同值（与 Master Site 同一处理），不是漏翻译。
@@ -6146,7 +6160,7 @@
     /* 缩放锁常驻在本栏工具条（2026-12-03：用户要求「Knowledge Q&A 添加个锁，
        是对地图生效，参考 GIS Map」）。按钮与 GIS Map 一样始终可见、纯图标；
        真正拦住滚轮的只有地图页签（qaIsMapTab / applyQaWheelLock）——
-       O&A 与 Master Site 上点它只改记忆态，切到 MW / Fiber Topology 才生效，
+       RAG 与 Master Site 上点它只改记忆态，切到 MW / Fiber Topology 才生效，
        不会把表格或跨域问答的滚动一起锁死。 */
     var on = !!state.qaWheelLock;
     var lock = '<button type="button" class="gb gb--t' + (on ? '' : ' unlocked') +
@@ -6676,19 +6690,63 @@
     var unwrap = function (j) { return j && j.user ? j.user : null; };
     var p1 = fetch('/api/auth/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; }).then(unwrap).catch(function () { return null; });
-    var tk = tok();
-    var p2 = tk ? fetch('/uniplam/api/auth/me', {
-      credentials: 'same-origin', headers: { Authorization: 'Bearer ' + tk, Accept: 'application/json' }
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(unwrap).catch(function () { return null; }) : Promise.resolve(null);
+    /* 2026-12-09：门户会话以 HttpOnly Cookie（olbr_token）为唯一真相源。
+       刻意**不**带 Authorization: Bearer <localStorage token> —— 那份副本可能已经
+       死了（门户重启/登出），而 Cookie 还有效；带上去反而会用死 token 把好会话顶掉。
+       只有门户明确 401 才判定"未登录"，网络/5xx 才降级用 myapp 会话。 */
+    var p2 = fetch('/uniplam/api/auth/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) {
+        if (r.status === 401) return { __status: 401 };
+        if (!r.ok) return { __status: r.status };
+        return r.json().then(function (d) { return { user: unwrap(d) }; });
+      })
+      .catch(function () { return { __net: true }; });
     return Promise.all([p1, p2]).then(function (a) {
-      state.user = a[1] || a[0] || null;
-      state.authOk = !!state.user;
+      var myAppUser = a[0];
+      var portal = a[1] || {};
+      if (portal.user) {
+        state.user = portal.user;
+        state.authOk = true;
+      } else if (portal.__status === 401) {
+        /* 门户说这个会话不存在：清死 token，并把 myapp 的 30 天 Cookie 一起结束。
+           否则就是"页面看着已登录、Auto Report / Q&A 全 401"的僵尸态。 */
+        clearDeadPortalSession();
+        state.user = null;
+        state.authOk = false;
+      } else {
+        /* 门户暂时不可达 / 5xx：降级到 myapp 会话，保证只读页面还能看。 */
+        state.user = myAppUser;
+        state.authOk = !!myAppUser;
+      }
       /* 刷新页面后已有有效会话 → 清掉登出标记（2026-11-02 加）。
          ⚠️ 只在**认到身份**时清：token 已失效时 authOk 为 false，标记保持为假即可，
             由 renderGate() 兜住，不影响任何渲染。 */
       if (state.authOk) state.signedOut = false;
       renderWho();
     });
+  }
+  /* 门户明确拒绝后的一次性清理：删本地 token（同源 iframe 会收到 storage 事件并重载）
+     + 主动结束 myapp 会话，避免旧 Cookie 继续冒充登录。 */
+  function clearDeadPortalSession() {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
+    try {
+      fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(function () {});
+    } catch (e) { /* 忽略 */ }
+  }
+  /* 登录成功后让已存在的内嵌页重新走一次鉴权。
+     不重设 src 的话 iframe 会停在旧的失败状态，用户必须手动 F5 —— 这正是
+     "登录后 Auto Report / Knowledge Q&A 还是空白"的直接原因。 */
+  function reloadAuthFrames() {
+    ['emailFrame', 'qaFrame', 'cchFrame', 'cchLocFrame'].forEach(function (id) {
+      var f = document.getElementById(id);
+      if (!f) return;
+      var src = f.getAttribute('data-src') || f.getAttribute('src') || '';
+      if (!src || src === 'about:blank') return;
+      f.setAttribute('data-src', src);
+      f.setAttribute('src', 'about:blank');
+      f.setAttribute('src', src);
+    });
+    queueEmbedSync();
   }
   /* 用户菜单里的「System Management」子菜单（2026-10-12 加）：
      条目从目录的 **System Admin 分组**现取（当前是 Task Manager / Settings），
@@ -10140,7 +10198,6 @@
         if (canEdit()) { openForm('maptab', pg, tb); return; }
         if (pg === state.mapTab) return;                 /* 点当前页签：什么都不做，不白刷一次地图 */
         state.mapTab = pg;
-        ss('olbr.maptab', state.mapTab);
         /* 切换必须整块重建（renderL0 不给 keepMap）：不同 page 是不同的内层页，
            iframe 留着只会显示旧图。 */
         renderL0();
@@ -10193,7 +10250,6 @@
         if (k !== CCH_TAB_CDR && k !== CCH_TAB_LOCATION) return;
         if (k === state.cchTab) return;          /* 点当前页签：什么都不做 */
         state.cchTab = k;
-        ss('olbr.cchtab', state.cchTab);
         syncCchTabDom();
         return;
       }
@@ -10274,7 +10330,6 @@
       var key = tb.getAttribute('data-qa');
       if (key === state.qaTab) return;              /* 点当前页签：不白刷一次 */
       state.qaTab = key;
-      ss('olbr.qatab', state.qaTab);
       /* 重画整块：页签选中态、iframe title、右上「打开」按钮的 href 一次到位。
          新 iframe 的 src 由 qaSectionHtml() → qaSrc(curQa()) 直接算出，
          不需要（也不应该）先给将被丢弃的旧 iframe 单独赋一次 src。 */
@@ -10381,7 +10436,7 @@
           /* renderWho 必须一起调：login() 只把 state.user / authOk 写好，
              徽标、退出按钮、用户管理入口三处的可见性全在 renderWho 里判。
              少了这一行，在本页登录完顶栏仍是「没人登录」的样子，要刷新才恢复。 */
-          renderGate(); renderWho(); mainLocked(false); start();
+          renderGate(); renderWho(); mainLocked(false); start(); renderEmailSection(); reloadAuthFrames();
           /* 用户是点「用户管理」被带到这里的，登录完直接把面板打开，
              别让他再回头找一次入口。 */
           if (state.umAfterLogin) { state.umAfterLogin = false; openUserMgmt(); }
@@ -10481,7 +10536,7 @@
          同源，5 分钟一刷正好。 */
       /* VIP 链路跟这一档（2026-12-01）：粒度是 1 分钟，但取数打 PRTG，
          5 分钟一刷，服务端还有 60 秒缓存。 */
-      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); qcLoopAlarm(); },
+      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); loadKeybizIpcore(); qcLoopAlarm(); },
         qcNextDelay(DATA.QC_ALARM_MIN, DATA.QC_ALARM_OFFSET));
     })();
     /* 切回前台补一发全量：后台标签页的定时器会被降频甚至冻结，不补的话回到页面看到的
@@ -10506,6 +10561,7 @@
     loadKeybiz5g();
     loadKeybizLink();
     loadKeybizDwdm();
+    loadKeybizIpcore();
     loadEscOrg();
     queueEmbedSync();
   }
