@@ -40,6 +40,7 @@ import { buildGeoLinks, buildFiberLinks, buildGeoSites, filterGeoSites, linksOfS
 import { siteTypeLabel } from './networkTopologyV2/labels'
 import { useOlibSiteGeo } from './networkTopologyV2/useSiteGeo'
 import { useOlibFiberLinks } from './networkTopologyV2/useFiberLinks'
+import { useIpRanTraffic } from './networkTopologyV2/ipranTraffic'
 import type { GeoViewMode, GeoSite, LinkSelection } from './networkTopologyV2/types'
 
 /** 页面的四种视图：01 地理（默认）/ 02 物理 / 03 逻辑 / 04 骨干核心。 */
@@ -211,6 +212,8 @@ export default function NetworkTopologyV2() {
   const { file: fiberFile, error: fiberError } = useOlibFiberLinks()
 
   const sites = useMemo(() => buildGeoSites(file), [file])
+  /* IPRAN 真实链路（15 分钟利用率）按站点对折叠，供点链路时的详情抽屉使用 */
+  const { index: ipranTraffic, loading: ipranLoading, error: ipranError } = useIpRanTraffic(sites)
   const { links, skipped: skippedLinks } = useMemo(() => buildGeoLinks(sites), [sites])
   const { links: fiberLinks } = useMemo(() => buildFiberLinks(sites, fiberFile), [sites, fiberFile])
   const locatedCount = useMemo(() => sites.filter((s) => s.located).length, [sites])
@@ -224,8 +227,6 @@ export default function NetworkTopologyV2() {
   const [mode, setMode] = useState<GeoViewMode>(readInitialMode)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [selectedLink, setSelectedLink] = useState<LinkSelection | null>(null)
-  /* 点链路时的视口坐标：弹窗以点击点为中心弹出（DraggableClickModal 的 anchor） */
-  const [linkAnchor, setLinkAnchor] = useState<{ x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<{ index: number; token: number; zoom?: number } | null>(null)
   const [query, setQuery] = useState('')
   const [sector, setSector] = useState('')
@@ -292,9 +293,8 @@ export default function NetworkTopologyV2() {
   }, [])
 
   /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。 */
-  const onSelectLink = useCallback((sel: LinkSelection | null, anchor?: { x: number; y: number }) => {
+  const onSelectLink = useCallback((sel: LinkSelection | null) => {
     setSelectedLink(sel)
-    setLinkAnchor(anchor ?? null)
     if (sel) setSelectedIndex(null)
   }, [])
 
@@ -502,12 +502,14 @@ export default function NetworkTopologyV2() {
         anchor={matchAnchor}
       />
 
-      {/* 链路详情弹窗：点地图上的线打开，点空白 / × / Esc 关闭 */}
+      {/* 链路详情抽屉：点地图上的线打开，含同站点对的 IPRAN 实时流量 */}
       <V2LinkDetail
         detail={linkDetail}
+        traffic={ipranTraffic}
+        loading={ipranLoading}
+        error={ipranError}
         linkTypeLabel={linkTypeLabel}
-        anchor={linkAnchor}
-        onClose={() => { setSelectedLink(null); setLinkAnchor(null) }}
+        onClose={() => setSelectedLink(null)}
       />
     </div>
   )
