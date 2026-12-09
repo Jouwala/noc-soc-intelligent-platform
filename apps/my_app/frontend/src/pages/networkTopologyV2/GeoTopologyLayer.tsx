@@ -4,8 +4,8 @@
  * 只负责「把已定位的站点与骨干链路画到地图上」，不持有页面状态。
  *
  * 关键行为
- *   · 站点按**屏幕像素网格**聚合（缩放/平移结束后重算），避免蒙罗维亚 110 个点
- *     叠成一团；点聚合圈 → fitBounds 展开。
+ *   · 站点一律**单独画点**（2026-12-09 用户要求去掉蓝色聚合圈，不再做像素聚合；
+ *     缩放/平移结束后重算标签层级）。
  *   · 站点图标按类型区分：核心=紫色圆环、ISP=蓝色菱形、5G=红色圆点、普通=灰点。
  *     只有选中站点有脉冲光环（不给 667 个点同时跑动画）。
  *   · 站名分级显示：核心站名始终显示；zoom≥8 再显 ISP/5G；zoom≥10 显示全部；
@@ -31,15 +31,6 @@ const DASH: Record<CoreLinkType, string | undefined> = {
   dwdm: '7 5',
   rail: '3 5',
   p25a: '10 4 3 4',
-}
-
-/** 像素聚合网格：zoom 越低格子越大；zoom≥11.5 不再聚合。 */
-function bucketSizeOf(zoom: number): number {
-  if (zoom < 8.5) return 56
-  if (zoom < 9.5) return 46
-  if (zoom < 10.5) return 38
-  if (zoom < 11) return 30
-  return 0
 }
 
 /** 线宽随地图缩放**连续**自适应（不是分档跳变）。
@@ -108,18 +99,16 @@ export interface GeoTopologyLayerProps {
   focus: { index: number; token: number; zoom?: number } | null
   onSelect: (index: number) => void
   typeLabel: (site: GeoSite) => string
-  clusterLabel: (count: number) => string
-  linkTypeLabel: (type: CoreLinkType) => string
   /** 当前选中的链路（图层 + 下标）；null = 未选中 */
   selectedLink: LinkSelection | null
-  /** 选中 / 取消选中链路 */
-  onSelectLink: (sel: LinkSelection | null) => void
+  /** 选中 / 取消选中链路；anchor = 点击处的视口坐标，供弹窗落在点击点附近 */
+  onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
   /** 深色主题：决定线条描边（halo）颜色 */
   isDark?: boolean
 }
 
 export default function GeoTopologyLayer({
-  sites, links, fiberLinks, selected, focus, onSelect, typeLabel, clusterLabel, linkTypeLabel,
+  sites, links, fiberLinks, selected, focus, onSelect, typeLabel,
   selectedLink, onSelectLink, isDark = false,
 }: GeoTopologyLayerProps) {
   const map = useMap()
@@ -180,13 +169,9 @@ export default function GeoTopologyLayer({
            冒泡会让刚选中的链路被同一次点击立刻清掉。 */
         bubblingMouseEvents: false,
       })
-      hit.bindTooltip(
-        `<strong>${esc(link.a.name)}</strong> ↔ <strong>${esc(link.b.name)}</strong><br/>${esc(link.type)}`,
-        { sticky: true, className: 'olibv2-tip', opacity: 0.96 },
-      )
       hit.on('click', (ev: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(ev.originalEvent)
-        onSelectLink({ kind: 'fiber', index })
+        onSelectLink({ kind: 'fiber', index }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
       })
       line.addTo(lineGroup)
       hit.addTo(hitGroup)
@@ -252,29 +237,6 @@ export default function GeoTopologyLayer({
       marker.addTo(group)
     }
 
-    const drawCluster = (members: GeoSite[]) => {
-      const count = members.length
-      const lat = members.reduce((n, s) => n + (s.lat as number), 0) / count
-      const lng = members.reduce((n, s) => n + (s.lng as number), 0) / count
-      const px = Math.min(62, 26 + Math.log2(count) * 7)
-      /* 2026-12-09（用户要求）：聚合圈上不再写站点数 —— 全国视图几十个数字压在地图上
-         像一层噪点。数量仍由圆的**大小编码**（px 随 log2(count) 增长）＋悬浮 tooltip
-         （clusterLabel）表达，点击展开的交互不变。 */
-      const html = `<div class="olibv2-cluster" style="width:${px.toFixed(0)}px;height:${px.toFixed(0)}px"></div>`
-      const icon = L.divIcon({
-        className: 'olibv2-cluster-icon', html,
-        iconSize: [px, px], iconAnchor: [px / 2, px / 2],
-      })
-      const marker = L.marker([lat, lng], { icon, keyboard: false })
-      marker.bindTooltip(clusterLabel(count), { direction: 'top', offset: [0, -px / 2], className: 'olibv2-tip' })
-      marker.on('click', (ev: L.LeafletMouseEvent) => {
-        L.DomEvent.stopPropagation(ev.originalEvent)
-        const bounds = L.latLngBounds(members.map((s) => [s.lat as number, s.lng as number] as [number, number]))
-        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 13 })
-      })
-      marker.addTo(group)
-    }
-
     const rebuild = () => {
       if (!isMapAlive(map)) return
       group.clearLayers()
@@ -282,30 +244,9 @@ export default function GeoTopologyLayer({
       /* 默认全国视图 LB_ZOOM=8 就要能看到 ISP/5G；再放大到 10 显示全部站名 */
       container.classList.toggle('olibv2-labels-major', zoom >= 8)
       container.classList.toggle('olibv2-labels-all', zoom >= 10)
-
-      const size = bucketSizeOf(zoom)
-      if (!size) {
-        for (const site of sites) if (site.located) drawSite(site)
-        return
-      }
-      const buckets = new Map<string, GeoSite[]>()
-      for (const site of sites) {
-        if (!site.located) continue
-        /* 骨干核心永远单独画：国家尺度下它们是这张网的主干，不能被卷进聚合圈。
-           其它站点（含 ISP/5G）参与网格聚合，由聚合圈展开。 */
-        if (site.core) continue
-        const p = map.latLngToContainerPoint([site.lat as number, site.lng as number])
-        const key = `${Math.floor(p.x / size)}:${Math.floor(p.y / size)}`
-        const list = buckets.get(key)
-        if (list) list.push(site)
-        else buckets.set(key, [site])
-      }
-      for (const members of buckets.values()) {
-        if (members.length === 1) drawSite(members[0])
-        else drawCluster(members)
-      }
-      /* 核心站点最后画，保证不被聚合圈盖住 */
-      for (const site of sites) if (site.located && site.core) drawSite(site)
+      /* 2026-12-09（用户要求）：去掉蓝色聚合圈，已定位站点一律单独画点。
+         点位密集处会互相叠压 —— 这是显式取舍：宁可见点，不要遮住连线的圆圈。 */
+      for (const site of sites) if (site.located) drawSite(site)
     }
 
     rebuild()
@@ -317,7 +258,7 @@ export default function GeoTopologyLayer({
       container.classList.remove('olibv2-labels-major', 'olibv2-labels-all')
       group.remove()
     }
-  }, [map, sites, selected?.index, onSelect, typeLabel, clusterLabel, selected])
+  }, [map, sites, selected?.index, onSelect, typeLabel, selected])
 
   /* ---------- 骨干链路（示意直线） ---------- */
   useEffect(() => {
@@ -335,12 +276,12 @@ export default function GeoTopologyLayer({
 
     links.forEach((link, index) => {
       const ends = offsetEnds(map, link, map.getZoom(), BACKBONE_NATIONAL_WEIGHT)
-      const label = linkTypeLabel(link.type)
       const casing = L.polyline(ends, {
         color: halo, weight: BACKBONE_NATIONAL_WEIGHT + 2.6, opacity: 0.8, lineCap: 'round', interactive: false,
       })
-      /* 可见线不接事件（命中交给下面的透明线）；原先的 bindPopup 已去掉 ——
-         默认气泡是个白底方框，和页面主题不搭；改为选中后在右栏看「链路详情」。 */
+      /* 可见线不接事件（命中交给下面的透明线）。不再 bindPopup / bindTooltip：
+         默认气泡是白底方框、悬浮 tooltip 也是个深色方块；链接信息统一在点击后的
+         弹窗里看（V2LinkDetail）。 */
       const line = L.polyline(ends, {
         color: link.color,
         weight: BACKBONE_NATIONAL_WEIGHT,
@@ -357,13 +298,9 @@ export default function GeoTopologyLayer({
         lineCap: 'round',
         bubblingMouseEvents: false,
       })
-      hit.bindTooltip(
-        `<strong>${esc(link.a.name)}</strong> ↔ <strong>${esc(link.b.name)}</strong><br/>${esc(label)}`,
-        { sticky: true, className: 'olibv2-tip', opacity: 0.96 },
-      )
       hit.on('click', (ev: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(ev.originalEvent)
-        onSelectLink({ kind: 'backbone', index })
+        onSelectLink({ kind: 'backbone', index }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
       })
       casing.addTo(casingGroup)
       line.addTo(lineGroup)
@@ -395,11 +332,11 @@ export default function GeoTopologyLayer({
       hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, links, linkTypeLabel, isDark, selectedLink, onSelectLink])
+  }, [map, links, isDark, selectedLink, onSelectLink])
 
   /* ---------- 点地图空白处取消链路选中 ----------
-     打开右栏「链路详情」后，点空白（底图 / 县界）即收起；点站点、聚合圈、链路本身
-     都已经 stopPropagation，不会误触这里。 */
+     打开链路弹窗后，点空白（底图 / 县界）即收起；点站点与链路本身都已经
+     stopPropagation，不会误触这里。 */
   useEffect(() => {
     if (!isMapAlive(map)) return
     const clear = () => onSelectLink(null)

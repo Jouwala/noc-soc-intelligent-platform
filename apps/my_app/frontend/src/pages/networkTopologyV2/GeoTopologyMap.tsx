@@ -67,15 +67,13 @@ export interface GeoTopologyMapProps {
   isDark: boolean
   onSelect: (index: number) => void
   typeLabel: (site: GeoSite) => string
-  clusterLabel: (count: number) => string
-  linkTypeLabel: (type: CoreLinkType) => string
   selectedLink: LinkSelection | null
-  onSelectLink: (sel: LinkSelection | null) => void
+  onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
 }
 
 export default function GeoTopologyMap({
   sites, links, fiberLinks, selected, focus, resetToken, isDark, onSelect,
-  typeLabel, clusterLabel, linkTypeLabel, selectedLink, onSelectLink,
+  typeLabel, selectedLink, onSelectLink,
 }: GeoTopologyMapProps) {
   const [counties, setCounties] = useState<CountyPolygon[]>([])
 
@@ -129,8 +127,6 @@ export default function GeoTopologyMap({
         focus={focus}
         onSelect={onSelect}
         typeLabel={typeLabel}
-        clusterLabel={clusterLabel}
-        linkTypeLabel={linkTypeLabel}
         selectedLink={selectedLink}
         onSelectLink={onSelectLink}
         isDark={isDark}

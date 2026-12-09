@@ -91,7 +91,7 @@ const PAGE_CSS = `
 
 /* ---------- Leaflet 覆盖层 ---------- */
 /* iconSize 为 0×0 时必须 overflow:visible，否则站名会被裁掉 */
-.olibv2-site-icon,.olibv2-cluster-icon,.olibv2-county-icon{background:transparent!important;border:0!important;
+.olibv2-site-icon,.olibv2-county-icon{background:transparent!important;border:0!important;
   overflow:visible!important}
 .leaflet-marker-icon.olibv2-site-icon{overflow:visible!important}
 .olibv2-site{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none}
@@ -118,10 +118,6 @@ const PAGE_CSS = `
 .olibv2-labels-major .olibv2-site--isp .olibv2-name,
 .olibv2-labels-major .olibv2-site--5g .olibv2-name{display:block}
 .olibv2-labels-all .olibv2-site .olibv2-name{display:block}
-/* 聚合圈只保留「大小 + 位置」，不写站点数（2026-12-09 用户要求，见 GeoTopologyLayer.drawCluster） */
-.olibv2-cluster{display:flex;align-items:center;justify-content:center;border-radius:50%;
-  background:rgba(37,140,255,.16);border:2px solid rgba(37,140,255,.8);
-  box-shadow:0 0 0 4px rgba(37,140,255,.10);cursor:pointer}
 .olibv2-county{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:10px;
   font-weight:600;letter-spacing:.08em;white-space:nowrap;pointer-events:none;opacity:.85}
 .leaflet-tooltip.olibv2-tip{background:#0d1c33;color:#e6f0ff;border:1px solid rgba(90,130,190,.55);
@@ -228,6 +224,8 @@ export default function NetworkTopologyV2() {
   const [mode, setMode] = useState<GeoViewMode>(readInitialMode)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [selectedLink, setSelectedLink] = useState<LinkSelection | null>(null)
+  /* 点链路时的视口坐标：弹窗以点击点为中心弹出（DraggableClickModal 的 anchor） */
+  const [linkAnchor, setLinkAnchor] = useState<{ x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<{ index: number; token: number; zoom?: number } | null>(null)
   const [query, setQuery] = useState('')
   const [sector, setSector] = useState('')
@@ -294,8 +292,9 @@ export default function NetworkTopologyV2() {
   }, [])
 
   /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。 */
-  const onSelectLink = useCallback((sel: LinkSelection | null) => {
+  const onSelectLink = useCallback((sel: LinkSelection | null, anchor?: { x: number; y: number }) => {
     setSelectedLink(sel)
+    setLinkAnchor(anchor ?? null)
     if (sel) setSelectedIndex(null)
   }, [])
 
@@ -307,7 +306,6 @@ export default function NetworkTopologyV2() {
   }, [])
 
   const typeLabel = useCallback((site: GeoSite) => siteTypeLabel(site, t), [t])
-  const clusterLabel = useCallback((n: number) => t('olibV2.map.cluster', { n }), [t])
   const linkTypeLabel = useCallback((type: CoreLinkType) => {
     switch (type) {
       case 'dwdm': return t('olibV2.legend.link.dwdm')
@@ -381,8 +379,6 @@ export default function NetworkTopologyV2() {
                   selectedLink={selectedLink}
                   onSelectLink={onSelectLink}
                   typeLabel={typeLabel}
-                  clusterLabel={clusterLabel}
-                  linkTypeLabel={linkTypeLabel}
                 />
                 {(loading || error) && (
                   <div className="olibv2-overlay">
@@ -439,23 +435,15 @@ export default function NetworkTopologyV2() {
               onPick={pick}
               onShowUnmatched={openUnmatched}
             />
-            {linkDetail ? (
-              <V2LinkDetail
-                detail={linkDetail}
-                linkTypeLabel={linkTypeLabel}
-                onClose={() => setSelectedLink(null)}
-              />
-            ) : (
-              <V2SiteDetail
-                site={selected}
-                links={selectedLinks}
-                locateEnabled={mode !== 'geo' || !!selected?.located}
-                onLocate={locate}
-                onZoom={zoomTo}
-                onSelect={onSelectIndex}
-                onClear={() => setSelectedIndex(null)}
-              />
-            )}
+            <V2SiteDetail
+              site={selected}
+              links={selectedLinks}
+              locateEnabled={mode !== 'geo' || !!selected?.located}
+              onLocate={locate}
+              onZoom={zoomTo}
+              onSelect={onSelectIndex}
+              onClear={() => setSelectedIndex(null)}
+            />
             <V2Legend
               drawnSites={locatedCount}
               totalSites={sites.length}
@@ -512,6 +500,14 @@ export default function NetworkTopologyV2() {
         onClose={() => setMatchOpen(false)}
         sites={unmatched}
         anchor={matchAnchor}
+      />
+
+      {/* 链路详情弹窗：点地图上的线打开，点空白 / × / Esc 关闭 */}
+      <V2LinkDetail
+        detail={linkDetail}
+        linkTypeLabel={linkTypeLabel}
+        anchor={linkAnchor}
+        onClose={() => { setSelectedLink(null); setLinkAnchor(null) }}
       />
     </div>
   )
