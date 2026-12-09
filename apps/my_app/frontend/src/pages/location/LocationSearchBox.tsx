@@ -55,7 +55,9 @@ export function LocationSearchBox({ onPick }: {
 
   useEffect(() => {
     const q = kw.trim()
-    if (!q) { setRemote([]); setLoading(false); return }
+    // 清空关键字也要递增序号：否则清空前发出的请求返回时序号仍然匹配，
+    // 会把旧关键字的结果写回空下拉（注释里承诺的「防陈旧响应」不成立）。
+    if (!q) { seqRef.current++; setRemote([]); setLoading(false); return }
     const my = ++seqRef.current
     setLoading(true)
     const timer = setTimeout(() => {

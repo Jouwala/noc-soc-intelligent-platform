@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { isAuthBypass } from '../authSwitch';
-import { extractBearerToken, type PublicUser } from './types';
+import { readSessionToken, type PublicUser } from './types';
 import type { AuthStore } from './store';
 
 // ============================================================================
@@ -76,7 +76,11 @@ export interface Caller {
  */
 export function resolveCaller(req: IncomingMessage, store: AuthStore): Caller | null {
   const bypass = isAuthBypass();
-  const token = extractBearerToken(req);
+  /* 2026-12-09：改用 readSessionToken —— Authorization 头优先、olbr_token Cookie 其次。
+   * 门户前端已改为「浏览器只靠 HttpOnly Cookie 带身份」（olbr.js / team-gate.js 不再
+   * 把 localStorage 里的 token 塞进 Bearer 头），这里若只认 Bearer，带有效 Cookie 的
+   * /me 会一律 401，前端随即清掉本地 token 并把 my_app 会话一起登出。 */
+  const token = readSessionToken(req);
   const realCaller = token ? store.getUserByToken(token) : null;
   const caller = realCaller ?? (bypass ? DEV_ADMIN : null);
   if (!caller) return null;

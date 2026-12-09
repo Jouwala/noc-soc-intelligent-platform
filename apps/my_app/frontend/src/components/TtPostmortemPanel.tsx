@@ -474,7 +474,7 @@ export default function TtPostmortemPanel({ open, onClose }: { open: boolean; on
     ...(hasUnproven ? [{
       title: t('ttPm.unprovenAlert'),
       lines: [
-        `${t('ttPm.unprovenDesc')}fe_robot${t('ttPm.unprovenDesc2')}${t('ttPm.unprovenDesc3')}。`,
+        `${t('ttPm.unprovenDesc')}fe_robot${t('ttPm.unprovenDesc2')}${t('ttPm.unprovenDesc3')}`,
         t('ttPm.unprovenTip'),
       ],
     }] : []),

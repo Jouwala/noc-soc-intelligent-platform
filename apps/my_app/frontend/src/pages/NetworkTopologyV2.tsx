@@ -242,6 +242,10 @@ export default function NetworkTopologyV2() {
   const [mode, setMode] = useState<GeoViewMode>(readInitialMode)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [selectedLink, setSelectedLink] = useState<LinkSelection | null>(null)
+  /* 选中链路的两端站点下标快照。ipranTraffic 异步到达 / 刷新会改变 shownLinks 的
+     成员，仅靠数组下标会把选中项重新解释成另一条链路（甚至空）。解析详情时用两端
+     核对，对不上就当作没选中：宁可不显示，也不显示错的链路。 */
+  const selectedLinkEnds = useRef<{ kind: 'backbone' | 'fiber'; a: number; b: number } | null>(null)
   const [focus, setFocus] = useState<{ index: number; token: number; zoom?: number } | null>(null)
   const [query, setQuery] = useState('')
   const [sector, setSector] = useState('')
@@ -277,10 +281,16 @@ export default function NetworkTopologyV2() {
     if (!selectedLink) return null
     if (selectedLink.kind === 'backbone') {
       const link = shownLinks[selectedLink.index]
-      return link ? { kind: 'backbone', link } : null
+      if (!link) return null
+      const ends = selectedLinkEnds.current
+      if (ends && (link.a.index !== ends.a || link.b.index !== ends.b)) return null
+      return { kind: 'backbone', link }
     }
     const link = shownFiberLinks[selectedLink.index]
-    return link ? { kind: 'fiber', link } : null
+    if (!link) return null
+    const ends = selectedLinkEnds.current
+    if (ends && (link.a.index !== ends.a || link.b.index !== ends.b)) return null
+    return { kind: 'fiber', link }
   }, [selectedLink, shownLinks, shownFiberLinks])
   const results = useMemo(
     () => filterGeoSites(sites, query, sector, filter),
@@ -343,11 +353,20 @@ export default function NetworkTopologyV2() {
     setSelectedIndex(index)
   }, [])
 
-  /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。 */
+  /* 链路选中：null = 取消（点空白 / 关闭按钮）。命中区与选中高亮见 GeoTopologyLayer。
+     选中的同时把两端下标记进 ref —— ipranTraffic 到达/刷新会改变 shownLinks 的成员，
+     只靠下标会被重新解释成另一条链路。 */
   const onSelectLink = useCallback((sel: LinkSelection | null) => {
+    if (sel) {
+      const src = sel.kind === 'backbone' ? shownLinks : shownFiberLinks
+      const l = src[sel.index]
+      selectedLinkEnds.current = l ? { kind: sel.kind, a: l.a.index, b: l.b.index } : null
+    } else {
+      selectedLinkEnds.current = null
+    }
     setSelectedLink(sel)
     if (sel) setSelectedIndex(null)
-  }, [])
+  }, [shownLinks, shownFiberLinks])
 
   const onViewerSelect = useCallback((site: TopoSite | null) => {
     if (!site) { setSelectedIndex(null); return }
@@ -533,7 +552,7 @@ export default function NetworkTopologyV2() {
                  流量开关后图例说 541 个、图上只有几十个，自相矛盾。 */
               drawnSites={mapSites.length}
               totalSites={sites.length}
-              drawnLinks={links.length}
+              drawnLinks={shownLinks.length}
               skippedLinks={skippedLinks}
               fiberLinks={fiberOn ? fiberLinks.length : 0}
               fiberSites={fiberSites}
