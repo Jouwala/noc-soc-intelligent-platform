@@ -1,7 +1,7 @@
 /* DWDM 链路光衰明细（下钻抽屉，2026-12-08；2026-12-09 表格拆成共用组件）。
  *
- * 从右栏「DWDM 链路光衰」卡进入，也可以在门户 DWDM 卡深链打开
- * （`?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation`）。
+ * 从右栏「DWDM 链路光衰」卡进入，也可用 `&drill=attenuation` 深链直接打开
+ * （门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，不再走这条深链）。
  * 表格本体见 `DwdmAttenuationTable.tsx` —— `?page=dwdm`（门户 DWDM 卡的新落点）
  * 把同一份表格常驻在页面上，两处共用一份，避免口径与列定义分叉。
  */

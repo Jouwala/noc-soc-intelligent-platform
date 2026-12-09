@@ -156,7 +156,7 @@ export default function IpranTopo() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [viewCmd, setViewCmd] = useState<ViewCmd | null>(null)
   const [drill, setDrill] = useState<Drill | null>(null)
-  /* DWDM 光衰明细抽屉：门户 DWDM 卡用 `&drill=attenuation` 深链直接打开。
+  /* DWDM 光衰明细抽屉：可用 `&drill=attenuation` 深链直接打开（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，不再走这条深链）。
      地址栏只在首帧读一次 —— 关闭抽屉不改 URL（刷新会重新打开是深链的预期行为）。 */
   const [attenOpen, setAttenOpen] = useState(() => {
     try {
