@@ -10,22 +10,33 @@
  *
  * 为什么单独一个画布、不并进 TopoCanvas：
  *   TopoCanvas 的视觉契约是「颜色只服务故障态、圆点 + 贪心标签排版」，与网管视图
- *   （图标、图标下方标签、绿色链路）是两套语义；硬塞进去会把两边都改坏。
+ *   （图标、图标下方标签、链路）是两套语义；硬塞进去会把两边都改坏。
  *   交互（缩放/平移/悬停/点击聚焦）与 TopoCanvas 保持一致，便于用户切换。
+ *
+ * 着色（2026-12-08 起网管视图也支持，默认「按流量负载」）：
+ *   链路：`traffic` 按收发方向在中点拆两段上 Weathermap 8 档色（与 TopoCanvas /
+ *   Weathermap 视图同一份 `trafficScale.ts`，缺数据灰虚线）；`optical` 整条边按最差
+ *   收光上 5 档色；其余档位沿用网管导出的绿/黄/红三态。
+ *   图标：`tier / sev / up` 直接把三维机框按层级 / 告警级 / 在线状态染色（用底色 +
+ *   明暗两层叠加做出立体感，不另写一套十六进制）；`traffic / optical` 保留按型号分族的
+ *   原色 —— 流量图要看的是链路，不是设备型号。
  * ========================================================================== */
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { WH } from '../../theme'
+import { WH, useTheme } from '../../theme'
 import { useI18n } from '../../i18n'
-import type { LayoutResult, Pt, TopoEdge, TopoIndex, TopoNode } from './types'
+import type { ColorMode, LayoutResult, Pt, Sev, TopoEdge, TopoIndex, TopoNode } from './types'
 import { linkStateOf } from './graphAlgorithms'
 import { widthOf } from './layouts'
+import { TRAFFIC_NA_COLOR, weathermapColor } from './trafficScale'
+import { OPTICAL_NA_COLOR, opticalColor } from './opticalScale'
 
 interface Props {
   nodes: TopoNode[]
   edges: TopoEdge[]
   idx: TopoIndex
   layout: LayoutResult
+  colorMode: ColorMode
   focus: number
   dimmed?: boolean[] | null
   impacted?: ReadonlySet<number> | null
@@ -36,6 +47,9 @@ interface Props {
   viewCmd?: { seq: number; kind: 'in' | 'out' | 'fit' } | null
   resetKey?: string
   fill?: boolean
+  /** 流量 / 光功率的采样时刻，只进悬停面板（画布上不标数字，避免网管图被标签糊满） */
+  trafficAt?: string | null
+  opticalAt?: string | null
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -77,6 +91,24 @@ function familyOf(v: TopoNode): Family {
   return 'switch'
 }
 
+/** 告警级 → 机框底色。与 TopoCanvas 的 `SEV_VAR` 同一套令牌，不另定颜色。 */
+const SEV_FILL: Record<Sev, string> = {
+  crit: WH.sev.Critical,
+  major: WH.sev.Major,
+  minor: WH.sev.Warning,
+  warn: WH.sev.Info,
+  ok: WH.ok,
+}
+
+/** 按当前着色档给出机框底色；`null` = 保留按型号分族的原色（流量 / 光功率档）。 */
+function glyphFill(v: TopoNode, mode: ColorMode, tierColors: string[]): string | null {
+  if (v.tier === 0) return WH.textDim
+  if (mode === 'tier') return tierColors[v.tier] ?? WH.textDim
+  if (mode === 'sev') return SEV_FILL[v.sev] ?? WH.textDim
+  if (mode === 'up') return v.up ? WH.ok : WH.danger
+  return null
+}
+
 /** 图标上方只写型号族：`5960X-56QU-HF` → `5960X`，`15K-M6000-8S-Plus` → `M6000` */
 function shortModel(model: string): string {
   const parts = (model || '').split('-').filter(Boolean)
@@ -100,7 +132,7 @@ function wrapName(name: string, maxLines = 3): string[] {
     ? `${s.slice(0, 17)}…` : s))
 }
 
-function DeviceGlyph({ x, y, v }: { x: number; y: number; v: TopoNode }) {
+function DeviceGlyph({ x, y, v, fill }: { x: number; y: number; v: TopoNode; fill?: string | null }) {
   const fam = familyOf(v)
   const c = PALETTE[fam]
   const tall = fam === 'router' || fam === 'dwdm'
@@ -109,19 +141,30 @@ function DeviceGlyph({ x, y, v }: { x: number; y: number; v: TopoNode }) {
   const top = y - h * 0.55
   const mid = y + h * 0.1
   const bot = mid + h * 0.55
+  const faceTop = fill ?? c.top
+  const faceLeft = fill ?? c.left
+  const faceRight = fill ?? c.right
+  const topFace = `${x - w},${top} ${x},${mid} ${x + w},${top} ${x},${top - h * 0.55}`
+  const leftFace = `${x - w},${top} ${x},${mid} ${x},${bot} ${x - w},${top + h * 0.55}`
+  const rightFace = `${x + w},${top} ${x},${mid} ${x},${bot} ${x + w},${top + h * 0.55}`
   return (
     <g>
       {/* 立式设备（M6000 / DWDM）多画一层“机框”，与交换机区分 */}
       {tall && (
         <polygon points={`${x - w},${top + 4} ${x},${mid + 4} ${x + w},${top + 4} ${x},${top - 4}`}
-          fill={c.top} stroke="rgba(0,0,0,.22)" strokeWidth={0.8} />
+          fill={faceTop} stroke="rgba(0,0,0,.22)" strokeWidth={0.8} />
       )}
-      <polygon points={`${x - w},${top} ${x},${mid} ${x + w},${top} ${x},${top - h * 0.55}`}
-        fill={c.top} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
-      <polygon points={`${x - w},${top} ${x},${mid} ${x},${bot} ${x - w},${top + h * 0.55}`}
-        fill={c.left} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
-      <polygon points={`${x + w},${top} ${x},${mid} ${x},${bot} ${x + w},${top + h * 0.55}`}
-        fill={c.right} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
+      <polygon points={topFace} fill={faceTop} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
+      <polygon points={leftFace} fill={faceLeft} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
+      <polygon points={rightFace} fill={faceRight} stroke="rgba(0,0,0,.28)" strokeWidth={0.9} />
+      {/* 单色底（按层级 / 告警级 / 在线状态）时用明暗两层叠出立体感，
+          不额外维护一套十六进制；按型号分族时原本就是三个面色，不叠。 */}
+      {fill && (
+        <>
+          <polygon points={topFace} fill="rgba(255,255,255,.26)" />
+          <polygon points={rightFace} fill="rgba(0,0,0,.24)" />
+        </>
+      )}
       {/* 面板细节：三条竖缝，远看像机框端口 */}
       {[0.35, 0.5, 0.65].map((t) => (
         <line key={t} x1={x - w + 2 * w * t * 0.5} y1={top + (mid - top) * t + 1}
@@ -133,10 +176,13 @@ function DeviceGlyph({ x, y, v }: { x: number; y: number; v: TopoNode }) {
 }
 
 export default function NmsTopoCanvas({
-  nodes, edges, idx, layout, focus, dimmed, impacted, selectedEdge = -1,
+  nodes, edges, idx, layout, colorMode, focus, dimmed, impacted, selectedEdge = -1,
   onToggleFocus, onSelectEdge, onBackgroundClick, viewCmd, resetKey, fill,
+  trafficAt, opticalAt,
 }: Props) {
   const { t } = useI18n()
+  const { colors } = useTheme()
+  const tierColors = useMemo(() => [WH.textDim, colors[0], colors[1], colors[2]], [colors])
   const [tip, setTip] = useState<{ x: number; y: number; node?: number; edge?: number } | null>(null)
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ sx: number; sy: number; vb: Box; moved: boolean } | null>(null)
@@ -264,19 +310,61 @@ export default function NmsTopoCanvas({
             const tIdx = idx.byId[e.t]
             const active = nbSet ? !!(nbSet[sIdx] && nbSet[tIdx]) : !(dimmed?.[sIdx] && dimmed?.[tIdx])
             const state = linkStateOf(e)
-            const stroke = state === 'failed' ? LINK_BAD : state === 'partial' ? LINK_PART : LINK_OK
             const picked = i === selectedEdge
             const mx = (a.x + b.x) / 2
             const my = (a.y + b.y) / 2
             const sw = (picked ? widthOf(e.gb) + 1.4 : widthOf(e.gb) * 1.2) * cap
-            const dash = state === 'failed' ? `${6 * cap} ${4 * cap}`
+            const naDash = `${4 * cap} ${3 * cap}`
+            /* 三态链路（断链红 / 部分故障黄）只在非流量、非光功率档可见：
+               这两档是用户主动切来看业务量的，链路状态仍由红色断链虚线表达，
+               但不能再整条盖成绿/黄/红，否则和色阶分不开。 */
+            const stateStroke = state === 'failed' ? LINK_BAD : state === 'partial' ? LINK_PART : LINK_OK
+            const stateDash = state === 'failed' ? `${6 * cap} ${4 * cap}`
               : state === 'partial' ? `${10 * cap} ${4 * cap}` : undefined
+            const tx = typeof e.txUtil === 'number' ? e.txUtil : null
+            const rx = typeof e.rxUtil === 'number' ? e.rxUtil : null
+            const op = active ? 0.92 : 0.08
+            let painted
+            if (colorMode === 'traffic') {
+              if (tx == null && rx == null) {
+                painted = (
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                    stroke={TRAFFIC_NA_COLOR} strokeWidth={sw}
+                    strokeOpacity={active ? 0.5 : 0.08} strokeDasharray={naDash} />
+                )
+              } else {
+                /* 与 TopoCanvas / Weathermap 同一口径：前半段 = 源→宿（txUtil），
+                   后半段 = 宿→源（rxUtil）。缺一个方向时那半段画灰虚线，不拿 0% 冒充。 */
+                painted = (
+                  <>
+                    <line x1={a.x} y1={a.y} x2={mx} y2={my}
+                      stroke={weathermapColor(tx)} strokeWidth={sw} strokeOpacity={op}
+                      strokeDasharray={tx == null ? naDash : undefined} />
+                    <line x1={mx} y1={my} x2={b.x} y2={b.y}
+                      stroke={weathermapColor(rx)} strokeWidth={sw} strokeOpacity={op}
+                      strokeDasharray={rx == null ? naDash : undefined} />
+                  </>
+                )
+              }
+            } else if (colorMode === 'optical') {
+              const dbm = e.rxDbm
+              painted = (
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                  stroke={opticalColor(dbm)} strokeWidth={sw}
+                  strokeOpacity={active ? (dbm == null ? 0.45 : 0.92) : 0.08}
+                  strokeDasharray={dbm == null ? naDash : undefined} />
+              )
+            } else {
+              painted = (
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                  stroke={stateStroke} strokeWidth={sw}
+                  strokeOpacity={active ? (state === 'normal' ? 0.9 : 0.95) : 0.08}
+                  strokeDasharray={stateDash} />
+              )
+            }
             return (
               <g key={i}>
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                  stroke={stroke} strokeWidth={sw}
-                  strokeOpacity={active ? (state === 'normal' ? 0.9 : 0.95) : 0.08}
-                  strokeDasharray={dash} />
+                {painted}
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 * hit}
                   style={{ cursor: 'pointer' }}
                   onPointerDown={(ev) => ev.stopPropagation()}
@@ -312,7 +400,7 @@ export default function NmsTopoCanvas({
                 onMouseMove={(ev) => showTip(ev, { node: i })}
                 onMouseLeave={() => setTip(null)}
                 onClick={(ev) => { ev.stopPropagation(); onToggleFocus(i) }}>
-                <DeviceGlyph x={p.x} y={p.y} v={v} />
+                <DeviceGlyph x={p.x} y={p.y} v={v} fill={glyphFill(v, colorMode, tierColors)} />
                 {v.crit > 0 && (
                   <circle cx={p.x + 18} cy={p.y - 18} r={4.2} fill={WH.sev.Critical}
                     stroke={WH.mapBg} strokeWidth={1} />
@@ -401,6 +489,19 @@ export default function NmsTopoCanvas({
                     rx: typeof tipEdge.rxUtil === 'number' ? `${tipEdge.rxUtil}%` : t('ipranTopo.detail.na'),
                     tx: typeof tipEdge.txUtil === 'number' ? `${tipEdge.txUtil}%` : t('ipranTopo.detail.na'),
                   })}
+                </div>
+              )}
+              {colorMode === 'traffic' && tipEdge.rxUtil == null && tipEdge.txUtil == null && (
+                <div style={{ color: WH.textDim }}>{t('ipranTopo.legend.trafficNa')}</div>
+              )}
+              {colorMode === 'traffic' && trafficAt && (
+                <div style={{ color: WH.textDim, fontSize: 11 }}>
+                  {t('ipranTopo.tip.trafficAt', { at: trafficAt })}
+                </div>
+              )}
+              {colorMode === 'optical' && opticalAt && (
+                <div style={{ color: WH.textDim, fontSize: 11 }}>
+                  {t('ipranTopo.tip.opticalAt', { at: opticalAt })}
                 </div>
               )}
               {tipEdge.down > 0 && (

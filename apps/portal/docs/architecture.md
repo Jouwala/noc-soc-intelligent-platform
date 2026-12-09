@@ -2909,7 +2909,8 @@ Knowledge Q&A 添加个锁，是对地图生效。同样的参考 GIS Map」。
 
 **Reload。** `qaToolsHtml()` 里的刷新按钮去掉可见文字 `<span>`，与 GIS Map 的
 `map-reload` 一样只留箭头图标；`title` 与 `aria-label` 仍用 `map.reload`，
-读屏不会只剩「按钮」。Open Link 仍带文字。纯图标的左右间距写在
+读屏不会只剩「按钮」。Open Link 当时仍带文字（2026-12-08 已一并改成纯图标，
+见九之三十六）。纯图标的左右间距写在
 `#qaSlot .map-tools [data-act="qa-reload"]`，与缩放锁、GIS Map 那两颗同一档。
 
 **锁。** 按钮改成常驻在 Knowledge Q&A 工具条（不再只在 MW / Fiber Topology 出现），
@@ -3131,7 +3132,8 @@ Auto Report 那颗还直接挂在 `.p-head` 下、没有 `.map-tools` 包裹，�
 宽窄屏口径一致），`title` + `aria-label` 保留可访问名称：QC 报错态用 `qc.retry`
 （动作是「重试」），QC 正常态用 `qc.reload`，KPI 用 `kpi.retry`，CCH / Auto Report
 用 `map.reload`。`olbr.css` 用 `data-act` 直接点名四颗，把左右内边距收到 8px，
-与纯图标那四颗同一档；Open Link 仍带文字，不进选择器。
+与纯图标那四颗同一档；Open Link 当时仍带文字（2026-12-08 已一并改成纯图标，
+见九之三十六），不进选择器。
 
 **改动文件。**
 - `apps/portal/v3/olbrportal/assets/olbr.js`：四颗 Reload 的 HTML；
@@ -3142,7 +3144,8 @@ Auto Report 那颗还直接挂在 `.p-head` 下、没有 `.map-tools` 包裹，�
 
 **验证（2026-12-06，真浏览器 Playwright，1680×1050）。**
 - `https://localhost/v3/olbrportal/` 上 Auto Report / CCH 的 `.p-head` 截图只剩
-  箭头图标，Open Link 仍带文字；`[data-act$="-reload"]` 的四颗可见按钮
+  箭头图标（当时 Open Link 还带文字，2026-12-08 已一并改掉，见九之三十六）；
+  `[data-act$="-reload"]` 的四颗可见按钮
   `textContent` 全为空、`aria-label` 为「重新加载 / Reload」。
 - QC / KPI 两处在未登录态不渲染（`#band` 为空），以代码与 `node --check` 为准。
 - `node --check` 两份 `olbr.js`、`check:team-scope`、`check:docs`、`check:i18n`、
@@ -3209,6 +3212,180 @@ Auto Report 那颗还直接挂在 `.p-head` 下、没有 `.map-tools` 包裹，�
 apps/portal/v3/team_portal/assets/{olbr.js,olbr-data.js}
 apps/my_app/frontend/public/mw_real_time.html`，再把 `_fe_dist/mw_real_time.html` 从
 `git show HEAD:apps/my_app/frontend/public/mw_real_time.html` 覆回。
+
+## 九之三十六、2026-12-08 组件上的 Open Link 全部改为纯图标（含 KPI 组头胶囊）
+
+**需求（用户原话）。**「https://localhost/v3/olbrportal/ 页面的组件上面的 open link，
+也全部改成只要图标不要字」。
+
+**改哪几处。** 本页写着「Open Link / 打开链接」的可见入口共五类，全部改为纯图标：
+
+| 位置 | 渲染处 | 原可见文字 |
+| --- | --- | --- |
+| GIS Map 工具条 `#mapOpen` | `olbr.js` 的 `mapToolsHtml()` | `map.open` |
+| Knowledge Q&A 工具条 `#qaOpen` | `olbr.js` 的 `qaToolsHtml()` | `map.open` |
+| CCH 工具条 `#cchOpen` | `olbr.js` 的 `cchSectionHtml()` | `map.open` |
+| Auto Report 工具条 `#emailOpen` | `olbr.js` 的 `emailSectionHtml()` | `map.open` |
+| 每个 KPI 组头胶囊 `.qc-group-go` | `olbr.js` 的 `qcGroupHtml()` | `kpi.grp.go` |
+
+**做法（与 Reload 同一套）。** 文字 `<span>` 从 DOM 删除，**不用 CSS 藏字** ——
+宽窄屏口径一致。可访问名不丢：四颗工具条的 `aria-label` + `title` 都用 `map.open`；
+`.qc-group-go` 用组级 `tip`（「这些卡点下去都打开「{b}」（本组共 {n} 张）」），
+它比"打开链接"更能说清去哪儿。`kpi.grp.go` 键保留在 `olbr-data.js` 的两份字典里
+（本页不渲染 ≠ 删文案，同 `email.sub` 的既有约定）。
+
+**CSS。** `olbr.css`：四颗工具条按 id 点名
+（`#mapOpen, #qaOpen, #cchOpen, #emailOpen`），与 Reload / 缩放锁同一档
+`padding-inline:8px; justify-content:center`；`.qc-group-go` 的 `gap` 3px→0、
+`padding` 1px 7px→2px 5px（文字走了，原来给文字留的空白就撤掉）。
+窄屏 `@media (max-width:820px)` 里旧的 `.gb--t > span{display:none}` 与
+`.gb--t{padding-inline:8px}` 随之删除 —— 本页 `.gb--t` 已全部是纯图标，
+不再需要窄屏单独一套。
+
+**刻意没动。** QC 下钻弹窗的 `#qcOpenBoard`（文案 `dr.openBoard` = 打开链接 / Open link）。
+它是弹窗按钮排里与「刷新 / 导出 Excel」并列的一颗，不在组件标题条上；
+2026-12-06「组件里面的 reload 都只要图标」那次同样没动这颗弹窗按钮，保持同一判断口径。
+要它也去文字，得改两边共用的 `MsPortal/assets/qcDrill.css` 或在本页再加一层覆盖，属于另一件事。
+
+**波及副本。** `v3/team_portal/assets/*` 由 `scripts/patch_team_portal.py` /
+`sync_team_assets.py` 重新生成（不手改），`node scripts/check-team-scope.mjs` 通过。
+
+**验证（2026-12-08，真浏览器 Playwright，1600×1000）。**
+- 未登录时页面被登录门挡住（`#gate` 显示、`main > section` 全 `hidden`），但 DOM 仍可核对：
+  五处入口 `textContent` 全为空、`aria-label` / `title` 非空、`.qc-group-go` 各含 1 颗图标；
+  computed `padding-inline` = 8px（工具条四颗）/ 5px（组头胶囊）。
+- 为看实际长相，在浏览器里临时隐藏 `#gate`、展开被 `hidden` 的 section（只改本地 DOM，
+  不动服务端、不用任何凭据）后截图：GIS Map / Knowledge Q&A 的「锁 + 刷新 + Open Link」
+  三颗等宽方钮，CCH / Auto Report 的「刷新 + Open Link」两颗，四个 KPI 组头只剩一颗圆形箭头。
+- `node --check` 两份 `olbr.js`；`check:team-scope`、`check:docs`、`check:i18n`、
+  `agent-done-check` 快检结论见交付记录。
+- 只改 nginx 直接 alias 的静态资产（该 location 早已 `Cache-Control: no-cache`），
+  刷新即生效；未改后端、未重启生产服务。
+
+**回滚。** `git checkout -- apps/portal/v3/olbrportal/assets/{olbr.js,olbr.css}
+apps/portal/v3/team_portal/assets/{olbr.js,olbr.css} apps/portal/docs/architecture.md`。
+
+## 九之三十三、2026-12-08 「关键服务监控」DWDM 卡改为设计值统计（不再是占位下钻卡）
+
+**需求（用户原话）。**「根据 `Optical Attenuation Report_20261028_updated.xlsx`
+表里面 Design Value 列判断 Loss dB 是否正常，根据 `?page=ipranTopo&layer=dwdm`
+里面多少条链路、多少有问题，这些信息需要在下钻页面显示，并作为
+`/v3/olbrportal/` 里 Key Services Monitoring 的 DWDM 的卡片统计数据」。
+
+**结果。** DWDM 卡从 `kind='topo'`（大数字 `—`、只负责下钻）改为
+`kind='dwdm'`，由 `kbDwdmCard` 渲染，数据来自 my_app 新端点
+`GET /api/ipran-topo/dwdm-attenuation`：
+
+| 卡面位置 | 内容 |
+| --- | --- |
+| 大数字 | 有设计值的**跨站链路数**（当前 14） |
+| 微章 | `{n} 条异常`（超设计 + 无数据），红；全 0 时 `全部正常`，绿 |
+| 页脚 | `超设计 {high}` / `无数据 {noData}` / `下钻 NMS` |
+| 口径行 | `光功率采样 MM-DD HH:mm · 设计值 YYYY-MM-DD` |
+| 点击 | `/myapp/?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation`（NMS 拓扑 + 光衰明细抽屉直接展开） |
+
+**判定口径（唯一真相源：my_app `backend/services/ipran_topo/dwdm_design.py`）。**
+设计值来自报表 `Design Value` 列，按 **Link Name** 固化成
+`backend/services/ipran_topo/dwdm_design_values.json`（14 条链路 × 2 个方向；
+同一 Link Name 两个方向共用设计值，冲突时生成器报错）。实测衰耗
+（本端发光 − 对端收光）**≤ 设计值 = 正常，> 设计值 = 超设计**；没有实测值记
+`无数据`（不是 0 dB）。`abnormal = high + noData` —— 只有「实测且在预算内」
+才算确认正常。**只判有设计值的 14 条跨站链路**：拓扑里 23 条折叠边中的站内
+self-loop 没有设计值，不参与判定（卡面因此不能写「23 条链路」）。匹配按 UME
+链路名逐字对齐报表 Link Name（ODC↔Orange 这类同一站点对的并行链路有 40/32 dB
+两个基准，不能按站点合并）；方向板卡对匹配不上时，只有站点对唯一的链路才退到
+「站点对兜底」并标 `match=span` / `inferred`。
+
+**后端。** `topo_optical.annotate_edges` 在 DWDM 层把
+`dwdm_design.assess()` 的结果挂到 `meta.optical.design`，拓扑页与门户卡共用
+同一份；`dwdm_design.attenuation()` 带 15 分钟缓存（光功率本身 15 分钟节拍），
+门户 5 分钟轮询不会反复拉 UME 拓扑。`drill=attenuation` 由
+`IpranTopo.tsx` 首帧读取并打开抽屉；DWDM 层一律带 `?optical=1`，所以深链落地
+即有数据。
+
+**改动文件。**
+- my_app 后端：新增 `backend/services/ipran_topo/dwdm_design.py`、
+  `dwdm_design_values.json`；`topo_optical.py` 接入 `meta.optical.design`；
+  `routers/ipran_topo.py` 新增 `/dwdm-attenuation`；`tests/test_dwdm_design.py`。
+- my_app 前端：`IpranTopo.tsx`（DWDM 自动取光功率、摘要卡、抽屉、深链）、
+  `ipranTopo/types.ts`、`ipranTopo/DwdmAttenuationCard.tsx`、
+  `ipranTopo/DwdmAttenuationDrawer.tsx`、`ipranTopo/TopologyDetails.tsx`、
+  `api.ts`、`i18n.tsx`、`helpContent.ts`。
+- 门户：`v3/olbrportal/assets/olbr.js`（`kbDwdmCard` + `loadKeybizDwdm` +
+  `kbPageHref` 支持 `drill` + `state.keybiz.dwdm*`）、`olbr-data.js`
+  （`KEYBIZ` 一条 + 中英字典）、`v3/team_portal/assets/*` 由
+  `sync_team_assets.py` + `patch_team_portal.py` 重新生成、本记录。
+- my_app 文档：`docs/manual/11-feature-guide.md`、`15-user-help*.md`（生成物）。
+
+**验证（2026-12-08，生产 80/443 与 7038 就地重启后）。**
+- `GET /api/ipran-topo/dwdm-attenuation` 实测 200 / 2.8s（首取走 UME 拓扑），
+  返回 `total=14, normal=6, high=8, noData=0, abnormal=8`，
+  `sampledAt=2026-12-08 20:58:00`、`reportDate=2026-10-28`、`topologyLinks=23`；
+  `?layer=dwdm&optical=1` 的 `meta.optical.design` 与它逐字段一致。
+- 门户（Playwright，1600×1200，拦截鉴权与接口）：DWDM 卡渲染「14 / 条链路 /
+  光功率采样 12-08 20:58 · 设计值 2026-10-28 / 8 条异常 / 超设计 8 / 无数据 0」，
+  href `/myapp/?page=ipranTopo&layer=dwdm&lang=zh&layout=nms&drill=attenuation`。
+- my_app（Playwright，同一份图数据）：DWDM 页右栏摘要卡显示
+  「14 条跨站链路 · 8 条异常 · 超设计 8 · 正常 6 · 无数据 0」；
+  深链 `&drill=attenuation` 落地即打开明细抽屉，14 行、按偏差降序；
+  点 Buchanan↔Botota 链路，抽屉显示「设计值 25.7 dB · 实测 64.6 dB ·
+  偏差 +38.92 dB · 超设计」。
+- `pytest tests/test_dwdm_design.py tests/test_ipran_topo_optical.py
+  tests/test_dwdm_power.py` 21 passed；my_app `npm run build` 通过；
+  门户 `check:i18n` / `check:v3-i18n` / `check:docs` / `check:team-scope` 全绿；
+  my_app `tests/test_doc_consistency.py` 18/18。
+
+**回滚。** 删除上述新增文件，`git checkout --` 还原被改的 7 个源码文件；
+门户回滚 `git checkout -- apps/portal/v3/olbrportal/assets/{olbr.js,olbr-data.js}`
+后重跑两个生成脚本。
+
+## 九之三十七、2026-12-08 「关键服务监控」IP Core 卡改为利用率统计（接上交换机性能表后不再占位）
+
+**需求（用户原话）。**「那下钻是不是也可以完成 https://localhost/v3/olbrportal/ 的
+Key Services Monitoring 里面的 IP CORE 卡片了」—— IP Core 层的交换机端口流量刚接进
+my_app（`IPCORE_SWITCHES`，2 小时 / 15 分钟），卡片应当从「大数字 `—`、只负责下钻」
+改成真实统计，与隔壁 DWDM 卡同构。
+
+**结果。** IP Core 卡从 `kind='topo'` 改为 `kind='ipcore'`，由 `kbIpcoreCard` 渲染，
+数据来自 my_app 新端点 `GET /api/ipran-topo/link-utilization?layer=ipcore`：
+
+| 卡面位置 | 内容 |
+| --- | --- |
+| 大数字 | 本层**最忙一条链路**的双向最大利用率（当前 39.5） |
+| 微章 | `{n} 条 ≥70%`（红），0 条时 `无高负载`（绿） |
+| 页脚 | `有流量 {matched}/{total}` / `最高 {max}%` / `下钻 NMS` |
+| 口径行 | `链路采样 MM-DD HH:mm · 覆盖 115/126` |
+| 点击 | `/myapp/?page=ipranTopo&layer=ipcore&layout=nms&color=traffic`（NMS 拓扑 + 直接切到流量着色） |
+
+**口径（唯一真相源：my_app `ipran_topo_service.utilization_summary`）。**
+直接复用拓扑页 `?traffic=1` 贴到边上的 `rxUtil/txUtil`，**双向取大**（一条链路哪个
+方向忙就报哪个），没有数据的边不计入 `matchedEdges`、也不写成 0%；`threshold=70`
+与 Weathermap 色阶橙档起点（`trafficScale.ts` 的 70-85%）一致，`critical=85` 对应
+红档起点。摘要缓存 5 分钟（门户 5 分钟轮询，不必每次都拉 UME 拓扑）；失败返回
+200 + `error`，卡面保留上一次的值并显示「—」，不把整行打红。实测当前
+`totalEdges=126, matchedEdges=115, highEdges=0, maxUtil=39.47`，最忙的是
+`9000-8EA_SPE01 ↔ 89MW01`（1G 微波链路）。
+
+**改动点。**
+- 门户：`v3/olbrportal/assets/olbr.js`（`kbIpcoreCard` + `loadKeybizIpcore` +
+  `kbPageHref` 支持 `color` + `state.keybiz.ipcore*`）、`olbr-data.js`（`KEYBIZ`
+  一条 + 中英字典 + `keybiz.sub`）、`v3/team_portal/assets/*` 由
+  `sync_team_assets.py` + `patch_team_portal.py` 重新生成、本记录。
+- my_app：`backend/services/ipran_topo/ipran_topo_service.py`
+  （`summarize_edges` 纯函数 + `utilization_summary` 5 分钟缓存）、
+  `backend/routers/ipran_topo.py` 新端点、`frontend/src/pages/IpranTopo.tsx`
+  支持 `&color=traffic` 深链（地址栏同步 `color`）、`tests/test_ipran_topo_util_summary.py`。
+
+**验证（2026-12-08，生产 7038 就地重启后）。**
+- `GET /api/ipran-topo/link-utilization?layer=ipcore` 实测 200 / 2.4s
+  （首取），返回 `126/115` 条边、`maxUtil=39.47`、`highEdges=0`、8 张 KPI 表。
+- `pytest tests/test_ipran_topo_util_summary.py tests/test_ipran_topo_traffic.py
+  tests/test_ipran_topo_optical.py` 30 passed；my_app `npm run build` 通过；
+  门户 `check:i18n` / `check:v3-i18n` / `check:docs` / `check:team-scope` 全绿。
+
+**回滚。** 门户还原 `olbr.js` / `olbr-data.js` 后重跑两个生成脚本；my_app 删除
+`summarize_edges` / `utilization_summary` 与 `/link-utilization` 路由、还原
+`IpranTopo.tsx` 的 `color` 深链即可（不影响拓扑页原有的流量着色）。
 
 ## 十、相关文档
 

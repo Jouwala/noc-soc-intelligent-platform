@@ -138,6 +138,8 @@ interface EflowBreakdownRow {
   severity: string
   matched: number
   changed: number
+  // 2026-12-07：决定性字段缺失、规则无法评估的行（不给级别建议、不计入 changed）
+  undecided?: number
 }
 // ===== eFlow TT Rules Check 页签的 TT 级下钻（2026-10-23 新增）=====
 // 口径：/api/email-reports/eflow_tt_rules_check/drill 直接读匹配器导出的矫正表
@@ -159,6 +161,11 @@ interface EflowDrillRow {
   rule_name: string | null
   new_severity: string | null
   changed: boolean
+  // 2026-12-07：决定性字段缺失 → 不给级别建议（new_severity 为空），页面按「无法判定」展示
+  undecided: boolean
+  undecided_reason?: string | null
+  // 该行哪些字段由 eflow_site / history_alarm 只读补全（如 "hubSite,vipSite"）
+  data_backfilled?: string | null
   evidence: string | null
   status: string | null
   // 2026-10-23 用户要求补充的字段
@@ -177,7 +184,7 @@ interface EflowDrillRow {
   f_downstream_sites: string | null
   f_alarm_description: string | null
 }
-type EflowDrillMetric = 'total' | 'matched' | 'unmatched' | 'changed' | 'rule' | 'rule_changed' | 'shift'
+type EflowDrillMetric = 'total' | 'matched' | 'unmatched' | 'changed' | 'undecided' | 'rule' | 'rule_changed' | 'rule_undecided' | 'shift'
   | 'cur_sev' | 'new_sev'
 
 // 级别对照统计（Change direction 上方的卡片，2026-10-23）
@@ -213,6 +220,11 @@ interface EflowSummary {
   matched: number
   unmatched?: number
   changed: number
+  // 无法判定（字段缺失）：不计入 changed，页面常驻告警
+  undecided?: number
+  undecided_reasons?: Record<string, number>
+  // eflow_tt 缺列时的只读补全行数（hubSite / vipSite / downSiteCount）
+  backfilled?: Record<string, number>
   elapsed_seconds?: number
   rule_breakdown?: EflowBreakdownRow[]
   change_matrix?: { from: string; to: string; count: number }[]
@@ -599,14 +611,26 @@ function eflowDrillColumns(t: (k: string, p?: Record<string, string | number>) =
       key: 'changed_flag',
       width: 150,
       render: (_: unknown, r: EflowDrillRow) => (
-        r.changed
-          ? <Tag color="red">→ {r.new_severity || '—'}</Tag>
-          : <Text type="secondary">{t('emailReports.drillNoChange')}</Text>
+        r.undecided
+          // 决定性字段缺失：不是「规则说 P4」，而是「判不了」，必须与 P4 视觉区分
+          ? <Tag color="orange">{t('emailReports.drillUndecided')}</Tag>
+          : r.changed
+            ? <Tag color="red">→ {r.new_severity || '—'}</Tag>
+            : <Text type="secondary">{t('emailReports.drillNoChange')}</Text>
       ),
     },
     {
       // 「规则变化」列：直接写出这条 TT 被判到了哪条规则、级别怎么变，
       // 不需要再去对照 status/evidence 自己推（2026-10-23 用户要求下钻体现规则变化）。
+      // 2026-12-07：这行哪些字段是补出来的（hubSite / vipSite / downSiteCount），
+      // 用户看到「P1」时应能知道 hub/下挂数是本地补的而非 eFlow 原值。
+      title: t('emailReports.drillColBackfilled'),
+      dataIndex: 'data_backfilled',
+      key: 'data_backfilled',
+      width: 160,
+      render: (v: string | null) => v || '—',
+    },
+    {
       title: t('emailReports.drillColRule'),
       key: 'rule',
       width: 260,
@@ -622,13 +646,17 @@ function eflowDrillColumns(t: (k: string, p?: Record<string, string | number>) =
             )}
           {r.rule_id != null && (
             <Text style={{ fontSize: '0.75rem' }}>
-              {r.changed
-                ? <span style={{ color: '#cf1322' }}>
-                    {t('emailReports.drillRuleShift', { from: r.cur_severity || '—', to: r.new_severity || '—' })}
+              {r.undecided
+                ? <span style={{ color: '#d46b08' }}>
+                    {t('emailReports.drillUndecidedWhy', { fields: r.undecided_reason || '—' })}
                   </span>
-                : <Text type="secondary">
-                    {t('emailReports.drillRuleKeep', { sev: r.cur_severity || '—' })}
-                  </Text>}
+                : r.changed
+                  ? <span style={{ color: '#cf1322' }}>
+                      {t('emailReports.drillRuleShift', { from: r.cur_severity || '—', to: r.new_severity || '—' })}
+                    </span>
+                  : <Text type="secondary">
+                      {t('emailReports.drillRuleKeep', { sev: r.cur_severity || '—' })}
+                    </Text>}
             </Text>
           )}
         </Space>
@@ -1077,13 +1105,14 @@ export default function EmailReports() {
         t('emailReports.drillColFieldHub'), t('emailReports.drillColFieldSubtype'),
         t('emailReports.drillColFieldAsset'), t('emailReports.drillColFieldNetwork'),
         t('emailReports.drillColFieldDownstream'), t('emailReports.drillColFieldAlarmDesc'),
+        t('emailReports.drillColBackfilled'),
       ],
       rows: filteredDrillRows.map(r => [
         r.tt_no ?? '', r.wo_no ?? '', r.title ?? '', r.alarm_code == null ? '' : String(r.alarm_code),
         r.site_name ?? '', r.site_type ?? '', r.vip_site ?? '',
         r.cur_severity ?? '',
         // 与界面一致：需变更的写目标级别，不需要的明确写「不变」而不是留空
-        r.changed ? (r.new_severity ?? '') : '-',
+        r.undecided ? t('emailReports.drillUndecided') : (r.changed ? (r.new_severity ?? '') : '-'),
         r.rule_id == null
           ? t('emailReports.drillNoMatch')
           : `${r.rule_name || '—'} (ID ${r.rule_id})`,
@@ -1092,10 +1121,10 @@ export default function EmailReports() {
         r.created_time ?? '', r.alarm_occur_time ?? '', r.alarm_clear_time ?? '',
         r.f_alarm_code ?? '', r.f_vip_site ?? '', r.f_hub_site ?? '', r.f_site_subtype ?? '',
         r.f_asset_type ?? '', r.f_network_type ?? '', r.f_downstream_sites ?? '',
-        r.f_alarm_description ?? '',
+        r.f_alarm_description ?? '', r.data_backfilled ?? '',
       ]),
       columnWidths: [20, 16, 40, 12, 22, 14, 8, 16, 30, 50,
-        10, 14, 20, 20, 20, 14, 8, 8, 12, 10, 10, 14, 40],
+        10, 14, 20, 20, 20, 14, 8, 8, 12, 10, 10, 14, 40, 18],
       tabColor: '#2F5496',
     }], `eflow_tt_drill_${stamp()}.xlsx`)
   }, [filteredDrillRows, drillTarget, t])
@@ -1328,6 +1357,27 @@ export default function EmailReports() {
         )
         : <Text type="secondary">0</Text>),
     },
+    {
+      // 2026-12-07：字段缺失导致判不了的行。必须单列 —— 并进「需变更」会让用户
+      // 照着 P4 去降级（实际是数据缺列，不是规则结论）。
+      title: t('emailReports.eflowColUndecided'),
+      dataIndex: 'undecided',
+      key: 'undecided',
+      width: 110,
+      align: 'right' as const,
+      render: (v: number | undefined, row: EflowBreakdownRow) => (v
+        ? (
+          <DrillLink
+            label={String(v)}
+            onClick={e => { e.stopPropagation(); void openEflowDrill({
+              metric: 'rule_undecided',
+              ruleId: row.rule_id,
+              title: `${t('emailReports.eflowColUndecided')} · ${row.rule_name} (ID ${row.rule_id})`,
+            }, { x: e.clientX, y: e.clientY }) }}
+          />
+        )
+        : <Text type="secondary">0</Text>),
+    },
   ]
 
   const eflowFileColumns = [
@@ -1459,6 +1509,9 @@ export default function EmailReports() {
       if (eflowSummary.rules_count != null) {
         rowsSummary.push([t('emailReports.rulesCollected'), eflowSummary.rules_count])
       }
+      if ((eflowSummary.undecided ?? 0) > 0) {
+        rowsSummary.push([t('emailReports.eflowColUndecided'), eflowSummary.undecided ?? 0])
+      }
       ;(eflowSummary.change_matrix || []).forEach(c => {
         rowsSummary.push([`${c.from} → ${c.to}`, c.count])
       })
@@ -1480,14 +1533,14 @@ export default function EmailReports() {
         header: [
           t('emailReports.eflowColPri'), t('emailReports.eflowColRule'),
           t('emailReports.eflowColSeverity'), t('emailReports.eflowColMatched'),
-          t('emailReports.eflowColChanged'),
+          t('emailReports.eflowColChanged'), t('emailReports.eflowColUndecided'),
         ],
         rows: breakdown.map(r => [
-          r.priority ?? '', r.rule_name, r.severity, r.matched, r.changed,
+          r.priority ?? '', r.rule_name, r.severity, r.matched, r.changed, r.undecided ?? 0,
         ]),
-        numericCols: [0, 3, 4],
+        numericCols: [0, 3, 4, 5],
         valueColors: [4],
-        columnWidths: [10, 40, 14, 12, 12],
+        columnWidths: [10, 40, 14, 12, 12, 12],
         tabColor: '#BF8F00',
       })
     }
@@ -1959,6 +2012,40 @@ export default function EmailReports() {
                           })}
                         />
                       )}
+                      {/* 2026-12-07：eflow_tt 缺列（hub/vip/down 整列为空）导致 HUB/VIP 规则
+                          无法评估。这是「数据算不全」不是「怎么算的」，按 AGENTS 三.3b 必须常驻可见：
+                          既说明本轮补了哪些字段，也说明有多少行仍然判不了（不能读成建议 P4）。 */}
+                      {eflowSummary.success
+                        && ((eflowSummary.undecided ?? 0) > 0
+                          || Object.keys(eflowSummary.backfilled || {}).length > 0) && (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          style={{ marginBottom: '0.75rem' }}
+                          message={Object.keys(eflowSummary.backfilled || {}).length > 0
+                            ? t('emailReports.eflowBackfilledAlert', {
+                                detail: Object.entries(eflowSummary.backfilled || {})
+                                  .map(([f, n]) => `${f} ${n}`).join(' / '),
+                              })
+                            : t('emailReports.eflowUndecidedAlert', { n: eflowSummary.undecided ?? 0 })}
+                          description={(eflowSummary.undecided ?? 0) > 0
+                            ? (
+                              <Space direction="vertical" size={2}>
+                                {Object.keys(eflowSummary.backfilled || {}).length > 0 && (
+                                  <Text>{t('emailReports.eflowUndecidedAlert', { n: eflowSummary.undecided ?? 0 })}</Text>
+                                )}
+                                <DrillLink
+                                  label={t('emailReports.eflowUndecidedAction')}
+                                  onClick={e => void openEflowDrill({
+                                    metric: 'undecided',
+                                    title: t('emailReports.eflowUndecidedAction'),
+                                  }, { x: e.clientX, y: e.clientY })}
+                                />
+                              </Space>
+                            )
+                            : undefined}
+                        />
+                      )}
                       {/* 摘要与矫正表不同源：卡片数字（来自 JSON）和下钻明细（来自 xlsx）
                           会是两次不同运行的结果。沉默会让人以为是下钻的 bug。 */}
                       {eflowSummary.success && eflowSummary.correction_drift && (
@@ -2153,6 +2240,13 @@ export default function EmailReports() {
                               })}
                             </Text>
                           </div>
+                          {(sevMatrix.other?.proposed ?? 0) > 0 && (
+                            <div style={{ marginTop: '0.375rem' }}>
+                              <Text type="warning">
+                                {t('emailReports.sevMatrixOthers', { n: sevMatrix.other.proposed })}
+                              </Text>
+                            </div>
+                          )}
                         </Card>
                       )}
                       {eflowSummary.change_matrix && eflowSummary.change_matrix.length > 0 && (

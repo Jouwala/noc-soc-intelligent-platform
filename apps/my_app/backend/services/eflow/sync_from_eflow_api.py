@@ -524,6 +524,86 @@ def _sync_tt(df: pd.DataFrame, dst_conn: sqlite3.Connection) -> int:
     return len(df)
 
 
+# ------------------------------------------------------------------ #
+# eFlow 导出缺口补偿：只用本地已有数据补空列（2026-12-08）
+# ------------------------------------------------------------------ #
+# 背景（详见 docs/manual/03-data-layer.md「eFlow 异步导出缺口」）：
+# 2026-11-13 起 eFlow 的 TT/WO 异步导出不再被上游登记，同步退路 base/list 直查
+# 又不返回 hub_site / vip_site / down_site_count，于是新建的 TT 这三列**整列为空**。
+# 后果不是报错而是静默降级：HUB/VIP 规则无法评估（Email Reports 的规则检查曾因此
+# 把 P1 的 HUB 断站显示成「建议 P4」）、TT 复盘把 HUB 单判成普通站。
+#
+# 补偿原则：
+#   · **只补空值**，绝不覆盖上游已有值 —— 上游导出恢复后，下一轮 upsert 用真值覆盖；
+#   · 数据源仍是本库的权威表：
+#       hub_site / vip_site   ← eflow_site.hubsite / vipsite（按 site_id）
+#       down_site_count       ← history_alarm.impact_site_number（按 alarm_id）
+#     两处在 2026-10 样本上与 eflow_tt 原值逐行一致（hub 2738/833 全一致，
+#     vip 3351/220 全一致，down 133/165 一致），口径可信；
+#   · 任何一步失败只记 warning，**不能**让同步任务失败（补偿是兜底，不是主链路）。
+#
+# 可用环境变量 EFLOW_TT_BACKFILL=0 关闭（上游导出恢复且不再需要时）。
+_TT_BACKFILL_SQL = {
+    'hubSite': (
+        'UPDATE eflow_tt SET hub_site = ('
+        '  SELECT s.hubsite FROM eflow_site s'
+        '  WHERE CAST(s.site_id AS TEXT) = CAST(eflow_tt.site_id AS TEXT) LIMIT 1)'
+        " WHERE (hub_site IS NULL OR TRIM(hub_site) = '') AND EXISTS ("
+        '  SELECT 1 FROM eflow_site s'
+        '  WHERE CAST(s.site_id AS TEXT) = CAST(eflow_tt.site_id AS TEXT)'
+        "    AND s.hubsite IS NOT NULL AND TRIM(s.hubsite) <> '')"
+    ),
+    'vipSite': (
+        'UPDATE eflow_tt SET vip_site = ('
+        '  SELECT s.vipsite FROM eflow_site s'
+        '  WHERE CAST(s.site_id AS TEXT) = CAST(eflow_tt.site_id AS TEXT) LIMIT 1)'
+        " WHERE (vip_site IS NULL OR TRIM(vip_site) = '') AND EXISTS ("
+        '  SELECT 1 FROM eflow_site s'
+        '  WHERE CAST(s.site_id AS TEXT) = CAST(eflow_tt.site_id AS TEXT)'
+        "    AND s.vipsite IS NOT NULL AND TRIM(s.vipsite) <> '')"
+    ),
+    'downSiteCount': (
+        'UPDATE eflow_tt SET down_site_count = ('
+        '  SELECT h.impact_site_number FROM history_alarm h'
+        '  WHERE h.id = eflow_tt.alarm_id LIMIT 1)'
+        " WHERE (down_site_count IS NULL OR TRIM(down_site_count) = '') AND EXISTS ("
+        '  SELECT 1 FROM history_alarm h WHERE h.id = eflow_tt.alarm_id'
+        "    AND h.impact_site_number IS NOT NULL AND TRIM(h.impact_site_number) <> '')"
+    ),
+}
+
+
+def _backfill_tt_site_fields(dst_conn) -> dict:
+    """把 eflow_tt 里空着的 hub_site / vip_site / down_site_count 用本地权威表补上。
+
+    返回 ``{字段: 本次补上的行数}``；补 0 行的字段不出现在结果里。
+    既覆盖本轮新写入的单，也会顺手补齐历史上一直空着的老单（每次全表扫空值，
+    空值行数在两千量级，代价可以接受；全为空列时三个 UPDATE 都是秒级）。
+    """
+    if os.environ.get('EFLOW_TT_BACKFILL', '1').strip().lower() in ('0', 'false', 'no', 'off'):
+        return {}
+    filled: dict[str, int] = {}
+    for field, sql in _TT_BACKFILL_SQL.items():
+        try:
+            cur = dst_conn.execute(sql)
+            n = cur.rowcount if cur is not None and cur.rowcount and cur.rowcount > 0 else 0
+        except Exception as e:  # noqa: BLE001 - 补偿失败绝不能拖垮同步
+            logger.warning(f"eflow_tt 空列补偿失败（{field}）: {type(e).__name__}: {e}")
+            continue
+        if n:
+            filled[field] = int(n)
+    try:
+        dst_conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    if filled:
+        logger.warning(
+            "eflow_tt 空列补偿（上游导出未恢复时的只读兜底）: "
+            + " / ".join(f"{k}={v}" for k, v in filled.items())
+        )
+    return filled
+
+
 def _sync_wo(df: pd.DataFrame, dst_conn: sqlite3.Connection) -> int:
     """同步 WO 数据"""
     t0 = time.time()
@@ -762,6 +842,16 @@ def sync_from_eflow_api(mode: str = "delta") -> dict:
                     err_msg = f"{table_name} 同步失败: {e}"
                     logger.error(err_msg)
                     result["errors"].append(err_msg)
+
+            # eflow_tt 空列补偿（2026-12-08）：上游 TT/WO 异步导出自 2026-11-13 起
+            # 不再登记，base/list 退路不返回 hub_site / vip_site / down_site_count。
+            # 这里只用本地权威表补**空值**，不覆盖上游真值；失败不影响同步结果。
+            try:
+                backfilled = _backfill_tt_site_fields(dst_conn)
+                if backfilled:
+                    result["tt_backfilled"] = backfilled
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"eflow_tt 空列补偿异常（忽略）: {type(e).__name__}: {e}")
 
             # 全量对账删除（2026-11-16 新增）：只在 full 模式做，删掉上游已删的单。
             # 必须在所有表同步完成**之后**做 —— 删除依据是「上游权威集合 vs 本地现有」，

@@ -17,6 +17,7 @@ import { siteKpiRtJob, siteKpiRtQuery, siteKpiRtSites } from '../../api'
 import { useI18n } from '../../i18n'
 import { axisLabel, axisLine, darkTooltip, useTheme } from '../../theme'
 import { siteKpiPageUrl, type SectorTarget } from '../siteKpiJump'
+import { cellColorMap } from '../siteKpiRt/chart'
 
 const ReactECharts = lazy(() => import('../../components/ECharts'))
 const { Text } = Typography
@@ -63,8 +64,8 @@ function chartOption(
       showSymbol: false,
       connectNulls: true,
       sampling: cats.length > 240 ? ('lttb' as const) : undefined,
-      lineStyle: { width: 1.6, color: colorOf(c.carrier_label) },
-      itemStyle: { color: colorOf(c.carrier_label) },
+      lineStyle: { width: 1.6, color: colorOf(c.cell_name) },
+      itemStyle: { color: colorOf(c.cell_name) },
       data: result.grid.map((g) => {
         const v = lookup.get(g)
         return v === undefined ? null : v
@@ -207,9 +208,8 @@ export default function SectorKpiDrawer({
   )
 
   const colorOf = useMemo(() => {
-    const labels = Array.from(new Set(cells.map((c) => c.carrier_label))).sort()
-    const map = new Map(labels.map((label, i) => [label, colors[i % colors.length]]))
-    return (label: string) => map.get(label) || colors[0]
+    const map = cellColorMap(cells, colors)
+    return (cellName: string) => map.get(cellName) || colors[0]
   }, [cells, colors])
 
   const href = target ? siteKpiPageUrl({ name: target.name, id: target.id, tech: target.tech }) : ''

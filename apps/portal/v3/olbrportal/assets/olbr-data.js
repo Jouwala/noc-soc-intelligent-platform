@@ -342,7 +342,7 @@ window.OLBR_DATA = (function () {
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键服务监控',
-      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 与 IP Core 卡都点开 NMS 拓扑视图',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示最忙一条链路的双向最大利用率与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
       /* 2026-12-07 按用户要求改名：VIP 站点 → VIP 站点告警；VIP 链路状态 → VIP 链路流量状态。 */
       'keybiz.vip': 'VIP 站点告警',
       'keybiz.site5g': '5G 站点性能',
@@ -369,8 +369,30 @@ window.OLBR_DATA = (function () {
       'keybiz.vipTip': '来源：主站表（master_site_db）中 VIP 标记为 Y 的站点数；告警数取实时告警站点（与 GIS 地图同一份数据）中 VIP 站点的告警条数。点击打开 VIP 站点地图（只显示 VIP 站点）。',
       'keybiz.site5gTip': '来源：5G 站点台账（cm_site_summary 中 Tech=5G 的站点数）与 NGI 5G 工参站点上命中的实时告警数（按 site_id / 站名匹配，与 ?page=site5g 地图一致）。点击打开 5G 站点告警与指标页。',
       'keybiz.truncated': '告警明细只取了前 5000 条，告警数可能偏小。',
-      'keybiz.dwdmTip': '来源：UME 的 DWDM 逻辑拓扑层。这张卡不在门户取数；点击在 my_app 打开 DWDM 层的 NMS 布局拓扑视图（layout=nms）。',
-      'keybiz.ipcoreTip': '来源：UME 的 IP Core 逻辑拓扑层。这张卡不在门户取数；点击在 my_app 打开 IP Core 层的 NMS 布局拓扑视图（layout=nms）。',
+      /* 2026-12-08：DWDM 卡改为真实统计（my_app /api/ipran-topo/dwdm-attenuation）。
+         大数字 = 有设计值的跨站链路数；异常 = 超设计 + 无数据。口径在
+         my_app backend/services/ipran_topo/dwdm_design.py，门户只排版。 */
+      'keybiz.dwdmTip': '来源：my_app 的 DWDM 设计值校验（/api/ipran-topo/dwdm-attenuation）。设计值取自 Optical Attenuation Report（{d}）的 Design Value 列：实测衰耗（发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」（不是 0 dB）。大数字是有设计值的跨站链路数（拓扑另有站内 self-loop，没有设计值，不参与判定）。门户不重算，只读 my_app 的结果。点击在 my_app 打开 DWDM 层的 NMS 拓扑并直接展开光衰明细。',
+      'keybiz.dwdmUnit': '条链路',
+      'keybiz.dwdmHigh': '超设计',
+      'keybiz.dwdmOverDesignNote': '条实测 > 设计',
+      'keybiz.dwdmNoData': '无数据',
+      'keybiz.dwdmNoDataNote': '条判定不了',
+      'keybiz.dwdmChipBad': '{n} 条异常',
+      'keybiz.dwdmAllOk': '全部正常',
+      'keybiz.dwdmAsOf': '光功率采样 {t} · 设计值 {d}',
+      'keybiz.dwdmPageName': 'DWDM 光衰明细',
+      'keybiz.ipcoreTip': '来源：my_app 的 /api/ipran-topo/link-utilization（UME 的 IP Core 拓扑 + 交换机/路由器端口性能表，与拓扑页「按流量负载」同一份计算）。大数字 = 本层最忙一条链路的双向最大利用率；徽章 = 双向最大利用率 ≥{p}% 的链路条数（{p}% 是 Weathermap 色阶橙档起点）；页脚写有流量的链路数。门户不重算，点卡在 my_app 打开 IP Core 层的 NMS 拓扑并直接切到「按流量负载」着色。',
+      'keybiz.ipcoreAsOf': '链路采样 {t} · 覆盖 {m}/{n}',
+      'keybiz.ipcoreHot': '{n} 条 ≥{p}%',
+      'keybiz.ipcoreOk': '无高负载',
+      'keybiz.ipcoreCover': '有流量',
+      'keybiz.ipcoreCoverNote': '条链路',
+      'keybiz.ipcoreMax': '最高',
+      'keybiz.ipcoreMaxNote': '双向取大',
+      'keybiz.ipcoreBusiest': '最忙：{a} ↔ {b}',
+      'keybiz.ipcorePageName': 'IP Core 流量拓扑',
+      'keybiz.unitPct': '%',
       /* DWDM / IPCORE 两张下钻卡（2026-12-05）：卡面只说明"点开会去哪"，
          大数字保留 —（门户没有该层统计，取不到不写 0）。 */
       'keybiz.topoNmsAsOf': '点击打开 NMS 拓扑视图',
@@ -1187,7 +1209,7 @@ window.OLBR_DATA = (function () {
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Services Monitoring',
-      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM and IP Core cards both open the NMS topology view',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows the busiest link\'s larger-direction utilization and how many links are at or above 70%, and opens the NMS topology already coloured by traffic load',
       /* 2026-12-07 renamed at the user's request: VIP Sites → VIP Sites Alarm;
          VIP Link Status → VIP Link Traffic Status. */
       'keybiz.vip': 'VIP Sites Alarm',
@@ -1212,8 +1234,31 @@ window.OLBR_DATA = (function () {
       'keybiz.vipTip': 'Source: master_site_db rows with the VIP flag (vip_site = Y) for the site count, plus rt_alarm_count summed over VIP sites in the real-time alarming-site feed (same as the GIS map) for the alarm count. Click to open the VIP site map (VIP sites only).',
       'keybiz.site5gTip': 'Source: 5G site ledger (cm_site_summary rows with Tech=5G) and active alarms whose site_id / site name matches an NGI 5G parameter site (same matching as the ?page=site5g map). Click to open the 5G site alarms & KPIs page.',
       'keybiz.truncated': 'Only the first 5,000 alarm rows were read; the alarm count may be low.',
-      'keybiz.dwdmTip': 'Source: the UME DWDM logical topology layer. The portal does not read a value for this card; click to open the DWDM NMS-layout topology view in my_app (layout=nms).',
-      'keybiz.ipcoreTip': 'Source: the UME IP Core logical topology layer. The portal does not read a value for this card; click to open the IP Core NMS-layout topology view in my_app (layout=nms).',
+      /* 2026-12-08: the DWDM card now shows real statistics from
+         /api/ipran-topo/dwdm-attenuation. Big number = cross-site links with a
+         design value; abnormal = over design + no data. The rule lives in
+         my_app backend/services/ipran_topo/dwdm_design.py; the portal only renders it. */
+      'keybiz.dwdmTip': 'Source: the DWDM design-value check in my_app (/api/ipran-topo/dwdm-attenuation). Design values come from the Design Value column of the Optical Attenuation Report ({d}): measured attenuation (transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data" (never 0 dB). The big number counts cross-site links that have a design value (intra-site self-loops in the topology have no design value and are not judged). The portal does not recompute anything. Click to open the DWDM layer in my_app\'s NMS topology with the attenuation details already expanded.',
+      'keybiz.dwdmUnit': 'links',
+      'keybiz.dwdmHigh': 'Over design',
+      'keybiz.dwdmOverDesignNote': 'measured > design',
+      'keybiz.dwdmNoData': 'No data',
+      'keybiz.dwdmNoDataNote': 'cannot judge',
+      'keybiz.dwdmChipBad': '{n} abnormal',
+      'keybiz.dwdmAllOk': 'All normal',
+      'keybiz.dwdmAsOf': 'Optical power {t} · design {d}',
+      'keybiz.dwdmPageName': 'DWDM attenuation details',
+      'keybiz.ipcoreTip': 'Source: my_app /api/ipran-topo/link-utilization (UME IP Core topology + switch/router port performance tables; the same calculation as the topology page\'s "Traffic load" mode). The big number is the busiest link\'s larger direction utilization; the chip is the number of links at or above {p}% (the start of the orange Weathermap bin); the footer shows how many links carry traffic. The portal does not recompute anything; click to open the IP Core NMS topology in my_app already coloured by traffic load.',
+      'keybiz.ipcoreAsOf': 'Link sample {t} · coverage {m}/{n}',
+      'keybiz.ipcoreHot': '{n} link(s) ≥{p}%',
+      'keybiz.ipcoreOk': 'No high load',
+      'keybiz.ipcoreCover': 'With traffic',
+      'keybiz.ipcoreCoverNote': 'links',
+      'keybiz.ipcoreMax': 'Peak',
+      'keybiz.ipcoreMaxNote': 'larger direction',
+      'keybiz.ipcoreBusiest': 'Busiest: {a} ↔ {b}',
+      'keybiz.ipcorePageName': 'IP Core traffic topology',
+      'keybiz.unitPct': '%',
       /* DWDM / IPCORE drill cards (2026-12-05): the face only says where the
          click goes. The big value stays — (no layer statistics on the portal;
          an unavailable value must never be shown as 0). */
@@ -2336,8 +2381,9 @@ window.OLBR_DATA = (function () {
                           realtime_alarm 里命中 NGI 5G 工参站点的当前告警数
                           （按 site_id / 站名匹配，与 ?page=site5g 地图同源）
        kind='link'        /api/prtg/key-link 的 count 与 p90（7 天同时刻 P90，Key Link 页同一份）
-       kind='topo'        DWDM / IP Core：门户不取数，点卡进 my_app 对应层：
-                          两层都打开 NMS 拓扑视图（layer + layout=nms）
+       kind='dwdm'        DWDM：读 /api/ipran-topo/dwdm-attenuation 的设计值校验
+                          摘要（链路数 / 超设计 / 无数据），点卡进 NMS 拓扑并展开光衰明细
+       kind='topo'        IP Core：门户不取数，点卡进 my_app 对应层的 NMS 拓扑视图
 
      page：点卡打开的 my_app 页面，必须是 App.tsx 的 PageKey（VALID_PAGES）。
        VIP 卡进 VIP 站点地图；5G 卡进 5G 站点告警与指标页（?page=site5g）；
@@ -2374,14 +2420,16 @@ window.OLBR_DATA = (function () {
        2026-12-05 历史：DWDM 曾为
          ?page=ipranTopo&view=weathermap&source=all&layer=dwdm
        本次按用户要求切换；layer / layout 仍必须是 my_app 的白名单值。 */
-    { id: 'dwdm',   kind: 'topo', name: 'keybiz.dwdm',   unit: '', page: 'ipranTopo',
-      layer: 'dwdm', layout: 'nms', tipKey: 'keybiz.dwdmTip',
-      viewKey: 'keybiz.nmsView', asofKey: 'keybiz.topoNmsAsOf',
-      layerKey: 'keybiz.dwdmLayer' },
-    { id: 'ipcore', kind: 'topo', name: 'keybiz.ipcore', unit: '', page: 'ipranTopo',
-      layer: 'ipcore', layout: 'nms', tipKey: 'keybiz.ipcoreTip',
-      viewKey: 'keybiz.nmsView', asofKey: 'keybiz.topoNmsAsOf',
-      layerKey: 'keybiz.ipcoreLayer' }
+    /* 2026-12-08：DWDM 不再是「门户不取数」的占位卡 —— 改读
+       /api/ipran-topo/dwdm-attenuation（my_app 的 dwdm_design.attenuation，
+       15 分钟缓存）。大数字 = 有设计值的跨站链路数，徽章/页脚 = 超设计 /
+       无数据（判定口径见 my_app backend/services/ipran_topo/dwdm_design.py）。
+       点卡打开 NMS 拓扑并直接展开光衰明细：layout=nms + drill=attenuation。
+       2026-12-06 历史：DWDM 曾为纯下钻卡（大数字「—」），只开 NMS 拓扑。 */
+    { id: 'dwdm',   kind: 'dwdm', name: 'keybiz.dwdm',   unit: 'keybiz.dwdmUnit', page: 'ipranTopo',
+      layer: 'dwdm', layout: 'nms', drill: 'attenuation', tipKey: 'keybiz.dwdmTip' },
+    { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitPct', page: 'ipranTopo',
+      layer: 'ipcore', layout: 'nms', color: 'traffic' }
   ];
   /* ---- Benchmark（竞对速率）三张卡：ORANGE vs MTN 关键指标对比 ----------
      数据源 /api/bm-speedtest/overview?start=&end=，即 my_app

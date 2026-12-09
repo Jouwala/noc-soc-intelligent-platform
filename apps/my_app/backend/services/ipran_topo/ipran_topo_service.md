@@ -106,19 +106,19 @@
     "gb": 100,            // 组内最小端口速率（GB）；解析不出为 null
     "down": 0,            // 组内 down 的链路条数
     "crit": 0, "major": 0,// 组内链路告警合计
-    "ports": ["…"],       // 最多 12 条链路名，供悬停明细
+    "ports": ["…"],       // 全部物理链路名（不再截断），供悬停与 Link details 明细
     // 以下三项只有 ?traffic=1 的响应才有（见第 5b 节）
     "rxUtil": 12.38,      // 宿→源方向利用率（%）；无数据为 null
     "txUtil": 2.71,       // 源→宿方向利用率（%）
     "utilPorts": [{ "port": "…-10GE:2", "me": "9000-8EA_SPE02", "side": "src",
-                    "gb": 10, "rx": 12.38, "tx": 2.71 }],   // 命中的物理链路明细，最多 12 条
+                    "gb": 10, "rx": 12.38, "tx": 2.71 }],   // 命中的物理链路明细，全部返回
     // 以下三项只有 ?optical=1 的响应才有（见第 5d 节）
     "rxDbm": -8.3,        // 该边最差一端的收光（dBm）；无数据为 null
     "lossDb": 12.4,       // 各物理链路「本端发光 − 对端收光」的最大值（dB）
     "opticalPorts": [{ "port": "…-10GE:2", "me": "9000-8EA_SPE02", "side": "src",
                        "peerPort": "…", "peerMe": "…",
                        "outDbm": -3.4, "inDbm": -9.8, "minInDbm": -13.2,
-                       "peerInDbm": -9.8, "lossDb": 6.4 }]    // 每条物理链路两端各一行，最多 24 行
+                       "peerInDbm": -9.8, "lossDb": 6.4 }]    // 每条物理链路两端各一行，全部返回（含反向推断行）
   }],
   "meta": {
     "layer": "ipran", "layerName": "IP RAN 光纤",
@@ -170,36 +170,45 @@
 ## 5b. 流量负载（`?traffic=1`，2026-11-19 新增）
 
 给拓扑边补上「这条链路现在跑多少」的利用率，供前端 Weathermap 模式上色。
-仅当请求带 `traffic=1` 时计算：额外读全部端口 KPI 表（当前 7 张），实测 ~2.1s；
+仅当请求带 `traffic=1` 时计算：额外读全部端口 KPI 表（当前 8 张），实测 ~1.9s；
 **单独占一个缓存槽**（`<layer>|traffic`），不带这个参数的响应与改动前逐字段一致。
 口径真相源是 `topo_traffic.py` 模块 docstring，这里只列结论与排障。
 
 - **数据源**：`ipran_kpi_sync` 写的端口 KPI 表（表名取
   `ipran_ume_kpi_service.IPRAN_KPI_QUERY_CONFIGS[*].table_name`，不另抄一份）。
   每张表取**每个网元各自最新的 `Begin Time`**（`GROUP BY "ME"` 取各自 MAX，实测
-  7 张合计 ~2.1s，不扫历史）。**不能取全表 `MAX("Begin Time")`**：UME 侧个别网元
+  8 张合计 ~1.9s，不扫历史）。**不能取全表 `MAX("Begin Time")`**：UME 侧个别网元
   的时钟比其它网元快 8 小时（IP RAN 整层表的 `6120HS_SKD_COW`、Gbarnga 表的 BU），
   全表 MAX 会落到那个超前的时刻上，而其它 90 多个网元那时还没有数据 —— 实测
   689,396 行里全表 MAX 只有 56 行/1 个网元，覆盖率会从 138/144 塌到个位数。
-  库里实测有两种结构，两种都认：宽表（`Receive/Send Traffic Rate(Mbps)` 两列）
-  与 EAV（`Counter` + `Counter Value`）。
+  库里实测有三种结构，都要认：宽表（`Receive/Send Traffic Rate(Mbps)` 两列）、
+  EAV（`Counter` + `Counter Value`）、以及 2026-12-08 新增的交换机 PM 表
+  （`Rx/Tx Rate(bits/s)` + `Rx/Tx Utilization(%)` 四列，速率 /1e6 转 Mbps、
+  利用率是 0~1 小数×100）。
 - **匹配**：`(网元名, 端口名)` 大小写不敏感精确匹配。链路名
   `A设备-端口_B设备-端口` 的设备名自带下划线、板卡名自带减号，**不能按分隔符切**，
   而是用这条边两端已知的网元名卡首尾取出端口（`topo_traffic.parse_link_ports`）。
   不做近似匹配。`-SubPort:N` 行一律跳过（与端口行重复）。
+  交换机 PM 表的 `Measure Object` 是 **ifName**（`gei-0/1/1/24`），与拓扑标签
+  （`SUB-5950-36TM-E[0-0-1-1]-GE:24`）按**数字结构键**对齐：ifName 的
+  `rack/slot/subslot/port` 必须与标签方括号第 1/3/4 位和冒号后的端口号逐位相等
+  （SmartGroup 单独按 `smartgroupN`）；同一台设备若有两个 ifName 落到同一个键就
+  两个都不用（`_ifname_index`），宁可 N/A 也不贴错端口。
 - **方向**：`txUtil` = 源设备该端口的 `Send`（源→宿），`rxUtil` = 同一端口的 `Receive`
   （宿→源）。源侧没采到时退到宿侧并把两个方向**对调**，`utilPorts[].side` 标明用的是
   哪一端（`src`/`dst`）。
-- **换算**：`Mbps ÷ (端口速率 × 1000) × 100`，保留两位小数；端口速率从链路名解析，
-  解析不出（`ETH:` 之类）就**不给数字**（计入 `noBandwidthPorts`）—— 界面显示 N/A，不是 0。
+- **换算**：交换机表的行里 UME 已经给了利用率（分母是接口真实带宽），**优先用
+  UME 的值** —— `ETH:` 这类链路名解析不出速率的端口因此也有数；其余表按
+  `Mbps ÷ (端口速率 × 1000) × 100` 现算，保留两位小数，端口速率从链路名解析，
+  解析不出就**不给数字**（计入 `noBandwidthPorts`）—— 界面显示 N/A，不是 0。
 - **折叠边**：组内取**最大**利用率（与带宽取最小同一取向：让最先拥塞的那条浮现）。
-- **实测覆盖（2026-12-07 生产 PG + 生产 UME 拓扑，整层采集上线后）**：ipran 层
-  **138/144 条边、165/171 个端口**（采样时刻 `2026-12-07 11:15:00`）；metro
-  45/51；ipcore 6/126。改之前 ipran 只有 50/144（老配置只采 6 个查询/约 13 个
-  网元）—— 新增的 `IPRAN_ALL_PORTS`（94 网元，回看 24h）是这次提升的来源，
-  见 `port_kpi_config.py`。剩下的缺口不是 bug：ipran 那 6 条边是 `ETH:` 端口、
-  端口速率解析不出；ipcore 那 120 条边是 UME 对 ZXR10 交换机不给这组计数器
-  （499 `Granularity is invalid`），需网管侧开性能采集或换源。
+- **实测覆盖（2026-12-08 生产 PG + 生产 UME 拓扑）**：ipran 层
+  **138/144 条边、165/171 个端口**（2026-12-07 整层采集上线后的实测值）；metro
+  45/51；ipcore 由 2026-12-08 新增的 `IPCORE_SWITCHES`（UME Interface 模板，
+  18 种 ZXR10 型号、回看 2 小时、15 分钟粒度）提到 **115/126 条边、192/217 个端口**
+  （改之前 6/126）。ipcore 剩下的 11 条边没覆盖：7 条是 M6000/9700 路由器侧
+  （它们的端口数据仍只有 SmartGroup 组级口径）、4 条是 5950_GUL / 5950-60SM
+  这类当前没有采到行的设备 —— 页面底部常驻提示会写清覆盖数，不静默。
 - **排障**：切到「按流量负载」后整张图都是灰虚线 → 看页面底部常驻的 `traffic_*` 提示，
   区分「KPI 库读不到」「采集没跑」「命名对不上」；`meta.traffic.sampledAt` 是数据时间
   （**取最多网元共享的那个时刻**，不是被超前网元顶出来的最大时刻），
@@ -210,6 +219,9 @@
   采样时刻和 `utilPorts` 明细（取数端 / 带宽 / 收发利用率）。本层没有匹配时明确写
   「采集未覆盖，显示 N/A（不是 0%）」，不静默。实现见 `pages/IpranTopo.tsx` 的
   `selectedEdge` effect 与 `ipranTopo/TopologyDetails.tsx`。
+- **下钻趋势（`GET /api/ipran-topo/link-trend`，2026-12-07 新增）**：抽屉里的面积图。参数 `layer` + `s`/`t`（两端网元名）+ `ports`（该边的物理链路名，前端从 `edges[].ports` 带过来） + `hours`（默认 24，上限 168）。口径真相源 `topo_trend.py`，与图上当前值**同源**：同 `parse_link_ports` / `speed_gb` / 折叠边取组内最大，所以曲线最右一点 = 抽屉里那行利用率。两点容易踩：① **端口要两端都收**，很多链路只有宿端那台在采（如 `89MW02 ↔ 9000-8EA_SPE02`），只留「源端能解析速率」的那一端会把趋势挑成空的；② 时间窗用 `now ± hours` 而不是表的`MAX("Begin Time")` —— 个别网元时钟快 8 小时，拿表 MAX 当终点会让窗口整体后移、右端出现未来时刻。空结果返回 `warnings`（`trend_no_ports` / `trend_no_data`），界面据此说「无数据」，不画 0 线。
+
+- **DWDM 设计值校验（`GET /api/ipran-topo/dwdm-attenuation`，2026-12-08 新增）**：回答「实测 Loss dB 是否正常」，口径真相源 `dwdm_design.py`。设计值来自 OSS《Optical Attenuation Report》的 Design Value 列，用 `python -m backend.services.ipran_topo.dwdm_design <xlsx>` 固化成 `dwdm_design_values.json`（**14 条跨站链路 × 2 个方向**；同一 Link Name 两个方向共用设计值，冲突时生成器报错，不在读端猜）。规则：实测衰耗（本端发光 − 对端收光）**≤ 设计值 = 正常，> 设计值 = 超设计**；没有实测值记 `noData`（不是 0 dB），`abnormal = high + noData`。**只判有设计值的 14 条跨站链路** —— 拓扑 23 条折叠边里的站内 self-loop 没有设计值，不参与（所以卡面不能写 23）。匹配优先走板卡对（`Kakata-EONA...` 拼出来与报表 Source/Sink Board 精确对齐），两行都配不上时只有**站点对唯一**的链路才退到「同一对站点之间的实测值」并标 `match=span`；ODC↔Orange 这类同一站点对的并行链路（设计值 40/32 dB）必须靠板卡对区分，**不能按站点合并**。结果挂在 `?layer=dwdm&optical=1` 的 `meta.optical.design`，拓扑页右栏摘要卡/明细抽屉与门户「关键服务监控 · DWDM」卡读同一份。`dwdm_design.attenuation()` 缓存 15 分钟且**以库里最新快照时刻为准**：`dwdm_optical_sync` 刚写入新快照时强制重建一次（最多 4 次 UME 拓扑取数/小时），否则门户卡要等一整个缓存周期才追上页面。配置缺失/损坏时摘要带 `error` + `optical_design_unreadable` 警告，界面显示「无法判定」，不显示成 0 条/全部正常。
 
 ## 5c. 把一层纳入端口流量采集（2026-12-05）
 
@@ -260,7 +272,7 @@ ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或�
 仅当请求带 `optical=1` 时计算，**单独占一个缓存槽**（`<layer>|optical`），不带这个
 参数的响应与改动前逐字段一致。口径真相源是 `topo_optical.py` 模块 docstring。
 
-**数据源两条，按优先级**（`meta.optical.source` 会标出本次读的是哪条）：
+**IP RAN 的数据源两条，按优先级**（`meta.optical.source` 会标出本次读的是哪条）：
 
 | 优先级 | 表 | 谁写 | 说明 |
 | --- | --- | --- | --- |
@@ -302,10 +314,33 @@ ZXR10 交换机端口，需要网管侧先为该类型开启性能采集（或�
    问题，照实显示不截断。
 5. 色阶阈值 -6/-10/-14/-18 dBm 在 `frontend/src/pages/ipranTopo/opticalScale.ts`，只改那一处。
 
-**实测覆盖（2026-12-06 数据）**：ipran **138/144** 条边（287 个端口有收光 / 1474 个有发光）、
-metro 45/51、ipcore 0/126、dwdm 0/23 —— 数据里的 93 个 ME 全是 IP RAN 网元
-（与 ipran 层 93/93 同名同 IP），不含 DWDM 的 ZXONE 9700；要 DWDM 光功率需另配
-9700 的 OCH/OMS 采集或导入报表。
+**实测覆盖**：IP RAN 2026-12-06 数据 **138/144** 条边（287 个端口有收光 / 1474 个有发光）、
+metro 45/51、ipcore 0/126；DWDM 2026-12-08 首轮 **19/23** 条边（36 个端口有值 / 10 个 ME）。
+IP RAN 数据里的 93 个 ME 全是 IP RAN 网元，不含 ZXONE 9700 —— DWDM 由下面这条独立链路供数。
+
+**DWDM 层（2026-12-08 新增）**：`dwdm_optical_sync` 每 15 分钟跑一次 UME **当前性能**
+保存查询（`DWDM-Power-KPI`，`QUERY_ID` 在 `dwdm_power.py`），把 ZXONE 9700 的
+`Output Optical Power (dBm)` / `Input Optical Power(dBm)` 写成 EAV 表
+`DWDM_OPTICAL_me_15mins`。与 IP RAN 的差别：
+
+- 保存查询选好了 10 个网元的 28 块板卡 / 32 个位置，但**每个跨站 span 只选了一个方向**；
+  采集端按「同 ME 同 shelf、slot±2」把伙伴板卡一起查（92 个位置 → 441 行），
+  只留 `OTS_TTP` / `OMS_TTP` 线路端口（约 85 行）入库。网管侧改查询后下一轮自动跟随，
+  删掉/改名则任务失败（0 行不静默当成功）。
+- **反向方向是读端推断的**：UME 逻辑拓扑每 span 只登记一条单向链路。`topo_optical` 在
+  同 ME 同 shelf 上找伙伴板卡的 `OTS_TTP_So`（源）和 `OTS_TTP_Si`（宿），配成反向方向，
+  明细行标 `inferred: true`，界面显示「反向（推断）」。同一站点对有多条并行 span 时
+  配对可能不唯一，不要把推断行当 UME 拓扑事实。
+- `gr=900`，返回的是**本 15 分钟区间进行中**的平均值（`Gone Time` 是区间内已过秒数），
+  所以同一端口相隔一分钟的值会小幅变化；`Begin Time` 记本机采集时刻，不是区间起点。
+- 带 `(Incomplete)` 的值原样入库，读端按无数据跳过（不能当 -60 dBm，会把还在采的端口染成最差一级）。
+- `topo_optical.read_snapshot("dwdm")` 只读这张表，**没有人工导入兜底**；表空/不可用返回
+  `optical_unreadable` / `optical_no_data`。
+
+**实测覆盖（2026-12-08 15:13，OTS/OMS 线路口径）**：DWDM **18/23** 条边有收光
+（反向方向另计 `inferredLinks`，Gbarnga↔Sanniqueline 这类单向 span 会从 2 行变 4 行，
+两方向都能看到）。表按 15 分钟 × 约 85 行增长（约 8 千行/天），当前**没有保留期清理**；
+读端只取每个 ME 最新一次，需要腾空间时按 `Begin Time` 删旧行即可。
 
 `IPRAN_OPTICAL_me_1day` 按天增长约 1.4 万行（一年约 500 万行），当前**没有保留期清理**；
 读端永远只取每个 ME 最新一天，需要腾空间时按 `Begin Time` 定期删旧行即可（不要在采集

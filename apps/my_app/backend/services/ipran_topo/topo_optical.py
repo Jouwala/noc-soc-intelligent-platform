@@ -8,16 +8,27 @@ r"""拓扑链路光功率叠加：把端口光功率贴到拓扑边上。
 `(网元名, 端口名)` 把光功率表里**每个网元各自最新**的收/发光功率填进
 `ipran_topo_service._aggregate()` 组装出来的 `edges`。结构照 `topo_traffic.py`。
 
-数据源（只读，两份按优先级）
-----------------------------
-1. **自动采集（首选）**：`IPRAN_OPTICAL_me_1day`，由 `ipran_kpi_sync` 按
+数据源（只读；按层取表，见 `read_snapshot(layer_key)`）
+-------------------------------------------------------------
+1. **IP RAN 自动采集（首选）**：`IPRAN_OPTICAL_me_1day`，由 `ipran_kpi_sync` 按
    `ipran_kpi_config.json` 的 `IPRAN_OPTICAL` 条目每小时从 UME 历史性能查询采集
    （1 天粒度、回看 48 小时；配置生成见 `optical_kpi_config.py`）。表名从
    `IPRAN_KPI_QUERY_CONFIGS` 读，**不在读端另抄**。`meta.optical.source = "ume"`。
-2. **人工导入（兜底）**：`ipran_optical_power`，`optical_import` 从 OSS 报表导入的
+2. **IP RAN 人工导入（兜底）**：`ipran_optical_power`，`optical_import` 从 OSS 报表导入的
    8 列 EAV 快照（便携/回退库同样落在 `data/ipran_ume/ipran_ume_kpi.sqlite3`）。
    自动采集表为空/不可用时才读它，`meta.optical.source = "import"`，并带
    `optical_source_import` 警告 —— 让用户知道当前看到的不是自动采集的数据。
+3. **DWDM 当前性能**：`DWDM_OPTICAL_me_15mins`，由 `dwdm_optical_sync` 每 15 分钟从 UME
+   当前性能保存查询采集（`gr=900`，见 `dwdm_power.py`）。DWDM **没有导入兜底**，
+   表空/不可用就返回 `optical_unreadable` / `optical_no_data`。
+   UME 的 DWDM 逻辑拓扑每个跨站 span 只登记**一个方向**；读端按「同一站点对、同 ME
+   同 shelf 的伙伴板卡」把反向方向的 OTS_TTP So/Si 配对出来，明细行标
+   `inferred: true`（反向方向是推断，不是拓扑链路）。
+4. **DWDM 设计值**：OSS 报表《Optical Attenuation Report》的 `Design Value` 列，
+   由 `dwdm_design.py` 固化成 `dwdm_design_values.json`（14 条跨站链路）。
+   `meta.optical.design` 用「实测衰耗 > 设计值 = 超设计」判定每条链路，结果同时供
+   门户「关键服务监控 · DWDM」卡与拓扑下钻使用。没有设计值配置时该字段带 `error`，
+   界面必须显示「无法判定」，不能当成全部正常。
 
 两张表都不写进既有 15 分钟 KPI 表：那会让流量按 ME 取最新时刻时读到光功率的行
 （见 `topo_traffic.read_snapshot` 的按 ME 取 MAX 口径），把流量整层顶没。
@@ -38,28 +49,33 @@ r"""拓扑链路光功率叠加：把端口光功率贴到拓扑边上。
    同一条光路的收发两端（或计数器口径不同），详情照实显示，不截断成 0；
    这是数据质量问题，不是「零衰耗」。
 5. **折叠边不重算**：每条物理链路各自匹配，`rxDbm` 取最差、`lossDb` 取最大；
-   明细（`opticalPorts`）最多 24 行（12 条物理链路 × 两端），与后端
-   `ports[:12]` 的截断对齐 —— 超出部分本来就没进图数据，这里不另取。
+   明细（`opticalPorts`）**不截断**：拓扑边现在返回全部物理链路名，每条两端各一行，
+   抽屉整体滚动展示（2026-12-08 用户要求「隐藏的也要显示」）。
 
 已知限制（界面必须如实体现，不要静默）
 --------------------------------------
-- **UME 每天只给出「已完成的那一天」**（1 天粒度）：实测 2026-12-07 15:03 的
-  查询返回 12-05、12-06 两天，没有当天的部分日。所以页面上的光功率是**上一自然日**
-  的日均值，`meta.optical.sampledAt` 必须标出来，不能当实时值。
+- **IP RAN 的 UME 历史查询每天只给出「已完成的那一天」**（1 天粒度）：实测 2026-12-07
+  15:03 的查询返回 12-05、12-06 两天，没有当天的部分日。所以 IP RAN 页面上是**上一自然日**
+  的日均值；DWDM 例外，它是当前 15 分钟区间的进行中值。两种情况 `meta.optical.sampledAt`
+  都必须标出来，不能笼统当实时值。
 - 只有采集/报表里出现过的网元/端口才有值。IP RAN 层 2026-12-06 的快照实测覆盖
   138/144 条折叠边（287 个端口有收光、1474 个端口有发光）；没有收光计数器的
   端口画灰虚线 + N/A，**不是 0 dBm**。
+- **DWDM 的反向方向是推断的**：UME 逻辑拓扑每 span 只登记一条单向链路，反向板卡
+  按同 ME 同 shelf 的伙伴板卡配对（`_pick_reverse_port`），明细行标
+  `inferred: true`。同一站点对有多条并行 span 时配对可能不唯一，界面必须把
+  「推断」标出来，不能当 UME 拓扑事实。
 - `Measure Object` 与拓扑端口名是**大小写不敏感精确匹配**，不做近似匹配。
 """
 from __future__ import annotations
 
 import logging
-from pathlib import Path
+import re
 
 from backend.database import get_raw_connection
 from backend.dialect_helpers import table_columns
 from backend.services.ipran.ipran_ume_kpi_service import IPRAN_KPI_QUERY_CONFIGS
-from backend.services.ipran_topo import layers
+from backend.services.ipran_topo import dwdm_design, dwdm_power, layers
 from backend.services.ipran_topo.topo_traffic import DB_PATH, parse_link_ports
 
 logger = logging.getLogger("ipran_topo")
@@ -81,9 +97,8 @@ IN_MIN = "Min Value of Input Optical Power(dBm)"
 # 参与上色/详情的最小集：其余 Max/Min of Output 等随行入库，本层不读
 _COUNTER_FIELD = {OUT_AVG: "out", IN_AVG: "in", IN_MIN: "inMin"}
 
-# 每条边最多带多少行端口明细：与 `_aggregate()` 的 `ports[:12]`（每条物理链路
-# 两端各一行）对齐，再多也是图上没有的链路，不在这里另取。
-MAX_PORT_ROWS = 24
+# 每条物理链路两端各一行；不再限制行数（用户要求 Link details 显示全部）。
+
 
 
 def _q(name: str) -> str:
@@ -91,8 +106,18 @@ def _q(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
-def _sync_table_name() -> str | None:
-    """自动采集表名（来自 ipran_kpi_sync 的配置，不在读端另抄）。"""
+def _sync_table_name(layer_key: str = "ipran") -> str | None:
+    """该层自动采集表名。
+
+    - `ipran`：来自 `ipran_kpi_sync` 的 `IPRAN_OPTICAL` 配置（不在这里另抄）；
+    - `dwdm`：由 `dwdm_power` 当前性能查询任务写入（表名只有一个来源）；
+    - 其余层暂未接入自动采集，返回 None（不读 IP RAN 那张表 —— 网元集合不重叠，
+      混读只会让 `meta.optical` 的 sampledAt/覆盖率对不上）。
+    """
+    if layer_key == "dwdm":
+        return dwdm_power.TABLE
+    if layer_key != "ipran":
+        return None
     cfg = IPRAN_KPI_QUERY_CONFIGS.get(SYNC_KEY) or {}
     name = str(cfg.get("table_name") or "").strip()
     return name or None
@@ -108,9 +133,12 @@ def _read_table(conn, table: str) -> dict:
 
     为什么不是全表 `MAX("Begin Time")`：UME 侧个别网元的时钟/时区会超前，
     全表 MAX 会只取到那一台网元的行，覆盖率塌成个位数（同 `topo_traffic` 的
-    2026-12-07 实测）。自动采集表是 1 天粒度、各 ME 的「最新一天」可能差一天，
-    按 ME 取各自最新才不会整台网元消失；`sampledAt` 报被最多网元采用的那个时刻。
+    2026-12-07 实测）。IP RAN 表是 1 天粒度、各 ME 的「最新一天」可能差一天；
+    DWDM 表是 15 分钟快照、各 ME 的写入时刻相同。两种都按 ME 取各自最新，
+    才不会整台网元消失；`sampledAt` 报被最多网元采用的那个时刻。
 
+    `Counter Value` 里的 `-60.00(Incomplete)` 是 UME 明确标注的**不完整值**，
+    当作没有数据跳过 —— 照数字面量取 -60 会让该端口在图上被染成最差一级。
     返回 `{rows, sampledAt, rowCount, meCount}`；表不存在 / 缺列直接抛异常，
     由调用方决定是回退还是报错。
     """
@@ -145,16 +173,19 @@ def _read_table(conn, table: str) -> dict:
         port = str(port or "").strip()
         if not me or not port or stamp != marks.get(me):
             continue
+        text = str(value).strip() if value is not None else ""
+        if not text or "incomplete" in text.lower():
+            continue
         try:
-            val = float(value)
-        except (TypeError, ValueError):
+            val = float(text)
+        except ValueError:
             continue
         field = _COUNTER_FIELD.get(str(counter or "").strip())
         if field is None:
             # Max/Min of Output 等本次不上色的计数器随行入库，但不进这个最小集
             continue
         slot = rows.setdefault((me.lower(), port.lower()),
-                               {"out": None, "in": None, "inMin": None})
+                               {"out": None, "in": None, "inMin": None, "port": port})
         slot[field] = val
         mes.add(me)
         votes[stamp] = votes.get(stamp, 0) + 1
@@ -163,8 +194,14 @@ def _read_table(conn, table: str) -> dict:
     return {"rows": rows, "sampledAt": sampled, "rowCount": len(raw), "meCount": len(mes)}
 
 
-def read_snapshot() -> dict:
-    """优先读 UME 自动采集表，读不到再退到人工导入的报表。
+def read_snapshot(layer_key: str = "ipran") -> dict:
+    """读该层的光功率快照。
+
+    - `ipran`：优先 UME 自动采集表（`IPRAN_OPTICAL` 配置），读不到再退到人工导入的
+      报表（`ipran_optical_power`）；这条兜底只对 IP RAN 成立。
+    - `dwdm`：只读 `dwdm_power` 任务写的当前性能快照，没有导入兜底。
+    - 其余层：返回空快照（`error` 说明未接入），拓扑照常出图、只把 `optical_*`
+      警告带给前端。
 
     返回 ``{"rows": {(me.lower(), port.lower()): {"out","in","inMin"}},
     "sampledAt": str|None, "rowCount": int, "meCount": int,
@@ -172,22 +209,31 @@ def read_snapshot() -> dict:
 
     表不存在 / 空表 / 读库失败都只转成 `error`，不让叠加数据把拓扑取数带崩。
     """
+    layer_key = str(layer_key or "ipran").lower()
     out = _empty_snapshot()
+    sync_table = _sync_table_name(layer_key)
+    if layer_key not in ("ipran", "dwdm"):
+        out["error"] = f"layer {layer_key} 尚未接入光功率自动采集"
+        return out
     try:
         conn = get_raw_connection(str(DB_PATH), logical_name="ipran_ume", timeout=20)
     except Exception as exc:  # noqa: BLE001 - 库不可用时拓扑仍要能出图
         out["error"] = str(exc)
         return out
     try:
-        sync_table = _sync_table_name()
         if sync_table:
             try:
                 got = _read_table(conn, sync_table)
                 if got["rows"]:
                     return {**out, **got, "source": "ume", "table": sync_table}
-                logger.debug("[OPTICAL] 自动采集表 %s 为空，回退导入报表", sync_table)
+                out["error"] = (
+                    f"光功率自动采集表 {sync_table} 为空（任务尚未跑过，或上游暂时没有数据）")
             except Exception as exc:  # noqa: BLE001 - 表还没建（首次采集前）
-                logger.debug("[OPTICAL] 自动采集表 %s 不可用: %s", sync_table, exc)
+                out["error"] = f"光功率自动采集表 {sync_table} 不可用: {exc}"
+            if layer_key == "dwdm":
+                # DWDM 没有人工导入兜底：返回明确的空快照，让页面显示 N/A + 警告
+                return out
+            logger.debug("[OPTICAL] 自动采集表 %s 为空，回退导入报表", sync_table)
 
         try:
             got = _read_table(conn, TABLE)
@@ -204,6 +250,74 @@ def read_snapshot() -> dict:
 
 def _round(v, nd: int = 2):
     return None if v is None else round(float(v), nd)
+
+
+# `/r=0/sh=<shelf>/sl=<slot>` 的板卡名，例如 `SEOBA2220[0-2-8]`。
+# 板卡名本身不含连字符；`[sh-sl]` 之后的 `-` 才是端口部分的分隔符。
+_DWDM_MO_RE = re.compile(
+    r"^(?P<board>[^\-]+)\[(?P<shelf>\d+-\d+)-(?P<slot>\d+)\]-(?P<rest>.+)$")
+
+
+def _mo_parts(mo: str):
+    """`SEOBA2220[0-2-8]-OTS_TTP_So:1(OUT)` → (board, shelf, slot, rest)。"""
+    m = _DWDM_MO_RE.match(mo or "")
+    if not m:
+        return None
+    return m.group("board"), m.group("shelf"), int(m.group("slot")), m.group("rest")
+
+
+def _dwdm_port_index(rows: dict) -> dict:
+    """按 ME 建立 OTS 线路端口的索引（供反向方向配对用）。
+
+    只收 `OTS_TTP_So/Si`，因为反向方向只可能是线路侧 OUT→IN；Inside/OMS/Mntr
+    的端口和收发方向不构成一条跨站光纤。索引键已小写（`rows` 的键就是小写）。
+    """
+    index: dict = {}
+    for (me, mo), row in (rows or {}).items():
+        parts = _mo_parts(mo)
+        if not parts:
+            continue
+        rest = parts[3].upper()
+        if "OTS_TTP" not in rest:
+            continue
+        index.setdefault(me, []).append({
+            "mo": str(row.get("port") or mo), "key": mo,
+            "board": parts[0], "shelf": parts[1], "slot": parts[2],
+            "out": "OTS_TTP_SO:" in rest, "in": "OTS_TTP_SI:" in rest,
+            "row": row,
+        })
+    return index
+
+
+def _pick_reverse_port(index: dict, me: str, shelf: str, slot: int,
+                       want_out: bool, used: set, known_board: str):
+    """在 `me` 上挑反向方向的 OTS 端口。
+
+    优先级（2026-12-08 实测的板卡配对规律）：
+    1. 同 shelf 的**伙伴板卡**（OTU/OLP 成对，如 EONA3120[0-2-6] → SEOBA2220[0-2-8]）；
+    2. 同 shelf 的同一块板卡的另一个方向端口（有些站两块方向在同一板上）；
+    3. 其它 shelf 的伙伴板卡 / 同一板卡（兜底，标记为推断）。
+    同档内取 slot 最近、再按端口名排序，保证同一份数据每次配对结果稳定。
+    """
+    cands = []
+    for p in index.get(me.lower(), []):
+        if (me.lower(), p["key"]) in used:
+            continue
+        if want_out and (not p["out"] or p["row"].get("out") is None):
+            continue
+        if not want_out and (not p["in"] or p["row"].get("in") is None):
+            continue
+        same_shelf = p["shelf"] == shelf
+        partner = p["board"].upper() != (known_board or "").upper()
+        rank = 0 if (same_shelf and partner) else \
+            1 if same_shelf else 2 if partner else 3
+        cands.append((rank, abs(p["slot"] - slot), p["slot"], p["key"]))
+    if not cands:
+        return None
+    best = min(cands)
+    key = best[3]
+    hit = next(p for p in index[me.lower()] if p["key"] == key)
+    return {"mo": hit["mo"], "key": key, "row": hit["row"]}
 
 
 def _end_row(me: str, port: str, side: str, peer_me: str, peer_port: str,
@@ -241,16 +355,25 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
     stats = {
         "totalEdges": len(edges), "matchedEdges": 0,
         "totalLinks": 0, "matchedLinks": 0,
-        "totalPorts": 0, "matchedPorts": 0,
+        "totalPorts": 0, "matchedPorts": 0, "inferredLinks": 0,
     }
     rows = snapshot.get("rows") or {}
     if not rows:
         return stats
 
+    # DWDM 的拓扑层每个跨站 span 只登记一个方向；反向方向按同 ME 同 shelf 的伙伴
+    # 板卡在光功率快照里配对（见 `_pick_reverse_port`），只对 DWDM 生效。
+    dwdm = spec.key == "dwdm"
+    index = _dwdm_port_index(rows) if dwdm else {}
+
     for edge in edges:
         s_name = node_names.get(edge.get("s"), "")
         t_name = node_names.get(edge.get("t"), "")
         detail: list = []
+        # 反向配对是「每条边独立」的：used/known 不能跨边复用，否则先处理的边
+        # 会把后面边的反向端口占掉（2026-12-08 联调时踩过）。
+        used: set = set()
+        known: list = []
         worst_rx = None
         worst_loss = None
         for link_name in edge.get("ports") or []:
@@ -264,6 +387,9 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
             if row_a is None and row_b is None:
                 continue
             stats["matchedLinks"] += 1
+            if dwdm:
+                used.add((me_a.lower(), port_a.lower()))
+                used.add((me_b.lower(), port_b.lower()))
             side_a = "src" if me_a.lower() == s_name.lower() else "dst"
             side_b = "src" if me_b.lower() == s_name.lower() else "dst"
             # 两端各一行：本端发光 → 对端收光。两端都没数据时上面已经跳过。
@@ -282,6 +408,48 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
                 loss = detail[-1]["lossDb"]
                 if loss is not None and (worst_loss is None or loss > worst_loss):
                     worst_loss = loss
+            if dwdm:
+                if row_a and row_a.get("out") is not None:
+                    known.append((me_a, port_a, me_b, port_b))
+                elif row_b and row_b.get("out") is not None:
+                    known.append((me_b, port_b, me_a, port_a))
+
+        # 反向方向：拓扑层没有登记，按「同 ME 同 shelf 的伙伴板卡」在快照里配对。
+        # 只加两端都有值的那一对；配不上就保持 SVG 的单向事实，不硬凑。
+        if dwdm and known:
+            for src_me, src_port, dst_me, dst_port in known:
+                ps = _mo_parts(src_port)
+                pd = _mo_parts(dst_port)
+                if not ps or not pd:
+                    continue
+                rev_src = _pick_reverse_port(
+                    index, dst_me, pd[1], pd[2], True, used, pd[0])
+                rev_dst = _pick_reverse_port(
+                    index, src_me, ps[1], ps[2], False, used, ps[0])
+                if not rev_src or not rev_dst:
+                    continue
+                used.add((dst_me.lower(), rev_src["key"]))
+                used.add((src_me.lower(), rev_dst["key"]))
+                side_s = "src" if dst_me.lower() == s_name.lower() else "dst"
+                side_d = "src" if src_me.lower() == s_name.lower() else "dst"
+                row_s = _end_row(dst_me, rev_src["mo"], side_s, src_me,
+                                 rev_dst["mo"], rev_src["row"], rev_dst["row"])
+                row_d = _end_row(src_me, rev_dst["mo"], side_d, dst_me,
+                                 rev_src["mo"], rev_dst["row"], rev_src["row"])
+                row_s["inferred"] = True
+                row_d["inferred"] = True
+                detail.extend([row_s, row_d])
+                stats["inferredLinks"] += 1
+                stats["totalLinks"] += 1
+                stats["matchedLinks"] += 1
+                stats["totalPorts"] += 2
+                stats["matchedPorts"] += 2
+                rx = rev_dst["row"].get("in")
+                if rx is not None and (worst_rx is None or rx < worst_rx):
+                    worst_rx = rx
+                loss = row_s["lossDb"]
+                if loss is not None and (worst_loss is None or loss > worst_loss):
+                    worst_loss = loss
 
         if not detail:
             continue
@@ -290,8 +458,24 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
         detail.sort(key=lambda r: (r["inDbm"] is None, r["inDbm"] if r["inDbm"] is not None else 0))
         edge["rxDbm"] = _round(worst_rx)
         edge["lossDb"] = _round(worst_loss)
-        edge["opticalPorts"] = detail[:MAX_PORT_ROWS]
+        edge["opticalPorts"] = detail
     return stats
+
+
+def dwdm_design_summary(edges: list, warnings: list | None = None) -> dict:
+    """用设计值判定每条 DWDM 跨站链路的实测衰耗是否正常（口径见 dwdm_design.py）。
+
+    设计值配置缺失/损坏时返回带 `error` 的空摘要并追加一条 warning —— 「无法判定」
+    本身是异常，不能静默当成「全部正常」或「0 条链路」。
+    """
+    try:
+        return dwdm_design.assess(edges, dwdm_design.load_config())
+    except Exception as exc:  # noqa: BLE001 - 坏配置不能把拓扑取数带崩
+        logger.warning("[OPTICAL] DWDM 设计值校验不可用: %s", exc)
+        if warnings is not None:
+            warnings.append(
+                f"optical_design_unreadable: 设计值配置不可用（{exc}），无法判断光衰是否正常")
+        return dwdm_design.empty_summary(str(exc))
 
 
 def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
@@ -300,24 +484,26 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
     任何异常都只转成 warning —— 拓扑本身必须能出图，不能因为光功率表读不到就整层失败。
     """
     base = {
-        "table": TABLE, "source": None, "sampledAt": None, "rows": 0, "meCount": 0,
+        "table": _sync_table_name(spec.key) or TABLE, "source": None,
+        "sampledAt": None, "rows": 0, "meCount": 0,
         "totalEdges": len(edges), "matchedEdges": 0,
         "totalLinks": 0, "matchedLinks": 0,
         "totalPorts": 0, "matchedPorts": 0, "warnings": [],
     }
-    snap = read_snapshot()
+    snap = read_snapshot(spec.key)
     if snap.get("error"):
         base["warnings"].append(f"optical_unreadable: {snap['error']}")
         return base
     base.update({
-        "table": snap.get("table") or TABLE,
+        "table": snap.get("table") or base["table"],
         "source": snap.get("source"),
         "sampledAt": snap.get("sampledAt"),
         "rows": snap.get("rowCount", 0),
         "meCount": snap.get("meCount", 0),
     })
     if not snap.get("rows"):
-        base["warnings"].append("optical_no_data: 光功率表为空，自动采集还没跑过、也没有导入过报表")
+        base["warnings"].append(
+            "optical_no_data: 光功率表为空（自动采集还没跑过，或上游暂时没有数据）")
         return base
     if base["source"] == "import":
         # 自动采集断了才会走到这里：这是「数据不是最新链路采来的」异常，必须常驻可见
@@ -327,6 +513,10 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
     names = {n["id"]: n.get("name", "") for n in nodes}
     stats = annotate(edges, names, snap, spec)
     base.update(stats)
+    # DWDM：用设计值判断每条跨站链路的实测衰耗是否正常（口径见 dwdm_design.py）。
+    # 只有 DWDM 有设计值报表；其它层没有基准，不做「假判定」。
+    if spec.key == "dwdm":
+        base["design"] = dwdm_design_summary(edges, base.get("warnings"))
 
     m, n = stats["matchedEdges"], stats["totalEdges"]
     if n and m == 0:

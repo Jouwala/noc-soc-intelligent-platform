@@ -68,7 +68,10 @@ export interface TopoEdge {
   rxDbm?: number | null
   /** 链路衰耗 dB：各物理链路「本端发光 − 对端收光」的最大值；负值=端口配对/计数器异常 */
   lossDb?: number | null
-  /** 命中的端口明细（每条物理链路两端各一行，按收光从差到好排），最多 24 行 */
+  /**
+   * 命中的端口明细（每条物理链路两端各一行，按收光从差到好排），最多 24 行。
+   * DWDM 会额外带反向方向的行（`inferred: true`），所以一个单向 span 可能出现 4 行。
+   */
   opticalPorts?: OpticalPort[]
 }
 
@@ -88,6 +91,11 @@ export interface OpticalPort {
   inDbm: number | null
   /** 本端当日最差收光（Min 计数器），不参与上色 */
   minInDbm: number | null
+  /**
+   * 是否由后端按「同一站点对、同 shelf 伙伴板卡」推断出的反向方向。
+   * DWDM 拓扑层每个跨站 span 只登记一个方向，反向行是配对出来的，界面要标「推断」。
+   */
+  inferred?: boolean
   /** 对端收光（日均值）：即本端发光到达对端后的功率 */
   peerInDbm: number | null
   /** 本端→对端衰耗 = 本端发光 − 对端收光；两端有数据才算 */
@@ -151,6 +159,56 @@ export interface OpticalMeta {
   matchedLinks: number
   totalPorts: number
   matchedPorts: number
+  /** DWDM 设计值校验（只有 dwdm 层有；见后端 dwdm_design.py） */
+  design?: OpticalDesignMeta
+}
+
+/** 设计值判定结果（后端 dwdm_design.assess 的返回；门户 DWDM 卡同一份） */
+export interface OpticalDesignMeta {
+  /** 有设计值的跨站链路数（14） */
+  total: number
+  normal: number
+  /** 实测衰耗 > 设计值 */
+  high: number
+  /** 没有任何可用实测（判定不了，不是 0 dB） */
+  noData: number
+  /** high + noData */
+  abnormal: number
+  /** 判定容差 dB（当前 0：实测 > 设计值即超设计） */
+  toleranceDb: number
+  /** 设计值来源报表名 / 报表日期 */
+  source?: string | null
+  reportDate?: string | null
+  links: OpticalDesignLink[]
+  /** 设计值配置不可用时的原因；此时 links 为空，界面显示「无法判定」 */
+  error?: string
+}
+
+export interface OpticalDesignLink {
+  /** UME 链路名（与 edges[].ports[] 逐字相同，也是设计值配置的主键） */
+  link: string
+  a: string
+  b: string
+  designDb: number
+  /** 各方向里最差的实测衰耗 */
+  lossDb: number | null
+  /** 最差方向的偏差 = 实测 − 设计 */
+  deltaDb: number | null
+  status: 'normal' | 'high' | 'noData'
+  directions: OpticalDesignDirection[]
+}
+
+export interface OpticalDesignDirection {
+  /** 源/宿板卡串（含站点名，如 `Kakata-EONA2520[0-2-28]`） */
+  src: string
+  dst: string
+  lossDb: number
+  deltaDb: number
+  status: 'normal' | 'high' | 'noData'
+  /** 反向方向是拓扑推断配对的（不是 UME 登记的那一条） */
+  inferred: boolean
+  /** exact = 板卡对与报表一致；span = 同一站点对之间的实测（推断/兜底） */
+  match: 'exact' | 'span'
 }
 
 /** 端口流量贴图结果（后端 topo_traffic.annotate_edges 的 meta.traffic） */
@@ -209,4 +267,25 @@ export interface TopoIndex {
   hubs: number[]
   hubOrder: Record<number, number>
   byId: Record<string, number>
+}
+
+/** 趋势里的一个采样点（利用率 %；缺一个方向就是 null，不是 0） */
+export interface TrendPoint {
+  /** `YYYY-MM-DD HH:MM:SS`（后端已统一，前端只管格式化显示） */
+  t: string
+  /** 宿→源（源端接收） */
+  rx: number | null
+  /** 源→宿（源端发送） */
+  tx: number | null
+}
+
+/** `GET /api/ipran-topo/link-trend` 的返回（口径见后端 topo_trend.py） */
+export interface LinkTrendResp {
+  hours: number
+  points: TrendPoint[]
+  /** 参与计算的端口（两端都可能在，见后端 resolve_links 的说明） */
+  ports: { me: string; port: string; gb: number | null; side: 'src' | 'dst' }[]
+  tables: string[]
+  /** 空结果的原因（`trend_no_ports` / `trend_no_data` / `trend_failed`） */
+  warnings: string[]
 }

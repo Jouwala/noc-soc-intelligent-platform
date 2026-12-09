@@ -63,7 +63,10 @@ python -m backend.services.db.pg_mirror --status
 python -m backend.services.db.pg_mirror --db db_ps_cs_cn.sqlite3
 python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3
 python -m backend.services.db.pg_mirror --db db.sqlite3
-python -m backend.services.db.pg_mirror --db fw_db.sqlite
+# ⚠ fw_db.sqlite 例外：FW 采集自 2026-11-25 起只写本机 `fw` schema，
+#   远端 fw_db（及 fw_native 镜像）停在 2026-11-18；fw_daily 看板读 `fw`。
+#   下面这条命令只用于离线核对历史镜像，不再修复 fw_daily：
+# python -m backend.services.db.pg_mirror --db fw_db.sqlite
 
 # ③ 后端启动日志里应有一行：
 #    [startup] 本机 PG 镜像守护已启动（每 5 分钟）
@@ -1535,6 +1538,13 @@ SELECT "ME", MAX("Begin Time") FROM ipran_ume."Gbarnga_Buchanna_RIA_Kakata_me_15
 只有半个月），`cn_kpi_monthly` 的 Time 卡原来会显示成 12-01。现 Time 卡 SQL 加
 `End Time < date('now')`（`_gen_native_catalog.WIDGET_SQL_OVERRIDES[8]`），趋势图在
 `dashboard_service._drop_future_month_rows()` 里丢弃首列月份大于当前月的行。
+
+**Data Subscribers 改读自动表**（2026-12-07，用户确认）：`1month_DATA_SUBSCRIBERS_
+TEMPLATE_OSS_EMS` 是人工导出，只到 2026-10，且 10 月值只有前几个月的 1/7，明显不完整。
+`cn_kpi_monthly` 的 Data Subscribers 组件改读自动表 `..._UME`（已到 2026-12/2027-01），
+月份标签用 `Begin Time`（`End Time` 是下月 1 日，会把 12 月标成 2027-01）。
+生成器覆盖见 `_gen_native_catalog.WIDGET_SQL_OVERRIDES[8]['datasub']`；回归用例
+`tests/test_cn_monthly_datasub_source.py`。
 
 **只跑副本一套栈**：`start.bat` / `start_ensure.bat` 在**编辑区**执行时会转发到
 `D:\01_olbr_portal`（`%~dp0` 守卫防止副本递归），配合 `MyApp_AutoStart` 已有的

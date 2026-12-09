@@ -55,11 +55,14 @@ def html_to_title(html: str, fallback: str) -> str:
 # 而它镜像的源头，正是本机 db/app.db 里的 inband_details / outband_details /
 # inventory_details 三张表（实测：inventory_details 133031 行，且 12 条 SQL 全部通过）。
 #
-# 因此 spare 直接改读本机 app.db —— 既绕开远端锁，又少一跳网络，
+# 因此 spare 改读本机 app —— 既绕开远端锁，又少一跳网络，
 # 且与 my_app 既有 sp_dashboard 服务的数据口径完全一致。
+# 2026-12-07：写侧 sp_data_sync 在 PG 模式下写 PG app schema，而本地
+# db/app.db 只是 pg_to_sqlite_sync 每 12h 一次的快照；读侧必须 PG app 优先，
+# 否则 #35 spare 看板比 PG 慢 2~3 天（与 fw_daily 同类事故）。本机快照仅作回退。
 LOCAL_DB_OVERRIDES = {
     # slug → (widget_id → 本地逻辑库名)
-    17: "__local_app_db__",  # 整页改读本机 db/app.db
+    17: "__local_app_db__",  # 整页改读本机 app（PG app 优先，SQLite 快照回退）
 }
 
 # 本地逻辑库名（供 dashboard_service 识别，不发远端 HTTP）
@@ -111,6 +114,16 @@ WIDGET_SQL_OVERRIDES: Dict[int, Dict[str, str]] = {
             'SELECT MAX(substr("End Time",1,10)) AS "Date" '
             'FROM "1month_VOICE_TRAFFIC_TEMPLATE_OSS_EMS" '
             'WHERE "End Time" < date(\'now\')'
+        ),
+        # 2026-12-07：Data Subscribers 改读自动表 _UME（用户确认）。
+        # 人工导出的 _EMS 停在 2026-10，且 10 月值只有前几个月的 1/7，明显不完整。
+        # 月份标签用 Begin Time（End Time 是下月 1 日，会把 12 月标成 2027-01）。
+        "datasub": (
+            'SELECT substr("Begin Time",1,7) AS t, '
+            'ROUND(SUM("Mean number of attached subscribers(GSM)"),0) AS "GSM", '
+            'ROUND(SUM("Mean number of attached subscribers(UMTS)"),0) AS "UMTS", '
+            'ROUND(SUM("Mean Number of EPS Attach subscribers"),0) AS "EPS" '
+            'FROM "1month_DATA_SUBSCRIBERS_TEMPLATE_OSS_UME" GROUP BY 1 ORDER BY 1'
         ),
     },
     # CN KPI（原生重建）—— c1 VLR / c2 MSC / c4 Voice
@@ -277,7 +290,7 @@ def main() -> int:
         "",
         "db 的两种本机覆盖（见 _gen_native_catalog.py 的 LOCAL_DB_OVERRIDES /",
         "WIDGET_DB_OVERRIDES）：",
-        "  __local_app_db__        → 本机 db/app.db（spare 整页）",
+        "  __local_app_db__        → PG app 优先，回退本机 db/app.db（spare 整页）",
         "  __local_avail_recon__   → 本机 data/avail_recon.sqlite3（可用率派生表，",
         "                            由定时任务 avail_recon_sync 重建）",
         '"""',

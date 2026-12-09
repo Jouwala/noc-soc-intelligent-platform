@@ -7,6 +7,8 @@
   db.sqlite3          D:\\01_RPA\\Task\\RAN\\db.sqlite3 停在 2026-06，远端到 11-04
   db_ps_cs_cn.sqlite3 D:\\01_RPA\\Task\\PS_CS_CORE_Scripts\\ 只有 17/40 张表
   fw_db.sqlite        PG fw.device_whole_throughput 只有 1/2 台设备且数值口径不同
+                      （2026-12-07 注：FW 已改为本地写入并读本机 fw schema，
+                       本 SQLite 镜像只作为回退/历史，不再是 fw_daily 主源）
 
 因此不直接改上游（跨项目、5+ 个服务），改为在 my_app 侧维护一份本机镜像：
   - 只镜像 native_catalog 里**实际被看板 SQL 引用**的表（用 /api/tables 交集核准）

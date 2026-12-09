@@ -1,6 +1,6 @@
 # 04 任务与调度系统
 
-my_app 的"心脏"。91 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
+my_app 的"心脏"。92 个定时任务负责全部数据采集与报表投递，页面上看到的数据新鲜度、失败告警、补跑行为都在这里定义。
 
 > 另有两个**模块级说明文件**更贴近代码：`backend/WORKER.md`（worker 进程架构、容错、启停、环境变量）与 `backend/task_registry.md`（注册表字段与对外接口）。本章是归口叙述，改动这两处代码时请同步更新三份文档。
 
@@ -16,7 +16,7 @@ APScheduler 到点 (backend 进程内)
 
 关键点：
 
-- **注册是代码注册表，不是配置文件**。88 条声明集中在 `backend/task_registry.py:179` 起的 `TASK_SPECS`，启动时 `register_all_tasks()`（:1232）逐条登记，采用懒加载包装——每条二选一给 `func`（需要特殊包装）或 `loader`（`("module.path","func_name")` 元组）。
+- **注册是代码注册表，不是配置文件**。92 条声明集中在 `backend/task_registry.py:179` 起的 `TASK_SPECS`，启动时 `register_all_tasks()`（:1232）逐条登记，采用懒加载包装——每条二选一给 `func`（需要特殊包装）或 `loader`（`("module.path","func_name")` 元组）。
 - **cron 可以被库里覆盖**：默认值写在 `default_cron`，实际排程读 `task_schedule_config` 表（`task_runner.py:232-440`），所以在"任务管理"页改排程会立即生效且重启不丢。
   - ⚠️ **库里有值时它永远优先**（`task_runner.py:521` `current_cron = saved_cron if saved_cron else default_cron`）。因此**只改 `task_registry.py` 的 `default_cron` 对已存在的任务完全无效，且不留痕迹** —— 2026-10-04 改 `sp_online_sync`、2026-10-11 改三个 WhatsApp 发送任务时都踩过（以为改了、实际仍按库里的旧值跑）。要改生效值：用任务管理页、或 `POST /api/tasks/{id}/schedule`、或删掉该任务的 `task_schedule_config` 行让它回落到代码默认。
   - 下表列的是 **`default_cron`（代码默认值）**，**不是**当前生效值。二者可能不同（2026-10-11 巡检：22 个任务存在 code≠库 的覆盖）。核对三方一致性用 `TMP/_check_task_cron_drift.py`。
@@ -30,7 +30,7 @@ APScheduler 到点 (backend 进程内)
 
 | 组 | 任务数 | 约束原因 | 成员 task_id |
 | --- | --- | --- | --- |
-| `u` | 17 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队；2026-12-02 新增 `ngi_composite_build`（周日 04:00 只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据），必须排在 `ngi_param_coverage_sync` 之后，故同归本组串行；2026-12-03 新增 `ran_inventory_device_email`（04:30 导出台账「按设备」Excel + 只到 RRU 列的截图并邮件，同走 `zte_ume` 会话） | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync`, `ngi_composite_build`, `ran_inventory_device_email` |
+| `u` | 18 | RAN UME 单账号会话，必须串行（并发会被踢会话）。`bp_report_sync` 也读 RAN UME，且必须排在 `main_kpi_sync` 之后（否则读到昨天的 KPI）；2026-11-07 新增 `ran_element_management_sync`（23:00 拉 RNM 网元管理表格落 PG），同走 `zte_ume` 凭据与 `auth_cache` 会话，故必须归本组串行，与 02:00 的 `ran_ume_daily` 错峰；2026-11-22 新增 `ran_kpi_15mins_sync`（每 15 分钟取 2G/3G/4G/5G 15 分钟档 KPI），同样走 `zte_ume` 共享会话；2026-11-24 新增 `ngi_param_coverage_sync`（周日 02:00 导 NGI 工参与覆盖网格落 PG），它用**独立主机 10.100.29.17 + 独立凭据组 `ngi`**，与 UME 会话无交集、不会互踢，归本组只因为同属 RAN 侧取数域且 02:00 与 `ran_ume_daily` 同档排队；2026-12-02 新增 `ngi_composite_build`（周日 04:00 只读 PG 重新生成位置页「综合评估（200 米）」图层，不访问外部系统、不用凭据），必须排在 `ngi_param_coverage_sync` 之后，故同归本组串行；2026-12-03 新增 `ran_inventory_device_email`（04:30 导出台账「按设备」Excel + 只到 RRU 列的截图并邮件，同走 `zte_ume` 会话）；2026-12-08 新增 `dwdm_optical_sync`（每 15 分钟用 UME 当前性能查询采 ZXONE 9700 端口收/发光功率，与 `ipran_kpi_sync` 共用 `ipran_ume` 账号与共享会话，故同组串行） | `ran_ume_daily`, `main_kpi_sync`, `cell_availability_sync`, `network_kpi_sync`, `packet_loss_sync`, `packet_loss_email`, `battery_kpi_sync`, `ipran_kpi_sync`, `cm_data_sync`, `cells_kpi_sync`, `avail_recon_sync`, `bp_report_sync`, `ran_element_management_sync`, `ran_kpi_15mins_sync`, `ngi_param_coverage_sync`, `ngi_composite_build`, `ran_inventory_device_email`, `dwdm_optical_sync` |
 | `n` | 19 | eFlow API / config-center 同源会话（2026-09-27 由 17 项收窄，VMAX→`v`、SFTP→`s`、MW UME→`w`；2026-10-15 实时告警→`x`；2026-10-17 新增 `cnn_kpi_sync_5mins`，与 `cnn_kpi_sync` 共用 CNN UME 会话；2026-10-23 新增 3 个 `whatsapp_kb_sync_*`，跟在对应规则采集之后触发知识库同步；2026-10-29 新增 `eflow_push_rules_check`，与规则采集同会话故同组；2026-11-18 新增 `cn_hourly_kpi_sync`，同登 CNN UME 共享会话故同组） | `eflow_sync`, `eflow_sync_full`, `eflow_history_alarm`, `eflow_tt_rules_check`, `ms_sla_full`, `cnn_kpi_sync`, `cnn_kpi_sync_5mins`, `cn_hourly_kpi_sync`, `fw_kpi_sync`, `sp_online_sync`, `sp_material_sync`, `eflow_alarm_rules_collect`, `eflow_push_rules_collect`, `eflow_push_rules_check`, `whatsapp_kb_sync_alarm_rules`, `whatsapp_kb_sync_push_rules`, `whatsapp_kb_sync_tt_rules`, `ume_in_kpi_sync`, `ume_in_osg_report` |
 | `s` | 1 | SP 备件 SFTP（独立 SFTP 服务器 + UNC 镜像库）。2026-09-27 从 `n` 拆出：它是 `n` 组最大单体负载（实测 347min/天）且是已知挂死源（SFTP channel 读挂死 5.5h 曾拖停整组） | `sp_data_sync` |
 | `w` | 2 | MW UME 微波网管（凭证分组 `mw_ume`），独立会话。2026-09-27 从 `n` 拆出：`mw_ume_kpi_sync_rt` 为 `*/15` 高频任务，此前每次排在 `sp_data_sync` 后，实测队列等待 964s（全场最久） | `mw_ume_kpi_sync`, `mw_ume_kpi_sync_rt` |
@@ -239,7 +239,7 @@ APScheduler 到点 (backend 进程内)
 
 | task_id | 名称 | 默认 cron | 组 |
 | --- | --- | --- | --- |
-| `eflow_sync` | eFlow 数据同步（TT/WO 异步导出若未被上游登记，改走 base/list 直查，不再拿空路径下载 500） | `22 * * * *` | n |
+| `eflow_sync` | eFlow 数据同步（TT/WO 异步导出若未被上游登记，改走 base/list 直查，不再拿空路径下载 500）。2026-12-08 起同步末尾用 `eflow_site` / `history_alarm` 只读回填 `eflow_tt` 的 `hub_site` / `vip_site` / `down_site_count` 空值（只补空、不覆盖；`EFLOW_TT_BACKFILL=0` 可关），因为上游导出自 2026-11-13 起不再产出这三列 | `22 * * * *` | n |
 | `eflow_sync_full` | eFlow 每日全量同步（大窗口下 TT/WO **分段拉取**，默认 30 天/段，避免单次大导出超过 120s 轮询窗口而 500 失败；TT/WO 缺失即判失败，不再静默成功）。**2026-11-16 起另做「对账删除」**：删掉 eFlow 已删除、本地仍残留的 TT/WO/CR（权威源走 base/list 直查，不用全量导出 —— 实测导出比直查少约 43/27 行正常单，用导出会误删）。四道闸门见 `03-data-layer.md`「eFlow 工单表的语义」；`EFLOW_RECONCILE_DELETE=0` 可零改码关闭 | `0 1 * * *` | n |
 | `ran_ume_daily` | RAN UME 日报 | `0 2 * * *` | u |
 | `ran_inventory_device_email` | RAN 资产台账按设备邮件 | `30 4 * * *` | u |
@@ -259,6 +259,7 @@ APScheduler 到点 (backend 进程内)
 | `cn_hourly_kpi_sync` | CN 小时 KPI 同步（模板来自 UME「KPI 模板管理」导出件 `KPI Template.xlsx`，由 `cn_kpl/cn_hourly_kpi_service.py` 解析后走既有 CNN 查询管线；gr=3600，默认 2 天增量窗口，**5 个模板并行**（单模板 95~180 秒，串行 9 分钟 → 并行约 3 分钟），首次回补 `python -m backend.services.cn_kpl.cn_hourly_kpi_service --days 31`；写 `<模板名>_UME` 五张表，供 ?page=cn_hourly_kpi / CS 与 PS CN KPI 看板出图；Object Scope=ALL 覆盖全部网元，Utilization/Capacity 两族重复各留一张） | `5 * * * *` | n |
 | `sp_data_sync` | SP 备件数据同步 | `10 * * * *` | s |
 | `ipran_kpi_sync` | iPRAN UME KPI 同步（**每小时全量拉取 3 天窗口是本意**，2026-11-06 与用户确认；写入侧按**每个 ME 各自的**远端水位增量裁剪 —— 同表 BU 的 Begin Time 比另外 3 个 ME 快 8 小时，用全表水位会把它们整批裁掉，2026-11-16 已修。**2026-12-07 新增第 7 条查询 `IPRAN_ALL_PORTS`**（IP RAN 整层 94 网元端口，配置由 `backend/services/ipran_topo/port_kpi_config.py` 生成），它是唯一**不跟全局 3 天窗口**的一条：用 `lookback_hours: 24` 回看 24 小时（3 天要拉 ~140 万行，首轮远端无表会整窗一次性提交，900s 超时 + 内存翻 4 倍）。任务清单 `IPRAN_KPI_TASKS` 已改为**从 `query_configs` 派生**，否则新条目配了也不会被调度。**2026-12-07 同日新增第 8 条 `IPRAN_OPTICAL`**（IP RAN 94 网元的光功率：发光/收光日均值 + 收光 Max/Min + 发光 Max/Min，`gr=86400` 即 1 天粒度、`lookback_hours: 48`、表 `IPRAN_OPTICAL_me_1day`；配置由 `backend/services/ipran_topo/optical_kpi_config.py` 生成，`kind: "optical"` 让 `topo_traffic.kpi_tables()` 跳过它。UME 只返回已完成的那一天，实测首轮 14058 行 / 8.1s） | `0 * * * *` | u |
+| `dwdm_optical_sync` | DWDM 光功率同步（UME **当前性能查询**：保存查询 DWDM-Power-KPI，`gr=900`，ZXONE 9700 的 28 块板卡 / 32 个位置；采集端按同 ME 同 shelf slot±2 扩反向伙伴板卡（92 个位置 → 441 行），只留 `OTS_TTP` / `OMS_TTP` 线路端口（约 85 行）写 `DWDM_OPTICAL_me_15mins`，每 15 分钟一次，供拓扑页 `layer=dwdm` 的「按收光功率」上色。**反向方向由读端按同 shelf 伙伴板卡配对**，明细标 `inferred`（不是 UME 拓扑链路）。当前性能返回的是本 15 分钟区间**进行中**的平均值；带 `(Incomplete)` 的值按无数据处理，不当 -60 dBm。与 `ipran_kpi_sync` 同组串行，共用 `ipran_ume` 账号与会话；保存查询被删/改名会让任务失败，0 行不静默当成功） | `13,28,43,58 * * * *` | u |
 | `liberia_email_1h` | Liberia 宕站 1小时报告邮件 | `15 * * * *` | m |
 | `liberia_email_8h` | Liberia 宕站 8小时报告邮件 | `20 */8 * * *` | m |
 | `kpi_ms_contract` | MS Contract KPIs 日报邮件 | `30 5 * * *` | m |
@@ -1207,7 +1208,7 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 | `battery_kpi_sync`、`battery_email` | **`battery_ume`** | Battery UME 电池网管 |
 | `cm_data_sync` | **`cm_data`** | RAN UME 网管（CM 取数） |
 | `ngi_param_coverage_sync` | **`ngi`** | NGI 规划平台 `10.100.29.17:28001`（工参与覆盖导出） |
-| `ipran_kpi_sync` | `ipran_ume` | iPRAN UME 网管 |
+| `ipran_kpi_sync`、`dwdm_optical_sync` | `ipran_ume` | iPRAN UME 网管 |
 | `ccn_kpi`、`ccn_free_rating_chart_email` | `ccn_ume` | CCN UME 网管 |
 | `eflow_sync`、`site_outage_screenshot` 等 eFlow 系 | `eflow` | eFlow 告警系统 |
 | `fw_kpi_sync` | `fw_kpi` | FW UMC |

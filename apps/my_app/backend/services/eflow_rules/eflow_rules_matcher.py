@@ -43,29 +43,59 @@ def get_eflow_tt_data(limit: int = 1000) -> pd.DataFrame:
     # §11-2 数据访问收口评估后保留：import backend.database 会触发其模块级引擎
     # 构建（DB_MODE=pg 且 DATABASE_URL 缺失时直接抛错），与本工具「不经过
     # DB_MODE 熔断」的独立契约冲突，故不迁 get_sqlite_connection。
+    #
+    # ⚠️ 2026-12-07 重要：eflow_tt 的 `hub_site` / `vip_site` / `down_site_count`
+    # 从 2026-11-13 起**整列为空**（见 docs/manual/03-data-layer.md「eFlow 异步导出缺口」）：
+    # eFlow 异步导出长期未登记，eflow_sync 一直走 base/list 直查退路，而该接口不返回
+    # 这三列。缺列的后果不是报错，而是 HUB/VIP 规则全部无法命中、1000 张单被兜底
+    # 规则 275 判成 P4 —— 用户看到「按规则该 P1，检查却说 P4」。
+    # 因此这里按行做**只读补全**（不改库）：
+    #   · hub_site / vip_site  ← eflow_site.hubsite / vipsite（站点属性，Yes/No）
+    #     两张表在 eflow_tt 有值的样本上逐行一致（167 个 HUB / 50 个 VIP），
+    #     eflow_site 每小时同步，覆盖最近 1000 张单的全部站点。
+    #   · down_site_count      ← history_alarm.impact_site_number（按 alarm_id 关联）
+    #     只对 9995 有值；2026-10 样本实测与 TT 原值一致 133/165，是缺列时最接近的口径。
+    # 每行补了哪些列记在 `_bf_hub / _bf_vip / _bf_down`（1/0），由 match_all 汇总成
+    # `Data_Backfilled` 列，报告与页面据此说明数字来源，而不是悄悄替换。
     conn = sqlite3.connect(str(APP_DB_PATH))
     query = """
         SELECT
-            wo_no, tt_no, ticket_no, title,
-            alarm_code, alarm_category, alarm_subcategory, alarm_type,
-            alarm_severity, ticket_severity,
+            t.wo_no, t.tt_no, t.ticket_no, t.title,
+            t.alarm_code, t.alarm_category, t.alarm_subcategory, t.alarm_type,
+            t.alarm_severity, t.ticket_severity,
             -- site_id：规则 266/268 的 downstreamSites 要靠它关联 master_site_db
             -- （2026-10-23）。用 site_id 而不是 site_name，后者有重名会放大行数。
-            site_id, site_name, ne_name, domain, status, ticket_type,
-            project_name, template_name,
-            vip_site, hub_site, site_type, site_class,
-            down_site_count, site_information, alarm_description,
+            t.site_id, t.site_name, t.ne_name, t.domain, t.status, t.ticket_type,
+            t.project_name, t.template_name,
+            COALESCE(NULLIF(TRIM(t.vip_site), ''), NULLIF(TRIM(s.vipsite), '')) AS vip_site,
+            COALESCE(NULLIF(TRIM(t.hub_site), ''), NULLIF(TRIM(s.hubsite), '')) AS hub_site,
+            t.site_type, t.site_class,
+            COALESCE(NULLIF(TRIM(t.down_site_count), ''),
+                     NULLIF(TRIM(h.impact_site_number), '')) AS down_site_count,
+            t.site_information, t.alarm_description,
             -- root_cause：规则里的 reasonType 的本地真身（2026-11-02，详见 build_value_frame）
-            root_cause,
+            t.root_cause,
             -- 下钻明细要字段（2026-10-23）：规则原始字段 + 建单/告警时间
-            created_time, alarm_occur_time, alarm_clear_time
-        FROM eflow_tt
-        WHERE alarm_code IS NOT NULL AND alarm_code != ''
+            t.created_time, t.alarm_occur_time, t.alarm_clear_time,
+            -- 补全标记：1 = 该列在 eflow_tt 里为空、由上面的关联补齐
+            CASE WHEN (t.hub_site IS NULL OR TRIM(t.hub_site) = '')
+                      AND s.hubsite IS NOT NULL AND TRIM(s.hubsite) <> '' THEN 1 ELSE 0 END AS _bf_hub,
+            CASE WHEN (t.vip_site IS NULL OR TRIM(t.vip_site) = '')
+                      AND s.vipsite IS NOT NULL AND TRIM(s.vipsite) <> '' THEN 1 ELSE 0 END AS _bf_vip,
+            CASE WHEN (t.down_site_count IS NULL OR TRIM(t.down_site_count) = '')
+                      AND h.impact_site_number IS NOT NULL
+                      AND TRIM(h.impact_site_number) <> '' THEN 1 ELSE 0 END AS _bf_down
+        FROM eflow_tt t
+        -- eflow_site.site_id 与 history_alarm.id 实测都是唯一键（886 / 22972 行无重复），
+        -- 1:1 关联，不会放大行数。
+        LEFT JOIN eflow_site s ON s.site_id = CAST(TRIM(t.site_id) AS TEXT)
+        LEFT JOIN history_alarm h ON h.id = t.alarm_id
+        WHERE t.alarm_code IS NOT NULL AND t.alarm_code != ''
         -- 样本口径：建单时间最新的 1000 条（2026-10-23 由 last_modified_time 改为此列）。
         -- 用 created_time 而不是 last_modified_time：本任务检查的是「最近新开的报单」，
         -- 一条老 TT 若今天被改状态，不该把新 TT 挤出样本。
         -- created_time 实测 39469 行无空值，可直接排序。
-        ORDER BY created_time DESC
+        ORDER BY t.created_time DESC
         LIMIT ?
     """
     df = pd.read_sql_query(query, conn, params=(limit,))
@@ -209,11 +239,19 @@ def load_site_attrs(site_ids) -> dict:
                 out.setdefault(str(sid), {})["downstreamSites"] = int(victims)
             except (TypeError, ValueError):
                 continue
-        # ② siteSubType / assetType：eflow_site 的 sitesubtype / Site Type 两列
-        #    列名含空格，必须双引号；Site ID 同理。
-        for sid, subtype, stype, trm in conn.execute(
-            f'SELECT CAST("Site ID" AS TEXT), sitesubtype, "Site Type", "TRM Type" FROM eflow_site '
-            f'WHERE "Site ID" IS NOT NULL AND CAST("Site ID" AS TEXT) IN ({ph})',
+        # ② siteSubType / assetType / downstreamSites 兜底：eflow_site 的对应列。
+        #
+        # ⚠️ 2026-12-07 修：这里原先写的是 `"Site ID"` / `"Site Type"` / `"TRM Type"`
+        # （CMDB 导出表头格式），而 eflow_site 实际是 snake_case：site_id / site_type /
+        # trm_type。SQLite 对**不存在的双引号标识符**会退化成字符串字面量而不是报错，
+        # 于是 `CAST("Site ID" AS TEXT) IN (...)` 变成 `'Site ID' IN (...)`，永远 0 行 ——
+        # 整段关联**静默失效**，siteSubType/assetType 一直退回 eflow_tt.site_type
+        # （值域只有 NORMAL/COOL/ERA，没有 REGULAR），规则 273/274 因此从未命中过。
+        # 改列名时必须用真实列名，并注意这个「双引号字符串」陷阱。
+        for sid, subtype, stype, trm, down_n in conn.execute(
+            f'SELECT CAST(site_id AS TEXT), sitesubtype, site_type, trm_type, '
+            f'downstream_sites_count FROM eflow_site '
+            f'WHERE site_id IS NOT NULL AND CAST(site_id AS TEXT) IN ({ph})',
             ids,
         ):
             rec = out.setdefault(str(sid), {})
@@ -224,6 +262,14 @@ def load_site_attrs(site_ids) -> dict:
             # TRM Type 只用于下钻明细展示，不参与规则判定
             if trm is not None and str(trm).strip() != "":
                 rec["trmType"] = str(trm).strip()
+            # 下属站点数兜底：master_site_db 只覆盖 883 个站点，eflow_site 每小时的
+            # CMDB 导出覆盖更全（最近 1000 张单的站点 100% 命中）。两表在共有站点上
+            # 逐行相等（victims == downstream_sites_count），所以缺 master 时用它不影响口径。
+            if "downstreamSites" not in rec and down_n is not None:
+                try:
+                    rec["downstreamSites"] = int(down_n)
+                except (TypeError, ValueError):
+                    pass
     finally:
         conn.close()
     return out
@@ -478,10 +524,84 @@ def match_all(tt_df: pd.DataFrame, rules_ready: pd.DataFrame,
     else:
         out['TRM_Type'] = ''
 
+    # ---- 数据补全标记（2026-12-07）----
+    # get_eflow_tt_data 在 SQL 里用 eflow_site / history_alarm 补了 eflow_tt 缺失的
+    # hub_site / vip_site / down_site_count，并留下 _bf_* 标记。这里汇总成一行文字，
+    # 让下钻明细和报告能看出「这个值是补出来的」，而不是当成 TT 原始值。
+    _bf_cols = [('_bf_hub', 'hubSite'), ('_bf_vip', 'vipSite'), ('_bf_down', 'downSiteCount')]
+    _bf_labels: list[pd.Series] = []
+    for _col, _label in _bf_cols:
+        if _col in out.columns:
+            _bf_labels.append(pd.Series(np.where(out[_col].fillna(0).astype(int) == 1,
+                                                _label, ''), index=out.index))
+        out.drop(columns=[_col], inplace=True, errors='ignore')
+    if _bf_labels:
+        _bf_joined = _bf_labels[0]
+        for _s in _bf_labels[1:]:
+            _bf_joined = _bf_joined.str.cat(_s, sep=',')
+        out['Data_Backfilled'] = (_bf_joined.str.strip(',')
+                                  .str.replace(',+', ',', regex=True))
+    else:
+        out['Data_Backfilled'] = ''
+
+    # ---- 无法判定：字段缺失时不允许兜底规则「猜」一个级别（2026-12-07）----
+    # 背景：eflow_tt 从 2026-11-13 起因上游导出故障，hub/vip/down 三列整列为空；
+    # 此时规则 266/267/268/276 无法评估，行会落到无条件兜底规则 275 → P4，
+    # 页面于是把「应该是 P1 的 HUB 站断站」显示成「建议 P4」。
+    # 这里把「决定性字段未知」的行标成无法判定：不给级别建议、不计入需变更，
+    # 由页面/报告显式说明缺的是哪个字段（宁可说不知道，也不给错建议）。
+    def _text(s: pd.Series) -> pd.Series:
+        return s.fillna('').astype(str).str.strip()
+
+    _hub = _text(vf['hubSite'])
+    _vip = _text(vf['vipSite'])
+    _down = _text(vf['downSiteCount'])
+    # downstreamSites 只有在传入 attrs 时才会被构建；离线调用（测试）可能没有这一列。
+    _downstream = (_text(vf['downstreamSites']) if 'downstreamSites' in vf.columns
+                   else pd.Series('', index=out.index))
+    _alarm = _text(vf['alarmCode'])
+    _is_9995 = _alarm == '9995'
+    _vip_codes = {'9910', '9920', '9970', '9980', '9990', '99933'}
+    _is_vip_code = _alarm.isin(_vip_codes)
+    _down_num = pd.to_numeric(_down, errors='coerce')
+
+    _und = pd.Series(False, index=out.index)
+    _unknown_hub = _is_9995 & (_hub == '')
+    _unknown_downstream = _is_9995 & (_hub == '1') & (_downstream == '')
+    # 只有 downstreamSites >= 5 时 downSiteCount 才参与 266 vs 277 的分档；
+    # 2~4 走规则 268，不需要它。
+    _unknown_down = (_is_9995 & (_hub == '1') & (_downstream != '')
+                     & (_down_num.where(_down_num.notna(), -1) < 0)
+                     & (pd.to_numeric(_downstream, errors='coerce') >= 5))
+    _unknown_vip = _is_vip_code & (_vip == '')
+
+    _und = _und | _unknown_hub | _unknown_downstream | _unknown_down | _unknown_vip
+
+    def _reason(row_i) -> str:
+        parts = []
+        if bool(_unknown_hub.loc[row_i]):
+            parts.append('hubSite')
+        if bool(_unknown_downstream.loc[row_i]):
+            parts.append('downstreamSites')
+        if bool(_unknown_down.loc[row_i]):
+            parts.append('downSiteCount')
+        if bool(_unknown_vip.loc[row_i]):
+            parts.append('vipSite')
+        return ','.join(dict.fromkeys(parts))
+
+    out['Undecided'] = np.where(_und, 'YES', 'NO')
+    out['Undecided_Reason'] = [_reason(i) if bool(_und.loc[i]) else '' for i in out.index]
+    # 无法判定的行不给级别建议（置空），页面按「—」展示；
+    # Severity_Changed 随后统一按「新级别非空、不是 No Change 哨兵、且与当前不同」计算，
+    # 自然为 NO。哨兵必须单独排除：规则本身没给级别时 fillna('No Change') 会命中，
+    # 若只判 new_sev != ''，会把「未给级别」误算成级别变更。
+    out.loc[_und, 'New_Severity'] = ''
+
     cur_sev = out['ticket_severity'].fillna('').astype(str).str.strip().str.upper()
     new_sev = out['New_Severity'].astype(str).str.strip().str.upper()
     out['Severity_Changed'] = np.where(
-        (out['Matched_Rule_ID'] != 'No Match') & (cur_sev != new_sev) & (new_sev != 'NO CHANGE'),
+        (out['Matched_Rule_ID'] != 'No Match') & (new_sev != '')
+        & (new_sev != 'NO CHANGE') & (cur_sev != new_sev),
         'YES', 'NO',
     )
     return out
@@ -518,6 +638,7 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
     total = len(results)
     matched = int((results['Matched_Rule_ID'] != 'No Match').sum())
     changed = int((results['Severity_Changed'] == 'YES').sum())
+    undecided = int((results.get('Undecided', pd.Series(dtype=str)) == 'YES').sum())
 
     lines: list[str] = []
     lines.append('# eFlow TT 规则匹配分析报告 (v2)')
@@ -527,35 +648,39 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
     lines.append('')
     lines.append('## 修正摘要')
     lines.append('')
-    lines.append('本版相对上一版的核心修复（2026-10-23）：')
+    lines.append('本版相对上一版的核心修复（2026-12-07）：')
     lines.append('')
-    lines.append('1. **无条件规则 = 兜底**：`build_rule_mask` 对空条件此前返回全 False，'
-                 '把 ACTIVE 的兜底规则 275 `other ticket P4` 变成「永不命中」，'
-                 '导致 376 张单（37.6%）显示 `No Match`。现改为全 True。')
-    lines.append('2. **补 `hubSite` 字段**：规则 266/268 引用 `hubSite`，但该列既没查也没归一化，'
-                 '两条规则从未命中过一张单。`hub_site` 的取值是 Yes/No，已按 vipSite 同一套规则归一为 1/0。')
-    lines.append('3. **补 `alarmDescription` 字段**：规则 272（高温）按描述精确匹配，DB 有该列但未加载。')
-    lines.append('4. **缺失字段暴露**：规则引用到本地取不到的条件字段时，不再静默按 False 处理，'
-                 '而是汇总进本报告的「缺失字段」小节 —— 这类规则是「无法评估」，不是「没有匹配」。')
-    lines.append('5. **统计自洽校验**：报告主动验算 `匹配 + 未匹配 = 总数`、`一致 + 变更 = 匹配`、'
-                 '`变更 ⊆ 匹配`，并把子集关系画成缩进表，避免把「变更数」误读成与「匹配数」并列。')
+    lines.append('1. **补全 eflow_tt 缺列**：2026-11-13 起 eFlow 异步导出未被上游登记，'
+                 'eflow_sync 改走 base/list 直查退路，该接口不返回 `hub_site` / `vip_site` / '
+                 '`down_site_count`，导致 HUB/VIP 规则全部无法命中、1000 张单被兜底规则 275 '
+                 '判成 P4。现在按行用 `eflow_site.hubsite / vipsite` 与 '
+                 '`history_alarm.impact_site_number` 只读补全，并在 `Data_Backfilled` 列注明。')
+    lines.append('2. **不再用兜底规则「猜」级别**：决定性字段（hubSite / vipSite / '
+                 'downstreamSites / downSiteCount）仍然未知的行标为「无法判定」，'
+                 '不给级别建议、不计入需变更，缺哪个字段写在 `Undecided_Reason` 里。')
+    lines.append('3. **修 eflow_site 关联的静默失效**：原 SQL 用了 `"Site ID"` 这类旧表头名，'
+                 'SQLite 对不存在的双引号标识符会当字符串字面量处理而不报错，'
+                 '关联永远 0 行 —— siteSubType/assetType 一直退回 eflow_tt.site_type，'
+                 '规则 273/274 因此从未命中。已改用真实列名 `site_id / site_type / sitesubtype`。')
     lines.append('')
-    lines.append('> 以下为更早版本（v2）的修复记录，保留备查：')
-    lines.append('> 加入 `downSiteCount`；比较运算符支持 `>= <= > < != <> in not in =`；'
-                 'OR/AND 左折叠求值；同优先级按条件特异性降序；`site_type` 脏值归一；'
-                 '`site_type` 为空时回退 `site_information`。')
+    lines.append('> 以下为更早版本（v2 及 2026-10-23）的修复记录，保留备查：')
+    lines.append('> 无条件规则按兜底处理；补 `hubSite` / `alarmDescription` 字段；'
+                 '缺失字段汇总进报告；比较运算符支持 `>= <= > < != <> in not in =`；'
+                 'OR/AND 左折叠求值；同优先级按条件特异性降序；`site_type` 脏值归一。')
     lines.append('')
     lines.append('## 总体结果')
     lines.append('')
-    lines.append('> **口径说明**：「需要级别变更」是「成功匹配」的**子集**，不是并列项。')
-    lines.append('> 恒等式：总记录 = 匹配 + 未匹配；匹配 = 级别一致 + 需要变更。')
+    lines.append('> **口径说明**：「需要级别变更」与「无法判定」都是「成功匹配」的**子集**，不是并列项。')
+    lines.append('> 恒等式：总记录 = 匹配 + 未匹配；匹配 = 级别一致 + 需要变更 + 无法判定。')
     lines.append('')
     lines.append('| 指标 | 数量 | 占比 |')
     lines.append('|------|------|------|')
     lines.append(f'| 总 TT 记录数 | {total} | 100.0% |')
     lines.append(f'| ├─ 成功匹配规则 | {matched} | {matched / total * 100:.1f}% |')
-    lines.append(f'| │　├─ 级别已正确 | {matched - changed} | {(matched - changed) / total * 100:.1f}% |')
-    lines.append(f'| │　└─ **需要级别变更** | **{changed}** | {changed / total * 100:.1f}% |')
+    lines.append(f'| │　├─ 级别已正确 | {matched - changed - undecided} '
+                 f'| {(matched - changed - undecided) / total * 100:.1f}% |')
+    lines.append(f'| │　├─ **需要级别变更** | **{changed}** | {changed / total * 100:.1f}% |')
+    lines.append(f'| │　└─ 无法判定（字段缺失） | {undecided} | {undecided / total * 100:.1f}% |')
     lines.append(f'| └─ 未匹配任何规则 | {total - matched} | {(total - matched) / total * 100:.1f}% |')
     lines.append('')
 
@@ -564,15 +689,58 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
     # 读者很难发现，所以这里主动断言并写明。
     checks = [
         ('匹配 + 未匹配 = 总数', matched + (total - matched) == total),
-        ('级别一致 + 需要变更 = 匹配数', (matched - changed) + changed == matched),
+        ('级别一致 + 需要变更 + 无法判定 = 匹配数',
+         (matched - changed - undecided) + changed + undecided == matched),
         ('需要变更 ⊆ 匹配', changed <= matched),
+        ('无法判定 ⊆ 匹配', undecided <= matched),
     ]
     bad = [name for name, ok in checks if not ok]
     if bad:
         lines.append(f'> ⚠ **统计不自洽**：{"；".join(bad)} —— 请检查数据处理逻辑。')
     else:
-        lines.append('> ✓ 统计自洽：匹配 + 未匹配 = 总数，且变更数包含在匹配数内。')
+        lines.append('> ✓ 统计自洽：匹配 + 未匹配 = 总数，变更数与无法判定数都包含在匹配数内。')
     lines.append('')
+
+    # 数据补全 / 无法判定（2026-12-07）
+    bf = results.get('Data_Backfilled', pd.Series(dtype=str)).fillna('')
+    bf_counts = {
+        'hubSite': int(bf.str.contains(r'(?:^|,)hubSite(?:,|$)', regex=True).sum()),
+        'vipSite': int(bf.str.contains(r'(?:^|,)vipSite(?:,|$)', regex=True).sum()),
+        'downSiteCount': int(bf.str.contains(r'(?:^|,)downSiteCount(?:,|$)', regex=True).sum()),
+    }
+    if any(bf_counts.values()):
+        lines.append('## 数据补全（eflow_tt 缺列时的只读兜底）')
+        lines.append('')
+        lines.append('| 字段 | 补全行数 | 来源 |')
+        lines.append('|------|----------|------|')
+        lines.append(f'| hubSite | {bf_counts["hubSite"]} | `eflow_site.hubsite`（按 site_id） |')
+        lines.append(f'| vipSite | {bf_counts["vipSite"]} | `eflow_site.vipsite`（按 site_id） |')
+        lines.append(f'| downSiteCount | {bf_counts["downSiteCount"]} '
+                     f'| `history_alarm.impact_site_number`（按 alarm_id，仅 9995 有值） |')
+        lines.append('')
+        lines.append('> 补全只发生在 eflow_tt 原值为空的行上，不会覆盖上游已有值；'
+                     '下钻明细的 `Data_Backfilled` 列逐行标明补了哪些字段。')
+        lines.append('')
+
+    und_rows = results[results.get('Undecided', pd.Series(dtype=str)) == 'YES'] \
+        if 'Undecided' in results.columns else results.iloc[0:0]
+    if len(und_rows) > 0:
+        lines.append(f'## 无法判定（{len(und_rows)} 条，未给出级别建议）')
+        lines.append('')
+        lines.append('这些行的决定性字段在本地**仍然为空**，无法判断该命中哪条 HUB/VIP 规则。'
+                     '按「宁可说不知道，也不给错建议」处理：不判级别、不计入需变更。')
+        lines.append('')
+        reasons = (und_rows['Undecided_Reason'].fillna('').replace('', '(未注明)')
+                   .value_counts())
+        lines.append('| 缺失字段 | 行数 |')
+        lines.append('|----------|------|')
+        for reason, n in reasons.items():
+            lines.append(f'| {reason} | {int(n)} |')
+        lines.append('')
+        lines.append('> 常见原因：该站点不在 `eflow_site` 里（新站/未同步），'
+                     '或 9995 单在 `history_alarm` 里查不到 `impact_site_number`。'
+                     '这类行需要等上游导出恢复后重跑，或人工核对。')
+        lines.append('')
 
     # 规则引用了、但本地取不到的字段 —— 这类规则会**永远无法命中**。
     missing = get_missing_fields()
@@ -595,21 +763,41 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
                      '若 DB 确实没有，则规则本身需要调整。')
         lines.append('')
 
-    # 按规则分组
+    # 按规则分组（2026-12-07：目标级别取自规则文件，不再从 New_Severity 反推 ——
+    # 无法判定的行 New_Severity 是空的，按它分组会把同一条规则拆成两行）
+    sev_map: dict[int, str] = {}
+    if rules_ready is not None and len(rules_ready):
+        for _, rule in rules_ready.iterrows():
+            try:
+                sev_map[int(rule['ID'])] = '' if pd.isna(rule['严重级别']) else str(rule['严重级别'])
+            except (TypeError, ValueError):
+                continue
     grp = (results[results['Matched_Rule_ID'] != 'No Match']
-           .groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name', 'New_Severity'],
-                    dropna=False)
+           .groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'], dropna=False)
            .agg(matched=('Matched_Rule_ID', 'size'),
                 changed=('Severity_Changed', lambda s: (s == 'YES').sum()))
            .reset_index()
            .sort_values(['Matched_Priority', 'Matched_Rule_ID']))
+    if 'Undecided' in results.columns:
+        _m = results[(results['Matched_Rule_ID'] != 'No Match') & (results['Undecided'] == 'YES')]
+        _und = (_m.groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'], dropna=False)
+                .size().rename('undecided').reset_index())
+        grp = grp.merge(_und, on=['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'],
+                        how='left').fillna({'undecided': 0})
+    else:
+        grp['undecided'] = 0
     lines.append('## 按规则分组')
     lines.append('')
-    lines.append('| 优先级 | 规则 ID | 规则名称 | 目标级别 | 匹配数 | 需变更数 |')
-    lines.append('|--------|---------|----------|----------|--------|----------|')
+    lines.append('| 优先级 | 规则 ID | 规则名称 | 目标级别 | 匹配数 | 需变更数 | 无法判定 |')
+    lines.append('|--------|---------|----------|----------|--------|----------|----------|')
     for _, row in grp.iterrows():
-        lines.append(f'| {row["Matched_Priority"]} | {row["Matched_Rule_ID"]} | {row["Matched_Rule_Name"]} '
-                     f'| {row["New_Severity"]} | {row["matched"]} | {row["changed"]} |')
+        rid = row['Matched_Rule_ID']
+        try:
+            target = sev_map.get(int(rid), '')
+        except (TypeError, ValueError):
+            target = ''
+        lines.append(f'| {row["Matched_Priority"]} | {rid} | {row["Matched_Rule_Name"]} '
+                     f'| {target} | {row["matched"]} | {row["changed"]} | {int(row["undecided"])} |')
     lines.append('')
 
     # 未匹配明细
@@ -660,14 +848,19 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
     lines.append('| 规则字段 | DB 列 | 归一化 |')
     lines.append('|----------|-------|--------|')
     lines.append('| alarmCode | alarm_code | 去除末尾 `.0` |')
-    lines.append('| vipSite | vip_site | Yes/No → 1/0，NaN → 空串 |')
-    lines.append('| siteSubType | `eflow_site.sitesubtype`（REGULAR/ERA） | 按 site_id 关联；取不到时回退 eflow_tt.site_type（2026-10-23 改，规则 273/274） |')
-    lines.append('| assetType | `eflow_site."Site Type"`（NORMAL/COOL） | 按 site_id 关联；取不到时回退 eflow_tt.site_type（2026-10-23 改，规则 269/270） |')
+    lines.append('| vipSite | vip_site（空则 `eflow_site.vipsite`） | Yes/No → 1/0，都取不到 → 空串（2026-12-07 补兜底） |')
+    lines.append('| siteSubType | `eflow_site.sitesubtype`（REGULAR/ERA） | 按 site_id 关联；取不到时回退 eflow_tt.site_type（规则 273/274） |')
+    lines.append('| assetType | `eflow_site.site_type`（NORMAL/COOL） | 按 site_id 关联；取不到时回退 eflow_tt.site_type（规则 269/270） |')
     lines.append('| netWorkType | domain | 大写 |')
-    lines.append('| downSiteCount | down_site_count | 字符串数值，`to_numeric` 参与 >=/<= 比较 |')
-    lines.append('| hubSite | hub_site | Yes/No → 1/0（2026-10-23 补，规则 266/268） |')
-    lines.append('| alarmDescription | alarm_description | 去首尾空格（2026-10-23 补，规则 272） |')
-    lines.append('| downstreamSites | `master_site_db.victims`（hub_site=Y） | 按 site_id 关联（2026-10-23 补，规则 266/268） |')
+    lines.append('| downSiteCount | down_site_count（空则 `history_alarm.impact_site_number`） | 字符串数值，`to_numeric` 参与 >=/<= 比较（2026-12-07 补兜底） |')
+    lines.append('| hubSite | hub_site（空则 `eflow_site.hubsite`） | Yes/No → 1/0（规则 266/268） |')
+    lines.append('| alarmDescription | alarm_description | 去首尾空格（规则 272） |')
+    lines.append('| downstreamSites | `master_site_db.victims`（hub_site=Y），缺则 `eflow_site.downstream_sites_count` | 按 site_id 关联（规则 266/268/277） |')
+    lines.append('')
+    lines.append('> 补全列来自 `get_eflow_tt_data` 的只读关联（2026-12-07）：eflow_tt 的 '
+                 'hub_site / vip_site / down_site_count 自 2026-11-13 起为空，见 '
+                 '`docs/manual/03-data-layer.md`「eFlow 异步导出缺口」。补了值的行在 '
+                 '`Data_Backfilled` 里逐行标注，不会与上游原值混淆。')
     lines.append('')
 
     # 结论
@@ -677,6 +870,9 @@ def build_report(results: pd.DataFrame, rules_ready: pd.DataFrame, elapsed: floa
                  f'{total - matched} 条未匹配。')
     lines.append(f'- 其中 {changed} 条建议调整级别（占 {changed / total * 100:.1f}%）。'
                  f'注意「需要变更」包含在「匹配」之内，不是额外的一批单子。')
+    if undecided:
+        lines.append(f'- ⚠ {undecided} 条因决定性字段缺失**无法判定**（不给级别建议、不计入需变更）。'
+                     f'缺的字段见上方「无法判定」小节；这不是「规则说它是 P4」。')
     if missing:
         names = '、'.join(f'`{k}`' for k in sorted(missing))
         lines.append(f'- ⚠ 有 {len(missing)} 个条件字段本地取不到（{names}），'
@@ -703,12 +899,26 @@ def rule_breakdown(results: pd.DataFrame, rules_ready: pd.DataFrame | None = Non
       · 规则引用了本地取不到的字段（见 missing_fields）→ 页面另有告警条说明
     """
     m = results[results['Matched_Rule_ID'] != 'No Match']
-    grp = (m.groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name', 'New_Severity'],
-                     dropna=False)
+    grp = (m.groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'], dropna=False)
            .agg(matched=('Matched_Rule_ID', 'size'),
                 changed=('Severity_Changed', lambda s: (s == 'YES').sum()))
            .reset_index()
            .sort_values(['Matched_Priority', 'Matched_Rule_ID'])) if len(m) else pd.DataFrame()
+    if len(grp) and 'Undecided' in results.columns:
+        _u = (m[m['Undecided'] == 'YES']
+              .groupby(['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'], dropna=False)
+              .size().rename('undecided').reset_index())
+        grp = grp.merge(_u, on=['Matched_Priority', 'Matched_Rule_ID', 'Matched_Rule_Name'],
+                        how='left').fillna({'undecided': 0})
+    # 目标级别一律取自规则文件：无法判定的行 New_Severity 为空，按它取会把同一条规则
+    # 显示成「目标级别空」的行（2026-12-07）。
+    sev_map: dict = {}
+    if rules_ready is not None and len(rules_ready):
+        for _, rule in rules_ready.iterrows():
+            try:
+                sev_map[int(rule['ID'])] = '' if pd.isna(rule['严重级别']) else str(rule['严重级别'])
+            except (TypeError, ValueError):
+                continue
     out = []
     seen: set = set()
     for _, r in (grp.iterrows() if len(grp) else []):
@@ -718,9 +928,10 @@ def rule_breakdown(results: pd.DataFrame, rules_ready: pd.DataFrame | None = Non
             'priority': None if pd.isna(r['Matched_Priority']) else int(r['Matched_Priority']),
             'rule_id': rid,
             'rule_name': '' if pd.isna(r['Matched_Rule_Name']) else str(r['Matched_Rule_Name']),
-            'severity': '' if pd.isna(r['New_Severity']) else str(r['New_Severity']),
+            'severity': sev_map.get(rid, ''),
             'matched': int(r['matched']),
             'changed': int(r['changed']),
+            'undecided': int(r['undecided']) if 'undecided' in r else 0,
         })
     # 补齐未命中的规则：数值为 0，名称/级别/优先级取自规则文件本身
     if rules_ready is not None and len(rules_ready):
@@ -795,6 +1006,19 @@ def run(limit: int = 1000) -> dict:
     total = len(results)
     matched = int((results['Matched_Rule_ID'] != 'No Match').sum())
     changed = int((results['Severity_Changed'] == 'YES').sum())
+    undecided = int((results['Undecided'] == 'YES').sum()) if 'Undecided' in results.columns else 0
+    undecided_reasons: dict[str, int] = {}
+    if undecided:
+        for reason, cnt in results.loc[results['Undecided'] == 'YES', 'Undecided_Reason'] \
+                .fillna('').replace('', '(未注明)').value_counts().items():
+            undecided_reasons[str(reason)] = int(cnt)
+    backfilled: dict[str, int] = {}
+    if 'Data_Backfilled' in results.columns:
+        bf = results['Data_Backfilled'].fillna('')
+        for field in ('hubSite', 'vipSite', 'downSiteCount'):
+            n = int(bf.str.contains(rf'(?:^|,){field}(?:,|$)', regex=True).sum())
+            if n:
+                backfilled[field] = n
     change_matrix = []
     chg = results[results['Severity_Changed'] == 'YES']
     if len(chg) > 0:
@@ -811,6 +1035,12 @@ def run(limit: int = 1000) -> dict:
         'matched': matched,
         'unmatched': total - matched,
         'changed': changed,
+        # 无法判定（决定性字段缺失）：既不算命中建议、也不算未匹配，
+        # 前端据此显示常驻告警，避免把「不知道」读成「建议 P4」。
+        'undecided': undecided,
+        'undecided_reasons': undecided_reasons,
+        # eflow_tt 缺列时的只读补全行数（hubSite / vipSite / downSiteCount）。
+        'backfilled': backfilled,
         'elapsed_seconds': round(elapsed, 2),
         # 矫正表的精确修改时间。Email Reports 页签据此校验「页面数字」与「下钻明细」
         # 是否出自同一次运行 —— 两者不同源时页面会显示不一致告警，

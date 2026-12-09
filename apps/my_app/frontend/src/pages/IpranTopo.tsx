@@ -6,15 +6,20 @@
  * （层清单与口径见后端 layers.py、前端 ipranTopo/layerDefs.ts）。
  * 本页只负责「怎么画得好看、点得动」：
  *
- *   布局 3 种（力导向默认且带主归属聚类 / 地理 / 分层），原力导向留在 layoutForceClassic。
- *   着色 5 种：按层级（默认）/ 按在线状态 / 按最高告警级 / 按流量负载（Weathermap）/
- *     按收光功率（光功率，2026-12-07 新增）。
- *     前三种里告警色**不是默认**：实测 80% 网元都带紧急告警，按告警级填色会全红、
- *     失去区分度（后端 warnings 也会说明）。后两种是仅有的「让连线颜色表达业务量」的
- *     模式，只在用户主动切过去时各**额外取一次**（`?traffic=1` / `?optical=1`），
- *     不切就不付这份钱；端口流量只有 KPI 采集覆盖的那几个网元有，光功率只有
+ *   布局 4 种（默认「网管」= UME 原样摆位；力导向带主归属聚类 / 地理 / 分层收进
+ *     「更多」，原力导向留在 layoutForceClassic）。
+ *   着色 5 种，**工具条上五档常显**（2026-12-08 起不再收进「更多」）：
+ *     网管布局默认「按流量负载」（DWDM 层默认「按收光功率」，那层没有端口流量）；
+ *     其余三种布局默认「按在线状态」。按层级 / 按最高告警级 / 按流量负载（Weathermap）/
+ *     按收光功率（光功率，2026-12-07 新增）在**网管视图里同样可用** —— 网管画布会按
+ *     当前档给机框和链路重新上色，不再整块置灰。Weathermap 视图右侧另有一个独立按钮
+ *     展开同一份全量清单。
+ *     告警色**不是默认**：实测 80% 网元都带紧急告警，按告警级填色会全红、
+ *     失去区分度（后端 warnings 也会说明）。流量 / 光功率是仅有的「让连线颜色表达业务量」
+ *     的模式：网管布局默认就要这份数据，其余布局只在用户主动切过去时各**额外取一次**
+ *     （`?traffic=1` / `?optical=1`）；端口流量只有 KPI 采集覆盖的网元有，光功率只有
  *     采集/报表里出现的端口有，其余显示 N/A（不是 0% / 0 dBm）。
- *   告警只做节点右上角小红点；带宽只做线宽；断链红色虚线。颜色全部服务于故障态。
+ *   告警只做节点右上角小红点；带宽只做线宽；断链红色虚线。
  *
  * 交互：点节点聚焦（其余变暗、只显示一跳邻居），详情从右侧滑出；
  * 右栏（约 25%，与微波实时页同一套分栏）从上到下是统计卡、紧急告警榜，
@@ -25,8 +30,8 @@
  * 自动刷新：已登记 AR_INPLACE_REFRESH_PAGES，监听 myapp-refresh 只静默重取当前层。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
-import { Alert, Button, Drawer, Empty, Popconfirm, Segmented, Space, Spin, Switch } from 'antd'
-import { ArrowLeftOutlined, EditOutlined, HeatMapOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons'
+import { Alert, Button, Drawer, Empty, Popconfirm, Popover, Segmented, Space, Spin, Switch } from 'antd'
+import { ArrowLeftOutlined, EditOutlined, EyeOutlined, HeatMapOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
 import { useI18n } from '../i18n'
@@ -41,8 +46,10 @@ import TopoCanvas from './ipranTopo/TopoCanvas'
 import NmsTopoCanvas from './ipranTopo/NmsTopoCanvas'
 import WeathermapCanvas from './ipranTopo/WeathermapCanvas'
 import TopoDrillModal, { type DrillKind } from './ipranTopo/TopoDrillModal'
+import DwdmAttenuationCard from './ipranTopo/DwdmAttenuationCard'
+import DwdmAttenuationDrawer from './ipranTopo/DwdmAttenuationDrawer'
 import TopoGeoMap from './ipranTopo/TopoGeoMap'
-import TopologyControls, { type StatusFilter, type TierFilter } from './ipranTopo/TopologyControls'
+import TopologyControls, { COLOR_OPTIONS, LAYOUT_OPTIONS, type StatusFilter, type TierFilter } from './ipranTopo/TopologyControls'
 import TopologyDetails from './ipranTopo/TopologyDetails'
 import TopologyLegend from './ipranTopo/TopologyLegend'
 import TopologyMetrics from './ipranTopo/TopologyMetrics'
@@ -66,6 +73,25 @@ function readMapOnlyMode(): boolean {
   } catch { return false }
 }
 
+/** 着色档：地址栏 `&color=traffic` 可深链（门户 IP Core 卡点进来直接看流量负载）。
+ *  与 layer/layout 同一约定：非法值回落到默认档，不报错。 */
+const COLOR_MODES: ColorMode[] = ['tier', 'up', 'sev', 'traffic', 'optical']
+
+/** 网管布局的默认着色 = 按流量负载（与网管页面那张 Traffic Load 图例一致）。
+ *  DWDM 层实测端口流量 0/23 条边（UME 只采光功率），默认过去只会得到一张灰虚线图，
+ *  所以那一层默认「按收光功率」；其余三种布局仍默认「按在线状态」（颜色只服务故障态）。 */
+function defaultColorMode(layout: LayoutKey, layer: LayerKey): ColorMode {
+  if (layout !== 'nms') return 'up'
+  return layer === 'dwdm' ? 'optical' : 'traffic'
+}
+
+function readColorParam(): ColorMode | null {
+  try {
+    const v = new URLSearchParams(window.location.search).get('color')
+    return COLOR_MODES.includes(v as ColorMode) ? (v as ColorMode) : null
+  } catch { return null }
+}
+
 export default function IpranTopo() {
   const { t } = useI18n()
 
@@ -84,10 +110,11 @@ export default function IpranTopo() {
   const [resp, setResp] = useState<TopoResp | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  /* 布局：地址栏 `&layout=nms|geo|tier` 可深链；默认力导向 */
+  /* 布局：地址栏 `&layout=nms|geo|tier|force` 可深链；默认「网管」（UME 原样摆位），
+     其余档位收进「更多」按钮，避免一屏工具条把所有摆法都摆出来。 */
   const [layoutKey, setLayoutKey] = useState<LayoutKey>(() => {
     const v = new URLSearchParams(window.location.search).get('layout')
-    return v === 'geo' || v === 'tier' || v === 'nms' ? v : 'force'
+    return v === 'geo' || v === 'tier' || v === 'force' || v === 'nms' ? v : 'nms'
   })
   /* Weathermap 视图单独记布局：在那边切分层/地理不该改掉拓扑视图的选择 */
   const [wmLayout, setWmLayout] = useState<LayoutKey>('force')
@@ -103,7 +130,22 @@ export default function IpranTopo() {
   const [wmServer, setWmServer] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [wmSavedAt, setWmSavedAt] = useState<string | null>(null)
   const [wmSaveMsg, setWmSaveMsg] = useState<'idle' | 'saving' | 'saved' | 'local' | 'forbidden' | 'failed'>('idle')
-  const [colorMode, setColorMode] = useState<ColorMode>('tier')
+  const [colorMode, setColorMode] = useState<ColorMode>(
+    () => readColorParam() ?? defaultColorMode(layoutKey, layer),
+  )
+  /* 用户手动换过着色后就不再跟随「布局 / 层的默认档」：
+     默认只负责首屏可读（网管=流量、DWDM=光功率），之后由用户说了算。 */
+  const colorTouched = useRef(readColorParam() != null)
+  const changeColor = (k: ColorMode) => { colorTouched.current = true; setColorMode(k) }
+  useEffect(() => {
+    if (!colorTouched.current) setColorMode(defaultColorMode(layoutKey, layer))
+  }, [layoutKey, layer])
+  /* 本轮真正生效的着色档：切层/切布局时 state 要等下一次渲染才更新，
+     取数 effect 必须按「已经生效的默认档」判断，否则会先按旧档多打一次 UME。 */
+  const effectiveColor = colorTouched.current ? colorMode : defaultColorMode(layoutKey, layer)
+  /* 布局/着色默认只露出「网管」与「按在线状态」，其余档位收起；展开入口在拓扑
+     工具条（「更多」）和 Weathermap 视图右侧的独立按钮，两处共用这一个状态。 */
+  const [showMore, setShowMore] = useState(false)
   const [showAllLabels, setShowAllLabels] = useState(false)
   const [foldParallel, setFoldParallel] = useState(true)
   const [focus, setFocus] = useState(-1)
@@ -113,14 +155,21 @@ export default function IpranTopo() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [viewCmd, setViewCmd] = useState<ViewCmd | null>(null)
   const [drill, setDrill] = useState<Drill | null>(null)
+  /* DWDM 光衰明细抽屉：门户 DWDM 卡用 `&drill=attenuation` 深链直接打开。
+     地址栏只在首帧读一次 —— 关闭抽屉不改 URL（刷新会重新打开是深链的预期行为）。 */
+  const [attenOpen, setAttenOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('drill') === 'attenuation'
+    } catch { return false }
+  })
   // 快速连切页签时先发的请求可能后返回，只认最后一次请求的响应
   const reqSeq = useRef(0)
   /* 是否要端口流量：用 ref 而不是 state，避免切回别的着色时又白取一次 UME。
-     切到流量模式时由下面的 effect 触发一次带 traffic=1 的请求；
-     点链路看详情时也会按需打开（见下方的 selectedEdge effect）。 */
-  const wantTraffic = useRef(false)
+     首帧就按当前档初始化（网管布局默认按流量负载，DWDM 默认按收光功率）：
+     否则「首屏 load」与「切档 effect」会各发一次请求，多打一遍 UME。 */
+  const wantTraffic = useRef(colorMode === 'traffic' || view === 'weathermap')
   /* 光功率同理：切到光功率模式才读 `ipran_optical_power`（~0.1s），切走不重取 */
-  const wantOptical = useRef(false)
+  const wantOptical = useRef(colorMode === 'optical' || layer === 'dwdm')
   /* 用户点开链路时要现场取一次端口流量；按层记账，同一层只自动试一次 */
   const trafficTried = useRef<Record<string, boolean>>({})
   const [trafficLoading, setTrafficLoading] = useState(false)
@@ -146,26 +195,27 @@ export default function IpranTopo() {
   }, [layer])
 
   useEffect(() => { void load() }, [load])
-  /* 着色切到「流量负载」时才去取端口速率（多读全部端口 KPI 表，当前 7 张）；已经有这份数据就不重复取。
-     切走时**不重取** —— 服务端两份响应各自缓存，回来时还能直接命中。 */
+  /* 端口流量按需取：着色切到「流量负载」或进入 Weathermap 视图时才带 traffic=1
+     （多读全部端口 KPI 表，当前 7 张）；已经有这份数据就不重复取。
+     切走时**不重取** —— 服务端两份响应各自缓存，回来时还能直接命中。
+     进入 Weathermap 只取数、**不改拓扑视图的着色**：默认「按在线状态」保持不动，
+     回到拓扑时工具条与画布不会莫名其妙停在已收起的「按流量负载」上。 */
   useEffect(() => {
-    const on = colorMode === 'traffic'
+    const on = effectiveColor === 'traffic' || view === 'weathermap'
     if (on === wantTraffic.current) return
     wantTraffic.current = on
     if (on && !resp?.meta?.traffic) void load()
-  }, [colorMode, resp, load])
-  /* 光功率同理：切到「光功率」才去读报表表，已有这份数据就不重复取。
-     报表是人工导入的单日快照，`meta.optical.sampledAt` 会在图例/详情里标出来。 */
+  }, [effectiveColor, view, resp, load])
+  /* 光功率同理：切到「光功率」或**点开任意链路**时都要读（Link details 要显示
+     Tx/Rx）；DWDM 层还要用它做设计值校验（右栏摘要卡 + 下钻抽屉），所以
+     DWDM 一律带 optical=1。点开链路期间保持 optical=1，否则自动刷新会把这份
+     数据丢掉。已有这份数据就不重复取。 */
   useEffect(() => {
-    const on = colorMode === 'optical'
+    const on = effectiveColor === 'optical' || selectedEdge >= 0 || layer === 'dwdm'
     if (on === wantOptical.current) return
     wantOptical.current = on
-    if (on && !resp?.meta?.optical) void load()
-  }, [colorMode, resp, load])
-  /* Weathermap 视图就是流量视图：进来自动切 traffic（并触发一次 traffic=1 取数） */
-  useEffect(() => {
-    if (view === 'weathermap' && colorMode !== 'traffic') setColorMode('traffic')
-  }, [view, colorMode])
+    if (on && !resp?.meta?.optical) void load({ silent: true })
+  }, [effectiveColor, selectedEdge, layer, resp, load])
   /* 点链路看详情时才去读端口流量：拓扑视图默认不带 traffic=1（读全部端口 KPI 表），
      用户真要问「这条链路现在跑多少」时再取；后端对带流量/不带流量各占一个缓存槽，
      同一层只自动尝试一次，来回切换不会反复付钱。失败仍可点工具条刷新重试。 */
@@ -190,8 +240,9 @@ export default function IpranTopo() {
     url.searchParams.set('layer', layer)
     url.searchParams.set('view', view)
     url.searchParams.set('layout', layoutKey)
+    url.searchParams.set('color', colorMode)
     window.history.replaceState(window.history.state, '', url)
-  }, [layer, view, layoutKey])
+  }, [layer, view, layoutKey, colorMode])
 
   /* 该层没有网管布局时退回力导向，避免切层后停在空画布 */
   useEffect(() => {
@@ -200,6 +251,13 @@ export default function IpranTopo() {
 
   const changeLayer = (k: LayerKey) => {
     if (k === layer) return
+    /* 换层时把「要不要流量 / 光功率」按新层的实际需要重置一遍：
+       旧层为看流量打开过 traffic=1，不能带到新层（DWDM 那层 0 条边有流量）；
+       反过来 DWDM 无论着色档为何都要 optical=1（右栏光衰卡要用）。
+       refs 必须在 setLayer 触发取数之前就位，否则会先带着上一层的参数多打一次。 */
+    const mode = colorTouched.current ? colorMode : defaultColorMode(layoutKey, k)
+    wantTraffic.current = mode === 'traffic' || view === 'weathermap'
+    wantOptical.current = mode === 'optical' || k === 'dwdm'
     // 旧层数据/聚焦/下钻不能带到新层：先清空，load 因 layer 变化会自动取新层
     setLayer(k)
     setResp(null)
@@ -516,8 +574,8 @@ export default function IpranTopo() {
         ],
       })
     }
-    /* 光功率口径：自动采集（1 天粒度）与人工导入报表是两条来源，首行必须说清楚
-       本次读的是哪一条；上色只用日均收光的最差值，Max/Min 只进详情。 */
+    /* 光功率口径：IP RAN 是「历史查询 1 天粒度 + 人工导入兜底」，DWDM 是「当前性能
+       15 分钟快照」，两条链路的首行与上色值说明必须分开，不能拿日粒度文案套 DWDM。 */
     const om = meta?.optical
     if (om) {
       const m = om.matchedEdges
@@ -527,10 +585,14 @@ export default function IpranTopo() {
         title: t('ipranTopo.calc.optical.title'),
         lines: [
           om.source === 'ume'
-            ? t('ipranTopo.calc.optical.l1Ume', { at, me: om.meCount, rows: om.rows })
+            ? (layer === 'dwdm'
+                ? t('ipranTopo.calc.optical.l1UmeDwdm', { at, me: om.meCount, rows: om.rows })
+                : t('ipranTopo.calc.optical.l1Ume', { at, me: om.meCount, rows: om.rows }))
             : t('ipranTopo.calc.optical.l1Import', { at, me: om.meCount, rows: om.rows }),
           t('ipranTopo.calc.optical.l2'),
-          t('ipranTopo.calc.optical.l3'),
+          layer === 'dwdm'
+            ? t('ipranTopo.calc.optical.l3Dwdm')
+            : t('ipranTopo.calc.optical.l3'),
           t('ipranTopo.calc.optical.l4'),
           t('ipranTopo.calc.optical.l5', { m, n, pct: n ? Math.round((m * 100) / n) : 0 }),
         ],
@@ -567,7 +629,10 @@ export default function IpranTopo() {
             <NmsTopoCanvas
               fill
               nodes={nodes} edges={edges} idx={idx} layout={layout}
-              focus={focusSafe} dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
+              colorMode={colorMode} focus={focusSafe}
+              trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
+              opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
+              dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
               viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
               onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
               onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
@@ -584,15 +649,17 @@ export default function IpranTopo() {
             markGeo={layoutKey === 'geo'}
             trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
             opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
+            opticalDaily={layer !== 'dwdm'}
             onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
             onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
             onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
           />
         )}
         <div style={{ position: 'absolute', left: 12, right: 56, bottom: 8, zIndex: 2, pointerEvents: 'none' }}>
-          {nmsMode
-            ? <div style={{ color: WH.textMuted, fontSize: 12 }}>{t('ipranTopo.nms.legend')}</div>
-            : <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />}
+          <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />
+          {nmsMode && (
+            <div style={{ color: WH.textDim, fontSize: 11 }}>{t('ipranTopo.nms.legend')}</div>
+          )}
         </div>
         <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', flexDirection: 'column', gap: 4, zIndex: 2 }}>
           <button type="button" style={zoomBtn} title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</button>
@@ -601,7 +668,7 @@ export default function IpranTopo() {
         </div>
         <Drawer
           placement="right"
-          width="min(95vw, 45rem)"
+          width={selectedEdge >= 0 ? 'min(96vw, 64rem)' : 'min(95vw, 45rem)'}
           open={focusSafe >= 0 || selectedEdge >= 0}
           onClose={() => { setFocus(-1); setSelectedEdge(-1) }}
           title={focusSafe >= 0
@@ -611,7 +678,7 @@ export default function IpranTopo() {
         >
           {(focusSafe >= 0 || selectedEdge >= 0) && (
             <TopologyDetails
-              nodes={nodes} edges={edges} idx={idx} fault={fault}
+              nodes={nodes} edges={edges} idx={idx} fault={fault} layer={layer}
               focus={focusSafe} selectedEdge={selectedEdge}
               traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
@@ -689,6 +756,39 @@ export default function IpranTopo() {
             </span>
           )}
           <span style={{ marginLeft: 'auto', color: WH.textDim, fontSize: 12 }}>{t('ipranTopo.wm.hint')}</span>
+          {/* 右侧独立按钮（2026-12-08）：拓扑工具条把「网管 / 按在线状态」之外的布局与
+              着色档位收起后，这里是 Weathermap 视图里展开它们的入口。选完作用于拓扑
+              视图，点左侧「返回拓扑」即可看到；两处共用同一个 showMore 状态。 */}
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            onOpenChange={(open) => setShowMore(open)}
+            title={t('ipranTopo.opt.moreTitle')}
+            content={(
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: 480 }}>
+                <div>
+                  <div style={{ fontSize: 12, color: WH.textMuted, marginBottom: 4 }}>{t('ipranTopo.toolbar.layout')}</div>
+                  <Segmented className="wh-seg" size="small" value={layoutKey}
+                    onChange={(v) => setLayoutKey(v as LayoutKey)}
+                    options={LAYOUT_OPTIONS.map((o) => ({
+                      label: t(o.labelKey), value: o.value,
+                      disabled: o.value === 'nms' && !meta?.nms?.available,
+                    }))} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 12, color: WH.textMuted, marginBottom: 4 }}>{t('ipranTopo.toolbar.color')}</div>
+                  <Segmented className="wh-seg" size="small" value={colorMode}
+                    onChange={(v) => changeColor(v as ColorMode)}
+                    options={COLOR_OPTIONS.map((o) => ({ label: t(o.labelKey), value: o.value }))} />
+                </div>
+                <div style={{ fontSize: 11, color: WH.textDim, lineHeight: 1.5 }}>
+                  {t('ipranTopo.wm.moreHint')}
+                </div>
+              </div>
+            )}
+          >
+            <Button size="small" icon={<EyeOutlined />}>{t('ipranTopo.opt.moreTitle')}</Button>
+          </Popover>
         </div>
 
         {error && <Alert type="error" showIcon message={error} />}
@@ -766,7 +866,7 @@ export default function IpranTopo() {
 
         <Drawer
           placement="right"
-          width="min(95vw, 45rem)"
+          width={selectedEdge >= 0 ? 'min(96vw, 64rem)' : 'min(95vw, 45rem)'}
           open={focusSafe >= 0 || selectedEdge >= 0}
           onClose={() => { setFocus(-1); setSelectedEdge(-1) }}
           title={focusSafe >= 0
@@ -776,7 +876,7 @@ export default function IpranTopo() {
         >
           {(focusSafe >= 0 || selectedEdge >= 0) && (
             <TopologyDetails
-              nodes={nodes} edges={edges} idx={idx} fault={fault}
+              nodes={nodes} edges={edges} idx={idx} fault={fault} layer={layer}
               focus={focusSafe} selectedEdge={selectedEdge}
               traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
               onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
@@ -801,7 +901,7 @@ export default function IpranTopo() {
         layoutKey={layoutKey} onLayout={setLayoutKey}
         nmsAvailable={!!meta?.nms?.available}
         nmsMode={nmsMode}
-        colorMode={colorMode} onColor={setColorMode}
+        colorMode={colorMode} onColor={changeColor}
         showAllLabels={showAllLabels} onAllLabels={setShowAllLabels}
         foldParallel={foldParallel} onFold={setFoldParallel}
         loading={loading} onRefresh={() => void load({ force: true })}
@@ -817,6 +917,7 @@ export default function IpranTopo() {
         tierFilter={tierFilter} onTier={setTierFilter}
         statusFilter={statusFilter} onStatus={setStatusFilter}
         onZoomIn={() => bumpView('in')} onZoomOut={() => bumpView('out')} onFit={() => bumpView('fit')}
+        showMore={showMore} onToggleMore={() => setShowMore((v) => !v)}
         onWeathermap={() => setView('weathermap')}
       />
 
@@ -872,7 +973,10 @@ export default function IpranTopo() {
                       <NmsTopoCanvas
                         fill
                         nodes={nodes} edges={edges} idx={idx} layout={layout}
-                        focus={focusSafe} dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
+                        colorMode={colorMode} focus={focusSafe}
+                        trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
+                        opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
+                        dimmed={dimmed} impacted={impacted} selectedEdge={selectedEdge}
                         viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
                         onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                         onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
@@ -888,6 +992,7 @@ export default function IpranTopo() {
                       markGeo={layoutKey === 'geo'}
                       trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
                       opticalAt={meta?.optical?.sampledAt ? formatDateTime(meta.optical.sampledAt) : null}
+                      opticalDaily={layer !== 'dwdm'}
                       viewCmd={viewCmd} resetKey={`${layer}:${layoutKey}`}
                       onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
@@ -897,9 +1002,12 @@ export default function IpranTopo() {
                   </div>
                 </div>
                 <div style={{ flexShrink: 0 }}>
-                  {nmsMode
-                    ? <div style={{ color: WH.textMuted, fontSize: 12, padding: '2px 2px 0' }}>{t('ipranTopo.nms.legend')}</div>
-                    : <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />}
+                  <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />
+                  {nmsMode && (
+                    <div style={{ color: WH.textDim, fontSize: 11, padding: '0 2px' }}>
+                      {t('ipranTopo.nms.legend')}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -921,6 +1029,15 @@ export default function IpranTopo() {
             downNe={downNe} critNe={critNe} critPct={critPct}
             inLayer={inLayer} edges={edges} explain={explain} onDrill={openDrill}
           />
+          {/* DWDM 专属：设计值校验摘要（2026-12-08）。数字与门户「关键服务监控 ·
+              DWDM」卡同一份后端计算，点「查看明细」打开 14 条链路的下钻表。 */}
+          {layer === 'dwdm' && meta?.optical?.design && (
+            <DwdmAttenuationCard
+              design={meta.optical.design}
+              sampledAt={meta.optical.sampledAt}
+              onOpen={() => setAttenOpen(true)}
+            />
+          )}
           {/* flex:1 把告警榜接到统计卡下面，两块加起来正好等于左侧地图的高度。
               名单超出时只在这张卡里滚动，不把地图顶高。 */}
           <CardBase
@@ -1001,7 +1118,7 @@ export default function IpranTopo() {
       {/* 点节点 / 点链路后从右侧滑出，不占分栏。宽度与微波实时页、GIS 下钻抽屉一致。 */}
       <Drawer
         placement="right"
-        width="min(95vw, 45rem)"
+        width={selectedEdge >= 0 ? 'min(96vw, 64rem)' : 'min(95vw, 45rem)'}
         open={focusSafe >= 0 || selectedEdge >= 0}
         onClose={() => { setFocus(-1); setSelectedEdge(-1) }}
         title={focusSafe >= 0
@@ -1011,7 +1128,7 @@ export default function IpranTopo() {
       >
         {(focusSafe >= 0 || selectedEdge >= 0) && (
           <TopologyDetails
-            nodes={nodes} edges={edges} idx={idx} fault={fault}
+            nodes={nodes} edges={edges} idx={idx} fault={fault} layer={layer}
             focus={focusSafe} selectedEdge={selectedEdge}
             traffic={meta?.traffic} trafficLoading={trafficLoading} optical={meta?.optical}
             onFocus={(i) => { setFocus(i); setSelectedEdge(-1) }}
@@ -1025,6 +1142,15 @@ export default function IpranTopo() {
         nodes={nodes} edges={edges} idx={idx}
         onClose={() => setDrill(null)}
         onFocus={(i) => setFocus(i)}
+      />
+
+      {/* DWDM 光衰下钻：14 条跨站链路 × 方向明细，口径与右栏摘要卡同一份 */}
+      <DwdmAttenuationDrawer
+        open={attenOpen && layer === 'dwdm'}
+        onClose={() => setAttenOpen(false)}
+        design={meta?.optical?.design}
+        loading={!meta?.optical}
+        sampledAt={meta?.optical?.sampledAt ?? null}
       />
     </div>
   )

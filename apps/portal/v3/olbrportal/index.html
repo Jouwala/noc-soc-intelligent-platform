@@ -290,8 +290,9 @@
          · 5G 站点性能（5G 站点数 + 命中 5G 工参站点的实时告警数，点卡进
            ?page=site5g 的 5G 站点告警与指标页）
          · VIP 链路流量状态（点卡进 Key Link ?page=prtg_links&view=key）
-         · DWDM 光功率状态（点卡进 my_app 的 NMS 拓扑视图：
-           ?page=ipranTopo&layer=dwdm&layout=nms）
+         · DWDM 光功率状态（2026-12-08 起显示设计值校验统计：跨站链路数 /
+           超设计 / 无数据；点卡进 my_app 的 NMS 拓扑并直接展开光衰明细：
+           ?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation）
          · IP Core 链路利用率（点卡进 my_app 的 NMS 拓扑视图：
            ?page=ipranTopo&layer=ipcore&layout=nms）
        同一次改动去掉了 VLR Subscribers / Voice Traffic(Erl) /

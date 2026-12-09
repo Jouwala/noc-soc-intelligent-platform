@@ -31,10 +31,14 @@ pivot（FineBI 的「颜色/分区」维度）
 
     其余三个历史库（db.sqlite3 / db_ps_cs_cn.sqlite3 / fw_db.sqlite，共 93 个组件）
     的采集脚本当年只写远端，本机没留下完整副本（RAN 那个停在 2026-06、PS_CS
-    只有 17/40 张表、PG fw 只有 1/2 台设备）。自 2026-11-04 起改读
-    **本机镜像库**（data/native_board_mirror/*.sqlite3），由
-    native_board_mirror_sync 按 rowid 水位增量同步，看板请求 100% 本地。
-    开关 NATIVE_BOARD_MIRROR=0 可一键全部回退到远端。
+    只有 17/40 张表）。自 2026-11-04 起改读 **本机镜像库**
+    （data/native_board_mirror/*.sqlite3），由 native_board_mirror_sync 按 rowid
+    水位增量同步，看板请求 100% 本地。开关 NATIVE_BOARD_MIRROR=0 可一键全部回退到远端。
+
+    ⚠️ fw_db.sqlite 是例外：`fw_kpi_sync` 自 2026-11-25 起**只写本机 PG 的 fw
+    schema**，远端 fw_db 与 fw_native 镜像随即停在 2026-11-18。看板若继续读
+    fw_native 会永久停在断点（2026-12-07 实测）。因此该库在 NATIVE_PG_SCHEMAS
+    里映射到本机权威表 `fw`，与写侧同源。
 
 时间窗口（新增）
     `?start=YYYY-MM-DD&end=YYYY-MM-DD` 可自定义起止日期。
@@ -183,11 +187,17 @@ PG_ALIAS_PREFIX = "__local_pg__:"
 NATIVE_PG_SCHEMAS: Dict[str, str] = {
     "db.sqlite3": "native_db",
     "db_ps_cs_cn.sqlite3": "cn_kpi",
-    "fw_db.sqlite": "fw_native",
+    # 2026-12-07：fw_kpi_sync 自 2026-11-25 起只写本机 PG 的 fw schema，
+    # 远端 fw_db.sqlite（以及由它派生的 fw_native 镜像）停在 2026-11-18。
+    # fw_daily 原先映射到 fw_native，导致 ?page=finebi_fw_daily 的曲线永久停在
+    # 11-18；这里改读本机权威表 fw，与写侧同源。fw_native 仅留作回退/历史。
+    "fw_db.sqlite": "fw",
 }
 PG_ALIAS_SOURCE: Dict[str, str] = {}
 
-# 本机库标识（native_catalog 用它标记「走本机 app.db，不发远端」）
+# 本机库标识（native_catalog 用它标记 spare 整页）。
+# 2026-12-07 起：PG 模式下 query() 优先读 PG 的 app schema（sp_data_sync 的
+# 写侧），只有缺表/空结果/报错时才回退本机 db/app.db（12h 一次的快照）。
 LOCAL_APP_DB = "__local_app_db__"
 
 # my_app **自持**的本地派生库（逻辑名 → 本机文件）。
@@ -527,6 +537,20 @@ def query(sql: str, db: str, limit: int = DEFAULT_LIMIT) -> Dict[str, Any]:
     if db == LOCAL_IPRAN_PG:
         return _query_pg(sql, limit)
     if db == LOCAL_APP_DB:
+        # 2026-12-07：#35 spare 看板原先固定读本机 db/app.db —— 那在 PG 模式下
+        # 只是 pg_to_sqlite_sync 每 12h 一次的快照；而写侧 sp_data_sync 从
+        # get_raw_connection 走 PG app schema，于是页面数据比 PG 慢 2~3 天。
+        # 这里改为 PG app 优先，缺表/空结果/报错再回退本机 SQLite 快照。
+        from backend.database import DB_MODE as _db_mode
+
+        if NATIVE_BOARD_PG and _db_mode == "pg":
+            try:
+                pg_res = _query_pg_schema(sql, "app", limit)
+                if pg_res.get("rows"):
+                    return pg_res
+            except Exception as e:  # noqa: BLE001 — 方言/缺表回退本机快照
+                logger.warning("spare 看板 PG(app) 查询失败，回退本机 SQLite: %s",
+                               str(e)[:160])
         return _query_local(sql, limit)
     if db in LOCAL_SQLITE_FILES:
         return _query_local(sql, limit, LOCAL_SQLITE_FILES[db])

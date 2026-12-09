@@ -45,6 +45,9 @@ MIRROR_DBS: Dict[str, str] = {
     "ran_kpi_daily.sqlite3": "ran_kpi",
     # 原生看板（FineBI 重建）用的两个历史库；只镜像被看板 SQL 引用的表
     "db.sqlite3": "native_db",
+    # ⚠ fw_db.sqlite 自 2026-11-25 起不再是 fw_daily 的主源：FW 采集只写本机
+    # fw schema，远端 fw_db 停在 2026-11-18。看板读侧映射已改为 fw（见
+    # dashboard_service.NATIVE_PG_SCHEMAS）；这里保留镜像仅作离线历史/回退。
     "fw_db.sqlite": "fw_native",
 }
 

@@ -594,6 +594,22 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'dwdm_optical_sync', group: 'u', cron: '13,28,43,58 * * * *',
+    script: 'services/ipran_topo/dwdm_power.py → run_dwdm_power_sync',
+    zh: {
+      name: 'DWDM 光功率同步',
+      desc: '从 UME 当前性能查询（保存查询 DWDM-Power-KPI，gr=900）采集 ZXONE 9700 的端口收/发光功率；同 shelf slot±2 扩反向伙伴板卡、只留 OTS/OMS 线路端口，写入 DWDM_OPTICAL_me_15mins',
+      flow: ['登录 UME，读取保存查询 DWDM-Power-KPI 的定义', '同 shelf slot±2 扩伙伴板卡（92 个位置），当前性能查询返回约 441 行', '过滤 OTS/OMS 线路端口（约 85 行）按 EAV 写 DWDM_OPTICAL_me_15mins；反向方向由拓扑读端按同 shelf 伙伴板卡配对'],
+      maintain: ['与 ipran_kpi_sync 同组（u）串行，共用 ipran_ume 账号与会话；网管侧删除/改名保存查询会让本任务失败（0 行不静默当成功）', '当前性能返回的是本 15 分钟区间进行中的平均值；带 (Incomplete) 的值按无数据处理，不当 -60 dBm', '反向方向是读端推断的（明细标 inferred），不是 UME 拓扑链路；同一站点对有多条并行 span 时配对可能不唯一'],
+    },
+    en: {
+      name: 'DWDM Optical Power Sync',
+      desc: 'Collect ZXONE 9700 port receive/transmit optical power from a UME current-performance query (saved query DWDM-Power-KPI, gr=900); expand same-shelf partner boards (slot±2) and keep only OTS/OMS line ports in DWDM_OPTICAL_me_15mins',
+      flow: ['Log into UME and read the saved query DWDM-Power-KPI', 'Expand same-shelf partner boards (slot±2, 92 locations); the current-performance query returns about 441 rows', 'Filter to OTS/OMS line ports (~85 rows), write EAV rows into DWDM_OPTICAL_me_15mins; the topology reader pairs the reverse direction from same-shelf partner boards'],
+      maintain: ['Shares the ipran_ume account/session with ipran_kpi_sync and runs in the same u group; deleting or renaming the saved query fails the task (0 rows is never treated as success)', 'The current-performance value is the in-progress average of the current 15-minute interval; (Incomplete) values are treated as missing, never -60 dBm', 'The reverse direction is inferred by the reader (marked inferred), not a UME topology link; it may be ambiguous when a site pair has parallel spans'],
+    },
+  },
+  {
     id: 'liberia_email_1h', group: 'm', cron: '15 * * * *',
     script: 'services/email/liberia_email_report.py → run_1h_report',
     zh: {
@@ -994,14 +1010,14 @@ export const TASK_DOCS: TaskDoc[] = [
     script: 'services/fw_kpi/fw_kpi_services.py → run_fw_kpi_sync',
     zh: {
       name: 'FW 吞吐 KPI 同步+图表邮件',
-      desc: '从 DPtech UMC 拉取整机吞吐数据，经 API 写入远程 fw_db.sqlite，生成近 14 天吞吐折线图并邮件发送',
-      flow: ['登录 DPtech UMC（凭据分组 fw_kpi）拉整机吞吐', '经 API 写入远程 fw_db.sqlite', '生成近 14 天吞吐折线图并发送'],
+      desc: '从 DPtech UMC 拉取整机吞吐数据，写入本机 PG 的 fw schema（device_whole_throughput），生成近 14 天吞吐折线图并邮件发送',
+      flow: ['登录 DPtech UMC（凭据分组 fw_kpi）拉整机吞吐', '写入本机 PG 的 fw schema（device_whole_throughput）', '生成近 14 天吞吐折线图并发送'],
       maintain: ['同步与出图发信在同一个任务里完成，失败时整链路（入库+邮件）都停'],
     },
     en: {
       name: 'FW Throughput KPI Sync + Chart Email',
-      desc: 'Fetch whole-device throughput from DPtech UMC, write to remote fw_db.sqlite via API, generate a 14-day chart and email it',
-      flow: ['Log into DPtech UMC (credential group fw_kpi), pull throughput', 'Write to remote fw_db.sqlite via API', 'Generate the 14-day throughput chart and send it'],
+      desc: 'Fetch whole-device throughput from DPtech UMC, write to local PG schema fw (device_whole_throughput), generate a 14-day chart and email it',
+      flow: ['Log into DPtech UMC (credential group fw_kpi), pull throughput', 'Write to local PG schema fw (device_whole_throughput)', 'Generate the 14-day throughput chart and send it'],
       maintain: ['Sync, chart and email happen in one task — a failure stops the whole chain (DB write + email)'],
     },
   },

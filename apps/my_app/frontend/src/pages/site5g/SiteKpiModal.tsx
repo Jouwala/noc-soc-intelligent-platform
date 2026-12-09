@@ -21,7 +21,7 @@ import DraggableClickModal from '../../components/DraggableClickModal'
 import { useI18n } from '../../i18n'
 import { useTheme, WH } from '../../theme'
 import {
-  buildMetricOption, carrierColorMap, groupBySector, metricLabelKey,
+  buildMetricOption, cellColorMap, groupBySector, metricLabelKey,
   type CellMeta, type MetricMeta,
 } from '../siteKpiRt/chart'
 import { severityKey, sortAlarms, type Alarm5gRow, type Site5gSite } from './model'
@@ -154,8 +154,8 @@ export default function SiteKpiModal({
   }, [sectors])
 
   const colorOf = useMemo(() => {
-    const map = carrierColorMap(sector?.cells || [], colors)
-    return (label: string) => map.get(label) || colors[0]
+    const map = cellColorMap(sector?.cells || [], colors)
+    return (cellName: string) => map.get(cellName) || colors[0]
   }, [sector, colors])
 
   const siteAlarms = useMemo(() => sortAlarms(alarms), [alarms])

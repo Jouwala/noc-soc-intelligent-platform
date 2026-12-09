@@ -583,9 +583,22 @@ TASK_SPECS = [
     # 保持不动（与默认值已相等，注册期的「默认≠生效」WARNING 从此不再对本任务报）。
     dict(task_id="ipran_kpi_sync", name="iPRAN UME KPI 同步", name_en="iPRAN UME KPI Sync",
          loader=("backend.services.ipran.ipran_ume_kpi_service", "run_ipran_kpi_sync"),
-         description="iPRAN UME M6000 路由器 KPI 同步（HQ M6K-FW 等），导出 Excel 并导入 SQLite + FTP 上传",
-         description_en="iPRAN UME M6000 router KPI sync (HQ M6K-FW etc.), export Excel and import to SQLite + FTP upload",
+         description="iPRAN / IP Core 端口 KPI 同步（HQ M6K-FW 等路由器表 + IPCORE-Switches 交换机表），导出 Excel 后写远端库并镜像本机 PG",
+         description_en="iPRAN / IP Core port KPI sync (router tables such as HQ M6K-FW plus the IPCORE-Switches table), export Excel then write the remote DB and mirror into local PG",
          default_cron="0 * * * *", category="ipran_kpi"),
+
+    # 13b. DWDM 光功率同步（每 15 分钟，排在 :13/:28/:43/:58）
+    #      UME 当前性能查询（保存查询 DWDM-Power-KPI）→ 78 行 / 28 块板卡，
+    #      写 `DWDM_OPTICAL_me_15mins`，供拓扑页 layer=dwdm 的「按收光功率」上色。
+    #      为什么是当前性能而不是历史：ZXONE 9700 在 UME 没有 1 天粒度的全量口径，
+    #      保存查询本身就是 gr=900 的当前性能（见 services/ipran_topo/dwdm_power.py）。
+    #      cron 放在 :13 而不是 :00：:00 的 ipran_kpi_sync 可能还在跑，虽同组会排队，
+    #      但 15 分钟节拍要尽量贴近该区间的尾部，别让队列把采样拖到下一格。
+    dict(task_id="dwdm_optical_sync", name="DWDM 光功率同步", name_en="DWDM Optical Power Sync",
+         loader=("backend.services.ipran_topo.dwdm_power", "run_dwdm_power_sync"),
+         description="从 UME 当前性能查询（保存查询 DWDM-Power-KPI，gr=900）采集 ZXONE 9700 的端口收/发光功率：同 shelf slot±2 扩反向伙伴板卡、只留 OTS/OMS 线路端口，写入 DWDM_OPTICAL_me_15mins，供 DWDM 拓扑按收光功率上色（反向方向由读端配对）",
+         description_en="Collect ZXONE 9700 port input/output optical power from a UME current-performance query (saved query DWDM-Power-KPI, gr=900); expand same-shelf partner boards (slot±2), keep OTS/OMS line ports, write DWDM_OPTICAL_me_15mins for the DWDM topology optical view (reverse direction paired by the reader)",
+         default_cron="13,28,43,58 * * * *", category="ipran_kpi"),
 
     # 14. Liberia 站点宕 1 小时报告邮件（每小时第 15 分钟）
     #     时序约束：数据是 eflow_sync(每小时 :00，实测 ~6min 完成) 产出的
@@ -802,8 +815,8 @@ TASK_SPECS = [
     # 25. FW 整机吞吐 KPI 同步 + 图表邮件 - 每天 7:15
     dict(task_id="fw_kpi_sync", name="FW 吞吐 KPI 同步+图表邮件", name_en="FW Throughput KPI Sync + Chart Email",
          loader=("backend.services.fw_kpi.fw_kpi_services", "run_fw_kpi_sync"),
-         description="从 DPtech UMC 拉取整机吞吐数据，经 API 写入远程 fw_db.sqlite，生成近14天吞吐折线图并邮件发送",
-         description_en="Fetch FW whole throughput from DPtech UMC, write to remote fw_db.sqlite via API, generate 14-day chart and email",
+         description="从 DPtech UMC 拉取整机吞吐数据，写入本机 PG 的 fw schema（device_whole_throughput），生成近14天吞吐折线图并邮件发送",
+         description_en="Fetch FW whole throughput from DPtech UMC, write to local PG schema 'fw' (device_whole_throughput), generate 14-day chart and email",
          default_cron="15 7 * * *", category="fw_kpi"),
 
     # 26. 电池 KPI 实时同步（每小时第 5 分钟）
