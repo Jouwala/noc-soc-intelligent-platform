@@ -135,6 +135,10 @@ const SiteSyncOps = lazy(() => import('./pages/SiteSyncOps'))
 const MwUmeDashboard = lazy(() => import('./pages/MwUmeDashboard'))
 // IP RAN 光纤拓扑（?page=ipran_topo）：UME 层 lid=1293626099480711168 的网元+链路+告警
 const IpranTopo = lazy(() => import('./pages/IpranTopo'))
+// DWDM 光衰专页（?page=dwdm）：门户「关键服务监控 · DWDM」卡的落点 ——
+// DWDM 的 NMS 拓扑（默认按收光功率着色）+ 常驻的光衰明细表。
+// 复用 ipranTopo 的画布、图例与明细表（DwdmAttenuationTable），不另画一套。
+const DwdmPage = lazy(() => import('./pages/DwdmPage'))
 // OLIB FO 网络拓扑（?page=olibTopo）：物理图 + 20260901 逻辑图 + 667 个提取站点，纯静态参考页
 const NetworkTopology = lazy(() => import('./pages/NetworkTopology'))
 // OLIB 地理网络拓扑（?page=olibTopo_v2）：真实 GPS + 自托管底图 + 骨干链路；v1 保持不动
@@ -235,9 +239,9 @@ const FINEBI_PAGE_TO_SLUG: Record<string, string> = Object.fromEntries(
   FINEBI_BOARDS.map((b) => [`finebi_${b.slug}`, b.slug]),
 )
 
-type PageKey = 'overview' | 'tables' | 'upload' | 'dashboard' | 'alarm' | 'ttwo' | 'v1_ttwo' | 'tt' | 'wo' | 'tt_state' | 'gis' | 'vip_gis' | 'location' | 'coverage' | 'realtime_alarm' | 'packet_loss' | 'archive' | 'sync' | 'warehouse' | 'sp_material' | 'sp_details' | 'sp_report' | 'com_report' | 'warehouse_summary' | 'ms_wo_sla' | 'ms_contract_kpi' | 'battery' | 'person' | 'settings' | 'ip_trace' | 'incident_overview' | 'nur' | 'ms_sla' | 'ms_nur_only' | 'ms_sla_only' | 'alarmManagement' | 'cxoDashboard' | 'vmaxCxoDashboard' | 'vmaxCxoDashboard_Daily' | 'vmaxCxoDashboard_90Days' | 'socTrendDashboard' | 'imonitor' | 'email_reports' | 'mwUmeTopology' | 'ipranTopo' | 'olibTopo' | 'olibTopo_v2' | 'nocTopology' | 'mwRealTime' | 'portalLogin' | 'eflow_qa' | 'eflow_flow' | 'site_avail' | 'avail_ms' | 'avail_flm' | 'avail_county' | 'fme_ranking' | 'noc_analyst' | 'repeat_site_down' | 'cr_analysis' | 'pm_analysis' | 'ran_cells_kpi' | 'ran_inventory' | 'bm_speedtest' | 'bm_meta' | 'bp_report' | 'cn_kpi' | 'cn_kpi_5mins' | 'cn_hourly_kpi' | 'cs_cn_kpi' | 'ps_cn_kpi' | 'cs_cn_kpi_15mins' | 'ps_cn_kpi_15mins' | 'ran_kpi_15mins' | 'ume_in_kpi' | 'vmax_user_cca' | 'vmax_selftest' | 'ipt_power' | 'feedback' | 'ap_center' | 'site_sync_ops' | 'prtg_links' | 'site_kpi_rt' | 'site5g' | 'help' | `finebi_${string}`
+type PageKey = 'overview' | 'tables' | 'upload' | 'dashboard' | 'alarm' | 'ttwo' | 'v1_ttwo' | 'tt' | 'wo' | 'tt_state' | 'gis' | 'vip_gis' | 'location' | 'coverage' | 'realtime_alarm' | 'packet_loss' | 'archive' | 'sync' | 'warehouse' | 'sp_material' | 'sp_details' | 'sp_report' | 'com_report' | 'warehouse_summary' | 'ms_wo_sla' | 'ms_contract_kpi' | 'battery' | 'person' | 'settings' | 'ip_trace' | 'incident_overview' | 'nur' | 'ms_sla' | 'ms_nur_only' | 'ms_sla_only' | 'alarmManagement' | 'cxoDashboard' | 'vmaxCxoDashboard' | 'vmaxCxoDashboard_Daily' | 'vmaxCxoDashboard_90Days' | 'socTrendDashboard' | 'imonitor' | 'email_reports' | 'mwUmeTopology' | 'ipranTopo' | 'dwdm' | 'olibTopo' | 'olibTopo_v2' | 'nocTopology' | 'mwRealTime' | 'portalLogin' | 'eflow_qa' | 'eflow_flow' | 'site_avail' | 'avail_ms' | 'avail_flm' | 'avail_county' | 'fme_ranking' | 'noc_analyst' | 'repeat_site_down' | 'cr_analysis' | 'pm_analysis' | 'ran_cells_kpi' | 'ran_inventory' | 'bm_speedtest' | 'bm_meta' | 'bp_report' | 'cn_kpi' | 'cn_kpi_5mins' | 'cn_hourly_kpi' | 'cs_cn_kpi' | 'ps_cn_kpi' | 'cs_cn_kpi_15mins' | 'ps_cn_kpi_15mins' | 'ran_kpi_15mins' | 'ume_in_kpi' | 'vmax_user_cca' | 'vmax_selftest' | 'ipt_power' | 'feedback' | 'ap_center' | 'site_sync_ops' | 'prtg_links' | 'site_kpi_rt' | 'site5g' | 'help' | `finebi_${string}`
 
-const VALID_PAGES: PageKey[] = ['overview', 'tables', 'upload', 'dashboard', 'alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'packet_loss', 'archive', 'sync', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary', 'ms_wo_sla', 'ms_contract_kpi', 'battery', 'person', 'settings', 'ip_trace', 'incident_overview', 'nur', 'ms_sla','ms_nur_only', 'ms_sla_only', 'alarmManagement', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'imonitor', 'email_reports', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'portalLogin', 'eflow_qa', 'eflow_flow', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'fme_ranking', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'ran_cells_kpi', 'ran_inventory', 'bm_speedtest', 'bm_meta', 'bp_report', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'ume_in_kpi', 'vmax_user_cca', 'vmax_selftest', 'ipt_power', 'feedback', 'ap_center', 'site_sync_ops', 'prtg_links', 'site_kpi_rt', 'site5g', 'help', ...FINEBI_BOARDS.map((b) => `finebi_${b.slug}` as PageKey)]
+const VALID_PAGES: PageKey[] = ['overview', 'tables', 'upload', 'dashboard', 'alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'packet_loss', 'archive', 'sync', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary', 'ms_wo_sla', 'ms_contract_kpi', 'battery', 'person', 'settings', 'ip_trace', 'incident_overview', 'nur', 'ms_sla','ms_nur_only', 'ms_sla_only', 'alarmManagement', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'imonitor', 'email_reports', 'mwUmeTopology', 'ipranTopo', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'portalLogin', 'eflow_qa', 'eflow_flow', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'fme_ranking', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'ran_cells_kpi', 'ran_inventory', 'bm_speedtest', 'bm_meta', 'bp_report', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'ume_in_kpi', 'vmax_user_cca', 'vmax_selftest', 'ipt_power', 'feedback', 'ap_center', 'site_sync_ops', 'prtg_links', 'site_kpi_rt', 'site5g', 'help', ...FINEBI_BOARDS.map((b) => `finebi_${b.slug}` as PageKey)]
 
 /* ==================== 自动刷新（大屏 / NOC 值班场景） ====================
  * 背景：各页面此前只在挂载时拉取一次数据（legacy iframe 页面同样只在 onload
@@ -327,6 +331,8 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
   gis: 300, vip_gis: 300, location: 300, coverage: 300, person: 300, battery: 300,
   // IP RAN 拓扑：后端聚合结果缓存 120s，上游告警随 eFlow/UME 分钟级变化，300 足够
   ipranTopo: 300,
+  // DWDM 光衰专页：与 ipranTopo 同源同缓存（光功率 15 分钟节拍、设计值报表日更）
+  dwdm: 300,
   // NOC 拓扑中心：三个来源里最快的是 IPRAN（后端缓存 120s），MW 15 分钟采集、
   // OLIB 静态资产；页面内还有来源级节流（300/900/1800s），故建议值取 300。
   nocTopology: 300,
@@ -369,7 +375,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
  *  cn_kpi_5mins（2026-11-10）：重挂载会把 data 清掉，`loading && !data` 期间
  *  11 张图全部变成转圈空白；远端取数往往比刷新间隔还慢，下一轮重挂载还会
  *  丢掉还没落地的响应。该页监听 myapp-refresh 静默重取，失败保留上一帧。 */
-const AR_INPLACE_REFRESH_PAGES: PageKey[] = ['person', 'location', 'coverage', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'nocTopology', 'site_kpi_rt', 'site5g']
+const AR_INPLACE_REFRESH_PAGES: PageKey[] = ['person', 'location', 'coverage', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'nocTopology', 'site_kpi_rt', 'site5g', 'dwdm']
 // 支持软刷新协议（postMessage myapp-refresh 原地重拉数据）的 legacy 页面 / React 内嵌页。
 // imonitor：跨端口 iframe 无法由外壳重挂载来刷新（会整页闪白），改由页面自己
 // 监听 myapp-refresh 后在 iframe 内原地重载（见 ImonitorScreen.tsx）。
@@ -611,6 +617,10 @@ const PAGE_META: Record<PageKey, { icon: ReactNode; labelKey: string }> = {
   mwUmeTopology: { icon: <ApartmentOutlined />, labelKey: 'nav.mwUmeTopology' },
   // IP RAN 光纤拓扑：与 MW 拓扑同属「网络拓扑」语义，图标沿用；数据源换成 UME 的 IP RAN 层
   ipranTopo: { icon: <ClusterOutlined />, labelKey: 'nav.ipranTopo' },
+  /* DWDM 光衰专页（2026-12-09）：门户「关键服务监控 · DWDM」卡的落点。
+     不进侧栏（MENU_HIDDEN_PAGES）—— 它是从门户下钻进来的专用视图，不是新的导航入口。
+     图标沿用拓扑语义。 */
+  dwdm: { icon: <ClusterOutlined />, labelKey: 'nav.dwdm' },
   // OLIB 全国光纤拓扑：PDF 原图 + 站点分布，语义是「全国一张网」，用地球图标
   olibTopo: { icon: <GlobalOutlined />, labelKey: 'nav.olibTopo' },
   // OLIB 地理网络拓扑：同一套 OLIB 语义，但落到真实经纬度与 GPS 底图上
@@ -716,8 +726,10 @@ function builtinGroupLabelKey(key: string): string | undefined {
 /* 能用 ?page= 打开、但不出现在侧栏的页。
    coverage 是 location 的只留地图形态（图层开关还在，图例和 Find subscriber 没有），
    侧栏里仍只放完整的位置分析页。放进菜单会让 PAGE_META 缺项时渲染崩掉，
-   所以布局归一化时直接丢掉。 */
-const MENU_HIDDEN_PAGES: ReadonlySet<PageKey> = new Set(['coverage'])
+   所以布局归一化时直接丢掉。
+   dwdm（2026-12-09）：门户「关键服务监控 · DWDM」卡的下钻视图，只从门户进来，
+   不是新的导航入口 —— 侧栏里已有完整的 IP RAN 光纤拓扑页。 */
+const MENU_HIDDEN_PAGES: ReadonlySet<PageKey> = new Set(['coverage', 'dwdm'])
 
 function normalizeMenuLayout(raw: unknown): MenuLayout | null {
   const obj = raw as MenuLayout | null | undefined
@@ -1679,9 +1691,11 @@ function AppContent() {
   }, [currentPage])
 
   useEffect(() => {
-    const label = flatMenuItems.find(m => m.key === currentPage)?.label
+    /* 走 itemLabelText 而不是 flatMenuItems：隐藏页（coverage / dwdm 这类门户下钻页）
+       不在侧栏菜单里，用 flatMenuItems 会退回「概览」，标题与真实页面不符。 */
+    const label = itemLabelText(currentPage)
     if (label) document.title = `${label} - ${t('app.title')}`
-  }, [currentPage, locale])
+  }, [currentPage, locale, itemLabelText, t])
 
   const ctxItemBase: React.CSSProperties = {
     padding: 'var(--wh-space-xs) var(--wh-space-sm)',
@@ -1793,6 +1807,9 @@ function AppContent() {
         return <MwUmeDashboard />
       case 'ipranTopo':
         return <IpranTopo />
+      /* 门户 DWDM 卡落点：DWDM 的 NMS 拓扑 + 常驻光衰明细（?page=dwdm，不进侧栏） */
+      case 'dwdm':
+        return <DwdmPage />
       case 'olibTopo':
         return <NetworkTopology />
       case 'olibTopo_v2':
@@ -2330,7 +2347,7 @@ function AppContent() {
                   }}
                 >
                   <span className="wh-header-title-notch-label">
-                    {flatMenuItems.find(m => m.key === currentPage)?.label || t('nav.overview')}
+                    {itemLabelText(currentPage)}
                   </span>
                 </h1>
               </div>

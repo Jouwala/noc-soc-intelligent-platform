@@ -2910,10 +2910,9 @@
     });
   }
   /* 点卡进 my_app。view 只在 Key Link 这种「同一页多个页签」上带；
-     layer / layout 只在 DWDM / IP Core 的深链上带
-     （顺序与用户给定的 URL 一致：page → view → layer → lang → layout；
-      两张 topo 卡都是 page→layer→lang→layout，即
-      ?page=ipranTopo&layer=dwdm|ipcore&lang=zh&layout=nms）。
+     layer / layout / color 只在 IP Core 的深链上带（它落在完整的 ?page=ipranTopo；
+     DWDM 2026-12-09 起落在专用页 ?page=dwdm，页面自己固定 layer=dwdm 并默认
+     layout=nms + color=optical，所以只带 page 与 lang）。
      用站内相对路径 /myapp/，不要写死 https://localhost —— 生产不是 localhost。 */
   function kbPageHref(spec) {
     if (!spec || !spec.page) return '';
@@ -3029,7 +3028,8 @@
      · 大数字 = 有设计值的跨站链路数（14）；
      · 徽章 = 异常链路数（超设计 + 无数据）—— 只有「实测且在预算内」才算确认正常；
      · 页脚分开写「超设计 / 无数据」，两个数不是一回事，不能合并成一个数；
-     · 点卡打开 NMS 拓扑并直接展开光衰明细（&drill=attenuation）。
+     · 点卡打开 my_app 的 DWDM 专用页 ?page=dwdm（2026-12-09 起）：
+       左边 DWDM 的 NMS 拓扑（默认按收光功率着色），右边常驻光衰明细表。
      判定口径在 my_app backend/services/ipran_topo/dwdm_design.py，门户不重算。 */
   function kbDwdmCard(spec) {
     var href = kbPageHref(spec);

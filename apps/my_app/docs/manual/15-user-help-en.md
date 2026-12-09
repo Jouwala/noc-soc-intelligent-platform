@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-08.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-09.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -2246,6 +2246,16 @@ UME topology in four layers (IP RAN Fiber / IP Core / Metro Ring / DWDM): all fo
 - Geographic coordinates come from local PG table kml_mw_links: 74 exact, 3 approximate (a banner at the bottom of the page asks for confirmation) and 16 missing — **positions are never guessed**; they sit in the "no coordinates" band at the bottom. Missing coordinates, fuzzy matches, alarm saturation and the caliber note all sit at the bottom of the page, not between the toolbar and the canvas
 - The backend merges each layer's 8 UME calls into one response cached **per layer** for 120 seconds; "Refetch" bypasses only the current layer cache. Header auto-refresh is off by default and suggests 300s here; when on it refreshes in place (canvas not rebuilt, focus kept). On upstream failure the last successful snapshot is shown with a persistent banner
 - "Export Excel" writes two sheets (NEs and links) including alarm counts, coordinate source and port names; the links sheet also carries receive/send utilization plus worst receive and worst loss columns
+
+#### dwdm（`dwdm`）
+
+DWDM attenuation page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); layout and color remain selectable and default to DWDM — NMS — By received power.
+
+- Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here
+- Defaults are "NMS" layout + "By received power" coloring, exactly the portal card caliber; layout / color are mirrored into the URL so a view can be shared. Switching to force / geo / tier only changes placement, not the color mode
+- The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB. Expand a row for per-direction details (card-pair vs site-pair match, inferred reverse directions)
+- Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads
+- Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas
 
 #### olibTopo（`olibTopo`）
 

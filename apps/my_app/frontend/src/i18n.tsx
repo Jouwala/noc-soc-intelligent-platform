@@ -3301,6 +3301,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.mwUmeTopology': 'MW 微波拓扑',
     'nav.mwRealTime': 'MW 微波实时',
     'nav.ipranTopo': 'IP RAN 光纤拓扑',
+    // 门户「关键服务监控 · DWDM」卡的落点：DWDM 网管拓扑 + 光衰明细（不进侧栏）
+    'nav.dwdm': 'DWDM 光衰监控',
     'nav.emailReports': '任务报告文件',
 
     // OLIB MW 拓扑（?page=olibTopo，2026-11-16）：2026-11-30 按用户要求把页面显示名由「OLIB 光纤拓扑」改为「OLIB 微波拓扑」；
@@ -11804,6 +11806,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.mwUmeTopology': 'MW Topology',
     'nav.mwRealTime': 'MW Real-Time',
     'nav.ipranTopo': 'IP RAN Fiber Topology',
+    // Landing page of the portal "Key Services Monitoring · DWDM" card (not in the sidebar)
+    'nav.dwdm': 'DWDM Attenuation',
     'nav.emailReports': 'Task Report Files',
 
     // OLIB MW topology (?page=olibTopo, 2026-11-16): display name changed from "OLIB FO Topology" to "OLIB MW Topology" on 2026-11-30 (user request).

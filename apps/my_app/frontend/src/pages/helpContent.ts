@@ -31,6 +31,8 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'socTrendDashboard', iframe: true },
   { key: 'mwUmeTopology', iframe: true },
   { key: 'ipranTopo' },
+  /* 2026-12-09：门户「关键服务监控 · DWDM」卡的落点（不进侧栏，但要有帮助条目） */
+  { key: 'dwdm' },
   { key: 'olibTopo' },
   { key: 'olibTopo_v2' },
   { key: 'nocTopology' },
@@ -121,6 +123,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   socTrendDashboard: 'nav.socTrendDashboard',
   mwUmeTopology: 'nav.mwUmeTopology',
   ipranTopo: 'nav.ipranTopo',
+  dwdm: 'nav.dwdm',
   olibTopo: 'nav.olibTopo',
   olibTopo_v2: 'nav.olibTopoV2',
   nocTopology: 'nav.nocTopology',
@@ -185,7 +188,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -442,6 +445,18 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '地理视图的坐标来自本机 PG 的 kml_mw_links：74 个精确、3 个近似（页底常驻提示需人工确认）、16 个取不到 —— **不猜位置**，统一排在画布底部「无坐标」区。缺坐标、近似匹配、告警饱和说明和口径条都在页面最下面，不挡在工具条和画布之间',
         '后端把每层 8 次 UME 调用聚合成一次响应并**按层**缓存 120 秒；「重新取数」只绕开当前层缓存。顶栏自动刷新默认关闭，本页建议 300 秒，开启后走原地刷新（画布不重建、聚焦不丢）；上游失败时显示上次成功数据并在顶部常驻告警',
         '「导出 Excel」输出网元与链路两张 sheet（含告警计数、坐标来源、端口名；链路表还有接收/发送利用率、最差收光与最大衰耗四列）',
+      ],
+    },
+    /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
+       所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
+    dwdm: {
+      desc: 'DWDM 光衰专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；布局与着色可切，默认就是 DWDM — 网管 — 按收光功率。',
+      usage: [
+        '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
+        '默认「网管」布局 + 「按收光功率」着色，与门户 DWDM 卡同一口径；地址栏同步 layout / color，可以分享同一视角。切到力导向 / 地理 / 分层只换摆法，不改变着色档',
+        '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。点每一行展开看方向明细（板卡对 / 站点对匹配、反向是否推断）',
+        '站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它',
+        '点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建',
       ],
     },
     olibTopo: {
@@ -1347,6 +1362,17 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'Geographic coordinates come from local PG table kml_mw_links: 74 exact, 3 approximate (a banner at the bottom of the page asks for confirmation) and 16 missing — **positions are never guessed**; they sit in the "no coordinates" band at the bottom. Missing coordinates, fuzzy matches, alarm saturation and the caliber note all sit at the bottom of the page, not between the toolbar and the canvas',
         'The backend merges each layer\'s 8 UME calls into one response cached **per layer** for 120 seconds; "Refetch" bypasses only the current layer cache. Header auto-refresh is off by default and suggests 300s here; when on it refreshes in place (canvas not rebuilt, focus kept). On upstream failure the last successful snapshot is shown with a persistent banner',
         '"Export Excel" writes two sheets (NEs and links) including alarm counts, coordinate source and port names; the links sheet also carries receive/send utilization plus worst receive and worst loss columns',
+      ],
+    },
+    /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
+    dwdm: {
+      desc: 'DWDM attenuation page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); layout and color remain selectable and default to DWDM — NMS — By received power.',
+      usage: [
+        'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
+        'Defaults are "NMS" layout + "By received power" coloring, exactly the portal card caliber; layout / color are mirrored into the URL so a view can be shared. Switching to force / geo / tier only changes placement, not the color mode',
+        'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB. Expand a row for per-direction details (card-pair vs site-pair match, inferred reverse directions)',
+        'Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads',
+        'Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas',
       ],
     },
     olibTopo: {

@@ -3387,6 +3387,71 @@ my_app（`IPCORE_SWITCHES`，2 小时 / 15 分钟），卡片应当从「大数�
 `summarize_edges` / `utilization_summary` 与 `/link-utilization` 路由、还原
 `IpranTopo.tsx` 的 `color` 深链即可（不影响拓扑页原有的流量着色）。
 
+## 九之三十八、2026-12-09 「关键服务监控」DWDM 卡改开专用页 `?page=dwdm`（只要地图 + 光衰明细）
+
+**需求（用户原话）。**「新建一个页面 https://localhost/myapp/?page=dwdm 给
+https://localhost/v3/olbrportal/ 的 Key Services Monitoring 里面的 DWDM 点击使用，只要
+https://localhost/myapp/?page=ipranTopo&layer=dwdm&lang=en&layout=nms&drill=attenuation&view=topo&color=optical
+的地图，和 DWDM link attenuation details (design value)，地图默认 DWDM--NMS--By recieved power」。
+
+**结果。** `KEYBIZ` 里 `{id:'dwdm'}` 的 `page` 由 `'ipranTopo'` 改为 `'dwdm'`，并去掉
+`layer` / `layout` / `drill`（只保留 `&lang=`，由 `kbPageHref` 拼出
+`/myapp/?page=dwdm&lang=zh`）。落点是 my_app 的新页 `?page=dwdm`：左边只有 DWDM 的
+**NMS 拓扑画布**（默认 `color=optical`，即「按收光功率」），右边常驻
+**「DWDM 链路光衰明细（设计值判定）」表**。层固定 `dwdm`；布局（默认 nms）与着色
+（默认 optical）仍可切，地址栏同步 `layout` / `color`，可以分享同一视角。
+
+**为什么不再落在 `?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation`。** 那是完整的
+四层诊断页：层页签、搜索/过滤、统计卡、告警榜、导出全在，光衰明细还得再点开抽屉（抽屉会
+盖住地图）。用户要的是「只要地图 + 明细」，所以新开一个专页，把明细表**常驻**在右侧。
+
+**复用，不复制。** 画布（`NmsTopoCanvas` / `TopoCanvas`）、图例、节点/链路详情抽屉、
+设计值表格全部复用 `?page=ipranTopo` 的组件。表格本体从 `DwdmAttenuationDrawer.tsx` 拆成
+`pages/ipranTopo/DwdmAttenuationTable.tsx`，抽屉与专页各套一层壳 —— 防止出现
+「抽屉 14 行、专页 13 行」这类分叉。数据仍只取一次
+`GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical.design` 同时喂地图与表格，
+与门户 DWDM 卡背后的 `/api/ipran-topo/dwdm-attenuation` 是同一份后端计算
+（`backend/services/ipran_topo/dwdm_design.py`），页面不重算。
+
+**my_app 侧改动。**
+- 新增页面键 `dwdm`：`App.tsx` 的 `PageKey` / `VALID_PAGES` / `PAGE_META` /
+  `AR_PAGE_DEFAULTS`（300s）/ `AR_INPLACE_REFRESH_PAGES`（自动刷新原地重取）/
+  `MENU_HIDDEN_PAGES`（**不进侧栏**：它是门户下钻视图，侧栏已有完整的 IP RAN 拓扑页）/
+  路由 `<DwdmPage/>`；`i18n.tsx` 中英各加 `nav.dwdm`（「DWDM 光衰监控」/「DWDM Attenuation」）。
+- 新增 `pages/DwdmPage.tsx`、`pages/ipranTopo/DwdmAttenuationTable.tsx`；
+  `pages/ipranTopo/DwdmAttenuationDrawer.tsx` 收缩为 `Drawer` + 表格。
+- 顶栏标题与 `document.title` 改走 `itemLabelText(...)`：隐藏页不在 `flatMenuItems` 里，
+  原写法会让标题退回「概览」（顺带修好 `coverage` 的同一个问题）。
+- 帮助与手册：`helpContent.ts`（`PAGE_LIST` / `PAGE_DOCS` zh+en / `NAV_KEY_MAP` / `CATEGORIES`）、
+  `11-feature-guide.md` 新增「8b2. DWDM 光衰专页」、页面计数 101→102 与 84→85、
+  `component-api.md` 页面数 92→93；`15-user-help*.md` 与 `frontend/public/manual.html`
+  由 `npm run docs` 重新生成。
+
+**验证（2026-12-09，生产 80/443 就地发布静态资产，未改后端、未重启服务）。**
+- my_app（Playwright，1600×1000）：`?page=dwdm&lang=zh` 标题「DWDM 光衰监控 - 数据洞察 MVP」，
+  默认选中「网管」+「按收光功率」，地址栏自动补成
+  `?page=dwdm&layer=dwdm&layout=nms&color=optical`；右栏 14 条链路、展开首行得到
+  2 条方向明细（板卡对 / 站点对（推断）· 推断方向）；点画布上的 Orange 打开「聚焦：Orange」抽屉；
+  切「力导向」后 URL 变 `layout=force`、画布重画，无 pageerror。
+- 英文版 `?page=dwdm&lang=en`：标题「DWDM Attenuation」，右栏标题
+  「DWDM link attenuation details (design value)」，与需求里的英文名逐字一致。
+- 生产构建（`apps/_fe_dist` 经 7090 预览，即 nginx 发的同一批文件）复核同一页：
+  `/api/ipran-topo/graph` 200，`14 条跨站链路 · 8 条异常 · 超设计 8 · 正常 6 · 无数据 0`，
+  无 pageerror。`https://localhost/myapp/` 返回的 `index.html` 已引用新入口 hash，且
+  `Cache-Control: no-cache`（静态 chunk 为 immutable）。
+- 门户（Playwright，`/v3/olbrportal/?lang=en`）：DWDM 卡 `<a>` 的 href 由
+  `/myapp/?page=ipranTopo&layer=dwdm&lang=zh&layout=nms&drill=attenuation` 变为
+  `/myapp/?page=dwdm&lang=zh`；卡面数字/徽章/页脚不变（未登录时仍是「暂无数据」占位）。
+- 守卫：my_app `npm run check:i18n`、`npx tsc --noEmit`、`npm run build`、
+  `python tests/test_doc_consistency.py`（18/18）；门户 `check:i18n` / `check:v3-i18n` /
+  `check:docs`（6/6）/ `check:team-scope`（4/4）/ `npx tsc --noEmit`。
+
+**回滚。** 门户：`git checkout -- apps/portal/v3/olbrportal/assets/{olbr.js,olbr-data.js}`
+后重跑 `python scripts/sync_team_assets.py` + `python scripts/patch_team_portal.py`；
+my_app：还原 `App.tsx` / `i18n.tsx` / `helpContent.ts` / `DwdmAttenuationDrawer.tsx`
+并删除 `pages/DwdmPage.tsx`、`pages/ipranTopo/DwdmAttenuationTable.tsx`，再 `npm run build`。
+前端产物回滚：把 `apps/_fe_dist/index.html` 换回上一版即可（旧 chunk 仍在磁盘上）。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |
