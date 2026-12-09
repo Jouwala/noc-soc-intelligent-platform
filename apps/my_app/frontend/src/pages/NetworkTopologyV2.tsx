@@ -77,7 +77,12 @@ const PAGE_CSS = `
 .olibv2-toolbar-spacer{flex:1 1 auto}
 .olibv2-fiber-toggle{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;
   color:var(--wh-text-muted);cursor:pointer;white-space:nowrap}
-.olibv2-map-wrap{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
+/* 地图区高度：正常情况下由 flex 链撑满（嵌入门户 iframe 时 Content 有确定高度），
+   但**直开 ?page=olibTopo_v2**（外壳未隐藏）时 #main-content 没有确定高度，
+   本页的 height:100% 解析成 auto，卡片只剩工具条那 80px、地图 0 高。
+   2026-12-09 给 wrap 一个 62vh 的下限兜住这种场景（窄屏原本就有同值规则，
+   现在合并到这里，只有「算出来更小」时才生效，嵌入模式不受影响）。 */
+.olibv2-map-wrap{position:relative;flex:1 1 auto;min-height:62vh;overflow:hidden}
 .olibv2-map{position:absolute;inset:0}
 .olibv2-map.is-dark .olibv2-name{background:rgba(6,14,28,.78);color:#dfe9fa}
 .olibv2-overlay{position:absolute;inset:0;z-index:500;display:flex;align-items:flex-start;
@@ -108,17 +113,14 @@ const PAGE_CSS = `
 .olibv2-site.is-selected .olibv2-dot::after{content:'';position:absolute;inset:-7px;
   border-radius:inherit;border:2px solid #ff7900;animation:olibv2-pulse 1.6s ease-out infinite}
 @keyframes olibv2-pulse{0%{opacity:.95;transform:scale(.85)}70%{opacity:0;transform:scale(1.5)}100%{opacity:0;transform:scale(1.5)}}
+/* 站名默认不显示；由 GeoTopologyLayer 按缩放级别 + 像素避让逐个挂 .is-labeled
+   （2026-12-09 用户要求「站点的标签要地图放大了再显示」——此前 z8 起就显 ISP/5G、
+   z10 起显全部，蒙罗维亚一带标签把站点圆点整个盖住）。 */
 .olibv2-name{position:absolute;left:10px;top:-9px;display:none;max-width:190px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.25;padding:1px 5px;
   border-radius:4px;background:rgba(225,236,250,.92);color:#1c2c44;pointer-events:none;
   box-shadow:0 1px 4px rgba(0,0,0,.18);z-index:2}
-/* 骨干核心站名始终显示（数量少，国家尺度也要认得出来） */
-.olibv2-site--core .olibv2-name,
-.olibv2-site.is-selected .olibv2-name{display:block}
-/* zoom≥8（默认全国视图）：ISP/5G；zoom≥10：全部站名 */
-.olibv2-labels-major .olibv2-site--isp .olibv2-name,
-.olibv2-labels-major .olibv2-site--5g .olibv2-name{display:block}
-.olibv2-labels-all .olibv2-site .olibv2-name{display:block}
+.olibv2-site.is-labeled .olibv2-name{display:block}
 .olibv2-county{position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:10px;
   font-weight:600;letter-spacing:.08em;white-space:nowrap;pointer-events:none;opacity:.85}
 .leaflet-tooltip.olibv2-tip{background:#0d1c33;color:#e6f0ff;border:1px solid rgba(90,130,190,.55);
@@ -198,7 +200,7 @@ const PAGE_CSS = `
   .olibv2-pane{height:auto}
   .olibv2-pane-map{flex:1 1 100%}
   .olibv2-pane-side{flex:1 1 100%}
-  .olibv2-map-wrap{min-height:62vh}
+  /* .olibv2-map-wrap 的 62vh 下限已在上面统一给，不再按断点重复 */
   .olibv2-side{overflow:visible}
   .olibv2-unmatched-row{grid-template-columns:1fr 1fr}
   .olibv2-unmatched-reason{grid-column:1 / -1}
@@ -247,8 +249,10 @@ export default function NetworkTopologyV2() {
   const [resetToken, setResetToken] = useState(0)
   const [sitesVisible, setSitesVisible] = useState(true)
   const [fiberOn, setFiberOn] = useState(true)
-  /* 只看有流量的链路：隐藏无 IPRAN 匹配的线 */
-  const [onlyTraffic, setOnlyTraffic] = useState(false)
+  /* 只看有流量的链路：隐藏无 IPRAN 匹配的线，并且地图上只保留这些链路的端点站点。
+     2026-12-09 用户要求默认打开（「Only links with traffic 开关要默认打开」），
+     打开时「只显示 IPRAN 相关的站点，其他站点不要显示」。 */
+  const [onlyTraffic, setOnlyTraffic] = useState(true)
   const [matchOpen, setMatchOpen] = useState(false)
   const [matchAnchor, setMatchAnchor] = useState<{ x: number; y: number } | null>(null)
   const tokenRef = useRef(0)
@@ -282,7 +286,26 @@ export default function NetworkTopologyV2() {
     () => filterGeoSites(sites, query, sector, filter),
     [sites, query, sector, filter],
   )
-  const mapSites = useMemo(() => results.filter((s) => s.located), [results])
+  /* 「只看有流量的链路」打开时，图上只画这张 IPRAN 子图的站点：
+     端点落在当前显示的（有流量的）链路里的站点保留，其余站点不画。
+     用 `fiberOn` 之后的链路集合算，保证「画出来的线」与「画出来的点」是同一张子图；
+     流量还没匹配好（ipranTraffic 为空）时返回 null，即不筛，避免开局空图。 */
+  const trafficSites = useMemo(() => {
+    if (!onlyTraffic || !ipranTraffic) return null
+    const keep = new Set<number>()
+    for (const l of shownLinks) { keep.add(l.a.index); keep.add(l.b.index) }
+    if (fiberOn) for (const l of shownFiberLinks) { keep.add(l.a.index); keep.add(l.b.index) }
+    return keep
+  }, [onlyTraffic, ipranTraffic, shownLinks, shownFiberLinks, fiberOn])
+  const mapSites = useMemo(() => {
+    const located = results.filter((s) => s.located)
+    if (!trafficSites) return located
+    const kept = located.filter((s) => trafficSites.has(s.index))
+    /* 从右栏搜索点进来的站点即使不在 IPRAN 子图里也要能看见 ——
+       否则「定位」会把地图飞到一个没有点的位置。 */
+    if (selected?.located && !kept.some((s) => s.index === selected.index)) kept.push(selected)
+    return kept
+  }, [results, trafficSites, selected])
   const selectedLinks = useMemo(() => linksOfSite(selected, links), [selected, links])
 
   const nextToken = () => { tokenRef.current += 1; return tokenRef.current }
@@ -365,14 +388,24 @@ export default function NetworkTopologyV2() {
             bodyStyle={{ padding: 0, overflow: 'hidden', flex: '1 1 auto', minHeight: 0 }}
           >
             <div className="olibv2-toolbar">
-              <Segmented
-                className="wh-seg"
-                size="small"
-                value={mode}
-                onChange={(v) => { setMode(v as GeoViewMode); setSelectedLink(null) }}
-                options={MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
-              />
-              <div className="olibv2-toolbar-spacer" />
+              {/* 2026-12-09 用户要求：地理视图下不再显示四视图切换（这页就叫 IP GIS Map，
+                  默认就该只有一张地图；门户 IP 页签此前也是用 CSS 把这排按钮藏掉的）。
+                  三张 PDF 参考图仍可用 ?view=physical|logical|core 打开；只有不在默认
+                  地理视图时才把切换器露出来，避免从 URL 进来的用户没有回去的入口。 */}
+              {mode !== 'geo' && (
+                <>
+                  <Segmented
+                    className="wh-seg"
+                    size="small"
+                    value={mode}
+                    onChange={(v) => { setMode(v as GeoViewMode); setSelectedLink(null) }}
+                    options={MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
+                  />
+                  {/* 只有切换器在左边时，后面的统计/开关才靠右；地理视图没有切换器，
+                      整行从左边排起，免得工具栏左半截空着。 */}
+                  <div className="olibv2-toolbar-spacer" />
+                </>
+              )}
               {mode === 'geo' && (
                 <>
                   <span className="olibv2-toolbar-info">
@@ -495,7 +528,10 @@ export default function NetworkTopologyV2() {
               onClear={() => setSelectedIndex(null)}
             />
             <V2Legend
-              drawnSites={locatedCount}
+              /* 图例的「已绘制」= 当前真正落在地图上的站点数（受搜索/类型筛选与
+                 「只看有流量的链路」影响），不再是「已定位」数 —— 否则打开
+                 流量开关后图例说 541 个、图上只有几十个，自相矛盾。 */
+              drawnSites={mapSites.length}
               totalSites={sites.length}
               drawnLinks={links.length}
               skippedLinks={skippedLinks}

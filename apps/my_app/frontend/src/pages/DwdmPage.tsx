@@ -11,15 +11,19 @@
  * 那些是 ?page=ipranTopo 的诊断视图，本页只回答「DWDM 这张网现在怎么样、
  * 哪几条链路超设计」。
  *
- * 层固定 `dwdm`（本页只服务 DWDM，没有「切到别的层」这回事），布局与着色
- * 可切且默认 nms / optical —— 用户点进来的第一眼就是门户那张卡的同一口径。
+ * 层固定 `dwdm`（本页只服务 DWDM，没有「切到别的层」这回事）；2026-12-09
+ * 用户要求页面上**只留地图 + 明细**、不要顶部工具条，所以布局/着色不再提供
+ * 切换控件，默认固定 nms / optical（仍认地址栏的 `layout` / `color` 深链）——
+ * 用户点进来的第一眼就是门户那张卡的同一口径。左图宽度与 `?page=ipcore`
+ * 一致（3:1），站点的屏幕宽度才与 IPCORE 页同一档。
  *
  * 数据只取一次 `getIpranTopoGraph('dwdm', …, optical=1)`：`meta.optical`
  * 同一份同时喂地图着色与明细表，与 ?page=ipranTopo 的 DWDM 层同源；
  * 判定规则在后端 `backend/services/ipran_topo/dwdm_design.py`，本页不重算。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Empty, Segmented, Space, Spin } from 'antd'
+import { Alert, Button, Drawer, Empty, Space, Spin } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
 
 import { WH } from '../theme'
 import { useI18n } from '../i18n'
@@ -60,8 +64,8 @@ export default function DwdmPage() {
   const [resp, setResp] = useState<TopoResp | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [layoutKey, setLayoutKey] = useState<LayoutKey>(readLayout)
-  const [colorMode, setColorMode] = useState<ColorMode>(readColor)
+  const [layoutKey] = useState<LayoutKey>(readLayout)
+  const [colorMode] = useState<ColorMode>(readColor)
   const [focus, setFocus] = useState(-1)
   const [selectedEdge, setSelectedEdge] = useState(-1)
   const [viewCmd, setViewCmd] = useState<ViewCmd | null>(null)
@@ -94,38 +98,29 @@ export default function DwdmPage() {
     document.addEventListener('myapp-refresh', onRefresh)
     return () => document.removeEventListener('myapp-refresh', onRefresh)
   }, [load])
-  /* 地址栏保留布局 / 着色，便于分享同一视角；层恒为 dwdm，不用写也不用读 */
-  useEffect(() => {
-    const url = new URL(window.location.href)
-    url.searchParams.set('page', 'dwdm')
-    url.searchParams.set('layer', 'dwdm')
-    url.searchParams.set('layout', layoutKey)
-    url.searchParams.set('color', colorMode)
-    window.history.replaceState(window.history.state, '', url)
-  }, [layoutKey, colorMode])
+  /* 2026-12-09 用户要求去掉顶部工具条：布局 / 着色不再有切换控件，只认地址栏
+     深链（门户卡片本来就带 layout=nms&color=optical），所以不再回写 URL。 */
 
   const nodes = useMemo(() => resp?.nodes ?? [], [resp])
   const edges = useMemo(() => resp?.edges ?? [], [resp])
   const idx = useMemo(() => buildIndex(nodes, edges), [nodes, edges])
-  const layout = useMemo(
-    () => cachedLayout(layoutKey, nodes, idx, edges),
-    [layoutKey, nodes, idx, edges],
-  )
   const meta = resp?.meta
+  /* 该层没有网管布局时退回力导向（与 IpranTopo 同一条）。只影响绘制，不改地址栏；
+     DWDM 目前有布局，兜底而已。 */
+  const effLayout: LayoutKey = resp && layoutKey === 'nms' && !resp.meta?.nms?.available
+    ? 'force' : layoutKey
+  const layout = useMemo(
+    () => cachedLayout(effLayout, nodes, idx, edges),
+    [effLayout, nodes, idx, edges],
+  )
   /* 网管布局要后端给出坐标（meta.nms.available）才画，否则退回普通画布 */
-  const nmsMode = layoutKey === 'nms' && !!meta?.nms?.available
+  const nmsMode = effLayout === 'nms' && !!meta?.nms?.available
   const focusSafe = focus >= 0 && focus < nodes.length ? focus : -1
   const fault = useMemo(() => analyzeGraph(idx, nodes, edges), [idx, nodes, edges])
   const design = meta?.optical?.design
   const sampledAt = meta?.optical?.sampledAt ?? null
 
   const bumpView = (kind: ViewCmd['kind']) => setViewCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }))
-
-  /* 该层没有网管布局时退回力导向（与 IpranTopo 同一条），避免停在「选中 NMS、
-     画的却是力导向兜底」这种控件与画布对不上的状态。DWDM 目前有布局，兜底而已。 */
-  useEffect(() => {
-    if (layoutKey === 'nms' && resp && !resp.meta?.nms?.available) setLayoutKey('force')
-  }, [layoutKey, resp])
 
   const metaLine = meta ? t('ipranTopo.meta.line', {
     sec: (meta.elapsedSec ?? 0).toFixed(2),
@@ -135,32 +130,8 @@ export default function DwdmPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)', flex: 1, minHeight: 0 }}>
-      {/* 工具条：只留「地图自己」需要的三件事 —— 布局、着色、重新取数。
-          层固定 DWDM（没有页签），搜索 / 过滤 / 导出属于完整诊断页，这里不画。 */}
-      <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }} style={{ flexShrink: 0 }}>
-        <Space wrap size={12} align="center">
-          <b style={{ color: WH.teal, fontSize: 13 }}>{t('ipranTopo.layer.dwdm')}</b>
-          <span style={{ color: WH.textMuted, fontSize: 13 }}>{t('ipranTopo.toolbar.layout')}</span>
-          <Segmented
-            className="wh-seg" size="small" value={layoutKey}
-            onChange={(v) => setLayoutKey(v as LayoutKey)}
-            options={LAYOUT_OPTIONS.map((o) => ({
-              label: t(o.labelKey), value: o.value,
-              disabled: o.value === 'nms' && !meta?.nms?.available,
-            }))}
-          />
-          <span style={{ color: WH.textMuted, fontSize: 13 }}>{t('ipranTopo.toolbar.color')}</span>
-          <Segmented
-            className="wh-seg" size="small" value={colorMode}
-            onChange={(v) => setColorMode(v as ColorMode)}
-            options={COLOR_OPTIONS.map((o) => ({ label: t(o.labelKey), value: o.value }))}
-          />
-          <Button size="small" loading={loading} onClick={() => void load({ force: true })}>
-            {t('ipranTopo.btn.refresh')}
-          </Button>
-          {metaLine && <span style={{ color: WH.textDim, fontSize: 12 }}>{metaLine}</span>}
-        </Space>
-      </CardBase>
+      {/* 2026-12-09 用户明确要求：第一行（布局 / 着色 / 重新取数工具条）不显示，
+          页面只留下面「左图 + 右表」两块；刷新与取数时刻收进地图卡片标题栏。 */}
 
       {/* 取数失败 / 降级：用户正在看的可能不是本次结果，常驻（属状态，不是口径说明） */}
       {error && <Alert type="error" showIcon message={error} style={{ flexShrink: 0 }} />}
@@ -174,15 +145,22 @@ export default function DwdmPage() {
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.canvas.title')}</span>}
           extra={(
-            <Space size={2}>
+            <Space size={8}>
               <ExplainIcon text={t('ipranTopo.canvas.hint')} placement="bottomLeft" icon="question" />
+              {metaLine && <span style={{ color: WH.textDim, fontSize: 12 }}>{metaLine}</span>}
+              <Button size="small" icon={<ReloadOutlined />} loading={loading}
+                onClick={() => void load({ force: true })}>
+                {t('ipranTopo.btn.refresh')}
+              </Button>
               <Button size="small" title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</Button>
               <Button size="small" title={t('ipranTopo.btn.zoomOut')} onClick={() => bumpView('out')}>−</Button>
               <Button size="small" title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')}>⛶</Button>
             </Space>
           )}
           style={{
-            flex: '3 1 620px', minWidth: 0, minHeight: 360,
+            /* 与 ?page=ipcore 的左栏同一档：3:1 分栏，画布的屏幕宽度相同，
+               同一套 1880×1030 网管布局坐标下站点的显示宽度才与 IPCORE 页一致 */
+            flex: '3 1 640px', minWidth: 0, minHeight: 360,
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
           }}
           bodyStyle={{
@@ -204,7 +182,7 @@ export default function DwdmPage() {
                       trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
                       opticalAt={sampledAt ? formatDateTime(sampledAt) : null}
                       selectedEdge={selectedEdge}
-                      viewCmd={viewCmd} resetKey={`dwdm:${layoutKey}`}
+                      viewCmd={viewCmd} resetKey={`dwdm:${effLayout}`}
                       onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
                       onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
@@ -217,11 +195,11 @@ export default function DwdmPage() {
                       /* 本页只有 DWDM：标签全显示、平行链路折叠（与网管视图同一口径） */
                       showAllLabels foldParallel
                       selectedEdge={selectedEdge}
-                      markGeo={layoutKey === 'geo'}
+                      markGeo={effLayout === 'geo'}
                       trafficAt={null}
                       opticalAt={sampledAt ? formatDateTime(sampledAt) : null}
                       opticalDaily={false}
-                      viewCmd={viewCmd} resetKey={`dwdm:${layoutKey}`}
+                      viewCmd={viewCmd} resetKey={`dwdm:${effLayout}`}
                       onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
                       onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
@@ -244,22 +222,24 @@ export default function DwdmPage() {
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.design.drawerTitle')}</span>}
           style={{
-            flex: '2 1 520px', minWidth: 0, minHeight: 0,
+            /* 与 ?page=ipcore 的右栏同一档（1 1 260px），左图才能拿到同样的宽度 */
+            flex: '1 1 260px', minWidth: 260, minHeight: 0,
             /* 明细表 14 行 + 展开方向，天然比一屏高。这里按「页头之外可用高度」封顶，
                否则它会按内容撑高整行，把地图一起拉出视口（实测 1000px 视口下地图
-               底边被推到 1200+）。`--wh-page-min-height` 已扣掉页头与内容边距，
-               再减 4.5rem ≈ 工具条 + 间距，剩下的就是左图右表应有的高度。 */
-            maxHeight: 'calc(var(--wh-page-min-height) - 4.5rem)',
+               底边被推到 1200+）。`--wh-page-min-height` 已扣掉页头与内容边距；
+               2026-12-09 去掉顶部工具条后只需再留一个栏间距，不再减 4.5rem。 */
+            maxHeight: 'calc(var(--wh-page-min-height) - 1rem)',
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
           }}
           bodyStyle={{ flex: '1 1 0%', minHeight: 0, height: 'auto', overflow: 'auto' }}
         >
-          {/* 表格与下钻抽屉共用一份（DwdmAttenuationTable）；窄栏里给横向滚动兜底 */}
+          {/* 表格与下钻抽屉共用一份（DwdmAttenuationTable）；右栏只有 1/4 页宽，
+              用紧凑列宽保证五列都在可视区内（完整列宽见 8b 的下钻抽屉） */}
           <DwdmAttenuationTable
             design={design}
             loading={!meta?.optical}
             sampledAt={sampledAt}
-            scrollX={560}
+            compact
           />
         </CardBase>
       </div>

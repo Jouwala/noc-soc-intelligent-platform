@@ -10,6 +10,10 @@ $portal_ref 的 eflow 规则，故不会被误转给门户上游）。
 口径（与现有看板保持一致，勿在此处另立标准）：
 - alarm：realtime_alarm 未清除且命中断站告警白名单。白名单直接复用
   eflow_alarm_service.ALARM_CODE_CONDS（与实时/历史告警同步同一份，保证口径唯一）。
+  **但本面板再排除告警码 4758**（2026-12-09 按用户要求，见 ALARM_EXCLUDED_CODES）：
+  卡片大数字、下钻明细、趋势、小时快照四处共用同一段谓词，所以它们必然同步变化；
+  ALARM_CODE_CONDS 本身不动 —— realtime_alarm 里这些告警照旧存在，
+  其它告警看板也照旧看得到，这里只是「本面板不统计」。
 - tt/wo（2026-09-20 按需求改口径）：**告警未清除** —— 即 eflow_tt / eflow_wo 的
   alarm_clear_time 为空（NULL 或空串）。原来用的是「未关闭 status <> 'Closed'」，
   那是工单流程状态，与「告警是否消除」并不等价：实测同一时刻 TT 未关闭 8133 条，
@@ -484,12 +488,32 @@ def _norm_restype(value) -> str:
     return str(value).replace("_", ".").lower()
 
 
+#: 本面板**不统计**的告警码（2026-12-09 按用户要求加）。
+#:
+#: 作用范围：`/api/portal-qc/*`（卡片大数字、`?only=alarm`、下钻明细、新增量趋势、
+#: 小时快照）—— 它们都从 :data:`_ALARM_WHERE` 走，所以改这一处四处同时生效，
+#: 「卡片数字」与「点开的明细行数」不会对不上。
+#:
+#: **不要**顺手改 ``eflow_alarm_service.ALARM_CODE_CONDS`` —— 那份白名单是
+#: `eflow_active_alarm` 同步任务的口径，`realtime_alarm` 里这些告警必须继续写入，
+#: 其它告警看板（GIS / Alarm Dashboard 等）也照旧要能看到它们。这里只是
+#: 「门户这块面板不计入」的业务口径，与「告警该不该同步」是两件事。
+#:
+#: 4758 是链路告警，在白名单里命中两条 restype
+#: （ZTE_TRM_DWDM_ZXONE_9700 / ZTE_TRM_OTHER_WL_LINK）。按**告警码**整体排除，
+#: 不按 restype 逐条写 —— 否则以后白名单再加一条 4758 的 restype 就会静默漏掉。
+ALARM_EXCLUDED_CODES = ("4758",)
+
+
 def _alarm_predicate():
     """断站告警白名单谓词 + 参数。
 
     realtime_alarm.restypename 落库的是导出显示形式（ZTE_RAN_NODEB），而
     ALARM_CODE_CONDS 写的是接口形式（zte.ran.nodeb），故两侧都做同一套
     '_'→'.' + 小写归一化后再比较（否则命中恒为 0）。
+
+    ``ALARM_EXCLUDED_CODES`` 也在这里拼进同一段谓词（2026-12-09），
+    所以 summary / detail / trend / history 四个入口没有「漏挂黑名单」的可能。
     """
     expr = "LOWER(REPLACE(CAST(restypename AS TEXT), '_', '.')) = ?"
     conds, params = [], []
@@ -497,7 +521,13 @@ def _alarm_predicate():
         conds.append(f"({expr} AND CAST(alarmcode AS TEXT) = ?)")
         params.append(_norm_restype(c["restype"]))
         params.append(str(c["alarmcode"]))
-    return "(" + " OR ".join(conds) + ")", params
+    where = "(" + " OR ".join(conds) + ")"
+    # COALESCE 只是把「alarmcode 为 NULL」的语义写明：能进白名单的行必然非 NULL
+    # （等值比较已经把它挡在外面），这里不会因此多或少数一条。
+    for code in ALARM_EXCLUDED_CODES:
+        where += " AND COALESCE(CAST(alarmcode AS TEXT), '') <> ?"
+        params.append(str(code))
+    return where, params
 
 
 _ALARM_WHERE, _ALARM_PARAMS = _alarm_predicate()

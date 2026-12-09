@@ -3321,8 +3321,12 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.mwRealTime': 'MW 微波实时',
     'nav.ipranTopo': 'IP RAN 光纤拓扑',
     // 门户「关键服务监控 · DWDM」卡的落点：DWDM 网管拓扑 + 光衰明细（不进侧栏）
-    'nav.dwdm': 'DWDM 光衰监控',
-    'nav.ipcore': 'IP Core 流量拓扑',
+    // 2026-12-09 用户要求：显示名由「DWDM 光衰监控」改为「DWDM 光功率状态」，
+    // 与门户卡片名（keybiz.dwdm）逐字一致；路由仍是 ?page=dwdm
+    'nav.dwdm': 'DWDM 光功率状态',
+    // 2026-12-09 用户要求：显示名由「IP Core 流量拓扑」改为「IP Core 链路利用率」
+    // （门户 IPCORE 卡已按链路利用率统计，页名与卡面口径对齐）；路由仍是 ?page=ipcore
+    'nav.ipcore': 'IP Core 链路利用率',
     'nav.emailReports': '任务报告文件',
 
     // OLIB MW 拓扑（?page=olibTopo，2026-11-16）：2026-11-30 按用户要求把页面显示名由「OLIB 光纤拓扑」改为「OLIB 微波拓扑」；
@@ -3406,7 +3410,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'olibTopo.note.limits.1': '点位是 PDF 页面上的**近似位置**，不能当作工程坐标使用；站点名单与现网资产表也不是同一份口径（骨干节点里的 AML 数据中心 Yekepa / Tokadeh 不在站点点位里）。本页不连后端、不写库，刷新与否不影响内容。',
 
     // OLIB 地理网络拓扑（?page=olibTopo_v2，2026-11-16）：真实 GPS + 自托管底图 + 骨干链路
-    'nav.olibTopoV2': 'OLIB 地理拓扑',
+    /* 2026-12-09 用户要求：页面标题由「OLIB 地理拓扑」改为「IP GIS Map」（中英同值）。 */
+    'nav.olibTopoV2': 'IP GIS Map',
     'olibV2.mode.geo': '地理地图',
     'olibV2.mode.physical': '物理拓扑',
     'olibV2.mode.logical': '逻辑拓扑',
@@ -11897,8 +11902,12 @@ const translations: Record<Locale, Record<string, string>> = {
     'nav.mwRealTime': 'MW Real-Time',
     'nav.ipranTopo': 'IP RAN Fiber Topology',
     // Landing page of the portal "Key Services Monitoring · DWDM" card (not in the sidebar)
-    'nav.dwdm': 'DWDM Attenuation',
-    'nav.ipcore': 'IP Core Traffic Topology',
+    // 2026-12-09 (user request): page title changed from "DWDM Attenuation" to
+    // "DWDM Optical Power Status", matching the portal card name (keybiz.dwdm); route stays ?page=dwdm
+    'nav.dwdm': 'DWDM Optical Power Status',
+    // 2026-12-09 (user request): display name changed from "IP Core Traffic Topology"
+    // to "IP Core Links Utilization" to match the portal IPCORE card caliber; route stays ?page=ipcore
+    'nav.ipcore': 'IP Core Links Utilization',
     'nav.emailReports': 'Task Report Files',
 
     // OLIB MW topology (?page=olibTopo, 2026-11-16): display name changed from "OLIB FO Topology" to "OLIB MW Topology" on 2026-11-30 (user request).
@@ -11983,7 +11992,8 @@ const translations: Record<Locale, Record<string, string>> = {
     'olibTopo.note.limits.1': 'Positions are **approximate page positions**, not engineering coordinates; the site list is not the same source as the live asset table (the AML data center Yekepa / Tokadeh backbone nodes are not among the site dots). This page reads no backend and writes no database, so refreshing does not change its content.',
 
     // OLIB geographic network topology (?page=olibTopo_v2, 2026-11-16): real GPS + self-hosted basemap + backbone links
-    'nav.olibTopoV2': 'OLIB Geo Topology',
+    // 2026-12-09 用户要求：页面标题改为「IP GIS Map」（中英同值，品牌名不翻译）。
+    'nav.olibTopoV2': 'IP GIS Map',
     'olibV2.mode.geo': 'Geographic map',
     'olibV2.mode.physical': 'Physical topology',
     'olibV2.mode.logical': 'Logical topology',

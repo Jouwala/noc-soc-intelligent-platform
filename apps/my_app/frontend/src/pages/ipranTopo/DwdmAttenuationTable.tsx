@@ -28,8 +28,11 @@ interface Props {
   /** 设计值校验要等 `?optical=1` 的响应落地：先转圈，不要先报错 */
   loading?: boolean
   sampledAt: string | null
-  /** 窄容器（专页右栏）里给表格横向滚动兜底；抽屉宽度够时不触发 */
-  scrollX?: number
+  /** 窄栏紧凑模式（2026-12-09）：`?page=dwdm` 右栏宽约 1/4 页宽，
+   *  完整列宽会把「Status」挤出可视区。紧凑模式下收窄四个定宽列，
+   *  并把每行第二行的方向名放进展开行（展开后本来就有 src → dst），
+   *  五列在窄栏里都能看见，不靠横向滚动。抽屉里仍用完整列宽。 */
+  compact?: boolean
 }
 
 function dbText(v: number | null | undefined, na: string, digits = 1): string {
@@ -53,12 +56,16 @@ function statusChip(status: string, label: string) {
 }
 
 export default function DwdmAttenuationTable({
-  design, loading, sampledAt, scrollX,
+  design, loading, sampledAt, compact,
 }: Props) {
   const { t } = useI18n()
   const na = t('ipranTopo.detail.na')
   const at = sampledAt ? formatDateTime(sampledAt) : na
   const links = design?.links || []
+  /* 紧凑模式下的列宽：四个定宽列收窄，剩下的宽度留给 Link（站点对） */
+  const w = compact
+    ? { design: 68, loss: 74, delta: 68, status: 86 }
+    : { design: 108, loss: 112, delta: 100, status: 96 }
 
   const statusText = (s: string) => (s === 'high'
     ? t('ipranTopo.design.status.high')
@@ -100,9 +107,12 @@ export default function DwdmAttenuationTable({
       render: (_v, r) => (
         <div style={{ whiteSpace: 'normal' }}>
           <div style={{ fontWeight: 600 }}>{r.a} ↔ {r.b}</div>
-          <div style={{ color: WH.textDim, fontSize: 11, wordBreak: 'break-all' }}>
-            {r.directions[0] ? `${r.directions[0].src} → ${r.directions[0].dst}` : r.link}
-          </div>
+          {/* 窄栏紧凑模式省掉这一行：展开行里本来就有每个方向的 src → dst */}
+          {!compact && (
+            <div style={{ color: WH.textDim, fontSize: 11, wordBreak: 'break-all' }}>
+              {r.directions[0] ? `${r.directions[0].src} → ${r.directions[0].dst}` : r.link}
+            </div>
+          )}
         </div>
       ),
     },
@@ -114,7 +124,7 @@ export default function DwdmAttenuationTable({
           })} />
         </span>
       ),
-      dataIndex: 'designDb', width: 108,
+      dataIndex: 'designDb', width: w.design,
       render: (v: number) => dbText(v, na, 1),
     },
     {
@@ -123,7 +133,7 @@ export default function DwdmAttenuationTable({
           <ExplainIcon text={t('ipranTopo.design.explainLoss')} />
         </span>
       ),
-      dataIndex: 'lossDb', width: 112,
+      dataIndex: 'lossDb', width: w.loss,
       render: (v: number | null, r) => (
         <ExplainPopover text={t('ipranTopo.design.explainLossRow', {
           a: r.a, b: r.b, design: dbText(r.designDb, na, 1), loss: dbText(v, na, 2),
@@ -138,7 +148,7 @@ export default function DwdmAttenuationTable({
           <ExplainIcon text={t('ipranTopo.design.explainDelta')} />
         </span>
       ),
-      dataIndex: 'deltaDb', width: 100,
+      dataIndex: 'deltaDb', width: w.delta,
       render: (v: number | null) => (
         <span style={{ color: typeof v === 'number' && v > 0 ? WH.danger : WH.ok }}>
           {signedText(v, na)}
@@ -146,7 +156,7 @@ export default function DwdmAttenuationTable({
       ),
     },
     {
-      title: t('ipranTopo.design.col.status'), dataIndex: 'status', width: 96,
+      title: t('ipranTopo.design.col.status'), dataIndex: 'status', width: w.status,
       render: (v: string) => statusChip(v, statusText(v)),
     },
   ]
@@ -201,7 +211,7 @@ export default function DwdmAttenuationTable({
         pagination={false}
         dataSource={links}
         columns={columns}
-        scroll={scrollX ? { x: scrollX } : undefined}
+        className={compact ? 'wh-dwdm-atten-compact' : undefined}
         expandable={{
           expandedRowRender: (r) => (
             <Table<OpticalDesignDirection>

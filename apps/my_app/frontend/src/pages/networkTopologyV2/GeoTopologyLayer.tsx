@@ -8,8 +8,9 @@
  *     缩放/平移结束后重算标签层级）。
  *   · 站点图标按类型区分：核心=紫色圆环、ISP=蓝色菱形、5G=红色圆点、普通=灰点。
  *     只有选中站点有脉冲光环（不给 667 个点同时跑动画）。
- *   · 站名分级显示：核心站名始终显示；zoom≥8 再显 ISP/5G；zoom≥10 显示全部；
- *     选中站点始终显示。更低倍率用悬浮 tooltip 看名字。
+ *   · 站名分级显示：核心站名始终显示；zoom≥11 再显 ISP/5G；zoom≥13 显示全部；
+ *     选中站点始终显示。同一屏内互相遮挡的站名只留一个（见 LABEL_* 常量说明）。
+ *     更低倍率用悬浮 tooltip 看名字。
  *   · 链路是**连接关系示意直线**（见 geoData.ts 顶部说明），同端点多条链路
  *     做垂直偏移；点线可看两端站点与链路类型。
  *   · 所有 addTo 之前过 isMapAlive()：地图销毁后 appendChild(undefined) 会打崩整页。
@@ -50,6 +51,40 @@ function zoomScale(zoom: number): number {
 const FIBER_NATIONAL = 1.5
 const FIBER_BASE_NATIONAL = 1.3
 const BACKBONE_NATIONAL_WEIGHT = 3.2
+
+/* ---------- 站名分级与互相避让（2026-12-09 用户要求） ----------
+ * 背景：此前 ISP/5G 从 z8（默认全国视图）就显示、全部站名 z10 起显示；
+ * 蒙罗维亚一带 541 个站名会同时铺开，把站点圆点整个盖住（用户那张截图就是
+ * 放大到 z10~z12 后的样子：「都看不到站点了」）。
+ * 现在：核心站名始终显示（只有 9 个，国家尺度也要认得出来）；ISP/5G 从 z11；
+ * 全部站名从 z13。更低的倍率只画点、悬停看 tooltip。
+ *
+ * 仅靠门槛还不够 —— 蒙罗维亚市区站点极密，同一屏里几十个站名仍会叠成一片。
+ * 因此再按**像素外框**做一次贪心避让：核心 → ISP → 5G → 普通，选中的站最先
+ * 落位；与已落位的站名重叠就不显示（宁可少显示，也不能糊住别的点）。 */
+const LABEL_ZOOM_MAJOR = 11
+const LABEL_ZOOM_ALL = 13
+
+/** 站名外框（像素）的估算参数，须与 NetworkTopologyV2.tsx 的 `.olibv2-name` 样式一致
+ *  （left:10px / top:-9px / max-width:190px / font-size:11px / line-height:1.25 / padding:1px 5px）。
+ *  故意**不**逐个读 offsetWidth：一次 rebuild 要判 500+ 个标签，读写布局交替会卡顿；
+ *  估算只用于重叠判定，偏大一点只会让显示更保守。宽度取 6.1px/字符（略大于
+ *  Arial 11px 的均值，宽字母如 W/M 也不会低估）、上限 200 = max-width 190 + padding 10。 */
+const LABEL_LEFT = 10
+const LABEL_TOP = -9
+const LABEL_MAX_W = 200
+const LABEL_CHAR_W = 6.1
+const LABEL_PAD_W = 10
+const LABEL_HEIGHT = 16
+
+interface LabelBox { x1: number; y1: number; x2: number; y2: number }
+const boxHit = (a: LabelBox, b: LabelBox): boolean =>
+  a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1
+
+/** 站名避让优先级：核心 < ISP < 5G < 普通（数字小的先占位）。 */
+const LABEL_RANK: Record<'core' | 'isp' | '5g' | 'normal', number> = {
+  core: 0, isp: 1, '5g': 2, normal: 3,
+}
 
 /** 利用率分级 → 线宽增量（px）。分级口径与 GIS 页 `utilLevelOf` 完全一致：
  *  >80 critical / >=70 major / >=60 minor / <60 healthy。 */
@@ -229,11 +264,10 @@ export default function GeoTopologyLayer({
     }
   }, [map, fiberLinks, isDark, selectedLink, onSelectLink, trafficUtil])
 
-  /* ---------- 站点 + 聚合 ---------- */
+  /* ---------- 站点（每个已定位站点单独画点） ---------- */
   useEffect(() => {
     if (!isMapAlive(map)) return
     const group = L.layerGroup().addTo(map)
-    const container = map.getContainer()
     const selectedIndex = selected?.index ?? -1
 
     const drawSite = (site: GeoSite) => {
@@ -256,18 +290,54 @@ export default function GeoTopologyLayer({
         onSelect(site.index)
       })
       marker.addTo(group)
+      return { site, kind, marker }
+    }
+
+    /* 站名显示：先按缩放定「这一档该显示哪几类」，再按像素外框做一次避让。
+       外层容器不再挂 labels-* 类（那套 CSS 分级已由这里接管），
+       逐个标签用 .is-labeled 控制显隐，见 NetworkTopologyV2.tsx 的样式。 */
+    const applyLabels = (
+      drawn: { site: GeoSite; kind: 'core' | 'isp' | '5g' | 'normal'; marker: L.Marker }[],
+    ) => {
+      const zoom = map.getZoom()
+      const all = zoom >= LABEL_ZOOM_ALL
+      const major = zoom >= LABEL_ZOOM_MAJOR
+      const size = map.getSize()
+      const placed: LabelBox[] = []
+      const ordered = [...drawn].sort((a, b) => {
+        if (a.site.index === selectedIndex) return -1
+        if (b.site.index === selectedIndex) return 1
+        return LABEL_RANK[a.kind] - LABEL_RANK[b.kind] || a.site.index - b.site.index
+      })
+      for (const d of ordered) {
+        const siteEl = d.marker.getElement()?.firstElementChild as HTMLElement | null | undefined
+        if (!siteEl) continue
+        let show = all || d.kind === 'core' || (major && (d.kind === 'isp' || d.kind === '5g'))
+        if (show) {
+          const p = map.latLngToContainerPoint([d.site.lat as number, d.site.lng as number])
+          const box: LabelBox = {
+            x1: p.x + LABEL_LEFT,
+            y1: p.y + LABEL_TOP,
+            x2: p.x + LABEL_LEFT + Math.min(LABEL_MAX_W, LABEL_PAD_W + d.site.name.length * LABEL_CHAR_W),
+            y2: p.y + LABEL_TOP + LABEL_HEIGHT,
+          }
+          /* 画面外的标签不参与占位（也省掉大部分比较） */
+          if (box.x2 < 0 || box.x1 > size.x || box.y2 < 0 || box.y1 > size.y) show = false
+          else if (placed.some((o) => boxHit(box, o))) show = false
+          else placed.push(box)
+        }
+        siteEl.classList.toggle('is-labeled', show)
+      }
     }
 
     const rebuild = () => {
       if (!isMapAlive(map)) return
       group.clearLayers()
-      const zoom = map.getZoom()
-      /* 默认全国视图 LB_ZOOM=8 就要能看到 ISP/5G；再放大到 10 显示全部站名 */
-      container.classList.toggle('olibv2-labels-major', zoom >= 8)
-      container.classList.toggle('olibv2-labels-all', zoom >= 10)
       /* 2026-12-09（用户要求）：去掉蓝色聚合圈，已定位站点一律单独画点。
          点位密集处会互相叠压 —— 这是显式取舍：宁可见点，不要遮住连线的圆圈。 */
-      for (const site of sites) if (site.located) drawSite(site)
+      const drawn: { site: GeoSite; kind: 'core' | 'isp' | '5g' | 'normal'; marker: L.Marker }[] = []
+      for (const site of sites) if (site.located) drawn.push(drawSite(site))
+      applyLabels(drawn)
     }
 
     rebuild()
@@ -276,7 +346,6 @@ export default function GeoTopologyLayer({
     return () => {
       map.off('moveend', rebuild)
       map.off('zoomend', rebuild)
-      container.classList.remove('olibv2-labels-major', 'olibv2-labels-all')
       group.remove()
     }
   }, [map, sites, selected?.index, onSelect, typeLabel, selected])

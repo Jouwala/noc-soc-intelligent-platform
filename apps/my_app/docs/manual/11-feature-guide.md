@@ -60,9 +60,9 @@
 | 36a | NOC 网络拓扑中心 | `nocTopology` | React |
 | 37 | MW 微波拓扑 | `mwUmeTopology` | **iframe** |
 | 37b | IP RAN 光纤拓扑 | `ipranTopo` | React |
-| 37b2 | IP Core 流量拓扑 | `ipcore` | React（门户「关键服务监控 · IPCORE」落地页） |
+| 37b2 | IP Core 链路利用率 | `ipcore` | React（门户「关键服务监控 · IPCORE」落地页） |
 | 37c | OLIB 微波拓扑 | `olibTopo` | React |
-| 37d | OLIB 地理网络拓扑 | `olibTopo_v2` | React |
+| 37d | IP GIS Map（OLIB 地理网络拓扑） | `olibTopo_v2` | React |
 | 38 | MW 微波实时 | `mwRealTime` | **iframe** |
 | 39 | GIS 地图 | `gis` | React |
 | 39a | VIP 站点地图 | `vip_gis` | React（同组件，站点集合限定 VIP） |
@@ -629,15 +629,22 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **导出**：`exportReport` 两个 sheet（网元 / 链路），文件名 `IPRAN_Topo_YYYYMMDD_HHmmss.xlsx`。
 - **门户入口**（2026-11-10 起挂在 GIS Map 的「IP」页签；**2026-11-16 起该页签不再内嵌本页**，改挂 OLIB 物理图，见 8c）。直开 `?page=ipranTopo` 仍是四层可切换的完整页。
 
-## 8b2. DWDM 光衰专页（`?page=dwdm`，2026-12-09 新增）
+## 8b2. DWDM 光功率状态专页（`?page=dwdm`，2026-12-09 新增）
+
+- **显示名（2026-12-09，用户要求）**：页标题由「DWDM Attenuation / DWDM 光衰监控」改为
+  **「DWDM Optical Power Status / DWDM 光功率状态」**，与门户「关键服务监控 · DWDM」卡的名字
+  逐字一致（`i18n.tsx` 的 `nav.dwdm`，中英两处；页头、浏览器标签与站内帮助的页面名都取这一个键）。
+  **仅改显示名**：路由仍是 `?page=dwdm`，页面内容、数据接口与固定默认档（NMS / 按收光功率）不变。
 
 门户 `/v3/olbrportal/`「Key Services Monitoring · DWDM」卡的下钻落点（此前落在 `?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation` 的完整诊断页）。**不进侧栏**（`App.tsx` 的 `MENU_HIDDEN_PAGES`），所以不在上面的菜单表里，也不参与「按导航顺序」的编号；直开 `?page=dwdm` 即可。
 
-- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；布局（默认「网管」）与着色（默认「按收光功率」）可切，地址栏同步 `layout` / `color`，可分享同一视角。实现见 `frontend/src/pages/DwdmPage.tsx`。
+- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；**2026-12-09 用户要求去掉顶部工具条**（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 `layout` / `color`，非法值回落默认档）。左图与 `?page=ipcore` 同为 **3:1** 分栏（`flex: 3 1 640px` / `1 1 260px`），两页的网管布局都是 1880×1030 坐标系，所以站点的屏幕宽度与 IPCORE 页一致；右栏因此变窄，表格走 `DwdmAttenuationTable` 的 `compact` 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。实现见 `frontend/src/pages/DwdmPage.tsx`。
 - **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
 - **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
-## 8b3. IP Core 流量拓扑（`?page=ipcore`，2026-12-09 新增）
+## 8b3. IP Core 链路利用率（`?page=ipcore`，2026-12-09 新增）
+
+- **显示名变更（2026-12-09，用户要求）**：页面标题与左侧菜单由「IP Core Traffic Topology / IP Core 流量拓扑」改为「IP Core Links Utilization / IP Core 链路利用率」（`frontend/src/i18n.tsx` 的 `nav.ipcore`，中英两处；页面标题 `document.title` 与侧栏共用这一个键，站内帮助的页面名也取同一个键）。**仅改显示名**：路由仍是 `?page=ipcore`，页面功能、数据接口、固定默认档（IP CORE 层 / NMS 布局 / 按流量负载着色）全部不变；改名是为了与门户 IPCORE 卡已按「链路利用率」统计的口径对齐（见 `apps/portal/docs/architecture.md` 九之三十七）。
 
 门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的**落地面**，不是第二个完整拓扑页。用户只要三块，所以页面上只有：**地图**（固定 IP CORE 层 + UME 网管布局 + 按流量负载着色）、**六张统计卡**、**紧急告警最多的网元（Top 10）**；层/布局/着色切换、Weathermap、地理视图、导出与口径面板一律留在完整页 `?page=ipranTopo`（8b）。
 
@@ -665,21 +672,24 @@ Orange Liberia 全国光纤网络拓扑的**静态参考页**：把《Orange net
 - **口径与数字**：顶部**不再有统计卡**（2026-11-16 用户要求去掉 提取站点 / 9 个骨干核心 / 40G·10G 骨干光纤 / 2 个 AML 数据中心四张卡 —— 数字都在图例与说明里，卡只占首屏）。整页口径与来源走 `CalcChainNote`，以 **页面最下面一个问号**（`trigger="icon"`，点开气泡、不占一行）承载：数据来源、坐标口径、骨干核心与链路、已知限制四节。站点数等静态事实仍取 `SITES.length` / `CORE_SITE_COUNT` / `AML_DC_COUNT`（`topologyData.ts`），不在前端重算。
 - **刷新**：`AR_PAGE_DEFAULTS.olibTopo = 1800`。页面本身没有接口可重取，自动刷新只走外壳默认重挂载（会回到初始视图），不会产生新数据。
 
-## 8d. OLIB 地理网络拓扑（`?page=olibTopo_v2`，2026-11-16 新增）
+## 8d. IP GIS Map · OLIB 地理网络拓扑（`?page=olibTopo_v2`，2026-11-16 新增；2026-12-09 改名）
+
+> 页面显示名（侧栏 / 浏览器标题）2026-12-09 按用户要求由「OLIB 地理拓扑」改为 **IP GIS Map**（中英同值，见 `i18n.tsx` 的 `nav.olibTopoV2`），路由名与文件名不变。
 
 v1（8c）的升级版，**v2 不改 v1 的页面骨架**：v2 默认把 OLIB 站点画到真实的 Liberia 地理底图上，PDF 原图降级为参考视图。解决的核心问题是 v1「无论怎么缩放都还像一张拓扑图片」——v2 的站点用 `master_site_db` 的真实经纬度定位，县界、道路、海岸线来自自托管 PMTiles 底图。
 
-- **四种视图**：`地理地图`（默认）/ `物理拓扑` / `逻辑拓扑` / `骨干核心`。后三种直接复用 v1 的 `TopologyViewer`（共用组件，页面级 tabs 与它的内部 tabs 状态同步；v2 用 CSS 隐藏内部重复 tabs）。⚠️ 2026-11-20 v1 去掉「骨干示意」页签时**没有动 core 视图本身**：`views` 缺省仍是三档，v1 只声明两档，故 v2 的「骨干核心」不受影响。
+- **四种视图**：`地理地图`（默认）/ `物理拓扑` / `逻辑拓扑` / `骨干核心`。后三种直接复用 v1 的 `TopologyViewer`（共用组件，页面级 tabs 与它的内部 tabs 状态同步；v2 用 CSS 隐藏内部重复 tabs）。⚠️ 2026-11-20 v1 去掉「骨干示意」页签时**没有动 core 视图本身**：`views` 缺省仍是三档，v1 只声明两档，故 v2 的「骨干核心」不受影响。**2026-12-09 用户要求：地理视图下不再显示这排视图切换按钮**（门户 IP 页签此前也是用 CSS 藏掉的），默认页只有地图；三张 PDF 参考图仍可用 `?view=physical|logical|core` 打开，**只有不在默认地理视图时**切换器才露出来，避免从 URL 进来的用户没有回程入口（`NetworkTopologyV2.tsx` 的 `mode !== 'geo'` 条件渲染）。
 - **数据与资源**：667 条站名/相对坐标来自 `frontend/src/pages/networkTopology/topologyData.ts`（由第 1 页物理图重抽，见上一条）；GPS 映射表是 `frontend/public/olib/olib-site-geo.json`，由 `frontend/scripts/gen-olib-site-geo.mjs` 从 `GET /api/gis/sites` 生成，人工别名表在 `frontend/scripts/olib-site-aliases.json`。**页面不直连 GIS 接口**，映射口径可 diff、可复查。
 - **定位口径（宁缺勿错）**：站名规范化后唯一命中 → `name-exact`；拼写差异走人工别名 → `alias`；同名多坐标 → `ambiguous`；无同名 → `unmatched`，一律不上图。**不做自动模糊匹配**（避免 `6th Street → 16th Street` 这类错配）。2026-11-17 换版后实测 667 条中 **541 条已定位（504 精确 + 37 别名）、124 条未匹配、2 条同名歧义**；未定位名单可在右侧「未定位 N」弹窗逐条查看原因。映射表按站点下标对齐并复核站名，`topologyData.ts` 增删站点后不一致会自动判为未定位。
-- **地图交互**：Leaflet + 自托管 PMTiles（与 `?page=gis` 同一套，不依赖公网瓦片）；站点按屏幕像素网格聚合（zoom<11.5），点击聚合圈 `fitBounds` 展开；站点形状区分核心/ISP/5G/普通，只有选中站点有脉冲光环；名称分级显示（zoom≥9 显示重点站点、≥11 显示全部、悬浮 tooltip 兜底）；县界虚线 + 县名（zoom≥7.5，全国视图即可见）；点击站点看详情，搜索/详情「地图定位」用 `flyTo` 落到站点。
+- **地图交互**：Leaflet + 自托管 PMTiles（与 `?page=gis` 同一套，不依赖公网瓦片）；**已定位站点一律单独画点**（2026-12-09 用户要求去掉蓝色像素聚合圈，密集处宁可点叠点也不拿圆圈盖住链路）；站点形状区分核心/ISP/5G/普通，只有选中站点有脉冲光环；**站名只在放大后分级出现**（骨干核心始终显示，ISP/5G `zoom≥11`、全部站名 `zoom≥13`；同一屏内按像素外框做贪心避让，互相遮挡的站名只留一个 —— 2026-12-09 用户反馈「站点的标签要地图放大了再显示，如图都看不到站点了」，此前 z8/z10 两档在蒙罗维亚一带会把 541 个站名铺满）；县界虚线 + 县名（zoom≥7.5，全国视图即可见）；点击站点看详情，搜索/详情「地图定位」用 `flyTo` 落到站点。
+- **流量开关（2026-12-09）**：工具条「只看有流量的链路」（`olibV2.traffic.onlyWith`）**默认打开**；打开时地图只保留有 IPRAN 匹配的链路，并且**只画这些链路的端点站点**（`trafficSites`，见 `NetworkTopologyV2.tsx`），其余站点不上图 —— 用户要求「只显示 IPRAN 相关的站点，其他站点不要显示」。从右栏搜索点进来的站点即使不在子图里也会画出来，避免「定位」飞到空白处。IPRAN 流量还没加载好时开关是禁用态且不筛站点，避免开局空图；「PDF 链路」开关与之正交（关掉后子图只剩骨干链路端点）。
 - **底图配置（2026-12-03 与 `?page=coverage` 对齐）**：同一份自托管 PMTiles、同一条「注记按缩放放行」的规则——道路与村镇名 z10 起、更小的地名 z12 起，缩回全国自动消失（此前 `showLabels=false`，整层注记关闭）；瓦片里 z0–z7 的城市灰点不画（会被误读成站点）；深色主题下画布底色跟底图配色走（与位置页共用 `location/MapCanvasBackground.tsx`）；县界描边/填充/透明度与县名门槛跟 `location/CountyBoundaryLayer.tsx` 同值。初始视野**未改**：本页仍是居中 z8，coverage 是全国 `fitBounds`。
 - **链路**：分两层。
   - **骨干层**：只画 PDF 第 2 页人工梳理的 `CORE_LINKS` 中**两端都有 GPS** 的 11 条（共 18 条，另 7 条因 HQ/ODC/AML/Danane 等端点无坐标跳过，图例报数）。同端点多条链路平行错开；线型按「现有 / DWDM / 铁路 / P25A」区分。
   - **PDF 链路层**（2026-11-17 新增）：`public/olib/olib-fiber-links.json`，由 `backend/scripts/gen_olib_fiber_links.py` 从第 1 页矢量对象抽取，实测 **592 条站点对边、涉及 411 个已定位站点**，按 40G / 10G / IPRAN·DWDM / P26A–D / 在建规划 / 基础链路（原图黑色细线）分组，工具条「PDF 链路」开关可显隐，单独用 zIndex 390 的 pane 压在骨干线与站点之下。
   - 两层都**不是光缆实际走向**：骨干是站到站关系，PDF 层是「原图折线的示意投影」。
 - **PDF 链路怎么投到经纬度**：第 1 页是**示意图不是比例地图**（蒙罗维亚被放大约 10 倍），所以用 541 个已定位站点的 PDF 坐标做**薄板样条（TPS）**拟合 → 经纬度（仿射不行：残差中位数 43km、只取主图仍有 14km），再把每段端点吸附到 4km 内最近站点（p50 吸附误差 0.7km）；吸附不上的段落丢弃并在脚本里计数（本次 133/814）。留一验证误差中位数约 8km、p90 约 20km，密集区可能吸到邻站 —— 所以这一层只在图例与口径说明里承诺「原图上画了哪些站到站链路」。换 PDF 版后重跑脚本即可（`python backend/scripts/gen_olib_fiber_links.py "<pdf>" --write`，依赖 PyMuPDF/numpy，不进 requirements）。
-- **布局**：左地图 : 右栏 ≈ 3 : 1；右栏 = 站点查询（模糊搜索 + 区域下拉 + 全部/5G/ISP/核心 + 未定位入口）、站点详情（PDF 区域、GPS、主数据站点 ID、县、匹配方式与核验状态、相连链路）、图例；右栏内容超长时在自己的容器里滚动。窄屏（<1000px）堆叠，地图至少 62vh。
+- **布局**：左地图 : 右栏 ≈ 3 : 1；右栏 = 站点查询（模糊搜索 + 区域下拉 + 全部/5G/ISP/核心 + 未定位入口）、站点详情（PDF 区域、GPS、主数据站点 ID、县、匹配方式与核验状态、相连链路）、图例；右栏内容超长时在自己的容器里滚动。窄屏（<1000px）堆叠。**地图区有 62vh 的下限**（2026-12-09 补）：嵌入门户 iframe 时外壳隐藏、`#main-content` 定高 `100%`，flex 链能把卡片撑满；但**直开** `?page=olibTopo_v2` 时外壳未隐藏、`#main-content` 没有确定高度，本页的 `height:100%` 解析成 auto，此前卡片只剩工具条那 80px、地图 0 高（`_fe_dist` 实测），加 `min-height:62vh` 兜住。
 - **刷新**：`AR_PAGE_DEFAULTS.olibTopo_v2 = 1800`。页面只读一份静态映射表 + 县界（前端缓存 30 分钟），没有可实时变化的内容。
 - **生效位置**：`https://localhost/myapp/?page=olibTopo_v2`（直链）；v1 仍是独立页 `?page=olibTopo`（2026-11-20 只删了它的「骨干示意」页签，见 8c），两页共用 `TopologyViewer` 但各用各的视图清单。
 

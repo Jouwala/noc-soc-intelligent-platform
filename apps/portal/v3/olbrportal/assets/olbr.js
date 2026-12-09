@@ -2636,6 +2636,9 @@
      2026-12-06 由「关键业务 / Key Business」改名
      「关键服务监控 / Key Services Monitoring」）
      ----------------------------------------------------------------------------
+     2026-12-09 用户要求：IP Core 卡的大数字由「利用率百分比」改为「链路数」。
+       大数字 = 本层链路总数（totalEdges），利用率退到页脚「最高」，
+       徽章仍是 ≥70% 的链路条数；卡名随之改为 IP Core 链路数 / IP Core Links。
      2026-12-06 用户要求：
        · 行标题 Key Business → Key Services Monitoring；
        · VIP 卡大数字由告警条数改为 VIP 站点数，与 5G 卡同构：
@@ -2660,7 +2663,7 @@
      口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点 ② 5G 站点性能 ③ VIP 链路状态
-       ④ DWDM 光功率状态 ⑤ IP Core 链路利用率
+       ④ DWDM 光功率状态 ⑤ IP Core 链路数
 
      数据源与口径：
        · ①：VIP 站点数取 /api/tables/master_site_db/data 的 total
@@ -2678,10 +2681,15 @@
        · ② 的下钻：点卡进 /myapp/?page=site5g（5G 站点告警与指标页），
          不再是告警看板。
        · ③：/api/prtg/key-link 的 count + p90（7 天同时刻 P90），与 Key Link 页同一份。
-       · ④⑤：门户不取数（不重复打 UME），点卡进 my_app 的 NMS 拓扑视图：
-         ④ DWDM（page/layer/layout=nms）；⑤ IP Core（page/layer/layout=nms）。
+       · ④⑤：门户只读 my_app 算好的摘要，不重算、也不重复打 UME：
+          ④ DWDM 取 /api/ipran-topo/dwdm-attenuation（设计值校验）；
+          ⑤ IP Core 取 /api/ipran-topo/link-utilization（利用率摘要）。
+          两张卡都点进 my_app 的专用页（?page=dwdm / ?page=ipcore）。
 
-     刷新节奏：三路都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
+     刷新节奏：五张卡都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
+     ⚠️ 2026-12-09 修：IP Core 卡此前**首屏与 5 分钟档都漏了加载**，只有
+        visibilitychange 那一发会取数，新开标签页时停在骨架屏。已把
+        loadKeybizIpcore 补进 startHeavy 与 qcLoopAlarm。
      不按 1 分钟打 PRTG；5G 告警是实时快照，5 分钟与 eflow_active_alarm 的
      整表替换同档，够用且不打穿上游。
 
@@ -2987,13 +2995,17 @@
       tip: tip + '\n' + tf('keybiz.openTip', { b: t('keybiz.dwdmPageName') })
     });
   }
-  /* IP Core 卡（2026-12-08）：从「门户不取数」的占位卡改为真实统计。
+  /* IP Core 卡（2026-12-08 从占位卡改为真实统计；2026-12-09 按用户要求
+     把大数字由利用率百分比换成链路数）。
      数据源 /api/ipran-topo/link-utilization（my_app 的 utilization_summary），
      与拓扑页 `?traffic=1` 的 rxUtil/txUtil 是**同一份计算**，门户不重算。
-     · 大数字 = 本层最忙一条链路的双向最大利用率（%）；
+     · 大数字 = 本层链路总数（totalEdges，含暂未采到流量数据的链路）；
      · 徽章 = ≥70% 的链路条数（Weathermap 橙档起点），没有就是绿色「无高负载」；
-     · 页脚 = 覆盖条数 / 最高值 / 下钻；点卡打开 NMS 拓扑并直接切到流量着色。
-     没有一条链路有数据时保持「—」并把覆盖写成 0/n，不显示 0%。 */
+     · 页脚 = 有流量的链路数 / 最高的双向利用率 / 下钻；点卡打开 NMS 拓扑
+       并直接切到流量着色。
+     ⚠️ 「没有一条链路采到流量」时大数字仍显示链路总数（那是拓扑事实），但徽章
+        改中性的「暂无数据」、最高值写「—」—— 不能因为高负载数为 0 就染绿
+        「无高负载」，那是把「没采到」说成「没问题」。 */
   function kbIpcoreCard(spec) {
     var href = kbPageHref(spec);
     var v = state.keybiz.ipcore;
@@ -3017,10 +3029,14 @@
     var matched = Number(v.matchedEdges) || 0;
     var high = Number(v.highEdges) || 0;
     var maxUtil = v.maxUtil == null ? null : Number(v.maxUtil);
+    var hasLinks = total > 0;
     var hasData = matched > 0 && maxUtil != null;
-    var chip = high
-      ? kbChip(tf('keybiz.ipcoreHot', { n: kbNumText(high, 0), p: kbNumText(thr, 0) }), 'is-hot', tipBase)
-      : kbChip(t('keybiz.ipcoreOk'), 'is-ok', tipBase);
+    /* 有链路但一条都没采到流量：中性「暂无数据」；有数据才按高负载分绿 / 红。 */
+    var chip = !hasData
+      ? kbChip(t('keybiz.noData'), 'neu', tipBase)
+      : high
+        ? kbChip(tf('keybiz.ipcoreHot', { n: kbNumText(high, 0), p: kbNumText(thr, 0) }), 'is-hot', tipBase)
+        : kbChip(t('keybiz.ipcoreOk'), 'is-ok', tipBase);
     var busiest = (v.busiest && v.busiest.s)
       ? tf('keybiz.ipcoreBusiest', { a: v.busiest.s, b: v.busiest.t }) : '';
     var asof = tf('keybiz.ipcoreAsOf', {
@@ -3028,13 +3044,13 @@
     });
     return kbFrame(spec, {
       href: href,
-      value: hasData ? kbNumText(maxUtil, 1) : '—',
-      na: !hasData,
+      value: hasLinks ? kbNumText(total, 0) : '—',
+      na: !hasLinks,
       asof: asof,
       chip: chip,
-      foot: kbFootCell(t('keybiz.ipcoreCover'), kbNumText(matched, 0) + '/' + kbNumText(total, 0),
+      foot: kbFootCell(t('keybiz.ipcoreCover'), kbNumText(matched, 0),
                        t('keybiz.ipcoreCoverNote'), 'kb-sites') +
-            kbFootCell(t('keybiz.ipcoreMax'), hasData ? kbNumText(maxUtil, 1) : '—',
+            kbFootCell(t('keybiz.ipcoreMax'), hasData ? kbNumText(maxUtil, 1) + '%' : '—',
                        t('keybiz.ipcoreMaxNote'), 'kb-swing') +
             drill,
       tip: tipBase + (busiest ? '\n' + busiest : '') + '\n' + openTip
@@ -10206,7 +10222,7 @@
          同源，5 分钟一刷正好。 */
       /* VIP 链路跟这一档（2026-12-01）：粒度是 1 分钟，但取数打 PRTG，
          5 分钟一刷，服务端还有 60 秒缓存。 */
-      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); qcLoopAlarm(); },
+      window.setTimeout(function () { loadQcAlarm(); loadCxort(); loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); loadKeybizIpcore(); qcLoopAlarm(); },
         qcNextDelay(DATA.QC_ALARM_MIN, DATA.QC_ALARM_OFFSET));
     })();
     /* 切回前台补一发全量：后台标签页的定时器会被降频甚至冻结，不补的话回到页面看到的
@@ -10231,6 +10247,7 @@
     loadKeybiz5g();
     loadKeybizLink();
     loadKeybizDwdm();
+    loadKeybizIpcore();
     loadEscOrg();
     queueEmbedSync();
   }

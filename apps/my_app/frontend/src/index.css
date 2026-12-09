@@ -2142,6 +2142,15 @@ button.gis-rank-more {
   overflow-wrap: anywhere;
 }
 
+/* DWDM 光衰专页（?page=dwdm）右栏只有 1/4 页宽：默认 8px 横向内边距下，
+   五个定宽列的首选宽度比可视区宽约 22px，Status 胶囊会顶到卡片边框外。
+   紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
+   表格回到可视区内、Link 列也多出约 30px。抽屉里的完整列宽不受影响。 */
+.wh-dwdm-atten-compact .ant-table-thead > tr > th,
+.wh-dwdm-atten-compact .ant-table-tbody > tr > td {
+  padding-inline: 5px !important;
+}
+
 /* 分页器在小屏下允许横向滚动 */
 @media (max-width: 575px) {
   .ant-pagination {

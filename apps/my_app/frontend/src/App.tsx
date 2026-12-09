@@ -139,7 +139,7 @@ const IpranTopo = lazy(() => import('./pages/IpranTopo'))
 // DWDM 的 NMS 拓扑（默认按收光功率着色）+ 常驻的光衰明细表。
 // 复用 ipranTopo 的画布、图例与明细表（DwdmAttenuationTable），不另画一套。
 const DwdmPage = lazy(() => import('./pages/DwdmPage'))
-// IP Core 流量拓扑（?page=ipcore）：门户「关键服务监控 · IPCORE」落地页，
+// IP Core 链路利用率（?page=ipcore）：门户「关键服务监控 · IPCORE」落地页，
 // 固定 IP CORE 层 + NMS 布局 + 按流量负载，只留地图 / 统计卡 / 紧急告警 Top 10
 const IpCore = lazy(() => import('./pages/IpCore'))
 // OLIB FO 网络拓扑（?page=olibTopo）：物理图 + 20260901 逻辑图 + 667 个提取站点，纯静态参考页
@@ -336,7 +336,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
   ipranTopo: 300,
   // DWDM 光衰专页：与 ipranTopo 同源同缓存（光功率 15 分钟节拍、设计值报表日更）
   dwdm: 300,
-  // IP Core 流量拓扑（门户 IPCORE 卡落地页）：同一份 UME 拓扑接口与 120s 缓存，
+  // IP Core 链路利用率（门户 IPCORE 卡落地页）：同一份 UME 拓扑接口与 120s 缓存，
   // 数据更新节奏与 ipranTopo 一致；已登记原地刷新，到点只重拉不重建画布。
   ipcore: 300,
   // NOC 拓扑中心：三个来源里最快的是 IPRAN（后端缓存 120s），MW 15 分钟采集、
