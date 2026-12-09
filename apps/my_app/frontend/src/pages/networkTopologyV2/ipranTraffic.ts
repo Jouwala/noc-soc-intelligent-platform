@@ -61,6 +61,8 @@ export interface IpRanPairTraffic {
   edges: IpRanEdgeView[]
   rx: number | null
   tx: number | null
+  /** max(rx, tx)：地图按它分级着色 */
+  util: number | null
   gb: number | null
   down: number
   /** 趋势图代表边：RX/TX 利用率最高的一条 */
@@ -145,13 +147,14 @@ export function buildIpRanIndex(resp: TopoResp, sites: GeoSite[]): IpRanIndex {
     const key = `${lo}-${hi}`
     let p = pairs.get(key)
     if (!p) {
-      p = { edges: [], rx: null, tx: null, gb: null, down: 0, best: view, matchedBy: 'name', by: 'name' }
+      p = { edges: [], rx: null, tx: null, util: null, gb: null, down: 0, best: view, matchedBy: 'name', by: 'name' }
       pairs.set(key, p)
     }
     p.edges.push(view)
     p.down += view.down
     p.rx = maxOf(p.rx, view.rx)
     p.tx = maxOf(p.tx, view.tx)
+    p.util = maxOf(p.util, score(view) < 0 ? null : score(view))
     p.gb = maxOf(p.gb, view.gb)
     if (score(view) > score(p.best)) p.best = view
     if (sa.by === 'geo' || sb.by === 'geo') p.by = 'geo'

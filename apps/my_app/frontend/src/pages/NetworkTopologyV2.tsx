@@ -216,18 +216,18 @@ export default function NetworkTopologyV2() {
   const { index: ipranTraffic, loading: ipranLoading, error: ipranError } = useIpRanTraffic(sites)
   const { links, skipped: skippedLinks } = useMemo(() => buildGeoLinks(sites), [sites])
   const { links: fiberLinks } = useMemo(() => buildFiberLinks(sites, fiberFile), [sites, fiberFile])
-  /* 哪些链路有 IPRAN 实时流量：地图上据此加粗/淡显，图例给条数 */
-  const hasTraffic = useCallback(
-    (a: number, b: number) => !!ipranTraffic?.pair(a, b),
+  /* 该站点对的 IPRAN 利用率（max(rx,tx)）：有值就按分级着色，无值淡显 */
+  const trafficUtil = useCallback(
+    (a: number, b: number) => ipranTraffic?.pair(a, b)?.util ?? null,
     [ipranTraffic],
   )
   const backboneWithTraffic = useMemo(
-    () => (ipranTraffic ? links.filter((l) => ipranTraffic.pair(l.a.index, l.b.index)).length : 0),
-    [links, ipranTraffic],
+    () => (ipranTraffic ? links.filter((l) => trafficUtil(l.a.index, l.b.index) != null).length : 0),
+    [links, ipranTraffic, trafficUtil],
   )
   const fiberWithTraffic = useMemo(
-    () => (ipranTraffic ? fiberLinks.filter((l) => ipranTraffic.pair(l.a.index, l.b.index)).length : 0),
-    [fiberLinks, ipranTraffic],
+    () => (ipranTraffic ? fiberLinks.filter((l) => trafficUtil(l.a.index, l.b.index) != null).length : 0),
+    [fiberLinks, ipranTraffic, trafficUtil],
   )
   const locatedCount = useMemo(() => sites.filter((s) => s.located).length, [sites])
   const unmatched = useMemo(() => sites.filter((s) => !s.located), [sites])
@@ -247,22 +247,37 @@ export default function NetworkTopologyV2() {
   const [resetToken, setResetToken] = useState(0)
   const [sitesVisible, setSitesVisible] = useState(true)
   const [fiberOn, setFiberOn] = useState(true)
+  /* 只看有流量的链路：隐藏无 IPRAN 匹配的线 */
+  const [onlyTraffic, setOnlyTraffic] = useState(false)
   const [matchOpen, setMatchOpen] = useState(false)
   const [matchAnchor, setMatchAnchor] = useState<{ x: number; y: number } | null>(null)
   const tokenRef = useRef(0)
   const viewerRef = useRef<TopologyViewerHandle>(null)
+
+  const shownLinks = useMemo(
+    () => (onlyTraffic && ipranTraffic
+      ? links.filter((l) => trafficUtil(l.a.index, l.b.index) != null)
+      : links),
+    [onlyTraffic, ipranTraffic, links, trafficUtil],
+  )
+  const shownFiberLinks = useMemo(
+    () => (onlyTraffic && ipranTraffic
+      ? fiberLinks.filter((l) => trafficUtil(l.a.index, l.b.index) != null)
+      : fiberLinks),
+    [onlyTraffic, ipranTraffic, fiberLinks, trafficUtil],
+  )
 
   const selected = selectedIndex != null ? (sites[selectedIndex] ?? null) : null
   /* 右栏详情卡：站点与链路互斥（点链路清站点、点站点清链路），同一格只显示一个 */
   const linkDetail = useMemo<LinkDetail | null>(() => {
     if (!selectedLink) return null
     if (selectedLink.kind === 'backbone') {
-      const link = links[selectedLink.index]
+      const link = shownLinks[selectedLink.index]
       return link ? { kind: 'backbone', link } : null
     }
-    const link = fiberLinks[selectedLink.index]
+    const link = shownFiberLinks[selectedLink.index]
     return link ? { kind: 'fiber', link } : null
-  }, [selectedLink, links, fiberLinks])
+  }, [selectedLink, shownLinks, shownFiberLinks])
   const results = useMemo(
     () => filterGeoSites(sites, query, sector, filter),
     [sites, query, sector, filter],
@@ -363,8 +378,8 @@ export default function NetworkTopologyV2() {
                   <span className="olibv2-toolbar-info">
                     {t('olibV2.map.stats', {
                       sites: mapSites.length,
-                      links: links.length,
-                      fiber: fiberOn ? fiberLinks.length : 0,
+                      links: shownLinks.length,
+                      fiber: fiberOn ? shownFiberLinks.length : 0,
                     })}
                   </span>
                   {ipranTraffic && (
@@ -376,8 +391,21 @@ export default function NetworkTopologyV2() {
                     </span>
                   )}
                   <label className="olibv2-fiber-toggle">
-                    <Switch size="small" checked={fiberOn} onChange={setFiberOn} />
+                    <Switch
+                      size="small"
+                      checked={fiberOn}
+                      onChange={setFiberOn}
+                    />
                     <span>{t('olibV2.fiber.toggle')}</span>
+                  </label>
+                  <label className="olibv2-fiber-toggle">
+                    <Switch
+                      size="small"
+                      checked={onlyTraffic}
+                      disabled={!ipranTraffic}
+                      onChange={(v) => { setOnlyTraffic(v); setSelectedLink(null) }}
+                    />
+                    <span>{t('olibV2.traffic.onlyWith')}</span>
                   </label>
                 </>
               )}
@@ -390,8 +418,8 @@ export default function NetworkTopologyV2() {
               <div className="olibv2-map-wrap">
                 <GeoTopologyMap
                   sites={mapSites}
-                  links={links}
-                  fiberLinks={fiberOn ? fiberLinks : []}
+                  links={shownLinks}
+                  fiberLinks={fiberOn ? shownFiberLinks : []}
                   selected={selected}
                   focus={focus}
                   resetToken={resetToken}
@@ -400,7 +428,7 @@ export default function NetworkTopologyV2() {
                   selectedLink={selectedLink}
                   onSelectLink={onSelectLink}
                   typeLabel={typeLabel}
-                  hasTraffic={ipranTraffic ? hasTraffic : null}
+                  trafficUtil={ipranTraffic ? trafficUtil : null}
                 />
                 {(loading || error) && (
                   <div className="olibv2-overlay">

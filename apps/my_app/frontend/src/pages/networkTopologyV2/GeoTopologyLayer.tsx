@@ -20,6 +20,7 @@ import { isMapAlive, useMap } from '../../components/LeafletMap'
 import type { CoreLinkType } from '../networkTopology/topologyData'
 import { siteKind } from './geoData'
 import { FIBER_STYLES, type FiberStyle } from './fiberMeta'
+import { UTIL_LEVEL_COLORS, utilLevelOf, type UtilLevel } from '../gismap/types'
 import type { FiberLink, GeoLink, GeoSite, LinkSelection } from './types'
 
 const esc = (s: string) => s
@@ -49,6 +50,12 @@ function zoomScale(zoom: number): number {
 const FIBER_NATIONAL = 1.5
 const FIBER_BASE_NATIONAL = 1.3
 const BACKBONE_NATIONAL_WEIGHT = 3.2
+
+/** 利用率分级 → 线宽增量（px）。分级口径与 GIS 页 `utilLevelOf` 完全一致：
+ *  >80 critical / >=70 major / >=60 minor / <60 healthy。 */
+const LEVEL_EXTRA: Record<UtilLevel, number> = {
+  critical: 1.3, major: 1.0, minor: 0.7, healthy: 0.45, no_kpi: 0,
+}
 
 /** 链路命中区宽度（屏幕像素）。
  *  线本身只有 1–3px，鼠标很难点中；项目里 ?page=nocTopology 的 DirectionalLink、
@@ -103,17 +110,17 @@ export interface GeoTopologyLayerProps {
   selectedLink: LinkSelection | null
   /** 选中 / 取消选中链路；anchor = 点击处的视口坐标，供弹窗落在点击点附近 */
   onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
-  /** 该站点对是否有 IPRAN 实时流量（null = 还没匹配好，先不区分）。
-   *  2026-12-09 用户要求：地图上要一眼看出哪些链路有数据、哪些没有 —— 有数据的加粗提亮，
-   *  没匹配到的淡显（图例里有说明与条数）。 */
-  hasTraffic: ((a: number, b: number) => boolean) | null
+  /** 该站点对的 IPRAN 利用率（max(rx,tx)；null = 无匹配 / 无 KPI）。
+   *  2026-12-09 用户要求：有数据的线按利用率深浅着色（>80 红 / 70–80 橙 /
+   *  60–70 黄 / <60 绿，与 GIS 页 MW 链路同一套色阶），没匹配到的淡显。 */
+  trafficUtil: ((a: number, b: number) => number | null) | null
   /** 深色主题：决定线条描边（halo）颜色 */
   isDark?: boolean
 }
 
 export default function GeoTopologyLayer({
   sites, links, fiberLinks, selected, focus, onSelect, typeLabel,
-  selectedLink, onSelectLink, hasTraffic, isDark = false,
+  selectedLink, onSelectLink, trafficUtil, isDark = false,
 }: GeoTopologyLayerProps) {
   const map = useMap()
 
@@ -192,21 +199,23 @@ export default function GeoTopologyLayer({
       for (const it of items) {
         const { style } = it
         const sel = it.index === selectedIndex
-        const has = hasTraffic ? hasTraffic(it.a, it.b) : null
+        const util = trafficUtil ? trafficUtil(it.a, it.b) : null
+        const lv: UtilLevel | null = util == null ? null : utilLevelOf(util)
         const baseW = style.weight * (it.isBase ? FIBER_BASE_NATIONAL : FIBER_NATIONAL) * k
-        const weight = baseW + (sel ? 1.4 : 0) + (has ? Math.max(0.5, baseW * 0.45) : 0)
+        const weight = baseW + (sel ? 1.4 : 0) + (lv ? LEVEL_EXTRA[lv] : 0)
         const baseOpacity = it.isBase
           ? Math.max(style.opacity, 0.65)
           : Math.max(style.opacity, 0.92)
-        /* 有 IPRAN 数据的链路提亮加粗；没匹配到的压到 35%，一眼能分出来 */
+        /* 有 IPRAN 利用率的分级着色；没匹配到的淡显（图例有说明） */
         const opacity = sel
           ? 1
-          : has == null
+          : trafficUtil == null
             ? baseOpacity
-            : has ? Math.min(1, baseOpacity + 0.2) : baseOpacity * 0.55
-        it.line.setStyle(it.isBase
-          ? { weight, opacity, color: sel ? '#334155' : '#475569' }
-          : { weight, opacity })
+            : util == null ? baseOpacity * 0.55 : Math.min(1, baseOpacity + 0.2)
+        const color = sel
+          ? '#334155'
+          : lv ? UTIL_LEVEL_COLORS[lv] : (it.isBase ? '#475569' : style.color)
+        it.line.setStyle({ weight, opacity, color })
         it.casing?.setStyle({ weight: weight + 2 * Math.max(1, k), opacity: sel ? 0.95 : 0.75 })
       }
     }
@@ -218,7 +227,7 @@ export default function GeoTopologyLayer({
       hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, fiberLinks, isDark, selectedLink, onSelectLink, hasTraffic])
+  }, [map, fiberLinks, isDark, selectedLink, onSelectLink, trafficUtil])
 
   /* ---------- 站点 + 聚合 ---------- */
   useEffect(() => {
@@ -329,15 +338,20 @@ export default function GeoTopologyLayer({
       const weight = BACKBONE_NATIONAL_WEIGHT * zoomScale(zoom)
       for (const it of items) {
         const sel = it.index === selectedIndex
-        const has = hasTraffic ? hasTraffic(it.link.a.index, it.link.b.index) : null
+        const util = trafficUtil ? trafficUtil(it.link.a.index, it.link.b.index) : null
+        const lv: UtilLevel | null = util == null ? null : utilLevelOf(util)
         const ends = offsetEnds(map, it.link, zoom, BACKBONE_NATIONAL_WEIGHT)
-        /* 有 IPRAN 流量的骨干线加粗；没匹配到的压到 45%（图例有说明） */
-        const w = weight + (sel ? 2 : 0) + (has ? 0.8 : 0)
-        const op = sel ? 1 : has == null ? 0.95 : has ? 1 : 0.55
+        /* 有 IPRAN 利用率的分级着色；没匹配到的压到 55%（图例有说明） */
+        const w = weight + (sel ? 2 : 0) + (lv ? LEVEL_EXTRA[lv] : 0)
+        const op = sel ? 1 : trafficUtil == null ? 0.95 : util == null ? 0.55 : 1
         it.casing.setLatLngs(ends)
-        it.casing.setStyle({ weight: w + 2.6, opacity: sel ? 1 : (has === false ? 0.45 : 0.8) })
+        it.casing.setStyle({ weight: w + 2.6, opacity: sel ? 1 : (util == null && trafficUtil ? 0.45 : 0.8) })
         it.line.setLatLngs(ends)
-        it.line.setStyle({ weight: w, opacity: op })
+        it.line.setStyle({
+          weight: w,
+          opacity: op,
+          color: lv ? UTIL_LEVEL_COLORS[lv] : it.link.color,
+        })
       }
     }
     restyle()
@@ -348,7 +362,7 @@ export default function GeoTopologyLayer({
       hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, links, isDark, selectedLink, onSelectLink, hasTraffic])
+  }, [map, links, isDark, selectedLink, onSelectLink, trafficUtil])
 
   /* ---------- 点地图空白处取消链路选中 ----------
      打开链路弹窗后，点空白（底图 / 县界）即收起；点站点与链路本身都已经

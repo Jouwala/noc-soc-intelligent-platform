@@ -69,13 +69,13 @@ export interface GeoTopologyMapProps {
   typeLabel: (site: GeoSite) => string
   selectedLink: LinkSelection | null
   onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
-  /** 该站点对是否有 IPRAN 实时流量（null = 尚未匹配好） */
-  hasTraffic: ((a: number, b: number) => boolean) | null
+  /** 该站点对的 IPRAN 利用率（null = 无匹配 / 尚未匹配好） */
+  trafficUtil: ((a: number, b: number) => number | null) | null
 }
 
 export default function GeoTopologyMap({
   sites, links, fiberLinks, selected, focus, resetToken, isDark, onSelect,
-  typeLabel, selectedLink, onSelectLink, hasTraffic,
+  typeLabel, selectedLink, onSelectLink, trafficUtil,
 }: GeoTopologyMapProps) {
   const [counties, setCounties] = useState<CountyPolygon[]>([])
 
@@ -131,7 +131,7 @@ export default function GeoTopologyMap({
         typeLabel={typeLabel}
         selectedLink={selectedLink}
         onSelectLink={onSelectLink}
-        hasTraffic={hasTraffic}
+        trafficUtil={trafficUtil}
         isDark={isDark}
       />
     </MapContainer>

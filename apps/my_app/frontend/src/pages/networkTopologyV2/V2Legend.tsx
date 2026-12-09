@@ -9,6 +9,27 @@ import { useI18n } from '../../i18n'
 import { CardBase } from '../../components/cards'
 import { LINK_COLORS, type CoreLinkType } from '../networkTopology/topologyData'
 import { FIBER_LEGEND, FIBER_STYLES } from './fiberMeta'
+import { UTIL_LEVEL_COLORS, UTIL_LEVEL_ORDER, type UtilLevel } from '../gismap/types'
+
+/** 利用率分级 → 文案键（显式 switch，避免动态拼键被 check:i18n 拦下） */
+function levelLabelKey(lv: UtilLevel): string {
+  switch (lv) {
+    case 'critical': return 'gis.utilLevel.critical'
+    case 'major': return 'gis.utilLevel.major'
+    case 'minor': return 'gis.utilLevel.minor'
+    default: return 'gis.utilLevel.healthy'
+  }
+}
+
+/** 分级阈值（与 utilLevelOf 的口径一致：>80 / >=70 / >=60 / 其余） */
+function levelThrKey(lv: UtilLevel): string {
+  switch (lv) {
+    case 'critical': return 'olibV2.traffic.thrCritical'
+    case 'major': return 'olibV2.traffic.thrMajor'
+    case 'minor': return 'olibV2.traffic.thrMinor'
+    default: return 'olibV2.traffic.thrHealthy'
+  }
+}
 
 const LINK_TYPES: { type: CoreLinkType; key: string; dash?: string }[] = [
   { type: 'exist', key: 'olibV2.legend.link.exist' },
@@ -86,6 +107,27 @@ export default function V2Legend({
             })}
           </span>
         </div>
+      )}
+
+      {trafficReady && (
+        <>
+          <div className="olibv2-legend-sec">{t('olibV2.traffic.scaleTitle')}</div>
+          <div className="olibv2-legend-links">
+            {UTIL_LEVEL_ORDER.map((lv) => (
+              <span key={lv} className="olibv2-legend-item">
+                <i
+                  className="olibv2-legend-line"
+                  style={{
+                    borderTopColor: UTIL_LEVEL_COLORS[lv],
+                    borderTopWidth: lv === 'critical' ? 3 : 2,
+                  }}
+                />
+                {t(levelLabelKey(lv))} · {t(levelThrKey(lv))}
+              </span>
+            ))}
+          </div>
+          <div className="olibv2-legend-note">{t('olibV2.traffic.scaleNote')}</div>
+        </>
       )}
 
       <div className="olibv2-legend-stats">
