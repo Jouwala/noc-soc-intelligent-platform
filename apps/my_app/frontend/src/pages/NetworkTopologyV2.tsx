@@ -216,6 +216,19 @@ export default function NetworkTopologyV2() {
   const { index: ipranTraffic, loading: ipranLoading, error: ipranError } = useIpRanTraffic(sites)
   const { links, skipped: skippedLinks } = useMemo(() => buildGeoLinks(sites), [sites])
   const { links: fiberLinks } = useMemo(() => buildFiberLinks(sites, fiberFile), [sites, fiberFile])
+  /* 哪些链路有 IPRAN 实时流量：地图上据此加粗/淡显，图例给条数 */
+  const hasTraffic = useCallback(
+    (a: number, b: number) => !!ipranTraffic?.pair(a, b),
+    [ipranTraffic],
+  )
+  const backboneWithTraffic = useMemo(
+    () => (ipranTraffic ? links.filter((l) => ipranTraffic.pair(l.a.index, l.b.index)).length : 0),
+    [links, ipranTraffic],
+  )
+  const fiberWithTraffic = useMemo(
+    () => (ipranTraffic ? fiberLinks.filter((l) => ipranTraffic.pair(l.a.index, l.b.index)).length : 0),
+    [fiberLinks, ipranTraffic],
+  )
   const locatedCount = useMemo(() => sites.filter((s) => s.located).length, [sites])
   const unmatched = useMemo(() => sites.filter((s) => !s.located), [sites])
   const fiberSites = useMemo(() => {
@@ -354,6 +367,14 @@ export default function NetworkTopologyV2() {
                       fiber: fiberOn ? fiberLinks.length : 0,
                     })}
                   </span>
+                  {ipranTraffic && (
+                    <span className="olibv2-toolbar-info">
+                      {t('olibV2.traffic.stats', {
+                        n: backboneWithTraffic + (fiberOn ? fiberWithTraffic : 0),
+                        total: links.length + (fiberOn ? fiberLinks.length : 0),
+                      })}
+                    </span>
+                  )}
                   <label className="olibv2-fiber-toggle">
                     <Switch size="small" checked={fiberOn} onChange={setFiberOn} />
                     <span>{t('olibV2.fiber.toggle')}</span>
@@ -379,6 +400,7 @@ export default function NetworkTopologyV2() {
                   selectedLink={selectedLink}
                   onSelectLink={onSelectLink}
                   typeLabel={typeLabel}
+                  hasTraffic={ipranTraffic ? hasTraffic : null}
                 />
                 {(loading || error) && (
                   <div className="olibv2-overlay">
@@ -452,6 +474,9 @@ export default function NetworkTopologyV2() {
               fiberLinks={fiberOn ? fiberLinks.length : 0}
               fiberSites={fiberSites}
               fiberError={fiberError}
+              trafficReady={!!ipranTraffic}
+              backboneWithTraffic={backboneWithTraffic}
+              fiberWithTraffic={fiberOn ? fiberWithTraffic : 0}
             />
           </div>
         </div>

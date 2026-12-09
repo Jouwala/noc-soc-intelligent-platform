@@ -103,13 +103,17 @@ export interface GeoTopologyLayerProps {
   selectedLink: LinkSelection | null
   /** 选中 / 取消选中链路；anchor = 点击处的视口坐标，供弹窗落在点击点附近 */
   onSelectLink: (sel: LinkSelection | null, anchor?: { x: number; y: number }) => void
+  /** 该站点对是否有 IPRAN 实时流量（null = 还没匹配好，先不区分）。
+   *  2026-12-09 用户要求：地图上要一眼看出哪些链路有数据、哪些没有 —— 有数据的加粗提亮，
+   *  没匹配到的淡显（图例里有说明与条数）。 */
+  hasTraffic: ((a: number, b: number) => boolean) | null
   /** 深色主题：决定线条描边（halo）颜色 */
   isDark?: boolean
 }
 
 export default function GeoTopologyLayer({
   sites, links, fiberLinks, selected, focus, onSelect, typeLabel,
-  selectedLink, onSelectLink, isDark = false,
+  selectedLink, onSelectLink, hasTraffic, isDark = false,
 }: GeoTopologyLayerProps) {
   const map = useMap()
 
@@ -134,7 +138,8 @@ export default function GeoTopologyLayer({
     const halo = isDark ? '#0a1428' : '#ffffff'
     const selectedIndex = selectedLink?.kind === 'fiber' ? selectedLink.index : -1
     const items: {
-      line: L.Polyline; casing: L.Polyline | null; style: FiberStyle; isBase: boolean; index: number
+      line: L.Polyline; casing: L.Polyline | null; style: FiberStyle; isBase: boolean
+      index: number; a: number; b: number
     }[] = []
     fiberLinks.forEach((link, index) => {
       const isBase = !FIBER_STYLES[link.group] || link.group === 'base'
@@ -175,7 +180,7 @@ export default function GeoTopologyLayer({
       })
       line.addTo(lineGroup)
       hit.addTo(hitGroup)
-      items.push({ line, casing, style, isBase, index })
+      items.push({ line, casing, style, isBase, index, a: link.a.index, b: link.b.index })
     })
 
     /* 线宽 = 全国基准 × zoomScale(zoom)，随缩放连续变化。
@@ -187,11 +192,18 @@ export default function GeoTopologyLayer({
       for (const it of items) {
         const { style } = it
         const sel = it.index === selectedIndex
-        const weight = style.weight * (it.isBase ? FIBER_BASE_NATIONAL : FIBER_NATIONAL) * k
-          + (sel ? 1.4 : 0)
+        const has = hasTraffic ? hasTraffic(it.a, it.b) : null
+        const baseW = style.weight * (it.isBase ? FIBER_BASE_NATIONAL : FIBER_NATIONAL) * k
+        const weight = baseW + (sel ? 1.4 : 0) + (has ? Math.max(0.5, baseW * 0.45) : 0)
+        const baseOpacity = it.isBase
+          ? Math.max(style.opacity, 0.65)
+          : Math.max(style.opacity, 0.92)
+        /* 有 IPRAN 数据的链路提亮加粗；没匹配到的压到 35%，一眼能分出来 */
         const opacity = sel
           ? 1
-          : (it.isBase ? Math.max(style.opacity, 0.65) : Math.max(style.opacity, 0.92))
+          : has == null
+            ? baseOpacity
+            : has ? Math.min(1, baseOpacity + 0.2) : baseOpacity * 0.55
         it.line.setStyle(it.isBase
           ? { weight, opacity, color: sel ? '#334155' : '#475569' }
           : { weight, opacity })
@@ -206,7 +218,7 @@ export default function GeoTopologyLayer({
       hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, fiberLinks, isDark, selectedLink, onSelectLink])
+  }, [map, fiberLinks, isDark, selectedLink, onSelectLink, hasTraffic])
 
   /* ---------- 站点 + 聚合 ---------- */
   useEffect(() => {
@@ -317,11 +329,15 @@ export default function GeoTopologyLayer({
       const weight = BACKBONE_NATIONAL_WEIGHT * zoomScale(zoom)
       for (const it of items) {
         const sel = it.index === selectedIndex
+        const has = hasTraffic ? hasTraffic(it.link.a.index, it.link.b.index) : null
         const ends = offsetEnds(map, it.link, zoom, BACKBONE_NATIONAL_WEIGHT)
+        /* 有 IPRAN 流量的骨干线加粗；没匹配到的压到 45%（图例有说明） */
+        const w = weight + (sel ? 2 : 0) + (has ? 0.8 : 0)
+        const op = sel ? 1 : has == null ? 0.95 : has ? 1 : 0.55
         it.casing.setLatLngs(ends)
-        it.casing.setStyle({ weight: weight + 2.6 + (sel ? 2 : 0), opacity: sel ? 1 : 0.8 })
+        it.casing.setStyle({ weight: w + 2.6, opacity: sel ? 1 : (has === false ? 0.45 : 0.8) })
         it.line.setLatLngs(ends)
-        it.line.setStyle({ weight: weight + (sel ? 2 : 0), opacity: 1 })
+        it.line.setStyle({ weight: w, opacity: op })
       }
     }
     restyle()
@@ -332,7 +348,7 @@ export default function GeoTopologyLayer({
       hitGroup.remove()
       casingGroup.remove()
     }
-  }, [map, links, isDark, selectedLink, onSelectLink])
+  }, [map, links, isDark, selectedLink, onSelectLink, hasTraffic])
 
   /* ---------- 点地图空白处取消链路选中 ----------
      打开链路弹窗后，点空白（底图 / 县界）即收起；点站点与链路本身都已经

@@ -20,6 +20,7 @@ const LINK_TYPES: { type: CoreLinkType; key: string; dash?: string }[] = [
 export default function V2Legend({
   drawnSites, totalSites, drawnLinks, skippedLinks,
   fiberLinks, fiberSites, fiberError,
+  trafficReady, backboneWithTraffic, fiberWithTraffic,
 }: {
   drawnSites: number
   totalSites: number
@@ -30,6 +31,11 @@ export default function V2Legend({
   /** 这些 PDF 链路涉及多少个已定位站点 */
   fiberSites: number
   fiberError: string | null
+  /** IPRAN 流量索引是否已就绪（未就绪时不做加粗/淡显） */
+  trafficReady: boolean
+  /** 有 IPRAN 流量的已绘制链路条数 */
+  backboneWithTraffic: number
+  fiberWithTraffic: number
 }) {
   const { t } = useI18n()
 
@@ -55,6 +61,32 @@ export default function V2Legend({
           </span>
         ))}
       </div>
+
+      {/* 2026-12-09：地图上靠「加粗提亮 / 淡显」区分有数据和无数据的链路，这里给图例与条数 */}
+      <div className="olibv2-legend-sec">{t('olibV2.traffic.legendTitle')}</div>
+      {!trafficReady ? (
+        <div className="olibv2-legend-note">{t('olibV2.traffic.legendLoading')}</div>
+      ) : (
+        <div className="olibv2-legend-links">
+          <span className="olibv2-legend-item">
+            <i
+              className="olibv2-legend-line"
+              style={{ borderTopColor: '#0284c7', borderTopWidth: 3 }}
+            />
+            {t('olibV2.traffic.legendHas', { n: backboneWithTraffic + fiberWithTraffic })}
+          </span>
+          <span className="olibv2-legend-item">
+            <i
+              className="olibv2-legend-line"
+              style={{ borderTopColor: '#94a3b8', borderTopWidth: 1, opacity: 0.5 }}
+            />
+            {t('olibV2.traffic.legendNone', {
+              n: Math.max(0, drawnLinks - backboneWithTraffic)
+                + Math.max(0, fiberLinks - fiberWithTraffic),
+            })}
+          </span>
+        </div>
+      )}
 
       <div className="olibv2-legend-stats">
         {t('olibV2.legend.stats', { sites: drawnSites, total: totalSites, links: drawnLinks })}
