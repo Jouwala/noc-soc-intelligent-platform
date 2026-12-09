@@ -372,7 +372,7 @@ window.OLBR_DATA = (function () {
       /* 2026-12-08：DWDM 卡改为真实统计（my_app /api/ipran-topo/dwdm-attenuation）。
          大数字 = 有设计值的跨站链路数；异常 = 超设计 + 无数据。口径在
          my_app backend/services/ipran_topo/dwdm_design.py，门户只排版。 */
-      'keybiz.dwdmTip': '来源：my_app 的 DWDM 设计值校验（/api/ipran-topo/dwdm-attenuation）。设计值取自 Optical Attenuation Report（{d}）的 Design Value 列：实测衰耗（发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」（不是 0 dB）。大数字是有设计值的跨站链路数（拓扑另有站内 self-loop，没有设计值，不参与判定）。门户不重算，只读 my_app 的结果。点击在 my_app 打开 DWDM 层的 NMS 拓扑并直接展开光衰明细。',
+      'keybiz.dwdmTip': '来源：my_app 的 DWDM 设计值校验（/api/ipran-topo/dwdm-attenuation）。设计值取自 Optical Attenuation Report（{d}）的 Design Value 列：实测衰耗（发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」（不是 0 dB）。大数字是有设计值的跨站链路数（拓扑另有站内 self-loop，没有设计值，不参与判定）。门户不重算，只读 my_app 的结果。点击打开 my_app 的 DWDM 光衰页（?page=dwdm）：左边是 DWDM 的 NMS 拓扑（默认按收光功率着色），右边常驻光衰明细表。',
       'keybiz.dwdmUnit': '条链路',
       'keybiz.dwdmHigh': '超设计',
       'keybiz.dwdmOverDesignNote': '条实测 > 设计',
@@ -1238,7 +1238,7 @@ window.OLBR_DATA = (function () {
          /api/ipran-topo/dwdm-attenuation. Big number = cross-site links with a
          design value; abnormal = over design + no data. The rule lives in
          my_app backend/services/ipran_topo/dwdm_design.py; the portal only renders it. */
-      'keybiz.dwdmTip': 'Source: the DWDM design-value check in my_app (/api/ipran-topo/dwdm-attenuation). Design values come from the Design Value column of the Optical Attenuation Report ({d}): measured attenuation (transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data" (never 0 dB). The big number counts cross-site links that have a design value (intra-site self-loops in the topology have no design value and are not judged). The portal does not recompute anything. Click to open the DWDM layer in my_app\'s NMS topology with the attenuation details already expanded.',
+      'keybiz.dwdmTip': 'Source: the DWDM design-value check in my_app (/api/ipran-topo/dwdm-attenuation). Design values come from the Design Value column of the Optical Attenuation Report ({d}): measured attenuation (transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data" (never 0 dB). The big number counts cross-site links that have a design value (intra-site self-loops in the topology have no design value and are not judged). The portal does not recompute anything. Click to open my_app\'s DWDM attenuation page (?page=dwdm): the DWDM NMS topology on the left (coloured by received power by default) and the attenuation details table permanently on the right.',
       'keybiz.dwdmUnit': 'links',
       'keybiz.dwdmHigh': 'Over design',
       'keybiz.dwdmOverDesignNote': 'measured > design',
@@ -2420,14 +2420,16 @@ window.OLBR_DATA = (function () {
        2026-12-05 历史：DWDM 曾为
          ?page=ipranTopo&view=weathermap&source=all&layer=dwdm
        本次按用户要求切换；layer / layout 仍必须是 my_app 的白名单值。 */
-    /* 2026-12-08：DWDM 不再是「门户不取数」的占位卡 —— 改读
-       /api/ipran-topo/dwdm-attenuation（my_app 的 dwdm_design.attenuation，
-       15 分钟缓存）。大数字 = 有设计值的跨站链路数，徽章/页脚 = 超设计 /
-       无数据（判定口径见 my_app backend/services/ipran_topo/dwdm_design.py）。
-       点卡打开 NMS 拓扑并直接展开光衰明细：layout=nms + drill=attenuation。
-       2026-12-06 历史：DWDM 曾为纯下钻卡（大数字「—」），只开 NMS 拓扑。 */
-    { id: 'dwdm',   kind: 'dwdm', name: 'keybiz.dwdm',   unit: 'keybiz.dwdmUnit', page: 'ipranTopo',
-      layer: 'dwdm', layout: 'nms', drill: 'attenuation', tipKey: 'keybiz.dwdmTip' },
+    /* 2026-12-09：点卡改开 my_app 的专用页 ?page=dwdm（用户要求）——
+       「只要 DWDM 的 NMS 地图 + DWDM link attenuation details (design value)，
+       地图默认 DWDM--NMS--By received power」。
+       这一页由 my_app 的 DwdmPage 实现：层固定 dwdm，左图画布默认 layout=nms +
+       color=optical，右栏常驻光衰明细表；因此这里不再带 layer / layout / drill
+       （那些参数是给完整的 ?page=ipranTopo 用的，专用页自己就是那个视角）。
+       2026-12-08 历史：曾为 ?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation，
+       落在完整诊断页并自动展开明细抽屉。 */
+    { id: 'dwdm',   kind: 'dwdm', name: 'keybiz.dwdm',   unit: 'keybiz.dwdmUnit', page: 'dwdm',
+      tipKey: 'keybiz.dwdmTip' },
     { id: 'ipcore', kind: 'ipcore', name: 'keybiz.ipcore', unit: 'keybiz.unitPct', page: 'ipranTopo',
       layer: 'ipcore', layout: 'nms', color: 'traffic' }
   ];

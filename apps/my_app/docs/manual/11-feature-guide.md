@@ -628,6 +628,15 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **导出**：`exportReport` 两个 sheet（网元 / 链路），文件名 `IPRAN_Topo_YYYYMMDD_HHmmss.xlsx`。
 - **门户入口**（2026-11-10 起挂在 GIS Map 的「IP」页签；**2026-11-16 起该页签不再内嵌本页**，改挂 OLIB 物理图，见 8c）。直开 `?page=ipranTopo` 仍是四层可切换的完整页。
 
+## 8b2. DWDM 光衰专页（`?page=dwdm`，2026-12-09 新增）
+
+门户 `/v3/olbrportal/`「Key Services Monitoring · DWDM」卡的下钻落点（此前落在 `?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation` 的完整诊断页）。**不进侧栏**（`App.tsx` 的 `MENU_HIDDEN_PAGES`），所以不在上面的菜单表里，也不参与「按导航顺序」的编号；直开 `?page=dwdm` 即可。
+
+- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；布局（默认「网管」）与着色（默认「按收光功率」）可切，地址栏同步 `layout` / `color`，可分享同一视角。实现见 `frontend/src/pages/DwdmPage.tsx`。
+- **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
+- **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
+- **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
+
 ## 8c. OLIB 微波拓扑（`?page=olibTopo`，2026-11-16 新增）
 
 Orange Liberia 全国光纤网络拓扑的**静态参考页**：把《Orange network topology_20260623.pdf》（2026-11-17 换版，旧版是 20251226）第 1 页物理图、以及《OLIB FO_Network_20260901.pdf》（2026-11-21 换版，单页逻辑图）的逻辑图原样嵌入，并在物理图上叠加 667 个提取站点。**不连后端、不写库**，所有数据都是源级静态文件。
