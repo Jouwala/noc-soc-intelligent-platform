@@ -369,7 +369,7 @@ export default function GeoTopologyLayer({
     const items: { link: GeoLink; line: L.Polyline; casing: L.Polyline; index: number }[] = []
 
     links.forEach((link, index) => {
-      const ends = offsetEnds(map, link, map.getZoom(), BACKBONE_NATIONAL_WEIGHT)
+      const ends = offsetEnds(map, link, map.getZoom(), BACKBONE_NATIONAL_WEIGHT * zoomScale(map.getZoom()))
       const casing = L.polyline(ends, {
         color: halo, weight: BACKBONE_NATIONAL_WEIGHT + 2.6, opacity: 0.8, lineCap: 'round', interactive: false,
       })
@@ -404,7 +404,7 @@ export default function GeoTopologyLayer({
 
     /* 线宽 = 3.2px × zoomScale(zoom)，随缩放连续变化（z6≈2.4px · z8=3.2px · z10≈4.2px · z12≈5.6px）；
        同端点多条骨干的像素偏移跟着线宽一起重算，任何缩放级别都不叠线。
-       偏移量固定用基准线宽算，选中时线只变粗、不位移。 */
+       偏移量用缩放后的线宽算（不含选中加粗与利用率分级增量），选中时线只变粗、不位移。 */
     const restyle = () => {
       if (!isMapAlive(map)) return
       const zoom = map.getZoom()
@@ -413,7 +413,7 @@ export default function GeoTopologyLayer({
         const sel = it.index === selectedIndex
         const util = trafficUtil ? trafficUtil(it.link.a.index, it.link.b.index) : null
         const lv: UtilLevel | null = util == null ? null : utilLevelOf(util)
-        const ends = offsetEnds(map, it.link, zoom, BACKBONE_NATIONAL_WEIGHT)
+        const ends = offsetEnds(map, it.link, zoom, weight)
         /* 有 IPRAN 利用率的分级着色；没匹配到的压到 55%（图例有说明） */
         const w = weight + (sel ? 2 : 0) + (lv ? LEVEL_EXTRA[lv] : 0)
         const op = sel ? 1 : trafficUtil == null ? 0.95 : util == null ? 0.55 : 1
