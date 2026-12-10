@@ -178,7 +178,9 @@ export default function GeoTopologyLayer({
     const lineGroup = L.layerGroup().addTo(map)
     const hitGroup = L.layerGroup().addTo(map)
     const halo = isDark ? '#0a1428' : '#ffffff'
-    const selectedIndex = selectedLink?.kind === 'fiber' ? selectedLink.index : -1
+    const selectedIndex = selectedLink?.kind === 'fiber'
+      ? fiberLinks.findIndex((l) => l === selectedLink.link)
+      : -1
     const items: {
       line: L.Polyline; casing: L.Polyline | null; style: FiberStyle; isBase: boolean
       index: number; a: number; b: number
@@ -218,7 +220,7 @@ export default function GeoTopologyLayer({
       })
       hit.on('click', (ev: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(ev.originalEvent)
-        onSelectLink({ kind: 'fiber', index }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
+        onSelectLink({ kind: 'fiber', link }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
       })
       line.addTo(lineGroup)
       hit.addTo(hitGroup)
@@ -361,7 +363,9 @@ export default function GeoTopologyLayer({
     const lineGroup = L.layerGroup().addTo(map)
     const hitGroup = L.layerGroup().addTo(map)
     const halo = isDark ? '#0a1428' : '#ffffff'
-    const selectedIndex = selectedLink?.kind === 'backbone' ? selectedLink.index : -1
+    const selectedIndex = selectedLink?.kind === 'backbone'
+      ? links.findIndex((l) => l === selectedLink.link)
+      : -1
     const items: { link: GeoLink; line: L.Polyline; casing: L.Polyline; index: number }[] = []
 
     links.forEach((link, index) => {
@@ -390,7 +394,7 @@ export default function GeoTopologyLayer({
       })
       hit.on('click', (ev: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(ev.originalEvent)
-        onSelectLink({ kind: 'backbone', index }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
+        onSelectLink({ kind: 'backbone', link }, { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY })
       })
       casing.addTo(casingGroup)
       line.addTo(lineGroup)

@@ -67,12 +67,15 @@ export interface GeoSite extends TopoSite {
 
 export type GeoViewMode = 'geo' | 'physical' | 'logical' | 'core'
 
-/** 地图上被选中的链路：哪一层 + 在该层 links / fiberLinks 数组里的下标。
- *  用下标而不是 id：PDF 链路允许同一对端点、同一分组出现多条平行边，id 会撞。 */
-export interface LinkSelection {
-  kind: 'backbone' | 'fiber'
-  index: number
-}
+/** 地图上被选中的链路：直接携带链路对象（按引用相等判定）。
+ *
+ *  为什么不再用数组下标：ipranTraffic 到达/刷新会改变 shownLinks 的成员，
+ *  同一个下标会被重新解释成另一条链路；PDF 链路又允许同一对端点、同一分组
+ *  出现多条平行边，`FiberLink.id` 也会撞。对象引用能同时区分这两种情况：
+ *  数组里是同一批对象，筛选后仍按引用匹配，被过滤掉时自然匹配不到。 */
+export type LinkSelection =
+  | { kind: 'backbone'; link: GeoLink }
+  | { kind: 'fiber'; link: FiberLink }
 
 /* ---------------------------------------------------------------------------
  * PDF 链路图层（第 1 页数字化，见 backend/scripts/gen_olib_fiber_links.py）
