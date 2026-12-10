@@ -24,7 +24,10 @@
 #     绑定当前 head；低风险免审已于 2026-12-04 由 #373 取消，无例外）；
 #   - mergeable 不为 false；
 #   - head 上 quality 的全部运行都完成且 success（至少一次）；
-#   - head 上除 review-gate 与 evaluate 自身外的全部检查都完成且结论为 success / skipped / neutral。
+#   - head 上除 review-gate、evaluate 与 auto-merge 三个作业检查外的全部检查
+#     都完成且结论为 success / skipped / neutral（三个都是作业检查，不带门禁
+#     结论；auto-merge 是 #393 当晚补的：同一事件同时触发它，它的进行中检查
+#     会让本轮 verdict 误判 failure）。
 #
 # 先算出结论再发检查（不把本 workflow 自己的检查算进判定——发检查前
 # 判定已完成；且 check_run 事件里名字是 review-gate / evaluate 的一律跳过，
@@ -231,9 +234,15 @@ jobs:
             # 之前已完成，上一轮留下的不参与本轮判定——否则“上一轮 failure”会让本轮
             # 永远 failure，auto-merge 排除自身同理），以及本作业自己的 evaluate 检查
             # （评估进行中它正处于 in_progress，算进去 verdict 永远 failure）。
+            # 同理排除 auto-merge 的作业检查：同一事件（unlabeled / labeled / 新评论）
+            # 会同时触发 auto-merge，它的作业检查在同一 head 上进行中，算进去会让
+            # 本轮 verdict 误判 failure——#393 当晚 review-gate 检查在 22:55~22:58
+            # 间翻转过 success → failure → success，疑似就是这个互相干扰。
+            # auto-merge 只是作业检查，不带门禁结论（恒为 success 只要评估跑完），
+            # 排除它不削弱门禁；真正的门禁结论仍由本轮判定重新发布。
             CHECKS="$(curl -sS "${AUTH[@]}" "$API/commits/$HEAD_SHA/check-runs?per_page=100")"
             C_TOTAL="$(echo "$CHECKS" | jq -r '.total_count')"
-            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "review-gate" and .name != "evaluate") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
+            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "review-gate" and .name != "evaluate" and .name != "auto-merge") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
             if [ "$C_TOTAL" = "0" ]; then
               FAILS="${FAILS}- 没有任何检查记录"$'\n'
             elif [ "$C_BAD" != "0" ]; then

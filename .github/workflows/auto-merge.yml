@@ -193,6 +193,11 @@ jobs:
             echo "=== PR #$PR ==="
             PR_JSON="$(curl -sS "${AUTH[@]}" "$API/pulls/$PR")"
             STATE="$(echo "$PR_JSON" | jq -r '.state')"
+            # 先判 STATE 再提 LABELS：非 PR 的 issue 号走 /pulls 返回 404，
+            # 响应体没有 labels 数组，`jq -r '.labels[].name'` 报错（rc=5），
+            # set -e 下整个 run 变红；.state 在 404 体上是 null 不报错，
+            # 在此跳过即干净收尾（#394 审出，失败关闭、不可能误合）。
+            if [ "$STATE" != "open" ]; then echo "已关闭，跳过"; continue; fi
             DRAFT="$(echo "$PR_JSON" | jq -r '.draft')"
             BASE="$(echo "$PR_JSON" | jq -r '.base.ref')"
             HEAD_SHA="$(echo "$PR_JSON" | jq -r '.head.sha')"
@@ -201,7 +206,6 @@ jobs:
 
             has_label() { echo "$LABELS" | grep -qx "$1"; }
 
-            if [ "$STATE" != "open" ]; then echo "已关闭，跳过"; continue; fi
             if [ "$DRAFT" = "true" ]; then echo "草稿，跳过"; continue; fi
             if [ "$BASE" != "main" ]; then echo "目标分支不是 main，跳过"; continue; fi
             if ! has_label 'smoke-passed'; then echo "没有 smoke-passed 标签，跳过"; continue; fi
@@ -241,11 +245,17 @@ jobs:
             # 注意：排除本工作流自身的检查运行（name 为 auto-merge）——它在评估
             # 进行时正处于 in_progress，若算进去，labeled 触发的运行会永远因
             # “自己没跑完”而跳过（2026-11-13 PR #14 实测：run #37/#39 均因此
-            # 跳过，而提交页上其余检查全绿）。合并的安全性仍由 quality 全绿
-            # 与 smoke-passed 标签保证，不依赖本工作流自身的检查结论。
+            # 跳过，而提交页上其余检查全绿）。同理排除 review-gate 的作业检查
+            # （name 为 evaluate）：unlabeled / labeled 事件会同时触发 review-gate，
+            # 它的 evaluate 作业在同一 head 上进行中，算进去同样会跳过——#393 的
+            # unlabeled 运行 48181548377 就是这么被跳过的（日志：smoke 绑定与审核
+            # 门禁均已通过，只剩“有检查未通过或未完成”）。evaluate 只是作业检查，
+            # 不带门禁结论，真正的门禁结论在 review-gate 检查里，它仍被计入。
+            # 合并的安全性仍由 quality 全绿与 smoke-passed 标签保证，不依赖这两
+            # 个作业检查自身的结论。
             CHECKS="$(curl -sS "${AUTH[@]}" "$API/commits/$HEAD_SHA/check-runs?per_page=100")"
             C_TOTAL="$(echo "$CHECKS" | jq -r '.total_count')"
-            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "auto-merge") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
+            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "auto-merge" and .name != "evaluate") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
             if [ "$C_TOTAL" = "0" ]; then echo "没有任何检查记录，跳过"; continue; fi
             if [ "$C_BAD" != "0" ]; then echo "有检查未通过或未完成，跳过"; continue; fi
 
