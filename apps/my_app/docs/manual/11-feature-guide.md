@@ -644,7 +644,7 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
 ## 8b3. IP Core 链路利用率（`?page=ipcore`，2026-12-09 新增）
 
-- **显示名变更（2026-12-09，用户要求）**：页面标题与左侧菜单由「IP Core Traffic Topology / IP Core 流量拓扑」改为「IP Core Links Utilization / IP Core 链路利用率」（`frontend/src/i18n.tsx` 的 `nav.ipcore`，中英两处；页面标题 `document.title` 与侧栏共用这一个键，站内帮助的页面名也取同一个键）。**仅改显示名**：路由仍是 `?page=ipcore`，页面功能、数据接口、固定默认档（IP CORE 层 / NMS 布局 / 按流量负载着色）全部不变；改名后页面标题与门户 IPCORE 卡（卡名「IP Core 链路数」，按链路利用率分档）指向同一块能力；卡名本身未改，两者口径见 `apps/portal/docs/architecture.md` 九之三十七。
+- **显示名变更（2026-12-09，用户要求）**：页面标题与左侧菜单由「IP Core Traffic Topology / IP Core 流量拓扑」改为「IP Core Links Utilization / IP Core 链路利用率」（`frontend/src/i18n.tsx` 的 `nav.ipcore`，中英两处；页面标题 `document.title` 与侧栏共用这一个键，站内帮助的页面名也取同一个键）。**仅改显示名**：路由仍是 `?page=ipcore`，页面功能、数据接口、固定默认档（IP CORE 层 / NMS 布局 / 按流量负载着色）全部不变；注意：**它和门户卡不是同一个名字**。门户 IPCORE 卡在同一天的九之四十里按用户要求把卡名改成了「IP Core 链路数」、大数字换成链路总数；本页名没有跟着改。两者指向同一块能力但口径不同，分别见 `apps/portal/docs/architecture.md` 九之三十七 / 九之四十。
 
 门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的**落地面**，不是第二个完整拓扑页。用户只要三块，所以页面上只有：**地图**（固定 IP CORE 层 + UME 网管布局 + 按流量负载着色）、**六张统计卡**、**紧急告警最多的网元（Top 10）**；层/布局/着色切换、Weathermap、地理视图、导出与口径面板一律留在完整页 `?page=ipranTopo`（8b）。
 
