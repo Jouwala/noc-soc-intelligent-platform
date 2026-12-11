@@ -15,6 +15,7 @@
 # "Required status check review-gate is expected"。只发 check run
 # 永远满足不了这条必填检查。status 的 state 与 verdict 同步
 # （success / failure）；发 status 不触发本 workflow，不会自循环。
+# （#404）本文件与 auto-merge.yml 的检查排除名须成对维护，改一处须同步另一处。
 #
 # 判定（与 auto-merge.yml 逐项一致，任一失败即 failure）：
 #   - PR open、非草稿、base 为 main；
