@@ -302,8 +302,8 @@ TASK_SPECS = [
     dict(task_id="fmm_site_monitor", name="FMM 站点监控 WhatsApp",
          name_en="FMM Site Monitor WhatsApp",
          loader=("backend.services.fmm_site_monitor", "run_fmm_site_monitor"),
-         description="每小时直连 FMM UME 拉当前告警（为空则明确写没有告警）和该网元最近 24 小时的 15 分钟 CSFB 指标，按 E-UTRAN FDD Cell Name 末尾的扇区号（连续数字，S10 与 S0 分开）分扇区出图，发到 WhatsApp 群 FMM Site Monitor。凭据在分组 fmm_ume",
-         description_en="Hourly: pull current alarms from the FMM UME (an empty list is reported as no alarms) and the last 24 hours of 15-minute CSFB counters for the configured NE, chart cells of each sector together (sector id is the trailing number of the E-UTRAN FDD cell name, so S10 stays apart from S0), and send the images to the WhatsApp group FMM Site Monitor. Credentials live in group fmm_ume",
+         description="每小时直连 FMM UME 拉当前告警 + 本窗口内新发生的历史告警（补「两次轮询之间发生又恢复」的瞬时告警盲区，窗口起点取上一轮成功执行时刻、兜底 70 分钟、封顶 24 小时）和该网元最近 24 小时的 15 分钟 CSFB 指标，按 E-UTRAN FDD Cell Name 末尾的扇区号（连续数字，S10 与 S0 分开）分扇区出图。发送顺序：先用文本通道单独发一条告警正文（等推送确认），再发各扇区图片，图片备注只带站点/扇区/时间窗；文本发不出去时把告警正文并入首张图备注兜底。发到 WhatsApp 群 FMM Site Monitor。凭据在分组 fmm_ume",
+         description_en="Hourly: pull current alarms plus history alarms raised within the window (covers transient alarms that raised and cleared between two polls; window starts at the last successful run, falls back to 70 minutes, capped at 24 hours) from the FMM UME, together with the last 24 hours of 15-minute CSFB counters for the configured NE, chart cells of each sector together (sector id is the trailing number of the E-UTRAN FDD cell name, so S10 stays apart from S0). Send order: the alarm text goes out first as its own text message (waiting for push confirmation), then the sector images whose captions carry only site/sector/window; if the text channel fails the alarm text is appended to the first image caption as a fallback. Sent to the WhatsApp group FMM Site Monitor. Credentials live in group fmm_ume",
          default_cron="17 * * * *", category="whatsapp"),
 
     # 5f. Fiber Break 告警自动派单 + WhatsApp 通报（每 5 分钟，2026-10-26 立项）。

@@ -2,11 +2,22 @@
 """FMM 站点监控：每小时拉实时告警 + 15 分钟 CSFB 指标，按扇区出图发到 WhatsApp。
 
 上游是 ZTE UME（默认 10.100.27.88:28001，凭据分组 ``fmm_ume``）。
-告警走 ``/api/fm-active/v1/activealarms/table``，空列表即「当前无告警」。
+告警走两条接口：
+  * ``/api/fm-active/v1/activealarms/table`` —— **当前仍挂着**的实时告警（空列表 = 当前无告警）；
+  * ``/api/fm-history/v1/hisalarms/pageinfo`` —— **本窗口内新发生**的历史告警，按
+    ``alarmraisedtime`` 毫秒时间窗过滤。用来补「两次轮询之间发生又恢复」的盲区：
+    只看实时接口时，这类瞬时告警下一次查询已经消失，会被误报成「没有告警」。
+    窗口起点取**上一轮成功执行完的时刻**（减 60s 冗余），失败/跳过时自动拉长，
+    首轮或连续失败兜底 70 分钟，任何情况封顶 24 小时。
 指标走 ``/api/pm-analysis/v2/history``，粒度 900 秒，只查登记的那一个 ITBBU 网元。
 ``E-UTRAN FDD Cell Name``（列 id ``CUEUtranCellFDDLTE``）末尾的连续数字是 SectorID
 （``Redlight-S0`` → 0，``Redlight-S10`` → 10，不能只取最后一位，否则 S10 会并进扇区 0）。
 同一扇区的小区画在一张图里。
+
+发送顺序：告警正文走文本通道**单独先发一条**（等推送进程确认），再发各扇区图片；
+图片备注只带「站点 / 扇区 / 时间窗」。原先把整段告警贴进每张图备注，一个站点的
+N 张图各贴一遍 —— 群里刷屏，且「告警在前、曲线在后」的顺序被打散。
+文本通道发不出去时，告警正文并入首张图备注兜底（宁可备注长，不丢告警）。
 """
 from __future__ import annotations
 
@@ -49,6 +60,18 @@ COL_ME = "me"
 HISTORY_PATH = "/api/pm-analysis/v2/history"
 PAGE_PATH = "/api/pm-analysis/v1/history/page"
 ALARM_PATH = "/api/fm-active/v1/activealarms/table"
+# 注意：不要叫 HISTORY_PATH —— 本文件上面已有 HISTORY_PATH 指 PM 指标
+# (/api/pm-analysis/v2/history)，同名会把 PM 查询打错地址。
+ALARM_HISTORY_PATH = "/api/fm-history/v1/hisalarms/pageinfo"
+ALARM_TEXT_WAIT = int(os.environ.get("FMM_ALARM_TEXT_WAIT", "90"))
+TASK_ID = "fmm_site_monitor"
+# 历史窗口起点再往前减 60s：宁可轻微重复，也不漏掉边界上的告警
+HISTORY_OVERLAP_SECONDS = int(os.environ.get("FMM_HISTORY_OVERLAP_SECONDS", "60"))
+# 首轮 / 连续失败无成功记录时的兜底窗口；任何情况的封顶窗口
+HISTORY_FALLBACK_MINUTES = int(os.environ.get("FMM_HISTORY_FALLBACK_MINUTES", "70"))
+HISTORY_MAX_HOURS = int(os.environ.get("FMM_HISTORY_MAX_HOURS", "24"))
+HISTORY_PAGE_ROWS = int(os.environ.get("FMM_HISTORY_PAGE_ROWS", "500"))
+HISTORY_MAX_ROWS = int(os.environ.get("FMM_HISTORY_MAX_ROWS", "5000"))
 POLL_INTERVAL = 5
 POLL_MAX = 36
 PAGE_ROWS = 5000
@@ -204,6 +227,156 @@ def fetch_alarms() -> Tuple[int, List[str]]:
     return total, lines
 
 
+# ------------------------- 历史告警（补瞬时告警盲区）-------------------------
+
+def _ms_int(value: Any) -> int:
+    """毫秒时间戳容错转 int；非法/非正数返回 0。"""
+    try:
+        number = int(float(str(value)))
+    except (TypeError, ValueError):
+        return 0
+    return number if number > 0 else 0
+
+
+def _fmt_ms(ms: int) -> str:
+    if not ms:
+        return ""
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%m-%d %H:%M")
+
+
+def _as_dt(value: Any) -> Optional[datetime]:
+    """把 DB 里的时间（ISO 字符串 / 'YYYY-MM-DD HH:MM:SS' / datetime）统一成 UTC datetime。"""
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            parsed = datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _last_success_end() -> Optional[datetime]:
+    """上一轮成功执行结束的时刻（task_execution_log，生产在 PG、由双模连接映射）。
+
+    连续失败时往前找最近一条 success，这样历史窗口会自动覆盖失败的缺口。
+    """
+    try:
+        from backend.database import get_raw_connection
+    except Exception:  # pragma: no cover - 离线脚本场景
+        return None
+    try:
+        with get_raw_connection() as conn:
+            rows = conn.execute(
+                "SELECT started_at, completed_at, success FROM task_execution_log "
+                "WHERE task_id = ? ORDER BY started_at DESC LIMIT 50",
+                (TASK_ID,),
+            ).fetchall()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[FMM] 读取上一轮执行记录失败（回落兜底窗口）：%s", exc)
+        return None
+    for row in rows:
+        if not row[2]:
+            continue
+        moment = _as_dt(row[1]) or _as_dt(row[0])
+        if moment:
+            return moment
+    return None
+
+
+def _history_start(now: datetime) -> datetime:
+    """历史窗口起点：上一轮成功结束 - 60s；兜底 70 分钟、封顶 24 小时。"""
+    last = _last_success_end()
+    if last is None:
+        start = now - timedelta(minutes=HISTORY_FALLBACK_MINUTES)
+    else:
+        start = last - timedelta(seconds=HISTORY_OVERLAP_SECONDS)
+    floor = now - timedelta(hours=HISTORY_MAX_HOURS)
+    if start < floor:
+        start = floor
+    if start >= now:
+        start = now - timedelta(minutes=HISTORY_FALLBACK_MINUTES)
+    return start
+
+
+def _history_item(raw: Dict[str, Any]) -> dict:
+    raised = raw.get("alarmraisedtime") or raw.get("offsetalarmraisedtime")
+    cleared = raw.get("alarmclearedtime") or raw.get("offsetalarmclearedtime")
+    return {
+        "key": str(raw.get("alarmkey") or raw.get("id") or ""),
+        "raised_ms": _ms_int(raised),
+        "cleared_ms": _ms_int(cleared),
+        "name": str(raw.get("codename") or raw.get("alarmtitle") or "alarm"),
+        "severity": str(raw.get("perceivedseverityname")
+                        or _SEVERITY.get(raw.get("perceivedseverity")) or ""),
+        "me": str(raw.get("mename") or raw.get("positionname") or ""),
+    }
+
+
+def fetch_history_alarms(start: datetime, end: datetime) -> Tuple[List[dict], int]:
+    """按 alarmraisedtime 窗口分页拉历史告警。
+
+    返回 (去重后的条目, 服务端 totalcount)。同一告警在多次翻页/重复投递时按
+    (alarmkey, 发生时刻) 去重。空窗口返回 ([], 0)。
+    """
+    stamp = _iso_z(end)
+    query = f"?timestamp={int(end.timestamp() * 1000)}"
+    start_ms = int(start.timestamp() * 1000)
+    end_ms = int(end.timestamp() * 1000)
+    items: List[dict] = []
+    seen = set()
+    total = 0
+    offset = 0
+    while offset < HISTORY_MAX_ROWS:
+        body = {
+            "querynum": HISTORY_PAGE_ROWS,
+            "condition": {
+                "alarmcodefiltermode": 0,
+                "alarmraisedtime": {"mode": "0", "start": start_ms, "end": end_ms},
+                "sortinfo": {"language": "en", "sortdirection": 0,
+                             "sortfield": "alarmraisedtime", "combinesortinfos": []},
+                "timezonetype": 0, "querymetype": 0, "id": -1, "idstr": "-1",
+                "usefromsize": True, "from": offset, "size": HISTORY_PAGE_ROWS,
+            },
+            "secondarycondition": {},
+            "timestamp": stamp,
+            "manual": True,
+        }
+        data = _post_authed(ALARM_HISTORY_PATH + query, body)
+        total = int(data.get("totalcount") or total or 0)
+        rows = data.get("alarms") or []
+        if not rows:
+            break
+        for raw in rows:
+            if not isinstance(raw, dict):
+                continue
+            item = _history_item(raw)
+            dedup = (item["key"], item["raised_ms"])
+            if dedup in seen:
+                continue
+            seen.add(dedup)
+            items.append(item)
+        if len(rows) < HISTORY_PAGE_ROWS or (total and len(items) >= total):
+            break
+        offset += HISTORY_PAGE_ROWS
+    return items, max(total, len(items))
+
+
+def _fetch_history_safe(start: datetime, end: datetime) -> Tuple[List[dict], int, Optional[str]]:
+    """历史查询失败不让整轮任务失败：降级为仅实时，并把原因带回文案。"""
+    try:
+        items, total = fetch_history_alarms(start, end)
+        return items, total, None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[FMM] 历史告警查询失败，降级为仅实时：%s", exc)
+        return [], 0, f"{type(exc).__name__}: {exc}"
+
+
 def _window(now: Optional[datetime] = None) -> Tuple[datetime, datetime]:
     end = (now or datetime.now(timezone.utc)).replace(minute=0, second=0, microsecond=0)
     return end - timedelta(hours=LOOKBACK_HOURS), end
@@ -328,19 +501,58 @@ def fetch_pm(start: datetime, end: datetime) -> Tuple[str, List[dict]]:
     return site or ME_ID, points
 
 
-def _alarm_text(total: int, lines: List[str]) -> str:
-    if total <= 0 or not lines:
-        return "当前没有实时告警。"
-    head = f"当前实时告警 {total} 条："
-    shown = lines[:12]
-    body = "\n".join(f"- {line}" for line in shown)
-    more = f"\n… 另有 {total - len(shown)} 条未列出" if total > len(shown) else ""
-    return head + "\n" + body + more
+def _alarm_text(active_total: int, active_lines: List[str],
+                hist_total: int, hist_recovered: int, hist_lines: List[str],
+                hist_error: Optional[str],
+                hist_window: Tuple[datetime, datetime]) -> str:
+    """两段式：当前在挂（实时接口）+ 本窗口内新发生（历史接口）。
+
+    只把「已恢复」的明细列出来，仍挂着的已在第一段列过，避免同一条出现两次。
+    """
+    parts: List[str] = []
+
+    if active_total <= 0 or not active_lines:
+        parts.append("当前没有实时告警。")
+    else:
+        head = f"当前实时告警 {active_total} 条："
+        shown = active_lines[:12]
+        body = "\n".join(f"- {line}" for line in shown)
+        more = f"\n… 另有 {active_total - len(shown)} 条未列出" if active_total > len(shown) else ""
+        parts.append(head + "\n" + body + more)
+
+    w_start, w_end = hist_window
+    span = f"{w_start.strftime('%m-%d %H:%M')}–{w_end.strftime('%m-%d %H:%M')} UTC"
+    if hist_error:
+        parts.append(f"本窗口（{span}）历史告警查询失败，仅显示当前告警。\n"
+                     f"（{hist_error[:120]}）")
+    elif hist_total <= 0:
+        parts.append(f"本窗口（{span}）内没有新发生的告警。")
+    elif hist_recovered <= 0:
+        parts.append(f"本窗口（{span}）内新发生告警 {hist_total} 条，"
+                     f"目前全部仍在挂（见上方实时告警）。")
+    else:
+        head = (f"本窗口（{span}）内新发生告警 {hist_total} 条，"
+                f"其中已恢复 {hist_recovered} 条（下面只列已恢复的）：")
+        shown = hist_lines[:12]
+        body = "\n".join(f"- {line}" for line in shown)
+        more = (f"\n… 另有 {hist_recovered - len(shown)} 条已恢复未列出"
+                if hist_recovered > len(shown) else "")
+        parts.append(head + "\n" + body + more)
+
+    return "\n\n".join(parts)
 
 
 def render_charts(site: str, points: List[dict], start: datetime, end: datetime,
-                  alarm_text: str) -> List[Tuple[Path, str]]:
-    """每个扇区一张图。返回 (路径, WhatsApp 备注)。"""
+                  fallback_text: Optional[str] = None) -> List[Tuple[Path, str]]:
+    """每个扇区一张图。返回 (路径, WhatsApp 备注)。
+
+    备注只写「站点 + 扇区 + 时间窗」：告警正文由 `_send_alarm_text` **先单独发一条**，
+    不再重复贴到每张图上。同一站点最多 10 张图，原先每张都带一遍告警正文 —— 群里
+    既刷屏，又把「告警在前、曲线在后」的顺序打散了。
+
+    ``fallback_text`` 只在文本通道发不出去时用：把告警正文挂到**第一张图**的备注里。
+    宁可备注长一点，也不能让这一轮的告警信息整条丢失。
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -367,12 +579,12 @@ def render_charts(site: str, points: List[dict], start: datetime, end: datetime,
         fig, ax = plt.subplots(figsize=(10, 3.2))
         ax.axis("off")
         ax.set_title(f"FMM Site Monitor  {site}", loc="left")
-        ax.text(0.01, 0.55, f"{window}\n15 分钟粒度没有返回小区数据。\n\n{alarm_text}",
+        ax.text(0.01, 0.55, f"{window}\n15 分钟粒度没有返回小区数据。",
                 va="top", fontsize=11, family="Microsoft YaHei")
         fig.tight_layout()
         fig.savefig(path, dpi=120)
         plt.close(fig)
-        return [(path, f"FMM Site Monitor\n{site}\n{alarm_text}")]
+        return _with_fallback([(path, f"FMM Site Monitor\n{site}\n{window}")], fallback_text)
 
     for sector in sorted(grouped):
         cells = grouped[sector]
@@ -396,9 +608,62 @@ def render_charts(site: str, points: List[dict], start: datetime, end: datetime,
         fig.tight_layout(rect=(0, 0.06, 1, 0.96))
         fig.savefig(path, dpi=110)
         plt.close(fig)
-        caption = f"FMM Site Monitor\n{site}  Sector {sector}\n{window}\n{alarm_text}"
+        caption = f"FMM Site Monitor\n{site}  Sector {sector}\n{window}"
         outputs.append((path, caption))
+    return _with_fallback(outputs, fallback_text)
+
+
+def _with_fallback(outputs: List[Tuple[Path, str]],
+                   fallback_text: Optional[str]) -> List[Tuple[Path, str]]:
+    """文本通道失败时的兜底：把告警正文并进第一张图的备注（不是每张都贴）。"""
+    if not fallback_text or not outputs:
+        return outputs
+    path, caption = outputs[0]
+    outputs[0] = (path, f"{caption}\n\n{fallback_text}")
     return outputs
+
+
+def _send_alarm_text(text: str) -> dict:
+    """先把告警正文单独发一条文本，**等推送进程确认**后再发图。
+
+    走 `wa_notify_service`（notify.js 的文本作业通道），与 P1 告警同一条链路：
+    发送确认是 `sendMessage()` 返回的 message id，不是猜的。
+
+    顺序必须靠"等确认"保证：文本作业投出去就返回的话，图片作业可能先到群里，
+    又会变成「曲线在前、告警在后」。故这里阻塞等回报（上限 `ALARM_TEXT_WAIT`）。
+
+    ⚠️ 该信箱是**单槽**，与 P1 告警共用。若这期间 P1 投了新一轮作业，本单会被覆盖、
+    等不到回报（`wait_for_job_result` 会明确报"作业已被覆盖"），此时降级为把告警
+    正文并入首张图备注 —— 不静默丢告警。
+    """
+    out: Dict[str, Any] = {"ok": False, "job_id": None, "errors": []}
+    try:
+        from backend.services.whatsapp import wa_notify_service as wa
+    except Exception as e:  # noqa: BLE001
+        out["errors"].append(f"加载文本推送通道失败: {e}")
+        return out
+
+    # 先看推送进程心跳：它没在跑时作业投出去没人消费，干等 90s 才发现没意义。
+    try:
+        live = wa.is_online()
+        if live.get("status") == "offline":
+            out["errors"].append(f"文本推送通道离线：{live.get('reason')}")
+            return out
+    except Exception:  # noqa: BLE001
+        logger.warning("[FMM] 推送通道心跳检查异常（继续投递）", exc_info=True)
+
+    disp = wa.dispatch([{"tt_no": TASK_ID, "text": text}], [WA_GROUP])
+    if not disp.get("ok"):
+        out["errors"].extend(str(e) for e in (disp.get("errors") or ["文本投递失败"]))
+        return out
+    out["job_id"] = disp.get("job_id")
+
+    rep = wa.wait_for_job_result(disp["job_id"], timeout=ALARM_TEXT_WAIT)
+    out["ok"] = bool(rep.get("ok"))
+    out["errors"].extend(str(e) for e in (rep.get("errors") or []))
+    if not out["ok"] and not out["errors"]:
+        out["errors"].append("文本推送未获确认")
+    return out
 
 
 def _send(images: List[Tuple[Path, str]]) -> dict:
@@ -426,21 +691,55 @@ def _send(images: List[Tuple[Path, str]]) -> dict:
 
 
 def run_fmm_site_monitor() -> Dict[str, Any]:
-    """任务入口。告警为空会明确写成「没有告警」，再附上按扇区的 15 分钟曲线。"""
-    start, end = _window()
+    """任务入口：实时告警 + 本窗口内新发生的历史告警，再附按扇区的 15 分钟曲线。"""
+    now = datetime.now(timezone.utc)
+    start, end = _window(now)
+    hist_start = _history_start(now)
+
     total, lines = fetch_alarms()
-    text = _alarm_text(total, lines)
+    hist_items, hist_total, hist_error = _fetch_history_safe(hist_start, now)
+    now_ms = int(now.timestamp() * 1000)
+    recovered = [it for it in hist_items if it["cleared_ms"] and it["cleared_ms"] <= now_ms]
+    recovered.sort(key=lambda it: it["raised_ms"])
+    hist_lines = [
+        f'{it["severity"]} | {it["name"]} | {it["me"]} | '
+        f'{_fmt_ms(it["raised_ms"])}→{_fmt_ms(it["cleared_ms"])}'
+        for it in recovered
+    ]
+    text = _alarm_text(total, lines, hist_total, len(recovered), hist_lines,
+                       hist_error, (hist_start, now))
+
     site, points = fetch_pm(start, end)
-    images = render_charts(site, points, start, end, text)
+    # 顺序：先发告警正文（等确认），再发指标图。取数在前 —— 万一 PM 查询失败，
+    # 这一轮就整体失败，不会出现"告警已发、曲线没发"的半截状态。
+    note = _send_alarm_text(text)
+    images = render_charts(site, points, start, end,
+                           fallback_text=None if note["ok"] else text)
     sent = _send(images)
     sectors = sorted({pt["sector"] for pt in points})
-    logger.info("[FMM] alarms=%s points=%s sectors=%s send=%s",
-                total, len(points), sectors, sent.get("ok"))
+
+    warnings: List[str] = []
+    if not note["ok"]:
+        warnings.append(
+            "告警正文未能单独推送（" + "; ".join(note["errors"] or ["未获确认"]) +
+            "），已并入首张图备注兜底")
+    logger.info("[FMM] active=%s hist=%s recovered=%s points=%s sectors=%s "
+                "text_ok=%s send=%s",
+                total, hist_total, len(recovered), len(points), sectors,
+                note["ok"], sent.get("ok"))
     return {
         "success": bool(sent.get("ok")),
         "message": text if sent.get("ok") else "; ".join(sent.get("errors") or ["WhatsApp 未确认"]),
         "alarm_count": total,
-        "no_alarm": total <= 0,
+        "no_alarm": total <= 0 and hist_total <= 0,
+        "alarm_text_sent": bool(note["ok"]),
+        "alarm_text_job": note.get("job_id"),
+        "history": {
+            "window": [_iso_z(hist_start), _iso_z(now)],
+            "total": hist_total,
+            "recovered": len(recovered),
+            "error": hist_error,
+        },
         "site": site,
         "points": len(points),
         "sectors": sectors,
@@ -448,5 +747,6 @@ def run_fmm_site_monitor() -> Dict[str, Any]:
         "channel": sent.get("channel"),
         "groups_sent": sent.get("groups_sent") or [],
         "errors": sent.get("errors") or [],
+        "warnings": warnings,
         "window": [_iso_z(start), _iso_z(end)],
     }
