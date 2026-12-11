@@ -81,7 +81,7 @@ jobs:
     # 否则每跑一次就再触发一次，死循环）。
     if: >
       (github.event_name != 'issue_comment' || github.event.issue.pull_request != null)
-      && (github.event_name != 'check_run' || (github.event.check_run.name != 'review-gate' && github.event.check_run.name != 'evaluate'))
+      && (github.event_name != 'check_run' || (github.event.check_run.name != 'review-gate' && github.event.check_run.name != 'evaluate' && github.event.check_run.name != 'auto-merge' && github.event.check_run.name != 'update-branches'))
     runs-on: ubuntu-latest
     steps:
       # 检出 main 上的门禁脚本（可信代码）：review_gate.py 必须取 main 的
@@ -240,9 +240,14 @@ jobs:
             # 间翻转过 success → failure → success，疑似就是这个互相干扰。
             # auto-merge 只是作业检查，不带门禁结论（恒为 success 只要评估跑完），
             # 排除它不削弱门禁；真正的门禁结论仍由本轮判定重新发布。
+            # update-branches 作业检查同理排除（#404：人工 dispatch auto-merge
+            # 时它在同一 head 上出现，在途状态会把本轮 verdict 误判 failure）。
+            # check_run 触发同样排除 auto-merge / update-branches：auto-merge
+            # 已在 review-gate 跑完时重评（workflow_run），若本工作流再被
+            # auto-merge 的检查完成触发，两边会互相触发成环。
             CHECKS="$(curl -sS "${AUTH[@]}" "$API/commits/$HEAD_SHA/check-runs?per_page=100")"
             C_TOTAL="$(echo "$CHECKS" | jq -r '.total_count')"
-            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "review-gate" and .name != "evaluate" and .name != "auto-merge") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
+            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "review-gate" and .name != "evaluate" and .name != "auto-merge" and .name != "update-branches") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
             if [ "$C_TOTAL" = "0" ]; then
               FAILS="${FAILS}- 没有任何检查记录"$'\n'
             elif [ "$C_BAD" != "0" ]; then

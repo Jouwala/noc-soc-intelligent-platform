@@ -21,7 +21,9 @@
 #   - PR 被打标签 / 摘标签 / 有新提交 / 重新打开时评估本 PR；
 #   - 含 review-result: 标记的 PR 评论发表时评估该 PR（覆盖“CI 绿 +
 #     smoke 过 + 标记最后贴”的情况——审核标记是纯评论，之前不触发）；
-#   - quality 工作流跑完时，重新评估所有 open PR（覆盖“先打标签、后 CI 变绿”的情况）。
+#   - quality 工作流跑完时，重新评估所有 open PR（覆盖“先打标签、后 CI 变绿”的情况）；
+#   - review-gate 工作流跑完时同样重新评估（#404：保证总有一次评估发生在
+#     review-gate 判定落定之后，同一事件并发触发时被跳过的那轮有人收尾）。
 #
 # 安全阀：
 #   - 只合 base 为 main、未关闭、非草稿的 PR；
@@ -75,7 +77,7 @@ on:
   issue_comment:
     types: [created]
   workflow_run:
-    workflows: ["quality"]
+    workflows: ["quality", "review-gate"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -250,12 +252,20 @@ jobs:
             # 它的 evaluate 作业在同一 head 上进行中，算进去同样会跳过——#393 的
             # unlabeled 运行 48181548377 就是这么被跳过的（日志：smoke 绑定与审核
             # 门禁均已通过，只剩“有检查未通过或未完成”）。evaluate 只是作业检查，
-            # 不带门禁结论，真正的门禁结论在 review-gate 检查里，它仍被计入。
-            # 合并的安全性仍由 quality 全绿与 smoke-passed 标签保证，不依赖这两
-            # 个作业检查自身的结论。
+            # 不带门禁结论。真正的门禁结论在 review-gate 检查里，但自 #404 起
+            # 它同样不计入本扫描：本工作流已在上面逐项重算全部三门禁（冒烟
+            # SHA 绑定、review_gate.py 审核判定、quality 全绿），review-gate
+            # 检查只是同一判定的镜像，计入只会把它的瞬时状态（in_progress、
+            # 并发假 failure）导入判定——#399 因此僵住、#402 的 failure 记录
+            # 还挡住了手动 dispatch。真正的强制在分支保护层：review-gate
+            # status 不绿时合并接口返回 405，本扫描排除它不放宽任何门禁。
+            # update-branches 作业检查同理排除（人工 dispatch 时它与本作业
+            # 同属一个 run，在途/跳过状态不该挡合并评估）。
+            # 合并的安全性仍由 quality 全绿与 smoke-passed 标签保证，不依赖这
+            # 些作业检查自身的结论。
             CHECKS="$(curl -sS "${AUTH[@]}" "$API/commits/$HEAD_SHA/check-runs?per_page=100")"
             C_TOTAL="$(echo "$CHECKS" | jq -r '.total_count')"
-            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "auto-merge" and .name != "evaluate") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
+            C_BAD="$(echo "$CHECKS" | jq -r '[.check_runs[] | select(.name != "auto-merge" and .name != "evaluate" and .name != "review-gate" and .name != "update-branches") | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')"
             if [ "$C_TOTAL" = "0" ]; then echo "没有任何检查记录，跳过"; continue; fi
             if [ "$C_BAD" != "0" ]; then echo "有检查未通过或未完成，跳过"; continue; fi
 
