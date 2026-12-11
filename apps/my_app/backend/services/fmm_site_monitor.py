@@ -7,8 +7,11 @@
   * ``/api/fm-history/v1/hisalarms/pageinfo`` —— **本窗口内新发生**的历史告警，按
     ``alarmraisedtime`` 毫秒时间窗过滤。用来补「两次轮询之间发生又恢复」的盲区：
     只看实时接口时，这类瞬时告警下一次查询已经消失，会被误报成「没有告警」。
-    窗口起点取**上一轮成功执行完的时刻**（减 60s 冗余），失败/跳过时自动拉长，
-    首轮或连续失败兜底 70 分钟，任何情况封顶 24 小时。
+    窗口起点取**上一轮实际查过的终点**（``history.window[1]``，减 60s 冗余）——
+    不能取 completed_at：本轮终点是入口 now，后续还要等推送确认/出图/发图，
+    尾巴常超 60s，取完成时刻会在两轮之间留一条永久缺口。降级轮（history.error
+    非空）视为未覆盖、继续往前找，下一轮自动补查。首轮或连续失败兜底 70 分钟，
+    任何情况封顶 24 小时。
 指标走 ``/api/pm-analysis/v2/history``，粒度 900 秒，只查登记的那一个 ITBBU 网元。
 ``E-UTRAN FDD Cell Name``（列 id ``CUEUtranCellFDDLTE``）末尾的连续数字是 SectorID
 （``Redlight-S0`` → 0，``Redlight-S10`` → 10，不能只取最后一位，否则 S10 会并进扇区 0）。
@@ -261,10 +264,21 @@ def _as_dt(value: Any) -> Optional[datetime]:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _last_success_end() -> Optional[datetime]:
-    """上一轮成功执行结束的时刻（task_execution_log，生产在 PG、由双模连接映射）。
+def _last_covered_until() -> Optional[datetime]:
+    """上一轮**历史告警确实查过**的终点时刻（task_execution_log，双模连接映射）。
 
-    连续失败时往前找最近一条 success，这样历史窗口会自动覆盖失败的缺口。
+    为什么不取上一轮的 ``completed_at``（2026-12-11 审核指出的缺口）：
+    本轮历史窗口的终点是**入口时刻 now**，而取数之后还要 fetch_pm、等文本推送
+    确认（最长 90s）、出图、发图 —— 尾巴超过 60s 是常态。若下一轮起点取
+    ``completed_at - 60s``，两轮之间就永久留下「上一轮 now → completed_at-60s」
+    这一段：期间发生又恢复的告警两轮都查不到，正是本任务要补的盲区。
+
+    所以起点必须取上一轮的**查询终点**（``result_json.history.window[1]``），
+    它就在上一轮入口 now 附近，每轮只重叠 60s、不留缺口。
+
+    顺带把「历史查询降级」也覆盖掉：``history.error`` 非空的轮次按未覆盖处理，
+    继续往前找上一条真正查成功的记录 —— 降级那一段下一轮会自动补查，
+    不会因为那一轮整体记 success 就被静默跳过。
     """
     try:
         from backend.database import get_raw_connection
@@ -273,7 +287,7 @@ def _last_success_end() -> Optional[datetime]:
     try:
         with get_raw_connection() as conn:
             rows = conn.execute(
-                "SELECT started_at, completed_at, success FROM task_execution_log "
+                "SELECT started_at, completed_at, success, result_json FROM task_execution_log "
                 "WHERE task_id = ? ORDER BY started_at DESC LIMIT 50",
                 (TASK_ID,),
             ).fetchall()
@@ -281,8 +295,29 @@ def _last_success_end() -> Optional[datetime]:
         logger.warning("[FMM] 读取上一轮执行记录失败（回落兜底窗口）：%s", exc)
         return None
     for row in rows:
+        # 行结构：(started_at, completed_at, success, result_json)
         if not row[2]:
             continue
+        hist: Dict[str, Any] = {}
+        payload = row[3]
+        if payload:
+            try:
+                parsed = json.loads(payload) if isinstance(payload, str) else payload
+                if isinstance(parsed, dict):
+                    hist = parsed.get("history") or {}
+            except (TypeError, ValueError):
+                hist = {}
+        if not isinstance(hist, dict):
+            hist = {}
+        if hist.get("error"):
+            # 这一轮历史查询降级，没覆盖到自己的窗口 → 继续往前找
+            continue
+        window = hist.get("window")
+        if isinstance(window, (list, tuple)) and len(window) >= 2:
+            end = _as_dt(window[1])
+            if end:
+                return end
+        # 本改动之前的旧记录没有 history 字段：退回完成/开始时刻（旧的近似口径）
         moment = _as_dt(row[1]) or _as_dt(row[0])
         if moment:
             return moment
@@ -290,8 +325,8 @@ def _last_success_end() -> Optional[datetime]:
 
 
 def _history_start(now: datetime) -> datetime:
-    """历史窗口起点：上一轮成功结束 - 60s；兜底 70 分钟、封顶 24 小时。"""
-    last = _last_success_end()
+    """历史窗口起点：上一轮已覆盖到的终点 - 60s；兜底 70 分钟、封顶 24 小时。"""
+    last = _last_covered_until()
     if last is None:
         start = now - timedelta(minutes=HISTORY_FALLBACK_MINUTES)
     else:

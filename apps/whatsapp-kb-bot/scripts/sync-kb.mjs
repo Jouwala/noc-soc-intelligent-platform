@@ -53,7 +53,7 @@
  *   0 已同步 / 无需同步    1 同步失败（调用方据此把任务标记为失败）
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, unlinkSync, openSync, writeSync, closeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanKnowledge, diffIndex, hashKnowledge } from '../src/indexFreshness.js';
@@ -181,22 +181,75 @@ function isPidAlive(pid) {
  *
  * 有了锁，只有第一个真正干活，后两个立刻退出（按 skipped 记账），
  * 既不会重复烧向量，也不会互相踩写索引。
+ *
+ * ## 锁必须原子创建（2026-12-11 审核指出）
+ *
+ * 旧写法是「先 readFileSync 看有没有锁，再 writeFileSync 覆盖写」——两步之间没有
+ * 互斥：三个任务同一分钟启动时，两个进程可以同时读到「无锁/残留锁」，然后双双
+ * `writeFileSync` 建锁成功、一起进入重建，锁等于没加。所以建锁一律走
+ * `openSync(path, 'wx')`（O_CREAT|O_EXCL）：操作系统保证同一路径只有一个创建者，
+ * 失败方拿到 EEXIST，再按 pid 存活 / 30 分钟过期判残留，清理后重试一次独占创建。
  */
-function acquireLock() {
+function tryCreateLock() {
   try {
-    const prev = JSON.parse(readFileSync(LOCK_PATH, 'utf8'));
+    const fd = openSync(LOCK_PATH, 'wx');
+    try {
+      writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), null, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EEXIST') return false;
+    throw err;
+  }
+}
+
+function acquireLock() {
+  mkdirSync(dirname(LOCK_PATH), { recursive: true });
+  if (tryCreateLock()) return { pid: process.pid };
+
+  // 锁已存在：先读原始内容（后面删残留时按它比对，避免误删别人刚建的锁）
+  let raw = null;
+  try {
+    raw = readFileSync(LOCK_PATH, 'utf8');
+  } catch {
+    raw = null;
+  }
+  if (raw === null) {
+    // 刚好被别人释放 → 直接再抢一次
+    if (tryCreateLock()) return { pid: process.pid };
+    console.log('! 抢锁失败（另一进程同一时刻建锁成功），本轮跳过');
+    return null;
+  }
+
+  let prev = null;
+  try {
+    prev = JSON.parse(raw);
+  } catch {
+    prev = null; // 损坏的锁文件：读不出 pid，不能让它永久挡住同步
+  }
+  if (prev) {
     const age = Date.now() - Date.parse(prev.startedAt || 0);
     if (Number.isFinite(age) && age >= 0 && age < LOCK_STALE_MS && isPidAlive(prev.pid)) {
       console.log(`! 另一轮知识库同步正在进行（pid=${prev.pid}，开始于 ${prev.startedAt}），本轮跳过`);
       return null;
     }
     console.log(`! 清理上一轮残留的同步锁（pid=${prev.pid ?? '?'}，开始于 ${prev.startedAt ?? '?'}）`);
-  } catch {
-    /* 没有锁 / 文件坏了 → 直接建 */
+  } else {
+    console.log('! 清理损坏的同步锁（读不出 pid）');
   }
-  mkdirSync(dirname(LOCK_PATH), { recursive: true });
-  writeFileSync(LOCK_PATH, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), 'utf8');
-  return { pid: process.pid };
+
+  // 删残留之前再读一次：内容没变才删（两次之间若已被别人重新建锁，就不是我们的残留）
+  try {
+    if (readFileSync(LOCK_PATH, 'utf8') === raw) unlinkSync(LOCK_PATH);
+  } catch {
+    /* 已经被删了 → 交给下面独占创建裁决 */
+  }
+
+  if (tryCreateLock()) return { pid: process.pid };
+  console.log('! 抢锁失败（另一进程同一时刻建锁成功），本轮跳过');
+  return null;
 }
 
 function releaseLock() {

@@ -295,7 +295,7 @@ APScheduler 到点 (backend 进程内)
 | `whatsapp_send_baileys` | WhatsApp 消息发送（Baileys；**默认禁用**，需在「任务管理」页手动启用） | `0 4 * * *` | m |
 | `tt_alarm_whatsapp_alert` | eFlow P1 告警 WhatsApp 推送（**可在「任务配置」页调级别/告警码/触发窗口/重报间隔/群组**） | `2-59/5 * * * *` | m |
 | `ume_alarm_whatsapp_alert` | DC server  alarm WhatsApp push（**可在「任务配置」页调告警码:级别对/群组/催报间隔**） | `* * * * *` | m |
-| `fmm_site_monitor` | FMM 站点监控 WhatsApp（当前告警为空则写没有告警；最近 24 小时 15 分钟 CSFB 按小区名末尾扇区号分扇区出图，发到群 FMM Site Monitor；凭据分组 `fmm_ume`） | `17 * * * *` | m |
+| `fmm_site_monitor` | FMM 站点监控 WhatsApp（实时告警 + 本窗口内新发生的历史告警：窗口起点取上一轮**实际查过的终点** −60s、降级轮下一轮补查、兜底 70 分钟、封顶 24 小时；告警正文先单独发一条再发图；最近 24 小时 15 分钟 CSFB 按小区名末尾扇区号分扇区出图，发到群 FMM Site Monitor；凭据分组 `fmm_ume`） | `17 * * * *` | m |
 | `eflow_fiber_assign` | Fiber Break 告警自动派单 + WhatsApp 通报（**默认 dry_run 演练**；可在「任务配置」页调告警码/关联码/时间窗/目标组/群组） | `3-59/5 * * * *` | m |
 | `eflow_5g_assign` | 5G 站点告警自动派单 + WhatsApp 通报（**告警码支持多个**、一站多小区合并；**默认 dry_run 演练**；可在「任务配置」页调告警码/关联码/restype/时间窗/目标组/群组） | `8-59/5 * * * *` | m |
 | `cells_kpi_sync` | RAN Cells KPI 同步 | `50 4 * * *` | u |
@@ -368,7 +368,7 @@ APScheduler 到点 (backend 进程内)
 > | 修法 | 位置 | 效果 |
 > | --- | --- | --- |
 > | **增量嵌入**：正文一字不差的块直接复用旧索引里的向量，只算真正变了的块 | `whatsapp-kb-bot/src/ingest.js` | 改一份规则文档从 5897 块降到个位数新算（实测规则 201 那次 0~1 块，全量 8s 内完成） |
-> | **同步互斥锁**：抢不到锁的直接按 `skipped` 成功退出 | `whatsapp-kb-bot/scripts/sync-kb.mjs`（`data/kb_sync.lock`） | 三个任务同时触发时只有第一个干活，另外两个立刻返回 |
+> | **同步互斥锁**：抢不到锁的直接按 `skipped` 成功退出 | `whatsapp-kb-bot/scripts/sync-kb.mjs`（`data/kb_sync.lock`） | 三个任务同时触发时只有第一个干活，另外两个立刻返回；锁用 `openSync(..., 'wx')` 独占创建（O_EXCL），两个进程同一刻启动也只有一个能建锁 |
 > | **索引已新鲜就不再重建**：正文哈希与状态不符、但 `index.json` 与磁盘 `size+mtime` 全对得上时，只补写同步状态（bot 启动晚于该索引则连重启都省掉） | 同上，`checkIndexFresh()` 分支 | 打断「上一轮重建成功、收尾失败」造成的重建死循环 |
 >
 > 超时上限同步从 420s 调到 **900s**（`WHATSAPP_KB_SYNC_TIMEOUT`，
