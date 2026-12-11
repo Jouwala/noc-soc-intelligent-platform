@@ -53,7 +53,7 @@
  *   0 已同步 / 无需同步    1 同步失败（调用方据此把任务标记为失败）
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, unlinkSync, openSync, writeSync, closeSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanKnowledge, diffIndex, hashKnowledge } from '../src/indexFreshness.js';
@@ -150,6 +150,132 @@ function writeState(obj) {
   writeFileSync(STATE_PATH, JSON.stringify(obj, null, 2) + '\n', 'utf8');
 }
 
+// ---------------------------------------------------------------- #
+// 互斥锁
+// ---------------------------------------------------------------- #
+
+const LOCK_PATH = join(ROOT, 'data', 'kb_sync.lock');
+/** 超过这个时长视为「上一轮已死」，可以抢锁重建。 */
+const LOCK_STALE_MS = 30 * 60 * 1000;
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 抢同步锁。抢不到返回 null（调用方直接按成功退出）。
+ *
+ * ## 为什么需要（2026-12-10 复盘）
+ *
+ * 三个 `whatsapp_kb_sync_*` 任务会在各自规则采集完成后各自触发一次同步。
+ * 规则一变，三个任务常常在同一分钟里同时判定「需要重建」，于是三个
+ * `npm run ingest` 并发往同一个 `data/index.json` 写 79MB，互相拖慢：
+ * 单次全量重建从约 8 分钟被拖到 30 分钟以上，三个全部 420s 超时；
+ * 而超时又都不写回同步状态 —— 下一轮继续三个一起重建。
+ *
+ * 有了锁，只有第一个真正干活，后两个立刻退出（按 skipped 记账），
+ * 既不会重复烧向量，也不会互相踩写索引。
+ *
+ * ## 锁必须原子创建（2026-12-11 审核指出）
+ *
+ * 旧写法是「先 readFileSync 看有没有锁，再 writeFileSync 覆盖写」——两步之间没有
+ * 互斥：三个任务同一分钟启动时，两个进程可以同时读到「无锁/残留锁」，然后双双
+ * `writeFileSync` 建锁成功、一起进入重建，锁等于没加。所以建锁一律走
+ * `openSync(path, 'wx')`（O_CREAT|O_EXCL）：操作系统保证同一路径只有一个创建者，
+ * 失败方拿到 EEXIST，再按 pid 存活 / 30 分钟过期判残留，清理后重试一次独占创建。
+ */
+function tryCreateLock() {
+  try {
+    const fd = openSync(LOCK_PATH, 'wx');
+    try {
+      writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), null, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EEXIST') return false;
+    throw err;
+  }
+}
+
+function acquireLock() {
+  mkdirSync(dirname(LOCK_PATH), { recursive: true });
+  if (tryCreateLock()) return { pid: process.pid };
+
+  // 锁已存在：先读原始内容（后面删残留时按它比对，避免误删别人刚建的锁）
+  let raw = null;
+  try {
+    raw = readFileSync(LOCK_PATH, 'utf8');
+  } catch {
+    raw = null;
+  }
+  if (raw === null) {
+    // 刚好被别人释放 → 直接再抢一次
+    if (tryCreateLock()) return { pid: process.pid };
+    console.log('! 抢锁失败（另一进程同一时刻建锁成功），本轮跳过');
+    return null;
+  }
+
+  let prev = null;
+  try {
+    prev = JSON.parse(raw);
+  } catch {
+    prev = null; // 损坏的锁文件：读不出 pid，不能让它永久挡住同步
+  }
+  if (prev) {
+    const age = Date.now() - Date.parse(prev.startedAt || 0);
+    if (Number.isFinite(age) && age >= 0 && age < LOCK_STALE_MS && isPidAlive(prev.pid)) {
+      console.log(`! 另一轮知识库同步正在进行（pid=${prev.pid}，开始于 ${prev.startedAt}），本轮跳过`);
+      return null;
+    }
+    console.log(`! 清理上一轮残留的同步锁（pid=${prev.pid ?? '?'}，开始于 ${prev.startedAt ?? '?'}）`);
+  } else {
+    console.log('! 清理损坏的同步锁（读不出 pid）');
+  }
+
+  // 删残留之前再读一次：内容没变才删（两次之间若已被别人重新建锁，就不是我们的残留）
+  try {
+    if (readFileSync(LOCK_PATH, 'utf8') === raw) unlinkSync(LOCK_PATH);
+  } catch {
+    /* 已经被删了 → 交给下面独占创建裁决 */
+  }
+
+  if (tryCreateLock()) return { pid: process.pid };
+  console.log('! 抢锁失败（另一进程同一时刻建锁成功），本轮跳过');
+  return null;
+}
+
+function releaseLock() {
+  try {
+    const cur = JSON.parse(readFileSync(LOCK_PATH, 'utf8'));
+    // 只删自己的锁：抢锁失败的一方不能把正在干活那轮的锁删掉
+    if (cur.pid !== process.pid) return;
+    unlinkSync(LOCK_PATH);
+  } catch {
+    /* 没锁 / 已被清 → 什么都不用做 */
+  }
+}
+
+/** 运行中的 bot 是不是在这个索引建好之后才启动的（= 内存里已经是这份索引）。 */
+function botStartedAfter(iso) {
+  try {
+    const lock = JSON.parse(readFileSync(join(ROOT, 'data', 'bot.lock'), 'utf8'));
+    const at = Date.parse(lock.at || 0);
+    const built = Date.parse(iso || 0);
+    if (!Number.isFinite(at) || !Number.isFinite(built) || at < built) return false;
+    return isPidAlive(lock.pid);
+  } catch {
+    return false;
+  }
+}
+
 /** 用 my_app 的解释器跑 Python 脚本（与 run-py.mjs 同一条路径）。 */
 function runPy(scriptName, extraArgs = []) {
   const r = spawnSync(
@@ -218,6 +344,13 @@ async function main() {
     return 1;
   }
   console.log(`my_app 目录：${appDir}`);
+
+  // 三条 whatsapp_kb_sync_* 会各自在规则采集后触发：只让第一个真正干活，
+  // 其余立刻按成功退出（详见 acquireLock 的注释）
+  if (!DRY_RUN) {
+    if (!acquireLock()) return 0;
+    process.on('exit', releaseLock);
+  }
 
   let fp = computeSourceFingerprint(appDir);
   if (!fp.ok) {
@@ -303,6 +436,44 @@ async function main() {
     }
     console.log('\n! 正文未变化，但索引与磁盘知识不一致，仍需重建：');
     console.log(`  ${JSON.stringify(fresh.diff || fresh.error)}`);
+  }
+
+  // ---- 2.5 索引已经是按当前正文建好的？----
+  // 上一轮 ingest 跑完、收尾却没走完（被 420s 超时杀掉 / 重启 bot 失败 / 进程被回收）时，
+  // 同步状态不会写回，于是每一轮都重算全部向量。实测一次全量约 8 分钟，超过 420s 上限
+  // → 又超时 → 又不写状态，形成死循环（2026-12-10 三个任务连续失败正是这个循环）。
+  // 索引与磁盘一致（size+mtime 都对得上）就说明当前正文已经入库，跳过重建。
+  if (!FORCE) {
+    const fresh = checkIndexFresh();
+    if (fresh.ok && fresh.meta?.builtAt) {
+      if (DRY_RUN) {
+        console.log(
+          `[dry-run] 索引已是按当前知识库建好的（${fresh.meta.chunks} 块，builtAt ${fresh.meta.builtAt}）：实际运行只补写同步状态，不重建`
+        );
+        return 0;
+      }
+      console.log(`索引已是按当前知识库建好的（${fresh.meta.chunks} 块，builtAt ${fresh.meta.builtAt}）`);
+      console.log('  上一轮重建已完成但同步状态没写回 → 本轮不重算向量，只补状态');
+      if (botStartedAfter(fresh.meta.builtAt)) {
+        console.log('  运行中的 bot 启动晚于该索引，已加载同一份，无需重启');
+      } else {
+        console.log('  重启 bot 以确认加载的是这份索引…');
+        const code = restartBot();
+        if (code !== 0) {
+          console.error(`✗ bot 重启失败（exit=${code}），同步状态未写回；下一轮会重试`);
+          return 1;
+        }
+      }
+      writeState({
+        knowledgeHash: snap.hash,
+        files: snap.files.length,
+        sourceFingerprint: fp.fingerprint,
+        syncedAt: new Date().toISOString(),
+        chunks: fresh.meta?.chunks ?? null,
+      });
+      console.log('✓ 知识库同步完成（复用已有索引）');
+      return 0;
+    }
   }
 
   if (DRY_RUN) {

@@ -8,7 +8,7 @@
 3. **环节可处理组名单（ttGroupConfigRule）** —— 某环节「谁有资格」接手。
 4. **环节默认组（ttGroupDefaultRule）** —— 该环节没人被推单时默认给谁。
 
-规则来源：eFlow 配置中心，导出文件 `eflow_push_rules.xlsx`（共 39 条 TT 相关规则）。
+规则来源：eFlow 配置中心，导出文件 `eflow_push_rules.xlsx`（共 40 条 TT 相关规则）。
 状态为 STOP 的规则仍然列出（配置中心的状态列可能滞后于实际生效情况），使用时请留意状态。
 
 ## 直接派发规则（ttDispatchRule）
@@ -219,7 +219,7 @@
 ### 规则 201：Regular断站故障手动到FO
 
 - 规则：201 Regular断站故障手动到FO
-- 状态：ACTIVE；优先级：2
+- 状态：STOP；优先级：2
 - 触发步骤：FOAccept
 - 推送路径：FOAccept,2>FOProcess,8>FOProcess
 - 目标处理组：ZTE_FE_FE、ZTE_NOC_FO
@@ -280,6 +280,13 @@
 - 目标处理组：SOC-CEM
 - 匹配条件：
   - eflow_ticket_ticket_wo.netWorkType = 'VMAX' ()
+
+### 规则 278：push tt to close from FO processing step
+
+- 规则：278 push tt to close from FO processing step
+- 状态：ACTIVE；优先级：2
+- 触发步骤：FOProcess
+- 推送路径：FOProcess,7>Confirm,0>Closed
 
 ### 规则 154：TT自动推单给BO-MW组
 
