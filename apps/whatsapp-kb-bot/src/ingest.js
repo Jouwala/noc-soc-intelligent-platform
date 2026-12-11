@@ -40,6 +40,65 @@ function docTitle(raw, fallback) {
 }
 
 /**
+ * 读上一版索引，建立「块正文 → 向量」映射，供增量嵌入复用。
+ *
+ * ## 为什么必须做（2026-12-10 复盘）
+ *
+ * 旧实现每次都把全部知识块重算一遍。实测这台机器上 Ollama/bge-m3 的吞吐约
+ * **78 ms/块**（batch=16/64/128 实测都是这个量级，批大小几乎不改变总耗时），
+ * 5897 块 ≈ **460 s**，稳稳超过 my_app 侧 420s 的子进程超时 —— 只要知识正文
+ * 真的变了（例如规则导出改了规则 201 的状态），同步就必然超时；超时又不会
+ * 写回同步状态，下一轮继续全量重算，形成「越失败越重建」的死循环。
+ *
+ * 而复用的判据是**块正文完全相同**：一次规则导出通常只改一份文档里的几行，
+ * 真正变化的知识块往往只有 1~3 块，其余 5896 块与上一版一字不差，没有任何
+ * 理由让它们重新过一遍模型。实测改动一份规则文档后，新算块数从 5897 降到个位数。
+ *
+ * ## 安全边界
+ *
+ * · 嵌入模型变了（索引 meta 里的模型名不同）就**整份不复用**：两套维度的向量
+ *   混进同一个索引，检索会静默错乱，比多等几分钟严重得多；
+ * · 旧索引 chunks/vectors 数量对不上（写到一半被打断）同样不复用，走全量；
+ * · 旧索引不存在 / 读不了 → 全量。任何异常都只是「变慢」，不会产出坏索引。
+ *
+ * @returns {{map: Map<string, number[]>, from: string|null, model: string|null}}
+ */
+function loadReusableVectors() {
+  const empty = { map: new Map(), from: null, model: null };
+  if (!existsSync(CONFIG.indexPathAbs)) return empty;
+  let prev;
+  try {
+    prev = JSON.parse(readFileSync(CONFIG.indexPathAbs, 'utf8'));
+  } catch (err) {
+    console.log(`  ! 读取旧索引失败（${err.message}）→ 本次全量重算`);
+    return empty;
+  }
+  const prevModel = prev?.meta?.embedModel || null;
+  if (prevModel && prevModel !== CONFIG.embedModel) {
+    console.log(`  ! 旧索引用 ${prevModel} 建的，与当前 ${CONFIG.embedModel} 不同 → 本次全量重算`);
+    return empty;
+  }
+  const pChunks = Array.isArray(prev?.chunks) ? prev.chunks : [];
+  const pVectors = Array.isArray(prev?.vectors) ? prev.vectors : [];
+  if (!pChunks.length || pChunks.length !== pVectors.length) {
+    console.log('  ! 旧索引 chunks/vectors 不匹配 → 本次全量重算');
+    return empty;
+  }
+  const dim = pVectors[0]?.length || 0;
+  if (!dim) {
+    console.log('  ! 旧索引没有可用的向量维度 → 本次全量重算');
+    return empty;
+  }
+  const map = new Map();
+  for (let i = 0; i < pChunks.length; i++) {
+    const text = pChunks[i]?.text;
+    const vec = pVectors[i];
+    if (typeof text === 'string' && Array.isArray(vec) && vec.length === dim) map.set(text, vec);
+  }
+  return { map, from: prev?.meta?.builtAt || null, model: prevModel };
+}
+
+/**
  * 分块去重：同一段文本只保留一份。
  *
  * 为什么必须做：实测索引 816 块里有 **73 块是纯重复**（占 9%），
@@ -187,23 +246,44 @@ async function main() {
   chunks.length = 0;
   chunks.push(...unique);
 
-  // 3. 嵌入
+  // 3. 嵌入（增量：正文一字不差的块直接复用旧索引里的向量，只算真正变了的块）
   console.log(`\n[3/4] 生成向量（${CONFIG.embedModel}）…`);
   const t0 = Date.now();
-  let vectors;
-  try {
-    vectors = await embed(chunks.map((c) => c.text));
-  } catch (err) {
-    console.error(`  ✗ 嵌入失败：${err.message}`);
-    process.exit(1);
+  const reuse = loadReusableVectors();
+  const vectors = new Array(chunks.length);
+  const pending = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const hit = reuse.map.get(chunks[i].text);
+    if (hit) vectors[i] = hit;
+    else pending.push(i);
+  }
+  const reused = chunks.length - pending.length;
+  if (reused > 0) {
+    console.log(`  复用旧向量 ${reused} 条（上一版索引 ${reuse.from || '未知时间'}），需新算 ${pending.length} 条`);
+  }
+  if (pending.length) {
+    let fresh;
+    try {
+      fresh = await embed(pending.map((i) => chunks[i].text));
+    } catch (err) {
+      console.error(`  ✗ 嵌入失败：${err.message}`);
+      process.exit(1);
+    }
+    if (fresh.length !== pending.length) {
+      console.error(`  ✗ 新算向量数量不匹配：${fresh.length} != ${pending.length}`);
+      process.exit(1);
+    }
+    pending.forEach((idx, k) => {
+      vectors[idx] = fresh[k];
+    });
   }
   const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-  if (vectors.length !== chunks.length) {
-    console.error(`  ✗ 向量数量不匹配：${vectors.length} != ${chunks.length}`);
+  if (vectors.length !== chunks.length || vectors.some((v) => !v)) {
+    console.error(`  ✗ 向量不完整：${vectors.filter(Boolean).length} / ${chunks.length}`);
     process.exit(1);
   }
-  console.log(`  ✓ ${vectors.length} 条向量，维度 ${vectors[0].length}，耗时 ${elapsed}s`);
-  console.log(`    平均 ${(Number(elapsed) / vectors.length * 1000).toFixed(0)} ms/块`);
+  console.log(`  ✓ ${vectors.length} 条向量（复用 ${reused} / 新算 ${pending.length}），维度 ${vectors[0].length}，耗时 ${elapsed}s`);
+  console.log(`    平均 ${(Number(elapsed) / vectors.length * 1000).toFixed(0)} ms/块（按全部块摊算；新算块实际约 ${pending.length ? (Number(elapsed) / pending.length * 1000).toFixed(0) : 0} ms/块）`);
 
   // 4. 落盘
   console.log('\n[4/4] 写入索引…');

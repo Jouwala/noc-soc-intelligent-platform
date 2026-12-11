@@ -2122,6 +2122,28 @@ Matched: alarmCode=9991 in 9971/9981 (7 total)
 > `auto_retry` 会从错误里提 host:port 做 TCP 探测，**不可达时跳过重试且不烧额度**，
 > 恢复后立即重投 —— 这是「凌晨嵌入机不在线 → 知识库陈旧一整天」的自愈路径。
 
+> **2026-12-10：420s 超时的根因与三层加固**
+>
+> 一次真实的规则变更（规则 201 ACTIVE→STOP）就让三个 `whatsapp_kb_sync_*` 连续超时，
+> 且每次都卡在 **420.0s 整**。原因不是"变慢"：`npm run ingest` 旧实现每次都重算全部
+> 5897 块的向量，而实测 Ollama/bge-m3 约 **78 ms/块**（batch=16/64/128 同量级）→ 全量约
+> **460 s**，必然撞穿 my_app 侧 420s 的子进程超时；超时又不写回同步状态，下一轮继续全量，
+> 再加上三条任务同时触发、并发写同一个 79MB `index.json`，单个被拖到 30 分钟以上。
+>
+> 现在三层一起生效（缺一层都还会复发）：
+>
+> 1. **增量嵌入**（`src/ingest.js`）：正文一字不差的块直接复用上一版索引里的向量，
+>    只算真正变了的块。实测改一份规则文档后全量重建 8s 内完成（新算块 0~1 块）。
+>    安全边界：嵌入模型变了或旧索引 chunks/vectors 数量不一致时**整份不复用**，走全量。
+> 2. **同步互斥锁**（`data/kb_sync.lock`）：三条任务同时触发时只有第一条真正干活，
+>    其余立刻按 `skipped` 成功退出，不再并发写索引。
+> 3. **索引已新鲜就不重建**：正文哈希与状态不符、但 `index.json` 与磁盘 `size+mtime`
+>    全对得上时，只补写同步状态（运行中的 bot 启动晚于该索引则连重启都省掉），
+>    打断「上一轮重建成功、收尾失败」造成的重建死循环。
+>
+> 兜底上限 `WHATSAPP_KB_SYNC_TIMEOUT` 由 420s 调到 **900s**（全量重建 + 重启握手够用）；
+> 它是兜底，不是修法 —— 只调上限不改上面三层，下次仍然要 8 分钟。
+
 手动兜底命令：
 
 | 命令 | 用途 |
@@ -2410,6 +2432,21 @@ return ($age -le $staleSeconds)             # 心跳也一直新鲜
 # lastMessageAt     : (never)  handled=0
 # healthy           : True
 ```
+
+> **⚠ 别在 agent 的工具 shell 里直接跑 `autostart.ps1` 拉起常驻进程（2026-12-10 实测踩到）**
+>
+> 从 agent 工具 shell（DSH / Bash 作业）里跑 `autostart.ps1`，`src/index.js` 与
+> `src/http-server.js` 会继承该 shell 的 Windows **Job Object**：作业一结束或被 kill，
+> 两个常驻进程会**一起被杀**（实测 10:46:37 bot 与 `:9269` 同时消失，看起来像"自己崩了"）。
+> 拉起常驻进程请走计划任务——它们挂在任务计划程序下，与任何交互式 shell 无关：
+>
+> ```powershell
+> Start-ScheduledTask -TaskName WhatsAppKB_Bot_EnsureRunning   # 幂等，拉起 bot + :9269
+> ```
+>
+> 同理，`npm run sync-kb -- --force` 这类**会重启 bot** 的命令不要接管道（`| tail`）：
+> 被重启的进程继承管道写端，读端永远等不到 EOF —— 命令看起来"卡住"，实际早已跑完。
+> 完成判据看 `data/kb_sync_state.json` 的 `syncedAt`，不是看命令有没有返回。
 
 命中时会打印（纯 ASCII，因为 PS 5.1 会把无 BOM 的 UTF-8 当 GBK 读）：
 

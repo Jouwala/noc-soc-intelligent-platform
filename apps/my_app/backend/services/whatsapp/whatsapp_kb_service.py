@@ -33,9 +33,14 @@ from typing import Any, Dict
 
 logger = logging.getLogger(__name__)
 
-# 知识库同步超时：含给 900 块重算向量（约 30~60s）+ 重启 bot 等握手（最长 60s），
-# 留足余量。超时表明显出了问题，不应该无限等待。
-_SYNC_TIMEOUT_SEC = int(os.environ.get("WHATSAPP_KB_SYNC_TIMEOUT", "420"))
+# 知识库同步超时。
+#
+# 2026-12-10 前是 420s，按「900 块重算约 30~60s」估的 —— 那个估算已经过期：
+# 实测 Ollama/bge-m3 在这台机器上约 78 ms/块，5897 块全量重建 ≈ 460s，
+# 任何一次真正的正文变更都必然撞穿 420s。真正的解法是 ingest 侧增量复用
+# （scripts/sync-kb.mjs → npm run ingest，只重算变了的块，通常几秒到几十秒），
+# 这里只保留一个「全量重建也够用」的上限做兜底（全量 + 重启握手 ≈ 8~9 分钟）。
+_SYNC_TIMEOUT_SEC = int(os.environ.get("WHATSAPP_KB_SYNC_TIMEOUT", "900"))
 
 # 临时输出文件的前缀与保留时长（见 _prune_stale_temp）。
 _TEMP_PREFIX = "whatsapp_kb_sync_"
@@ -176,8 +181,12 @@ def sync_knowledge_base(force: bool = False) -> Dict[str, Any]:
             "elapsed_sec": elapsed,
         }
 
-    skipped = "未变化，跳过" in stdout_text
-    logger.info("whatsapp 知识库同步完成（%s，%.1fs）", "无变化" if skipped else "已重建", elapsed)
+    # 两种「没事干」都按 skipped 记账：
+    #   · 正文没变化 → 直接跳过（sync-kb.mjs 自己写的）
+    #   · 另一轮同步正持锁在干 —— 三条 sync 任务常常同时被触发，抢不到锁的那两条
+    #     本轮确实没有失败，如实记成 skipped，而不是假装"已重建"（2026-12-10）
+    skipped = ("未变化，跳过" in stdout_text) or ("另一轮知识库同步正在进行" in stdout_text)
+    logger.info("whatsapp 知识库同步完成（%s，%.1fs）", "无变化/已跳过" if skipped else "已重建", elapsed)
     return {
         "success": True,
         "skipped": skipped,

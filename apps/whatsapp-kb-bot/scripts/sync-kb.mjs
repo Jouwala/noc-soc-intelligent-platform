@@ -53,7 +53,7 @@
  *   0 已同步 / 无需同步    1 同步失败（调用方据此把任务标记为失败）
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanKnowledge, diffIndex, hashKnowledge } from '../src/indexFreshness.js';
@@ -150,6 +150,79 @@ function writeState(obj) {
   writeFileSync(STATE_PATH, JSON.stringify(obj, null, 2) + '\n', 'utf8');
 }
 
+// ---------------------------------------------------------------- #
+// 互斥锁
+// ---------------------------------------------------------------- #
+
+const LOCK_PATH = join(ROOT, 'data', 'kb_sync.lock');
+/** 超过这个时长视为「上一轮已死」，可以抢锁重建。 */
+const LOCK_STALE_MS = 30 * 60 * 1000;
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 抢同步锁。抢不到返回 null（调用方直接按成功退出）。
+ *
+ * ## 为什么需要（2026-12-10 复盘）
+ *
+ * 三个 `whatsapp_kb_sync_*` 任务会在各自规则采集完成后各自触发一次同步。
+ * 规则一变，三个任务常常在同一分钟里同时判定「需要重建」，于是三个
+ * `npm run ingest` 并发往同一个 `data/index.json` 写 79MB，互相拖慢：
+ * 单次全量重建从约 8 分钟被拖到 30 分钟以上，三个全部 420s 超时；
+ * 而超时又都不写回同步状态 —— 下一轮继续三个一起重建。
+ *
+ * 有了锁，只有第一个真正干活，后两个立刻退出（按 skipped 记账），
+ * 既不会重复烧向量，也不会互相踩写索引。
+ */
+function acquireLock() {
+  try {
+    const prev = JSON.parse(readFileSync(LOCK_PATH, 'utf8'));
+    const age = Date.now() - Date.parse(prev.startedAt || 0);
+    if (Number.isFinite(age) && age >= 0 && age < LOCK_STALE_MS && isPidAlive(prev.pid)) {
+      console.log(`! 另一轮知识库同步正在进行（pid=${prev.pid}，开始于 ${prev.startedAt}），本轮跳过`);
+      return null;
+    }
+    console.log(`! 清理上一轮残留的同步锁（pid=${prev.pid ?? '?'}，开始于 ${prev.startedAt ?? '?'}）`);
+  } catch {
+    /* 没有锁 / 文件坏了 → 直接建 */
+  }
+  mkdirSync(dirname(LOCK_PATH), { recursive: true });
+  writeFileSync(LOCK_PATH, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), 'utf8');
+  return { pid: process.pid };
+}
+
+function releaseLock() {
+  try {
+    const cur = JSON.parse(readFileSync(LOCK_PATH, 'utf8'));
+    // 只删自己的锁：抢锁失败的一方不能把正在干活那轮的锁删掉
+    if (cur.pid !== process.pid) return;
+    unlinkSync(LOCK_PATH);
+  } catch {
+    /* 没锁 / 已被清 → 什么都不用做 */
+  }
+}
+
+/** 运行中的 bot 是不是在这个索引建好之后才启动的（= 内存里已经是这份索引）。 */
+function botStartedAfter(iso) {
+  try {
+    const lock = JSON.parse(readFileSync(join(ROOT, 'data', 'bot.lock'), 'utf8'));
+    const at = Date.parse(lock.at || 0);
+    const built = Date.parse(iso || 0);
+    if (!Number.isFinite(at) || !Number.isFinite(built) || at < built) return false;
+    return isPidAlive(lock.pid);
+  } catch {
+    return false;
+  }
+}
+
 /** 用 my_app 的解释器跑 Python 脚本（与 run-py.mjs 同一条路径）。 */
 function runPy(scriptName, extraArgs = []) {
   const r = spawnSync(
@@ -218,6 +291,13 @@ async function main() {
     return 1;
   }
   console.log(`my_app 目录：${appDir}`);
+
+  // 三条 whatsapp_kb_sync_* 会各自在规则采集后触发：只让第一个真正干活，
+  // 其余立刻按成功退出（详见 acquireLock 的注释）
+  if (!DRY_RUN) {
+    if (!acquireLock()) return 0;
+    process.on('exit', releaseLock);
+  }
 
   let fp = computeSourceFingerprint(appDir);
   if (!fp.ok) {
@@ -303,6 +383,44 @@ async function main() {
     }
     console.log('\n! 正文未变化，但索引与磁盘知识不一致，仍需重建：');
     console.log(`  ${JSON.stringify(fresh.diff || fresh.error)}`);
+  }
+
+  // ---- 2.5 索引已经是按当前正文建好的？----
+  // 上一轮 ingest 跑完、收尾却没走完（被 420s 超时杀掉 / 重启 bot 失败 / 进程被回收）时，
+  // 同步状态不会写回，于是每一轮都重算全部向量。实测一次全量约 8 分钟，超过 420s 上限
+  // → 又超时 → 又不写状态，形成死循环（2026-12-10 三个任务连续失败正是这个循环）。
+  // 索引与磁盘一致（size+mtime 都对得上）就说明当前正文已经入库，跳过重建。
+  if (!FORCE) {
+    const fresh = checkIndexFresh();
+    if (fresh.ok && fresh.meta?.builtAt) {
+      if (DRY_RUN) {
+        console.log(
+          `[dry-run] 索引已是按当前知识库建好的（${fresh.meta.chunks} 块，builtAt ${fresh.meta.builtAt}）：实际运行只补写同步状态，不重建`
+        );
+        return 0;
+      }
+      console.log(`索引已是按当前知识库建好的（${fresh.meta.chunks} 块，builtAt ${fresh.meta.builtAt}）`);
+      console.log('  上一轮重建已完成但同步状态没写回 → 本轮不重算向量，只补状态');
+      if (botStartedAfter(fresh.meta.builtAt)) {
+        console.log('  运行中的 bot 启动晚于该索引，已加载同一份，无需重启');
+      } else {
+        console.log('  重启 bot 以确认加载的是这份索引…');
+        const code = restartBot();
+        if (code !== 0) {
+          console.error(`✗ bot 重启失败（exit=${code}），同步状态未写回；下一轮会重试`);
+          return 1;
+        }
+      }
+      writeState({
+        knowledgeHash: snap.hash,
+        files: snap.files.length,
+        sourceFingerprint: fp.fingerprint,
+        syncedAt: new Date().toISOString(),
+        chunks: fresh.meta?.chunks ?? null,
+      });
+      console.log('✓ 知识库同步完成（复用已有索引）');
+      return 0;
+    }
   }
 
   if (DRY_RUN) {
