@@ -53,6 +53,7 @@
 | `src\data\initialDashboards.ts`（≈48KB） | 初始看板数据 |
 | `server\auth\` | **门户鉴权模块**（2026-09-25 由单文件 `auth.ts` 928 行拆分）：`types.ts` 类型与纯函数、`password.ts` scrypt、`store.ts` AuthStore、`guard.ts` **鉴权决策唯一入口**、`routes.ts` HTTP 分发、`index.ts` 对外出口 |
 | `server\authDb.ts` | 鉴权持久化（SQLite/JSON 双模），只依赖 `auth/types`（避免循环依赖） |
+| `server\authDbBusy.ts` | 「库被占用 vs 已损坏」的判定（纯函数 + `AuthDbBusyError`）：BUSY 只重试不恢复；已有库打不开时**拒绝回退 JSON**（2026-12-13 事故，见 `docs\architecture.md` 第八节） |
 | `server\authSwitch.ts` | 鉴权总开关（与 my_app 共享 `auth-switch.json`） |
 | `src\components\RequireAuth.tsx` | **新页面鉴权门**：`<RequireAuth>` / `<RequireAuth admin>` |
 | `src\pages\_TemplatePage.tsx` | **新页面接入模板**（照抄即可）；下划线前缀文件是真源码，**不得被忽略规则吞掉** |
