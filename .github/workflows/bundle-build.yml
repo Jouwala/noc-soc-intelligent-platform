@@ -53,8 +53,22 @@ jobs:
           unzip -q dl/noc-soc-runtime-*-"${PLATFORM}".zip -d stage/runtime
           # 单包自检：一键安装入口与运行时关键文件必须在
           test -f stage/install.bat
+          test -f stage/install.sh
           test -f stage/ops/deploy/install.ps1
+          test -f stage/ops/deploy/install.sh
           test -f stage/runtime/runtime-info.json
+          # 按平台查运行时关键文件（Linux/Windows 布局不同，路径与 noc-paths 一致）
+          if [ "$PLATFORM" = "win-x64" ]; then
+            test -f stage/runtime/python312/python.exe
+            test -f stage/runtime/node/node.exe
+            test -f stage/runtime/postgresql16/bin/pg_ctl.exe
+            test -f stage/runtime/nginx-1.28.0/nginx.exe
+          else
+            test -e stage/runtime/node/bin/node
+            test -e stage/runtime/postgresql16/lib/postgresql/16/bin/pg_ctl
+            ls stage/runtime/python312/bin/python3* >/dev/null
+            test -e stage/runtime/nginx-1.28.0/sbin/nginx || test -e stage/runtime/nginx-1.28.0/nginx
+          fi
           ls stage | head -20
 
       - name: 打包 + sha256
