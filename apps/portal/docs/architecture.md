@@ -3611,6 +3611,62 @@ my_app：还原 `App.tsx` / `i18n.tsx` / `helpContent.ts` / `DwdmAttenuationDraw
 `sync_team_assets.py` + `patch_team_portal.py`；`loadKeybizIpcore()` 的两处调用属于
 独立修复，可保留（回滚后卡面会回到 2026-12-08 的利用率口径）。
 
+## 九之四十一、2026-12-14 「数据库统计不可用: HTTP 401」：主门户也改为 Cookie 换 myapp_session + 401 自愈
+
+**现象。** `http://127.0.0.1/v3/olbrportal/` 的 Daily Operation 六张卡报
+「数据库统计不可用: HTTP 401」，同一浏览器的 `https://localhost/v3/olbrportal/`
+与 `https://192.168.100.20/v3/olbrportal/` 正常。nginx access log 对照：
+`http://127.0.0.1` 下 `GET /uniplam/api/auth/me` 是 200（门户 Cookie 有效），
+但 `GET /api/auth/me`、`GET /api/portal-qc/summary` 等全部 401，且**没有**
+`POST /api/auth/portal-login`。
+
+**根因。** 门户登录态 `olbr_token`（HttpOnly）与 my_app 数据接口认的
+`myapp_session` 是两个独立 Cookie；`127.0.0.1`、`localhost`、`192.168.100.20`
+各有自己的 Cookie 罐，不能互相补位。2026-12-09 门户会话迁到 Cookie 后，
+主门户 `/v3/olbrportal/` 仍是旧链路：`probe()` 认到门户用户就直接 `start()`
+取数，从不换 `myapp_session`。当时只有团队门户引 `team-session.js` 做会话预热，
+主门户没引；于是「有门户会话、但没有/过期 my_app 会话」的 origin 上首屏
+`/api/*` 全部 401（不只 QC，目录、KPI、关键服务等同样失败）。另两个 origin
+正常只是那里此前已有有效的 `myapp_session`（或内嵌 iframe 慢一拍补种过），
+不是 host/scheme 的差异。
+
+**修复（只改静态门户壳，不重启后端/nginx，不改数据库与 Cookie 属性）。**
+
+- `v3/olbrportal/assets/team-session.js` 提升为主门户与团队门户共用的上游资产，
+  `sync_team_assets.py` 的 `PLAIN_SHARED` 负责复制到 `team_portal/assets/`。
+  它不再读 `localStorage['liberia_noc_auth_v1']`（旧副本可能已死，塞进 body
+  会顶掉仍有效的 Cookie），统一 `POST /api/auth/portal-login`、body `{}`，
+  由后端 `portal_auth.portal_login` 回落到 `olbr_token` Cookie；
+  并发去重、8s 超时；`retryOn401()` 只在明确 `HTTP 401` 时强制换一次会话并重试一次。
+- 两处 `index.html` 都在 `assets/olbr.js` 之前加载该文件（团队门户原本已加载）。
+  `v3/olbrportal/assets/olbr.js` 的 `boot()` 并行 `probe()` 与 `ensure()`，
+  有有效门户用户后才 `envBadge()` + `start()`；`api()` 统一走 `retryOn401`；
+  主门户登录成功后的回调补一次 `envBadge()`，避免首屏未登录时留下的红点不消失。
+- `scripts/patch_team_portal.py` 删除旧的 `session-api-retry` /
+  `session-boot-prewarm` 两个团队专有钩子：上游现已内置同一套逻辑，团队门户
+  重新生成后直接用上游实现，避免双包/漂移；`globals.d.ts` 补 `OLBR_SESSION` 声明。
+- 新增 `v3/portalSession.test.ts`（已登记进 `apps/portal/package.json` 的
+  `npm test`）：Cookie-only 换会话、并发去重、失败重试、401 只重试一次、
+  非 401 不重试、换不到会话不二次请求、bfcache、两处脚本加载顺序。
+
+**验证（2026-12-14 17:41 UTC，生产静态资产 + 真实 Chrome 登录态）。**
+
+- `http://127.0.0.1/v3/olbrportal/` 新开标签页：`/api/auth/me` 预热前仍为 401，
+  随后 `POST /api/auth/portal-login` 返回 200，`GET /api/portal-qc/summary`、
+  `/summary?only=alarm`、`/trend`、`/history`、`/api/portal-catalog` 等全部 200；
+  Daily Operation 六张卡正常出数（Alarm 28 / TTs 24 / WOs 6 / CRs 9 / PMT 155 / SPMS 26），
+  顶栏环境点为绿色，页面无「数据库统计不可用」。
+- `POST /api/auth/portal-login` 空 `{}` 且无 Cookie 实测回 400「缺少门户 token」
+  （不是 422），证明空对象可被接口接受、无 Cookie 时也不会发会话。
+- `cd apps/portal && npm test`：94/94 通过（含本次新增 9 个用例）；
+  `npm run lint` 通过；`npm run check:team-scope` 4 项全部通过；
+  两份 `olbr.js` / `team-session.js` 的 `node --check` 通过。
+
+**回滚。** 还原 `v3/olbrportal/assets/{olbr.js,team-session.js}`、两处 `index.html`、
+两处 `globals.d.ts`、`scripts/{patch_team_portal.py,sync_team_assets.py}`、
+`package.json` 并删除新增测试；重跑 `sync_team_assets.py` + `patch_team_portal.py`。
+仅静态资产，无数据/结构迁移；回滚后旧页面刷新即回到旧行为（不换会话、不重试）。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

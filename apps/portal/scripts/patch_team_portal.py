@@ -134,108 +134,13 @@ H(
 )
 
 # ==========================================================================
-# 1c) my_app 会话预热 + 401 自愈（2026-10-30 加）
+# 1c) my_app 会话预热 + 401 自愈：已上移到共享资产，不再由本脚本打团队专有钩子
 # ==========================================================================
-# 背景（真实故障，2026-10-30）：
-#   团队门户页的数据全部来自 **my_app 后端**（QC 汇总、KPI 指标、报告列表、
-#   看板目录），这些接口在 my_app 侧要求 `myapp_session` Cookie
-#   （Task\my_app\backend\main.py 的 require_session_middleware）。
-#   但团队门户页自己**从不**建立这个会话 —— 全页唯一换会话的地方是登录闸门里的
-#   login() → POST /api/auth/portal-login。真实故障链：
-#     ① 用户在 /uniplam/ 登录 → 拿到**门户 token**（localStorage + HttpOnly Cookie）；
-#     ② 打开 /v3/fo_portal/ → nginx auth_request 校验团队通过 → 页面打开；
-#     ③ 页面 probe() 判「已登录」用的是**门户 token** → 直接 start() 拉数据；
-#     ④ 但 myapp_session **根本不存在** → my_app 回 401
-#        → 心跳点变红（qc-dot-bad）、卡片显示「—」、报告表显示「加载失败」；
-#     ⑤ 页面里的 **my_app 内嵌 iframe**（地图/QA/反馈）自己会跑 bootstrapAuth()
-#        （Task\my_app\frontend\src\api.ts），从**同一个 localStorage** 读到门户 token
-#        再调一次 /api/auth/portal-login → 这才是真正种下 myapp_session 的那一步；
-#     ⑥ 用户刷新 → Cookie 已在 → 全部 200 → 恢复正常。
-#   第 ⑤ 步的 iframe 是**副作用**，且必然比父页的数据请求慢一拍 —— 踩空是结构性的。
-#   本机管理员看不到，是因为 my_app 对本机回环直接放行（portal_auth.current_user
-#   → client_is_local），只有局域网其他机器才是真实远端。
-#
-# 修法（两处，配合 assets/team-session.js）：
-#   ① boot() 里**先 ensure() 换会话、再 start() 拉数据** —— 首屏就有会话；
-#   ② api() 收到 401 时**换一次会话再重试一次** —— 兜住运行期失效
-#      （会话过期、门户进程重启导致门户 token 失效）。
-#
-# 为什么用独立文件 assets/team-session.js 而不是把代码塞在这里：
-#   本文件是**生成物**（从上游基线生成），直接改生成物会被下次重跑覆盖。
-#   scripts/sync_team_assets.py 明确把 team-*.js 列为「纯团队专有、不动」。
-#
-# ⚠️ 上游 /v3/olbrportal/ 的 index.html **不引** team-session.js
-#   → window.OLBR_SESSION 为 null → 下面两处 `if (SCOPE && ...)` 短路
-#   → 上游行为一行未变。
-H(
-    "session-api-retry",
-    """  function api(u) {
-    return fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
-      var ct = (r.headers.get('Content-Type') || '').toLowerCase();
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
-      if (ct.indexOf('json') === -1) throw new Error('non-JSON');
-      return r.json();
-    });
-  }""",
-    """  function api(u) {
-    /* 团队门户（2026-10-30 加）：原始取数逻辑抽成 apiRaw()，api() 在外面包一层
-       401 自愈。**SCOPE 为 null（上游 /v3/olbrportal/）时行为与改动前完全一致** ——
-       那一侧既不引 team-session.js，window.OLBR_SESSION 也是 null。
-       ⚠️ 重试**只做一次**：再失败就抛出去，由调用方显示错误态。
-         无限重试会把 401 变成死循环、把后端打爆。
-       ⚠️ 只对 GET 生效：本文件里 api() 的调用点**全部是 GET**（QC 汇总/趋势/明细/
-         KPI 概览/目录），幂等，重试安全。 */
-    var apiRaw = function (u) {
-      return fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
-        var ct = (r.headers.get('Content-Type') || '').toLowerCase();
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
-        if (ct.indexOf('json') === -1) throw new Error('non-JSON');
-        return r.json();
-      });
-    };
-    if (SCOPE && window.OLBR_SESSION) return window.OLBR_SESSION.retryOn401(apiRaw)(u);
-    return apiRaw(u);
-  }""",
-)
-
-H(
-    "session-boot-prewarm",
-    """    envBadge();
-    probe().then(function () {
-      if (!state.authOk) { renderGate(); return; }
-      renderGate(); mainLocked(false); start();
-    });""",
-    """    /* 团队门户（2026-10-30 加）：**先换 my_app 会话，再做任何取数**。
-       页面判「已登录」用的是**门户 token**，而 my_app 的数据接口认的是
-       **myapp_session** Cookie —— 两者不是一回事。此前本页从不换这个会话，
-       于是首屏必然 401（心跳点变红、卡片空、报告表「加载失败」）；
-       真正种下会话的是页面里 my_app 内嵌 iframe 的 bootstrapAuth()，
-       那是个**副作用**且必然慢一拍 —— 踩空是结构性的，不是偶发。
-
-       ⚠️ probe() 与 ensure() **并行**发起，不串行：
-         probe() 判「登没登录」，ensure() 换会话，两者互不依赖，
-         串行会白白多一个来回（首屏延迟直接翻倍）。
-       ⚠️ envBadge() 的位置**按门户类型分开**：
-         · 团队门户：挪到会话建立**之后**再探活。
-           它是顶栏那个红点（探活），原先在 probe() 之前就发第一个请求 ——
-           那时 myapp_session 还不存在，远端用户必然收到 401，
-           于是「后端明明正常」却被显示成「后端挂了」。
-           会话就位之后再探，才是名副其实的探活。
-         · 上游 /v3/olbrportal/：位置**保持原样**（仍在 boot() 开头），
-           一行都没动 —— 那一侧不引 team-session.js，TEAM_SESSION 为 null。
-       ⚠️ 换不到会话也不阻断：ensure() 自己吞掉失败，这里照样 start()，
-         只是首屏可能空 —— 由 api() 的 401 自愈在下一轮兜住。 */
-    var TEAM_SESSION = (SCOPE && window.OLBR_SESSION) ? window.OLBR_SESSION : null;
-    if (!TEAM_SESSION) envBadge();
-    var warm = TEAM_SESSION ? TEAM_SESSION.ensure() : Promise.resolve();
-    Promise.all([probe(), warm]).then(function () {
-      if (TEAM_SESSION) envBadge();
-      if (!state.authOk) { renderGate(); return; }
-      renderGate(); mainLocked(false); start();
-    });""",
-)
+# 2026-12-14：上游 /v3/olbrportal/assets/olbr.js 的 api()/boot() 现在自己使用
+# window.OLBR_SESSION（assets/team-session.js，随两处 index.html 加载；team_portal
+# 那份由 sync_team_assets.py 从上游复制）。换会话只靠 olbr_token HttpOnly Cookie，
+# 不再读 localStorage 旧 token；主门户与团队门户走同一条首屏预热 + 401 重试链路，
+# 不再需要本脚本插入「仅 SCOPE 存在时才生效」的包装，避免两套实现漂移。
 
 # ==========================================================================
 # 2) Daily Operation（#band）：按矩阵过滤六张 QC 卡

@@ -7589,14 +7589,25 @@
   }
 
   /* ---------------------------------------------------------------- QC -- */
+  /* 数据接口统一带 401 自愈（见 assets/team-session.js）：
+     - 只对只读 GET 重试，api() 的全部调用点都是 GET；
+     - 收到 401 时先强制用 olbr_token Cookie 换一次 myapp_session，再重试一次；
+     - 第二次仍失败就原样抛出，由卡片/面板显示错误态。
+     window.OLBR_SESSION 由 index.html 在 olbr.js 之前加载；取不到时退回原始请求。 */
   function api(u) {
-    return fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
-      var ct = (r.headers.get('Content-Type') || '').toLowerCase();
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
-      if (ct.indexOf('json') === -1) throw new Error('non-JSON');
-      return r.json();
-    });
+    var apiRaw = function (url) {
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
+        var ct = (r.headers.get('Content-Type') || '').toLowerCase();
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
+        if (ct.indexOf('json') === -1) throw new Error('non-JSON');
+        return r.json();
+      });
+    };
+    if (window.OLBR_SESSION && typeof window.OLBR_SESSION.retryOn401 === 'function') {
+      return window.OLBR_SESSION.retryOn401(apiRaw)(u);
+    }
+    return apiRaw(u);
   }
   var qcFullBusy = false, qcAlarmBusy = false;
   function loadQc(force) {
@@ -10122,7 +10133,7 @@
           /* renderWho 必须一起调：login() 只把 state.user / authOk 写好，
              徽标、退出按钮、用户管理入口三处的可见性全在 renderWho 里判。
              少了这一行，在本页登录完顶栏仍是「没人登录」的样子，要刷新才恢复。 */
-          renderGate(); renderWho(); mainLocked(false); start(); renderEmailSection(); reloadAuthFrames();
+          renderGate(); renderWho(); mainLocked(false); envBadge(); start(); renderEmailSection(); reloadAuthFrames();
           /* 用户是点「用户管理」被带到这里的，登录完直接把面板打开，
              别让他再回头找一次入口。 */
           if (state.umAfterLogin) { state.umAfterLogin = false; openUserMgmt(); }
@@ -10304,9 +10315,15 @@
        放这里而不是 wireMap 里：地图会被重建（切页签 / 换主题），wireMap 也会重跑，
        定时器必须只有**一个**。 */
     startMapWheelLockTimer();
-    envBadge();
-    probe().then(function () {
+    /* 2026-12-14：先换 my_app 会话再取数。probe() 判的是门户登录态（olbr_token），
+       /api/* 认的是 myapp_session —— 两者不是同一个 Cookie。并行换会话与探测身份，
+       有有效门户用户后才探活（否则新 origin 上既没 myapp_session 又先发探活，
+       会把正常后端误标成红点，并让首屏统计卡全部 401）。 */
+    var SESSION = window.OLBR_SESSION || null;
+    var warm = SESSION ? SESSION.ensure() : Promise.resolve({ ok: false });
+    Promise.all([probe(), warm]).then(function () {
       if (!state.authOk) { renderGate(); return; }
+      envBadge();
       renderGate(); mainLocked(false); start();
     });
     render();

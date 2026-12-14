@@ -37,6 +37,15 @@ declare interface Window {
    * 主文件只读不写：改这些常量请改 olbr-data.js，不要在这里补写。
    */
   OLBR_DATA: any;
+  /**
+   * 共享资产 assets/team-session.js（2026-12-14 起与主门户共用上游副本）
+   * 注入的 my_app 会话预热 + 401 自愈。两处 index.html 都先于 olbr.js 加载。
+   */
+  OLBR_SESSION?: {
+    ensure: (force?: boolean) => Promise<{ ok: boolean; reason?: string; status?: number }>;
+    retryOn401: (fn: (url: string) => Promise<any>) => (url: string) => Promise<any>;
+    isReady: () => boolean;
+  };
 
   /* ==================================================== 团队门户专用全局 ==
      下面三个全局只在 /v3/{fo,bo,flm,smc,cxo}_portal/ 这一套页面里存在

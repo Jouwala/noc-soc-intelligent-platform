@@ -76,6 +76,10 @@ def write(path: str, s: str) -> None:
 # --------------------------------------------------------------------------
 PLAIN_SHARED = [
     "olbr-data.js",
+    # my_app 会话预热 + 401 自愈：2026-12-14 起成为主门户与团队门户共用资产。
+    # 主门户也必须在首屏取数前用 olbr_token Cookie 换 myapp_session，
+    # 否则「有门户会话、没有 my_app 会话」的 origin 上所有 /api/* 都是 401。
+    "team-session.js",
     "masthead.css",
     "qa-assistant.css",
     # _local-credentials.js 刻意不在列：它被门户 .gitignore 的 `_*` 规则覆盖、从未入库，

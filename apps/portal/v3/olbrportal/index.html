@@ -563,6 +563,11 @@
      2026-09-25 从 olbr.js 拆出。必须排在 olbr.js **之前**：主文件 boot 时
      直接读 window.OLBR_DATA，顺序反了会拿到空对象、整页文案变裸 key。 -->
 <script src="assets/olbr-data.js"></script>
+<!-- my_app 会话预热 + 401 自愈（原为团队门户专有，2026-12-14 提到共享资产）。
+     必须排在 olbr.js 之前：boot() 与 api() 都要读 window.OLBR_SESSION。
+     它用当前 olbr_token Cookie 换 myapp_session，解决主门户在「有门户会话、
+     没有/过期 my_app 会话」时首屏全部 401（数据库统计不可用）的问题。 -->
+<script src="assets/team-session.js"></script>
 <script src="assets/olbr.js"></script>
 <!-- 网页问答助手（2026-10-27 加）：右下角悬浮入口 + 对话面板，走同源
      /api/portal-qa/*（my_app 后端转发到本机 9269 的 whatsapp-kb-bot 问答服务）。
