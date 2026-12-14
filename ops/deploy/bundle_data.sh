@@ -223,7 +223,7 @@ do_restore() {
       step '<干跑> 跳过 initdb'
     else
       [ -d "$TMP_DIR" ] || mkdir -p "$TMP_DIR"
-      "$initdb" -D "$pgdata" -U "$TGT_USER" -A trust --encoding=UTF8 >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
+      "$initdb" -D "$pgdata" -U "$TGT_USER" -A trust --encoding=UTF8 --locale=C >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
       sed 's/^/  /' "$TMP_DIR/portable-initdb.out"
     fi
   fi

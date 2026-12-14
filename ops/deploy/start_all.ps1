@@ -30,6 +30,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# 中文 Windows 默认代码页 GBK：子进程 Python 读 UTF-8 无 BOM 文件（requirements、配置）
+# 会按 GBK 解码崩溃（P1-8 实测）。统一开 UTF-8 模式，子进程继承。
+$env:PYTHONUTF8 = '1'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 # PowerShell 5.1 的 Start-Process 在进程环境里同时存在「同名不同大小写」的键时
@@ -459,7 +462,7 @@ if (-not (Test-Path -LiteralPath $pgCtl)) {
     if (-not (Test-Path -LiteralPath (Join-Path $PgData 'PG_VERSION'))) {
         $initdb = Join-Path $PgBin 'initdb.exe'
         Write-Step "首次启动，initdb -> $PgData"
-        & $initdb -D $PgData -U $PgUser -A trust --encoding=UTF8 2>&1 |
+        & $initdb -D $PgData -U $PgUser -A trust --encoding=UTF8 --locale=C 2>&1 |
             ForEach-Object { Write-Host "  $_" }
         if ($LASTEXITCODE -ne 0) { throw "initdb 失败（exit=$LASTEXITCODE）" }
     }

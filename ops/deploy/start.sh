@@ -21,6 +21,8 @@
 #   ./ops/deploy/start.sh [--dry-run] [--skip-nginx-conf]
 # =============================================================================
 set -u
+# 子进程 Python 统一 UTF-8 模式，避免非 UTF-8 locale 下读 UTF-8 文件崩溃（P1-8）。
+PYTHONUTF8=1; export PYTHONUTF8
 trap '' HUP
 START_S=$(date +%s)
 DRY_RUN=0
@@ -367,7 +369,7 @@ elif [ "$DRY_RUN" = "1" ]; then
 else
   if [ ! -f "$PGDATA/PG_VERSION" ]; then
     step "首次启动，initdb -> $PGDATA"
-    "$PG_BIN/initdb" -D "$PGDATA" -U "$PG_USER" -A trust --encoding=UTF8 >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
+    "$PG_BIN/initdb" -D "$PGDATA" -U "$PG_USER" -A trust --encoding=UTF8 --locale=C >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
     sed 's/^/  /' "$TMP_DIR/portable-initdb.out"
   fi
   PG_LOG="$TMP_DIR/portable-pg.log"
