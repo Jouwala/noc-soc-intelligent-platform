@@ -230,6 +230,9 @@ $derived = [ordered]@{
     'QA_HTTP_HOST' = '127.0.0.1'
     'QA_HTTP_PORT' = [string]$QaPort
     'MY_APP_API_BASE' = 'http://127.0.0.1:{0}' -f $BePort
+    # my_app 后端回调门户校验登录：默认指向生产门户 9267，副本门户在隔离端口，
+    # 不派生覆盖则登录后打开 myapp 报门户登录接口不可达（P1-8 实测）。
+    'UNIPLAM_ME_URL' = 'http://127.0.0.1:{0}/uniplam/api/auth/me' -f $PortalPort
     'MY_APP_BACKEND_PORT' = [string]$BePort
     'MY_APP_DB_MODE' = 'pg'
     'DATABASE_URL' = $dbUrl

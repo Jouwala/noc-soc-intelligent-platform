@@ -152,6 +152,9 @@ set_cfg 'PORTAL_QA_HOST' '127.0.0.1'
 set_cfg 'QA_HTTP_HOST' '127.0.0.1'
 set_cfg 'QA_HTTP_PORT' "$QA_PORT"
 set_cfg 'MY_APP_API_BASE' "http://127.0.0.1:$BE_PORT"
+# my_app 后端回调门户校验登录：默认指向生产门户 9267，副本门户在隔离端口，
+# 不派生覆盖则登录后打开 myapp 报门户登录接口不可达（P1-8 实测）。
+set_cfg 'UNIPLAM_ME_URL' "http://127.0.0.1:$PORTAL_PORT/uniplam/api/auth/me"
 set_cfg 'MY_APP_BACKEND_PORT' "$BE_PORT"
 set_cfg 'MY_APP_DB_MODE' 'pg'
 set_cfg 'DATABASE_URL' "$DB_URL"
