@@ -1,4 +1,4 @@
-# 统一依赖清单（由项目内多份 requirements / *_requirements 文件去重并集生成）
+﻿# 统一依赖清单（由项目内多份 requirements / *_requirements 文件去重并集生成）
 # 安装：pip install -r requirements.txt
 # 锁定版本见 requirements.lock.txt
 

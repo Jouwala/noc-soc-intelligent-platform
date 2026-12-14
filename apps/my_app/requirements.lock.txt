@@ -1,4 +1,4 @@
-# Pinned lockfile — generated 2026-08-03 from system Python 3.12
+﻿# Pinned lockfile — generated 2026-08-03 from system Python 3.12
 # Reproducible installs: pip install -r requirements.lock.txt
 # (requirements.txt keeps >= ranges; this locks exact resolved versions)
 # 2026-09-27: 补入 pytest / ruff 及其依赖（iniconfig、pluggy）——此前二者
