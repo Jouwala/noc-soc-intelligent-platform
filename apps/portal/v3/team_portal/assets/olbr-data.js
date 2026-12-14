@@ -173,6 +173,9 @@ window.OLBR_DATA = (function () {
          这个键同时被 GIS Map 与 Auto Report Files 两处按钮使用（items 12/13），
          所以改这一处两处一起生效 —— 不要在调用点各写一遍字符串。 */
       'map.open': 'Open Link', 'map.reload': '重新加载', 'map.load': '加载中…',
+      'embed.load': '加载内容',
+      'embed.slow': '内容仍在加载，可继续等待或重试。',
+      'embed.error': '内容加载失败，请重试。',
       /* 地图工具栏「缩放锁」（2026-10-22 加）。
          按钮上的**文字恒定**是 'map.zoomlock'，两态靠**图标**（锁 / 锁开）区分 ——
          文案跟着状态变会让按钮在锁定/解锁之间跳字，用户以为换了一颗按钮。
@@ -1072,6 +1075,9 @@ window.OLBR_DATA = (function () {
       /* 2026-09-28：改为用户点名的 "Open Link"（原为 "Open in new tab"）。
          中文那份同值 —— 用户要的就是这一串英文。 */
       'map.open': 'Open Link', 'map.reload': 'Reload', 'map.load': 'Loading…',
+      'embed.load': 'Load content',
+      'embed.slow': 'Content is taking longer to load. You can keep waiting or retry.',
+      'embed.error': 'Could not load this content. Please retry.',
       /* Wheel-zoom lock (added 2026-10-22). The button label 'map.zoomlock' stays
          the same in both states — only the icon changes — so the button never
          appears to turn into a different one. State is spelled out in title. */
