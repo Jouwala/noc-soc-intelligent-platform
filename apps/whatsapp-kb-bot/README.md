@@ -2270,6 +2270,30 @@ npm run serve-http          # 手动前台起（调试用）
 > 对 `/api/v1/models`、`/api/v1/chat/completions` 报 403 / 400，网页问答一直在走本地 Ollama 兜底。
 > 迁到 8443 后 `/health` 的 `channel` 恢复为 `openwebui`，`via` 是 `model`。
 
+## Open WebUI（`.27`）接入：运维问答助手（KB Bot）Pipe（2026-12-14）
+
+Open WebUI 0.12.0 的管理员实例在 `https://192.168.100.27:8443/`（日常入口 `.27:443` 走 NOC trusted-header）。
+要让它的模型选择器获得本 bot 的能力，接入的是 **Function → Pipe**（ID `ops_kb_bot`，显示名
+「运维问答助手（KB Bot）」），不是重新上传知识库，也不是让外层模型选 Tool：
+
+```text
+Open WebUI（.27）Pipe → https://192.168.100.20/api/integrations/openwebui-bot/ask
+  → my_app 服务间网关（专用令牌，仅放行 .27）→ portal_qa_ctl.ensure_service()
+  → 127.0.0.1:9269 /ask → routeAnswer()（与群里、门户挂件同一套）
+```
+
+- **代码/导入 JSON/安装步骤**：[`integrations/openwebui/README.md`](integrations/openwebui/README.md)、
+  `integrations/openwebui/ops_kb_bot_pipe.py`、`ops_kb_bot_import.json`。
+- **答案口径**：直接返回 bot 的 `answer`；Pipe 不调用外层大模型，查表/统计/实时数据不被改写。
+- **安全边界**：9269 仍只绑回环；网关要 `OWU_BOT_GATEWAY_TOKEN`（`.20` `backend/.env`，≥32 字符）+ 来源 `.27`，
+  且永远向 bot 传 `privileged:false`，号码查询仍按 `phoneAcl` 与 Open WebUI 的 `__user__` 判定。
+  `clientId` 用 `owu:<user.id>:<chat_id>`，bot 留最近 5 轮。
+- **`.27` 注意**：Open WebUI 默认不信任 `.20` 内网 CA，Pipe 的 `CA_PEM` Valve 要填
+  `certs/liberia-noc-ca.pem`（或把 CA 装进 `.27` 信任库），保持 `VERIFY_TLS=true`。
+  普通用户默认看不到原始 Pipe，需对 `ops_kb_bot` 设公开只读授权。
+- **源码位置**：网关 `apps/my_app/backend/routers/owu_bot_gateway.py`；运维说明见
+  `apps/my_app/docs/manual/13-operations.md`。
+
 ---
 
 ## 运维与排障

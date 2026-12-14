@@ -30,6 +30,38 @@
 - **超时**：单次提问后端给 300 秒（`.27` 的 Ollama 只常驻一个模型，7b 与 `bge-m3` 换载一次 7~30 秒，
   知识库类问题实测 60~90 秒）。`UI` 在等待期间显示计时与「较慢」提示。
 
+### Open WebUI（`.27`）问答接入：服务间网关（2026-12-14）
+
+Open WebUI 的「运维问答助手（KB Bot）」是一个 **Function → Pipe** 模型（ID `ops_kb_bot`），
+不经过外层大模型，直接把问题交给 bot 的 `routeAnswer()`。链路：
+
+```text
+Open WebUI（.27）Pipe → POST https://192.168.100.20/api/integrations/openwebui-bot/ask
+  → nginx（allow 192.168.100.27; deny all）
+  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + 再查 X-Real-IP）
+  → portal_qa_ctl.ensure_service() → 127.0.0.1:9269 /ask
+```
+
+- **为什么单独开放**：Open WebUI 是另一套账号体系、没有 my_app Cookie。该精确路径在
+  `backend/main.py` 的会话中间件之前单独放行，由路由自己校验 `X-OWU-Bot-Token`
+  与来源 IP；其余 `/api/*` 仍要求登录态，门户 `/api/portal-qa/ask` 不受影响。
+- **配置项（`backend/.env`，值不入库）**：`OWU_BOT_GATEWAY_TOKEN`（必填，≥32 字符随机串，
+  同时填 Open WebUI Function 管理员 Valves 的 `BOT_TOKEN`）、`OWU_BOT_GATEWAY_ALLOW_IPS`
+  （默认 `192.168.100.27`）。`.env.example` 有键名样例。
+- **权限**：网关永远给 bot 传 `privileged: false`；`user` 取 Open WebUI 的 `__user__` email/name，
+  号码查询仍按 bot `phoneAcl` / my_app「号码查询权限」名单判定。`clientId = owu:<user.id>:<chat_id>`，
+  会话记忆与门户挂件隔离。
+- **Open WebUI 侧**：Function 源码/导入 JSON 与详细安装步骤见
+  `apps/whatsapp-kb-bot/integrations/openwebui/README.md`。`.27` 默认不信任 `.20` 的内部 CA，
+  需在 Valves 的 `CA_PEM` 填 `apps/whatsapp-kb-bot/certs/liberia-noc-ca.pem`（保持 `VERIFY_TLS=true`）。
+  普通用户默认看不到原始 Pipe，需对 `ops_kb_bot` 设置公开只读授权（或 Workspace → Models 共享）。
+- **nginx 留档**：`apps/my_app/nginx/owu_bot_gateway_location.conf`；实际生效位置是
+  `nginx-1.28.0/conf/nginx.conf` 443 server 的 `location = /api/integrations/openwebui-bot/ask`
+  （必须在 `location /api/` 之前，精确匹配优先）。改了要 `nginx -t` 再 reload。
+- **排障**：403 查来源 IP/令牌；503 查 `portal_qa_ctl` 与 `log/portal_qa_*.log`；
+  Open WebUI 报 ConnectError 先查 `CA_PEM` / `VERIFY_TLS`。网关日志前缀 `[owu-bot-gw]`
+  只记用户、通道、tool、耗时，不记问题正文或令牌。
+
 ## 日常巡检（5 分钟）
 
 1. **任务管理页**：有没有 `failed`、有没有长期 `pending`。失败聚合视图比翻列表快。

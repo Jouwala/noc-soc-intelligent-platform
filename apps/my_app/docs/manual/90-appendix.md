@@ -2,7 +2,7 @@
 
 ## A. 后端接口前缀速查
 
-注册在 `backend/main.py`（实测 91 处 `include_router`）。前端 `baseURL` 是 `/api`（`frontend/src/api.ts:4`）。
+注册在 `backend/main.py`（实测 92 处 `include_router`）。前端 `baseURL` 是 `/api`（`frontend/src/api.ts:4`）。
 
 **带 prefix 的 router**
 
@@ -39,6 +39,7 @@
 | `routers/sp_dashboard.py:25-55` | 仓库看板 iframe 用：`/api/data`、`/api/warehouses`、`/api/details` |
 | `routers/realtime_proxy.py:23-39` | 实时代理入口（实际代理端口 8787/8790 只绑回环） |
 | `routers/portal_qa.py` | 门户问答挂件：`/api/portal-qa/ask`、`/api/portal-qa/session/clear`、`/api/portal-qa/health`（转发到本机 9269，见 `13-operations.md`） |
+| `routers/owu_bot_gateway.py` | Open WebUI（.27）服务间网关：`POST /api/integrations/openwebui-bot/ask`，专用令牌 + 来源限制，复用 9269（见 `13-operations.md`） |
 | `routers/cm_flows.py:21-46` | CM 小区配置流程 |
 | `routers/task_configs.py:48-82` | 任务参数配置（系统设置 → 任务配置页签） |
 | `routers/prtg.py:20-57` | PRTG 链路健康度看板：`/api/prtg/overview|links|links/{id}|anomalies|sla|capacity|report|collector/status`（只读，#227/#228/#229/#231/#232） |
