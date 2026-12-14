@@ -12,6 +12,10 @@
 //   · 首次启动自动从 users.json / requests.json 迁移，旧 JSON 改名为
 //     users.json.imported-<时间戳> 保留，不删除、不留歧义（避免双份真相源）
 //   · 数据库损坏时自动用最新备份恢复，坏文件改名 .corrupt-<时间戳> 留证
+//   · **「被占用（SQLITE_BUSY / SQLITE_LOCKED）」不等于「已损坏」**：只重试，
+//     不隔离、不盖备份。2026-12-13 把 BUSY 当损坏，用 12/07 的备份覆盖了在用
+//     账号库，再回退 JSON 读到空表并播种新 admin —— 34 个真实账号全部登不进去。
+//     判定实现与完整复盘见 `authDbBusy.ts` 顶部注释。
 //
 // 兜底后端：JSON（PORTAL_AUTH_BACKEND=json，或运行时没有 node:sqlite，Node < 22.5）
 //   · 原子写（临时文件 + rename）
@@ -19,11 +23,18 @@
 //   · 修复原实现的致命行为：JSON 解析失败时会「当作空用户表 → 播种新 admin →
 //     覆盖写回」，等于一次损坏就把所有账号清空。现在改为先把坏文件改名留证，
 //     并尝试用最新备份恢复。
+//   · **只有「确实不存在 SQLite 账号库」时才允许回退到 JSON**。已有库却打不开
+//     时一律拒绝启动：退回 JSON 会得到一张空账号表，再播种新 admin，症状和
+//     「密码输错了」一模一样，运维极难察觉。
 // ============================================================================
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+// 「被占用」与「已损坏」的判定单独成文件（纯函数 + 错误类型，零项目依赖）：
+// 本文件已超 1000 行，判定逻辑塞进来的话既不便于单测也加深了超限程度。
+// 事故背景见 authDbBusy.ts 顶部注释。
+import { AuthDbBusyError, isDbBusyError, sleepSync } from './authDbBusy';
 // 直接指向 auth/types，不经 auth 的 barrel（index.ts）：
 // store.ts → authDb.ts → auth/index.ts → store.ts 会构成循环依赖，
 // 故持久化层只依赖纯类型文件（2026-09-25 鉴权模块拆分时修正）。
@@ -106,6 +117,18 @@ const MAX_BACKUPS = clampInt(process.env.PORTAL_AUTH_MAX_BACKUPS, 30, 1, 500);
 const BACKUP_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /** 距上次备份写满这么多次也强制备份一次，避免高频改动长时间无快照 */
 const BACKUP_MAX_WRITES = 20;
+
+/**
+ * 打开库时对「被占用（SQLITE_BUSY / SQLITE_LOCKED）」的重试总时长。
+ *
+ * 机器启动/重启时新旧两个实例会短暂并存（计划任务与手工/启动脚本同时触发），
+ * 旧实例只要没退干净，新实例的 `PRAGMA journal_mode = WAL` 就拿不到那次短暂
+ * 排他锁。这不是数据损坏，等几百毫秒到几十秒就会自己好；给足重试窗口，
+ * 比立刻走恢复流程安全得多。
+ */
+const OPEN_BUSY_RETRY_MS = clampInt(process.env.PORTAL_AUTH_OPEN_RETRY_MS, 30_000, 0, 120_000);
+/** 每次重试前的等待（毫秒）——启动阶段是同步的，用 sleepSync 占满间隔 */
+const OPEN_BUSY_RETRY_STEP_MS = 250;
 
 function clampInt(raw: string | undefined, fallback: number, min: number, max: number): number {
   const n = Number.parseInt(String(raw ?? ''), 10);
@@ -340,24 +363,36 @@ class SqlitePersistence implements AuthPersistence {
 
   // —— 打开 / 损坏恢复 ——
 
+  /**
+   * 打开库。⚠ 三条语句的顺序有讲究：
+   *   `busy_timeout` 必须在 `journal_mode = WAL` **之前** —— 切换到 WAL 需要
+   *   拿一次短暂的排他锁；没有等待窗口时，只要另一个实例正好在写，这里就会
+   *   立刻抛 SQLITE_BUSY（2026-12-13 事故的直接触发点）。
+   * 遇到 BUSY / LOCKED 时在 OPEN_BUSY_RETRY_MS 内轮询重试，而不是把它交给
+   * 「按损坏处理」的分支。
+   */
   private connect(): DatabaseSyncLike {
-    let db: DatabaseSyncLike | null = null;
-    try {
-      db = new this.sqliteModule.DatabaseSync(this.dbFile);
-      db.exec('PRAGMA journal_mode = WAL');
-      db.exec('PRAGMA synchronous = FULL');
-      db.exec('PRAGMA busy_timeout = 5000');
-      return db;
-    } catch (e) {
-      // Windows 上不关句柄的话，后面给坏文件改名会因占用而失败（EBUSY），证据就留不下来
-      if (db) {
-        try {
-          db.close();
-        } catch {
-          /* 关不掉也继续走恢复流程 */
+    const deadline = Date.now() + OPEN_BUSY_RETRY_MS;
+    for (;;) {
+      let db: DatabaseSyncLike | null = null;
+      try {
+        db = new this.sqliteModule.DatabaseSync(this.dbFile);
+        db.exec('PRAGMA busy_timeout = 5000');
+        db.exec('PRAGMA journal_mode = WAL');
+        db.exec('PRAGMA synchronous = FULL');
+        return db;
+      } catch (e) {
+        // Windows 上不关句柄的话，后面给坏文件改名会因占用而失败（EBUSY），证据就留不下来
+        if (db) {
+          try {
+            db.close();
+          } catch {
+            /* 关不掉也继续走恢复流程 */
+          }
         }
+        if (!isDbBusyError(e) || Date.now() >= deadline) throw e;
+        sleepSync(Math.min(OPEN_BUSY_RETRY_STEP_MS, Math.max(0, deadline - Date.now())));
       }
-      throw e;
     }
   }
 
@@ -368,17 +403,41 @@ class SqlitePersistence implements AuthPersistence {
       db.exec('SELECT count(*) FROM sqlite_master'); // 探活
       return db;
     } catch (e) {
-      console.error('[auth-db] 打开数据库失败，尝试从备份恢复：', e);
+      // ⚠ 被占用 ≠ 损坏：上抛给 createAuthPersistence，让启动失败而不是换快照
+      if (isDbBusyError(e)) throw new AuthDbBusyError(this.dbFile, e);
+      console.error('[auth-db] 打开数据库失败（按损坏处理），尝试从备份恢复：', e);
     }
     const brokenMarker = `${this.dbFile}.corrupt-${stamp()}`;
+    let isolated = true;
     try {
       if (fs.existsSync(this.dbFile)) fs.renameSync(this.dbFile, brokenMarker);
-      for (const suffix of ['-wal', '-shm']) {
-        const side = `${this.dbFile}${suffix}`;
-        if (fs.existsSync(side)) fs.rmSync(side, { force: true });
-      }
     } catch (e) {
+      isolated = false;
       console.error('[auth-db] 隔离损坏数据库失败：', e);
+    }
+    if (!isolated) {
+      /* 坏文件没挪开说明它还被某个进程握着。此时用备份 copy 覆盖同一个路径，
+         等于拿旧快照顶掉一个可能仍在使用、只是"暂时打不开"的库 —— 2026-12-13
+         就是这样把在线账号表换成了 5 天前的快照。宁可启动失败。 */
+      throw new Error(
+        `[auth-db] 无法隔离损坏的账号库（目标名 ${brokenMarker}），拒绝用备份覆盖同一路径。` +
+          '请先确认没有第二个门户实例/残留进程占用该文件，再重启。'
+      );
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      const side = `${this.dbFile}${suffix}`;
+      try {
+        if (fs.existsSync(side)) fs.rmSync(side, { force: true });
+      } catch (e) {
+        console.error(`[auth-db] 清理 ${path.basename(side)} 失败：`, e);
+      }
+      if (fs.existsSync(side)) {
+        /* 旧库的 -wal/-shm 还在：把备份写进同名主库会和这份残留 WAL 配对，
+           读出来是两份数据的混合体。同样宁可启动失败。 */
+        throw new Error(
+          `[auth-db] 旧账号库的 ${path.basename(side)} 仍被占用，拒绝用备份覆盖主库，请先停掉占用进程。`
+        );
+      }
     }
     const latest = listBackups(this.backupDir, BACKUP_PREFIX, '.db')[0];
     if (latest) {
@@ -940,19 +999,30 @@ export function createAuthPersistence(dataDir: string): AuthPersistence {
   const requestsFile = path.join(dataDir, REQUESTS_FILE);
   const sessionsFile = path.join(dataDir, SESSIONS_FILE);
   const forced = (process.env.PORTAL_AUTH_BACKEND || '').trim().toLowerCase();
+  /** 已经有 SQLite 账号库：任何「退回 JSON」都等于偷偷换了一张账号表，必须拦住 */
+  const dbExists = fs.existsSync(dbFile);
 
   const sqlite = forced === 'json' ? null : tryRequireSqlite();
   if (!sqlite) {
     if (forced === 'json') {
       console.warn('[auth-db] PORTAL_AUTH_BACKEND=json：按配置使用 JSON 文件存储账号数据');
-    } else {
-      console.warn('[auth-db] 当前 Node 不支持内置 node:sqlite（需 >= 22.5），回退到 JSON 文件存储');
+      return new JsonPersistence(dataDir, usersFile, requestsFile, sessionsFile);
     }
+    if (dbExists) {
+      /* 已有 SQLite 库却拿不到 node:sqlite（Node < 22.5）。退回 JSON 会读到一份
+         空账号表 → 播种新 admin → 所有真实账号登不进去，症状和「密码输错」一样。
+         宁可拒绝启动，让运维看见真实的失败原因。 */
+      throw new Error(
+        `[auth-db] 已有账号库 ${dbFile}，但当前 Node 不支持内置 node:sqlite（需 >= 22.5）。` +
+          '拒绝回退到 JSON 存储（那会得到一份空账号表）。请改用 Node >= 22.5 启动。'
+      );
+    }
+    console.warn('[auth-db] 当前 Node 不支持内置 node:sqlite（需 >= 22.5），回退到 JSON 文件存储');
     return new JsonPersistence(dataDir, usersFile, requestsFile, sessionsFile);
   }
 
   try {
-    const dbExistedBefore = fs.existsSync(dbFile);
+    const dbExistedBefore = dbExists;
     const persistence = new SqlitePersistence(sqlite, dbFile, dataDir, !dbExistedBefore);
     if (!dbExistedBefore) {
       const migrated = persistence.migrateFromJson(usersFile, requestsFile);
@@ -962,6 +1032,13 @@ export function createAuthPersistence(dataDir: string): AuthPersistence {
     }
     return persistence;
   } catch (e) {
+    if (dbExists) {
+      /* 库已存在却打不开：一律不退回 JSON —— 换账号表的代价是所有真实账号
+         静默失效。被占用（AuthDbBusyError）交给守护进程重启重试；其它原因也照实
+         抛出去，让失败发生在启动阶段，而不是"登录时才 401"。 */
+      console.error('[auth-db] 账号库打开失败，拒绝回退到 JSON 文件存储：', e);
+      throw e;
+    }
     console.error('[auth-db] SQLite 初始化失败，回退到 JSON 文件存储：', e);
     return new JsonPersistence(dataDir, usersFile, requestsFile, sessionsFile);
   }

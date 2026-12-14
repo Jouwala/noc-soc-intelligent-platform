@@ -175,10 +175,29 @@ var seq = ++qcDrillSeq;
 | `server\auth\routes.ts` | HTTP 路由分发 + vite 插件挂载；`clientIp()` 取真实来源 IP |
 | `server\auth\index.ts` | 对外出口（保留原 `./server/auth` 导入面） |
 | `server\authDb.ts` | 鉴权持久化；**只依赖 `auth/types`**（依赖 `auth/index` 会形成环） |
+| `server\authDbBusy.ts` | 「库被占用」与「库已损坏」的判定（纯函数 + `AuthDbBusyError`），见下方「账号库打不开时的红线」 |
 | `server\authSwitch.ts` | 鉴权总开关 |
 | `src\auth\AuthContext.tsx` | 前端鉴权上下文（`apiFetch` 自动注入 Bearer，401 自动回登录态） |
 | `src\components\RequireAuth.tsx` | 前端鉴权门组件（新页面接入用） |
 | `src\utils\groups.ts` | 分组 |
+
+### 账号库打不开时的红线（2026-12-13 事故后加）
+
+门户账号存在 `auth-data\portal-auth.db`（SQLite，密码为 scrypt 加盐哈希），**与 PG 无关**；
+`authDb.ts` 另有 JSON 兜底后端，但两条红线现在由代码强制：
+
+1. **`SQLITE_BUSY` / `SQLITE_LOCKED` ≠ 损坏。** 打开库时 `PRAGMA busy_timeout` 必须排在
+   `PRAGMA journal_mode = WAL` **之前**，撞锁按 `PORTAL_AUTH_OPEN_RETRY_MS`（默认 30s）重试；
+   只有拿不到 BUSY 证据的失败才允许走「按损坏处理」的恢复流程。
+2. **已有 SQLite 库却打不开时，拒绝回退 JSON、拒绝启动。** 退回 JSON 会读到一份空账号表，
+   再播种新 admin —— 症状是**所有人登录 401「用户名或密码错误」**，而库里数据完好；这种
+   「看起来像密码错了」的失败必须让它以启动失败的形式暴露出来。
+
+> **事故复盘**：2026-12-13 16:38 机器启动时计划任务与启动脚本各拉起一个实例，后起的那个
+> 撞锁 → 被当成损坏 → 改名隔离失败（EBUSY）后**仍然**用 12/07 的备份 copy 覆盖了在用账号库
+> → 回退 JSON 播种新 admin → 34 个真实账号全部登不进去；主库与 WAL 里其实一直是完整的。
+> 恢复方式：停一个实例、`PRAGMA wal_checkpoint(TRUNCATE)` 折叠 WAL、复验 `integrity_check` 后重启。
+> 判定实现见 `server\authDbBusy.ts`，回归测试 `server\authDbBusy.test.ts`（`npm test`）。
 
 ### 依赖方向（单向，无环）
 
