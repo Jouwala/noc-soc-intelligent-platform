@@ -1,100 +1,89 @@
-# Open WebUI（.27）接入 whatsapp-kb-bot
+# 把 KB Bot 合并进 MS Assistent（Open WebUI .27）
 
-> 2026-12-14 上线。把 `.27` Open WebUI 的「运维问答助手（KB Bot）」模型接到
-> whatsapp-kb-bot 的既有答题链路；与 WhatsApp 群、门户右下角问答挂件同一套答案。
+> 2026-12-14 最终方案。`https://192.168.100.27:443/` 的模型选择器**只保留 `MS Assistent` 一个入口**；
+> 用户不再需要在「MS Assistent」和「运维问答助手（KB Bot）」之间选择。
 
-## 链路
+## 最终链路
 
 ```text
-Open WebUI（.27，模型选择器选「运维问答助手（KB Bot）」）
-  → Function Pipe `ops_kb_bot`（Open WebUI 服务端 Python）
+MS Assistent（模型 id: deepseek-flash）
+  → Open WebUI Function Filter「MS Assistent · KB Bot 预取注入」（id: ops_kb_bot_inject）的 inlet
   → POST https://192.168.100.20/api/integrations/openwebui-bot/ask
-  → nginx（仅放行 192.168.100.27）
-  → my_app `backend/routers/owu_bot_gateway.py`（校验专用令牌 + 来源 IP）
-  → portal_qa_ctl.ensure_service()（9269 不在时按需拉起）
-  → 127.0.0.1:9269 /ask → routeAnswer()
+  → nginx（仅 allow 192.168.100.27）
+  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + 再查 X-Real-IP）
+  → portal_qa_ctl.ensure_service() → 127.0.0.1:9269 /ask → routeAnswer()
+      ├─ bot answered=true：把答案作为【权威答案】注入 system 上下文，清空本轮 tool_ids，
+      │   要求外层模型原样输出（不改数字/结论/来源），外层不再调工具；
+      └─ bot 未命中 / 通道异常：不改原 body，MS Assistent 继续用原有 eflow_tt_data、
+          原知识库和 deepseek-flash 回答。
 ```
 
-**为什么是 Pipe 而不是 Tool**：Pipe 是一个独立模型，问题直接交给 bot 的 `routeAnswer`
-（规则查表 / 实时数据 / 知识库 RAG），答案原样返回；没有外层大模型二次改写，也不要求
-外层模型会 function calling。Tools/OpenAPI 可留作以后再做的“通用模型按需调用”增强。
+## 为什么是 inlet Filter，而不是 Pipe / Tool
+
+- **Pipe（独立模型）**：会多出一个模型选项，用户反馈「两个选择不友好」；而且问题直接绕过 MS Assistent 原有能力。已停用并从普通用户撤销，仅管理员可见/已停用备用。
+- **Tool 由外层模型调用**：实测 Open WebUI 0.12.0 下 MS Assistent 的外层 `deepseek-flash` 在 native 模式把工具调用吐成 DSML 文本（不是结构化 `tool_calls`），`legacy` 模式也不选工具且很慢（约 227s），无法保证稳定触发。因此不依赖外层模型“自愿”调用。
+- **inlet Filter（采用）**：每轮用户消息进入模型前，先确定性调用 KB Bot；答上了就注入权威答案、清空本轮工具并强制原样输出；答不上就原样放行原有 MS Assistent 流程。模型选择器仍只有一个 MS Assistent，且原始 `eflow_tt_data` 工具、原始 system prompt 都保留。
 
 ## 文件
 
 | 文件 | 用途 |
 | --- | --- |
-| `ops_kb_bot_pipe.py` | Open WebUI Function 源码（Pipe，标题「运维问答助手（KB Bot）」） |
-| `ops_kb_bot_import.json` | Open WebUI 管理员界面 **Settings → Functions → Import JSON** 可导入的文件；不含令牌/CA 值 |
+| `ops_kb_bot_filter.py` | Open WebUI Function（class Filter，type=filter）源码；inlet 预取注入 |
+| `ops_kb_bot_inject_import.json` | 管理员界面 **Settings → Functions → Import JSON** 导入文件（不含令牌/CA 值） |
+| `test_ops_kb_bot_filter.py` | 无网络单测（注入、清工具、回退、身份、ACL 边界） |
 
 相关后端/运维文件：
 
 | 位置 | 内容 |
 | --- | --- |
-| `apps/my_app/backend/routers/owu_bot_gateway.py` | 网关路由：`POST /api/integrations/openwebui-bot/ask` |
-| `apps/my_app/backend/.env.example` | `OWU_BOT_GATEWAY_TOKEN`、`OWU_BOT_GATEWAY_ALLOW_IPS` 配置说明（真实值只在被 gitignore 的 `.env`） |
-| `apps/my_app/nginx/owu_bot_gateway_location.conf` | nginx 生效 location 的留档（实际生效：`nginx-1.28.0/conf/nginx.conf` 的 443 server 块，位于 `/api/` 之前） |
-| `apps/whatsapp-kb-bot/certs/liberia-noc-ca.pem` | .20 HTTPS 证书的内部 CA（PEM 公开证书，非私钥） |
+| `apps/my_app/backend/routers/owu_bot_gateway.py` | 服务间网关：`POST /api/integrations/openwebui-bot/ask`（专用令牌 + 来源 IP + 按需拉起 9269；永远 `privileged:false`） |
+| `apps/my_app/backend/.env.example` | `OWU_BOT_GATEWAY_TOKEN`、`OWU_BOT_GATEWAY_ALLOW_IPS` 配置项说明（真实值只在被 gitignore 的 `.env`） |
+| `apps/my_app/nginx/owu_bot_gateway_location.conf` | nginx 精确 location 的仓库留档（生效位置：`nginx-1.28.0/conf/nginx.conf` 443 server，位于 `/api/` 之前） |
+| `apps/whatsapp-kb-bot/certs/liberia-noc-ca.pem` | `.20` HTTPS 证书的内部 CA（公开证书，非私钥） |
 
-## 管理员安装步骤（.27，Open WebUI 0.12.0）
+## 生产已生效的 Open WebUI 配置（2026-12-14）
 
-1. 用 Open WebUI **管理员**登录 `https://192.168.100.27:8443/`。`https://192.168.100.27/`
-   是带 NOC trusted-header SSO 的日常入口；普通用户由公开只读授权看到该模型。
-2. 打开 **Settings（设置）→ Functions（函数）** → **Import JSON**，选 `ops_kb_bot_import.json`。
-   （也可新建空白 Function 后把 `ops_kb_bot_pipe.py` 全文粘进去，ID 用 `ops_kb_bot`。）
-3. 点该 Function 的 **Enabled** 开关，打开 **Valves** 填：
-   - `ASK_URL`：`https://192.168.100.20/api/integrations/openwebui-bot/ask`（默认已填）
-   - `BOT_TOKEN`：与 `.20` 的 `apps/my_app/backend/.env` 中 `OWU_BOT_GATEWAY_TOKEN` 相同
-     （至少 32 字符的随机串；不要复用 `MY_APP_API_TOKEN` / Open WebUI 静态 Key）
-   - `VERIFY_TLS`：保持 `true`
-   - `CA_PEM`：粘贴 `certs/liberia-noc-ca.pem` 全文（或把该 CA 安装到 Open WebUI
-     所在服务器的系统信任库后留空）。实测 `.27` 默认不信任内网 CA：只填 true 会报
-     `无法连接运维问答网关（ConnectError）`；**不要长期用 `VERIFY_TLS=false` 绕过**。
-4. 给普通用户可见性（管理员可见原始 Pipe，普通用户默认看不到——0.12.0 的模型访问控制只把
-   有 DB 授权记录的模型给非管理员）。管理员可在 Workspace → Models 设置公开只读，或调用一次：
+- Function **`ops_kb_bot_inject`**（type `filter`，active）已创建；Valves：
+  `ASK_URL=https://192.168.100.20/api/integrations/openwebui-bot/ask`、
+  `BOT_TOKEN`＝`.20` `OWU_BOT_GATEWAY_TOKEN` 同值、`VERIFY_TLS=true`、
+  `CA_PEM`＝`certs/liberia-noc-ca.pem` 全文、`MIN_QUESTION_CHARS=2`。令牌/CA 都不进仓库。
+- MS Assistent（`deepseek-flash`）：`meta.toolIds = ["eflow_tt_data"]`（保持原有工具）、
+  `meta.filterIds = ["ops_kb_bot_inject"]`；原始 `params.system`、`params.function_calling`（不设置＝native 默认）、
+  `meta`/`access_grants` 保持原值。`meta.description` 未强改。
+- 旧的独立 `ops_kb_bot` Pipe Function 已 **停用**并撤销公开只读授权（模型选择器不再出现）；
+  未采用的 `ops_kb_bot_ask` Tool 已从 Open WebUI 删除。管理员与 `.27:443` 普通用户刷新后都只见 MS Assistent。
 
-   ```bash
-   curl -k -X POST https://192.168.100.27:8443/api/v1/models/model/access/update \
-     -H "Authorization: Bearer <管理员会话令牌>" -H "Content-Type: application/json" \
-     -d '{"id":"ops_kb_bot","name":"运维问答助手（KB Bot）",
-          "access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}]}'
-   ```
+## 管理员从零复现
 
-   这会为原始 Pipe 模型写一条访问授权（`ops_kb_bot` 仍是 pipe）。若模型列表缓存未刷新，
-   登录后调用 `GET /api/v1/models?refresh=true` 或重新打开页面。
-5. 在 `https://192.168.100.27:443/`（日常入口）刷新页面，模型选择器里应多出
-   **运维问答助手（KB Bot）**。选中它提问即可；不选它时原有模型（如 `deepseek-flash / MS Assistent`）不变。
+1. 管理员登录 `https://192.168.100.27:8443/`。
+2. **Settings → Functions → Import JSON** 选 `ops_kb_bot_inject_import.json`（或新建 Filter 贴 `ops_kb_bot_filter.py`，ID `ops_kb_bot_inject`）。
+3. 打开 Enabled，进 Valves 填写 `ASK_URL`、`BOT_TOKEN`、`CA_PEM`（保持 `VERIFY_TLS=true`）。
+   `.27` 默认不信任 `.20` 的内部 CA：不填 `CA_PEM` 而只用 true 会连接失败；不要长期 `VERIFY_TLS=false`。
+4. 在 Workspace → Models 编辑 **MS Assistent**，把它挂到 Filters（或 API 更新模型 `meta.filterIds` 追加 `ops_kb_bot_inject`）。
+   **不要**把 `ops_kb_bot_ask` 作为 Tool 挂上去（本环境 deepseek-flash 的 native DSML 问题，见上）。
+5. 刷新 `.27:443` 页面，模型选择器应只有 **MS Assistent**。
 
 ## 行为与边界
 
-- **同源**：`src/http-server.js` 的 `/ask` → `routeAnswer()`；查表、工单统计、单票、
-  站点告警/属性、库房、VMAX 等由 bot 原有路由决定，本接入不改任何口径。
-- **身份**：Pipe 把 Open WebUI 服务端注入的 `__user__` 的 email/name 放进网关的 `user`，
-  网关**永远**向 bot 传 `privileged: false`。号码（TEL/VMAX CCA）查询仍由 bot 的
-  `phoneAcl` 按名单判定；普通 `.27` 用户默认被拒绝（`noc@noc` 不在号查名单里）。
-  如需让某个 Open WebUI 用户查号码，在 my_app「号码查询权限」页加入其 email，不要放开 privileged。
-- **多轮**：`clientId = owu:<user.id>:<chat_id>`，bot 侧保留最近 5 轮；不同用户/会话隔离。
-  聊天窗口的“清空对话”会开新 chat_id，等于新会话；bot 的进程内存旧槽会按 TTL/容量淘汰。
-- **非流式**：bot `/ask` 一次返回完整 JSON；Pipe 先发状态「正在查询运维助手…」，完成后把答案作为
-  `pipe()` 返回值（可被 Open WebUI 正常保存）。超时 300s，查表约毫秒级、实时统计十几秒、RAG 数十秒。
-- **安全**：9269 仍只绑 `127.0.0.1`；网关入口 nginx `allow 192.168.100.27; deny all;`，
-  my_app 再校验 `X-Real-IP` 与专用令牌（长度 ≥32），两者缺一即拒绝；`.20` 本机即使带对令牌也进不来 nginx。
-  令牌/CA 不进仓库；管道不记录问题正文。
+- **答案同源**：Filter 走 my_app 网关 → bot 同一个 `/ask` → `routeAnswer()`；查表、工单统计、单票、站点告警/属性、库房、VMAX 等口径与群、门户一致。
+- **权威注入**：只有 bot `answered=true` 才注入；`AUTHORITATIVE_NOTE_TEMPLATE` 要求外层保留数字、级别、告警码、时间、站点名、根因、来源行及无权/未找到说明，不改写重算。外层模型只做语言外壳。
+- **失败回退**：网关 403/503/超时、bot 未命中、`answered=false` 时 body 原样放行，MS Assistent 原有工具/知识继续工作（本改造不让 MS Assistent 整体依赖 bot）。
+- **身份/权限**：Filter 用服务端注入的 `__user__` email/name 填网关 `user`，网关**永远**向 bot 传 `privileged:false`；号码（TEL/VMAX CCA）仍走 bot `phoneAcl`，普通 `.27` 用户默认被拒。不要通过改 Filter 绕过 ACL。
+- **多轮**：`clientId = owu:ms:<user.id>:<chat_id>`（API 无 chat_id 用 `api`），bot 保留最近 5 轮；与门户挂件、旧 Pipe 记忆槽隔离。追问「那昨天呢？」依赖此槽位。
+- **性能**：每轮先等 bot 返回（查表约 1–2s；实时统计约 10–15s；RAG 可达数十秒），随后外层模型原样输出（约 1–2s）。Filter 不是 token 流式直出，但最终回复会正常保存。
+- **安全**：9269 仍只绑 `127.0.0.1`；nginx 仅 `.27`；my_app 再校验专用令牌与 `X-Real-IP`；`.20` 本机带对令牌也进不来。网关日志前缀 `[owu-bot-gw]` 不记问题正文/令牌。Filter 源码里不写死令牌。
 
 ## 验证（2026-12-14 实测）
 
-- 无令牌 / 错令牌 / 非 `.27` 来源 → 403；`.20` 本机经 nginx 即使带对令牌 → 403。
-- `.27` 的 Open WebUI（管理员 8443，NOC 普通用户 443）选 `ops_kb_bot` 问
-  「告警码 99933 是什么意思？」→ `告警码 99933 → SITE DOWN DUE TO POWER OFF，累计 TT 单 20776`，
-  来源 `TT单-告警码字典.md`。
-- 443 NOC 用户问「今天有多少 TT 还没闭环？」→ 实时统计（2026-12-14 工单 72、未闭环 59）；
-  追问「那昨天呢？」→ 0.5s 正确切换为 2026-12-13 数据，证明多轮记忆可用。
-- 后端日志 `[owu-bot-gw]` 可见 `user=noc@noc channel=lookup/stats/kb` 与耗时；Open WebUI TLS 校验保持 true。
+- `.27:443` NOC 普通用户 `/api/models?refresh=true` → 仅 `[('deepseek-flash','MS Assistent')]`（旧 `ops_kb_bot` 已不出现）。
+- 经 **MS Assistent** 问「告警码 99933 是什么意思？」→ HTTP 200，约 **1.4s**，内容原样：`告警码 99933 → SITE DOWN DUE TO POWER OFF，累计 TT 单 20776 / 来源：TT单-告警码字典.md`。
+- 问「今天有多少 TT 还没闭环？」→ 约 **10.3s**，返回实时统计 `2026-12-14 工单共 76 个 / 其中未闭环 62 个 / 级别分布：P1 0、P2 34、P3 14、P4 28`；追问「那昨天呢？」→ 约 **1.7s**，正确切换为 `2026-12-13 工单 69 个 / 其中未闭环 46 个 …`。
+- 网关日志 `[owu-bot-gw]`（`channel=lookup/stats/sitealarm/kb …`）证实请求来自 `.27` Filter 的网关调用；NOC 普通用户 TEL 号码查询仍被 bot `phoneAcl` 拒绝。
+- 管理员 8443 `/api/models?refresh=true` 也已无旧 `ops_kb_bot` 选项。
 
 ## 排查与回退
 
-- Open WebUI 报 `无法连接运维问答网关（ConnectError）`：先看 CA（见上）；再确认 `.27 → .20:443`
-  可达、网关 URL 是 `/api/integrations/openwebui-bot/ask` 而非 9269。
-- 报 403：核对 `.27` 源 IP 在 nginx `allow` 与 `OWU_BOT_GATEWAY_ALLOW_IPS`、`BOT_TOKEN` 是否与 `.20` 一致。
-- 报 503：看 my_app `log/portal_qa_*.log` 与 bot `/health`；9269 会按需拉起。
-- 回退：Open WebUI 里禁用/删除 Function `ops_kb_bot`（或撤销公开授权即仅管理员可见）；
-  `.20` 可移除 nginx location 并 reload、回退 my_app 提交并清除 `.env` 中两项（可选保留休眠）。
+- MS Assistent 没答出运维问题/仍报工具错误：确认 Function `ops_kb_bot_inject` active、Valves 正确、MS Assistent `meta.filterIds` 含它；看 my_app 日志是否有 `[owu-bot-gw]` 请求。
+- Open WebUI 报连接错误：先看 `CA_PEM`/`VERIFY_TLS`，再确认 `.27 → .20:443` 与网关 URL（不是 9269）。
+- 403 / 503：分别核对来源 IP/`BOT_TOKEN`，以及 `portal_qa_ctl` / `log/portal_qa_*.log`。
+- 回退：在 Workspace → Models 把 MS Assistent 的 Filter `ops_kb_bot_inject` 移除（或停用 Function）即恢复原 MS Assistent；旧独立 Pipe `ops_kb_bot` 仍在该库中为停用状态，可在 Functions 里手动启用（管理员备用；曾提交的 Pipe 源码在 git `c83b857b`，如需长期使用可恢复）。
