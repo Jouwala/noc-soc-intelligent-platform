@@ -2142,10 +2142,31 @@ button.gis-rank-more {
   overflow-wrap: anywhere;
 }
 
-/* DWDM 光衰专页（?page=dwdm）右栏只有 1/4 页宽：默认 8px 横向内边距下，
-   五个定宽列的首选宽度比可视区宽约 22px，Status 胶囊会顶到卡片边框外。
-   紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
-   表格回到可视区内、Link 列也多出约 30px。抽屉里的完整列宽不受影响。 */
+/* ?page=dwdm 与 ?page=ipcore 的「左图 + 右组件」分栏（2026-12-14 用户要求）：
+   左图占 2/3、右栏占 1/3。用 grid 的 2fr / 1fr 把 gap 之外的宽度严格按 2:1 分配
+   （旧的 flex-grow 3:1 + basis 640/260 实际约 73:27，还会随容器宽度漂移）。
+   窄于 xl 断点（1200px，见 theme.ts 的 BREAKPOINTS）时上下堆叠，两页一致。
+   `.wh-topo-split--single` 用于 IpCore 右栏暂无内容时，让地图占满整行。 */
+.wh-topo-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.wh-topo-split--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1199.98px) {
+  .wh-topo-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* DWDM 光衰专页（?page=dwdm）右栏占 1/3 页宽（窄屏仍会上下堆叠）：
+   表格用紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
+   五列都能留在可视区内，Link 列也多出一些宽度。抽屉里的完整列宽不受影响。 */
 .wh-dwdm-atten-compact .ant-table-thead > tr > th,
 .wh-dwdm-atten-compact .ant-table-tbody > tr > td {
   padding-inline: 5px !important;

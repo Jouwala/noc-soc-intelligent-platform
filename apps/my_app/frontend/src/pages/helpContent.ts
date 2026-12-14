@@ -452,18 +452,18 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
        所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
     dwdm: {
-      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率，左图与 IP Core 专页同宽。',
+      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占页面宽度的 2/3、右栏占 1/3（与 IP Core 专页同一档，窄屏上下堆叠）。',
       usage: [
         '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
         '布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）',
-        '右栏宽度与 IP Core 页右栏一致，所以表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动',
+        '右栏与 IP Core 页右栏同占页宽的 1/3，表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动',
         '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB',
         '站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它',
         '点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建',
       ],
     },
     ipcore: {
-      desc: 'IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。',
+      desc: 'IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。桌面端左图占页面宽度的 2/3，右栏（统计卡 + Top 10）占 1/3；窄屏上下堆叠。',
       usage: [
         '地图默认档是固定的：IP CORE 层 + 网管（NMS）布局 + 按流量负载；首屏就带 `traffic=1` 取端口性能，不存在「先按在线状态画一次再切流量」的闪跳',
         '六张统计卡与 Top 10 和 `?page=ipranTopo` 的 IP CORE 层同一份接口、同一套组件：点卡仍可下钻构成行，点榜上网元名仍可在地图上聚焦并滑出详情抽屉',
@@ -1380,18 +1380,18 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     },
     /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
     dwdm: {
-      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power, with the left map as wide as the IP Core page.',
+      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3 (the same split as the IP Core page; they stack on narrow screens).',
       usage: [
         'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
         'Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)',
-        'The rail is as narrow as the IP Core page rail, so the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling',
+        'The rail takes the same 1/3 as the IP Core page rail, and the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling',
         'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB',
         'Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads',
         'Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas',
       ],
     },
     ipcore: {
-      desc: 'IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export.',
+      desc: 'IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export. On desktop the map takes 2/3 of the page width and the right rail (stat cards + Top 10) takes 1/3; they stack on narrow screens.',
       usage: [
         'The map defaults are fixed: IP CORE layer + NMS layout + traffic load; the first request already carries `traffic=1`, so the canvas never draws once by online state and then jumps to traffic',
         'The six stat cards and the Top 10 use the same API and components as the IP CORE layer of `?page=ipranTopo`: cards still drill into their constituent rows, and clicking a name in the list still focuses that NE on the map and opens the details drawer',

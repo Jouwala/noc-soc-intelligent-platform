@@ -2249,7 +2249,7 @@ UME topology in four layers (IP RAN Fiber / IP Core / Metro Ring / DWDM): all fo
 
 #### ipcore（`ipcore`）
 
-IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export.
+IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export. On desktop the map takes 2/3 of the page width and the right rail (stat cards + Top 10) takes 1/3; they stack on narrow screens.
 
 - The map defaults are fixed: IP CORE layer + NMS layout + traffic load; the first request already carries `traffic=1`, so the canvas never draws once by online state and then jumps to traffic
 - The six stat cards and the Top 10 use the same API and components as the IP CORE layer of `?page=ipranTopo`: cards still drill into their constituent rows, and clicking a name in the list still focuses that NE on the map and opens the details drawer
@@ -2259,11 +2259,11 @@ IP Core dedicated view and the landing page of the portal "Key Services Monitori
 
 #### dwdm（`dwdm`）
 
-DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power, with the left map as wide as the IP Core page.
+DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3 (the same split as the IP Core page; they stack on narrow screens).
 
 - Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here
 - Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)
-- The rail is as narrow as the IP Core page rail, so the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling
+- The rail takes the same 1/3 as the IP Core page rail, and the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling
 - The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB
 - Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads
 - Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas

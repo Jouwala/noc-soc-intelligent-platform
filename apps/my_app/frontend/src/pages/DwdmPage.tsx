@@ -14,8 +14,8 @@
  * 层固定 `dwdm`（本页只服务 DWDM，没有「切到别的层」这回事）；2026-12-09
  * 用户要求页面上**只留地图 + 明细**、不要顶部工具条，所以布局/着色不再提供
  * 切换控件，默认固定 nms / optical（仍认地址栏的 `layout` / `color` 深链）——
- * 用户点进来的第一眼就是门户那张卡的同一口径。左图宽度与 `?page=ipcore`
- * 一致（3:1），站点的屏幕宽度才与 IPCORE 页同一档。
+ * 用户点进来的第一眼就是门户那张卡的同一口径。左图占 2/3、右栏占 1/3
+ * （与 `?page=ipcore` 共用 `.wh-topo-split`，窄屏上下堆叠）。
  *
  * 数据只取一次 `getIpranTopoGraph('dwdm', …, optical=1)`：`meta.optical`
  * 同一份同时喂地图着色与明细表，与 ?page=ipranTopo 的 DWDM 层同源；
@@ -139,9 +139,10 @@ export default function DwdmPage() {
         <Alert type="warning" showIcon message={t('ipranTopo.warn.stale')} style={{ flexShrink: 0 }} />
       )}
 
-      {/* 左：地图（默认 DWDM--NMS--By received power）；右：光衰明细（设计值判定）。
-          两栏 basis 加起来放不下时自动换行，窄屏变成上下排。 */}
-      <div style={{ display: 'flex', gap: 12, alignItems: 'stretch', flex: 1, minHeight: 0, flexWrap: 'wrap' }}>
+      {/* 左：地图（默认 DWDM--NMS--By received power）占 2/3；右：光衰明细（设计值判定）
+          占 1/3。`.wh-topo-split` 用 grid 的 2fr / 1fr 精确分配（gap 之外），
+          窄于 xl 断点时自动变成上下排。 */}
+      <div className="wh-topo-split">
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.canvas.title')}</span>}
           extra={(
@@ -158,9 +159,9 @@ export default function DwdmPage() {
             </Space>
           )}
           style={{
-            /* 与 ?page=ipcore 的左栏同一档：3:1 分栏，画布的屏幕宽度相同，
-               同一套 1880×1030 网管布局坐标下站点的显示宽度才与 IPCORE 页一致 */
-            flex: '3 1 640px', minWidth: 0, minHeight: 360,
+            /* 与 ?page=ipcore 同一档：由 .wh-topo-split 的 2fr 轨道占 2/3。
+               两页画布同一档宽度，同一套网管布局坐标下站点显示宽度一致。 */
+            minWidth: 0, minHeight: 360,
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
           }}
           bodyStyle={{
@@ -222,8 +223,8 @@ export default function DwdmPage() {
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.design.drawerTitle')}</span>}
           style={{
-            /* 与 ?page=ipcore 的右栏同一档（1 1 260px），左图才能拿到同样的宽度 */
-            flex: '1 1 260px', minWidth: 260, minHeight: 0,
+            /* 与 ?page=ipcore 的右栏同一档：由 .wh-topo-split 的 1fr 轨道占 1/3 */
+            minWidth: 0, minHeight: 0,
             /* 明细表 14 行 + 展开方向，天然比一屏高。这里按「页头之外可用高度」封顶，
                否则它会按内容撑高整行，把地图一起拉出视口（实测 1000px 视口下地图
                底边被推到 1200+）。`--wh-page-min-height` 已扣掉页头与内容边距；
@@ -233,8 +234,8 @@ export default function DwdmPage() {
           }}
           bodyStyle={{ flex: '1 1 0%', minHeight: 0, height: 'auto', overflow: 'auto' }}
         >
-          {/* 表格与下钻抽屉共用一份（DwdmAttenuationTable）；右栏只有 1/4 页宽，
-              用紧凑列宽保证五列都在可视区内（完整列宽见 8b 的下钻抽屉） */}
+          {/* 表格与下钻抽屉共用一份（DwdmAttenuationTable）；右栏占 1/3 页宽，
+              仍用紧凑列宽保证五列都在可视区内（完整列宽见 8b 的下钻抽屉） */}
           <DwdmAttenuationTable
             design={design}
             loading={!meta?.optical}
