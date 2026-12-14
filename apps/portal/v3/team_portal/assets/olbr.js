@@ -3982,6 +3982,19 @@
   function armEmbed(frame, src, force) {
     if (!frame || !src) return;
     frame.setAttribute('data-src', src);
+    window.OLBR_EMBED_STATE.prepare(frame, {
+      labels: function () {
+        return { load: t('embed.load'), loading: t('map.load'),
+          slow: t('embed.slow'), error: t('embed.error'), retry: t('qc.retry') };
+      },
+      activate: function () {
+        var target = frame.getAttribute('data-src') || src;
+        frame.dataset.embedWant = '1';
+        // 重试必须重新导航；force 本身只越过延迟闸门，不会刷新相同 src。
+        if (!embedIsBlank(frame)) frame.setAttribute('src', 'about:blank');
+        armEmbed(frame, target, true);
+      }
+    });
     /* 关键业务的冷查询还没回来时，视口里的 iframe 先别装。
        用户点刷新（force）不受这道闸限制。 */
     if (state.lcpGate && !force) return;
