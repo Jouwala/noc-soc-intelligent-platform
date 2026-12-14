@@ -6073,6 +6073,29 @@
     var list = qaItems();
     return list.filter(function (x) { return x.key === state.qaTab; })[0] || list[0] || null;
   }
+  /* RAG（Open WebUI）地址判定：历史上三种形态（.27 直连 / 旧端口 3000、8443 / .20:9443）
+     都要命中；qaItems() 的识别条件与这里同源，改时两边一起看。 */
+  function isRagUrl(u) {
+    u = String(u || '');
+    return u.indexOf('192.168.100.27') !== -1 ||
+      u.indexOf(':3000') !== -1 ||
+      u.indexOf(':9443') !== -1;
+  }
+  /* RAG 统一出口：门户走 `.20:9443` 反代（VPN 白名单，见 docs/architecture.md 九之十三），
+     并把当前语言显式交给 Open WebUI（i18next 的 `lookupQuerystring` 就是 `lang`）。
+     内嵌 iframe 与「Open Link」新窗口共用，避免两条路各拼一份再漂移。 */
+  function ragSrc() {
+    return 'https://192.168.100.20:9443/?lang=' + encodeURIComponent(langVal());
+  }
+  /* 「Open Link」新窗口的目标：RAG 必须与内嵌同出口（归一地址 + 语言参数）。
+     2026-12-14 修：原先直接用目录原始 url，存量 .27 直连既绕过 .20:9443 反代，又丢掉
+     `?lang=` → Open WebUI 落到本 origin 的 localStorage.locale / 浏览器语言，英文门户点开是中文。
+     其余页签保持目录原 URL：my_app 在新窗口要完整页，不能带 embed=1 / maponly=1。 */
+  function qaOpenSrc(tab) {
+    if (!tab) return '#';
+    var u = String(tab.item.url || '');
+    return isRagUrl(u) ? ragSrc() : (u || '#');
+  }
   /* 内嵌 src：目录 url 原样用（RAG 是绝对外域、eFlow 是绝对 .20 → 但门户经
      同源 /myapp/ 更稳）。这里对 my_app 页面统一转成**同源相对路径**，
      与地图 mapSrc() 同一理由：换机房/换域名时不用跟着改，且 stripFrame 的
@@ -6125,17 +6148,13 @@
        `fallbackLng.default` 是 en-US，且 detection.order **不含 cookie**
        （["querystring","localStorage","defaultLocale","navigator"]）——
        所以跨域 iframe 里靠 URL 参数切语言完全可靠，不受分区影响。
-       语言值写死 'en'（此分支只在英文下进入，无需 encodeURIComponent）；
        这里用 `?` 不是 `&`：RAG 的 URL 结尾是 `/`、**没有已有 query**
-       （与 my_app 分支的 `&lang=` 不同）。只在语言为英文时补参数：
-       中文时 Open WebUI 走它自己的 navigator/默认判定，且避免给中文用户
-       多带一个无谓参数。 */
-    if (u && (u.indexOf('192.168.100.27') !== -1 ||
-              u.indexOf(':3000') !== -1 ||
-              u.indexOf(':9443') !== -1)) {
-      return 'https://192.168.100.20:9443/' +
-        (state.lang === 'en' ? '?lang=en' : '');
-    }
+       （与 my_app 分支的 `&lang=` 不同）。
+       ⚠️ 2026-12-14：中英文都显式带 `?lang=`（原来只在英文时带）。Open WebUI 会把
+       检测到的语言缓存进本 origin 的 localStorage['locale']；只给英文带参数时，
+       先在英文门户打开过 `.20:9443`、再切回中文从新窗口进来，会命中缓存仍是英文。
+       统一交给 `ragSrc()`，与 `qaOpenSrc()` 的新窗口打开共用同一出口。 */
+    if (u && isRagUrl(u)) return ragSrc();
     return u || 'about:blank';
   }
   /* 2026-10-14 删除：RAG 页签上原有的「登录凭据」提示条（.qa-cred）整条链路。
@@ -6176,7 +6195,7 @@
       '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" aria-label="' +
         esc(t('map.reload')) + '" title="' + esc(t('map.reload')) +
         '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
-      '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
+      '<a class="gb gb--t" id="qaOpen" href="' + esc(qaOpenSrc(cur)) +
         '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(t('map.open')) +
         '" title="' + esc(t('map.open')) + '">' +
         '<i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>';
