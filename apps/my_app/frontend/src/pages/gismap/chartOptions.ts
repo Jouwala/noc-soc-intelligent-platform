@@ -33,6 +33,22 @@ const semanticColor = (name: string, idx: number): string =>
 const fmtPct = (v: number | null | undefined, digits = 2) =>
   v == null || Number.isNaN(Number(v)) ? '-' : `${(Number(v) * 100).toFixed(digits)}%`
 
+/**
+ * 百分比轴的自动边界：**下限永不小于 0，上限永不超过 100**（2026-12-11 用户要求）。
+ *
+ * 为什么不是死写 0~100：可用率常年 99.5~100，固定满量程会把有效波动压成贴顶直线；
+ * 保留 ECharts 的自动窗口，只在自动算出的 v.min/v.max 外侧加 pad，再夹到语义区间。
+ * 这样 100% 时上限是 100（不再是 105），0% 时下限是 0（不再出现负刻度）。
+ * 与 AvailMs.tsx:594 / AvailFlm.tsx:751 的弹窗趋势图同一套写法。
+ *
+ * @param pad 数据外侧留多少余量（可用率用 5 便于看波动，其他百分比轴用 1 足够）
+ */
+const pctAxis = (pad = 1) => ({
+  // 全空序列时 ECharts 可能给出 Infinity/NaN；回落成完整百分比量程，避免画出坏刻度。
+  min: (v: any) => (Number.isFinite(v.min) ? Math.max(0, Math.floor(v.min - pad)) : 0),
+  max: (v: any) => (Number.isFinite(v.max) ? Math.min(100, Math.ceil(v.max + pad)) : 100),
+})
+
 /** 空数据统一占位（避免画出一张空白坐标轴） */
 export const hasData = (rows?: unknown[] | null): boolean => !!rows && rows.length > 0
 
@@ -98,20 +114,17 @@ export const buildAvailabilityOption = (
       axisLabel: { ...axisLabel(isDark), rotate: days.length > 20 ? 45 : 0, fontSize: 10 },
       axisLine: axisLine(isDark),
     },
-    // Y 轴 ±5% 边距、夹在 [0, 105]：让曲线波动看得出来，又不让百分比突破语义上限。
-    //   · max：硬上限 105% —— 用户原话「不要超过 105%」是给放大留余地、但天花板画死，
-    //           上界过高会画出「100% 以上」的标签，混淆百分比语义（AGENTS.md 三.6）。
-    //   · min：硬下限 0% —— 数据已最小为 0，再往下会出现负数刻度，是污染不是放大；
-    //           用户在「下界 -5%」与「不出现负数」之间选了后者（2026-10-12 确认）。
-    //   · 中间窗：min 取「数据最小值 -5，最大 0」；max 取「数据最大值 +5，最大 105」。
+    // Y 轴自动窗口、夹在 [0, 100]：让曲线波动看得出来，又不让百分比突破语义边界。
+    //   · max：硬上限 100% —— 用户明确要求「最大 100%」，100% 时不能再出现 105% 刻度。
+    //   · min：硬下限 0% —— 用户明确要求「最小 0%」，0% 时不能再出现负刻度。
+    //   · 中间窗：min 取「数据最小值 -5，最大 0」；max 取「数据最大值 +5，最大 100」。
     //     用 `scale: true` 风格拿到 v.min/v.max 但不显式 `scale:true`，免得 ECharts
     //     在窗口被裁后仍向两端「外扩」过一次（轴选项优先级：min/max > scale）。
-    //   · 与 AvailMs/AvailFlm 弹窗趋势图（AvailMs.tsx:572 / AvailFlm.tsx:732）保持同一种写法：
+    //   · 与 AvailMs/AvailFlm 弹窗趋势图（AvailMs.tsx:594 / AvailFlm.tsx:751）保持同一种写法：
     //     函数回调拿 v.min/v.max，加边距，回调里直接算边界 —— 让"调边距的算法"只在一处。
     yAxis: {
       type: 'value',
-      min: (v: any) => Math.max(0, Math.floor(v.min - 5)),
-      max: (v: any) => Math.min(105, Math.ceil(v.max + 5)),
+      ...pctAxis(5),
       axisLabel: { ...axisLabel(isDark), formatter: '{value}%' },
       splitLine: splitLine(isDark),
     },
@@ -147,6 +160,7 @@ export const buildPacketLossOption = (
     yAxis: [
       {
         type: 'value', name: '%', nameTextStyle: axisLabel(isDark),
+        ...pctAxis(5),
         axisLabel: { ...axisLabel(isDark), formatter: '{value}%' }, splitLine: splitLine(isDark),
       },
       {
@@ -226,6 +240,7 @@ export const buildMicrowaveOption = (
     },
     yAxis: {
       type: 'value', name: '%', nameTextStyle: axisLabel(isDark),
+      ...pctAxis(5),
       axisLabel: { ...axisLabel(isDark), formatter: '{value}%' }, splitLine: splitLine(isDark),
     },
     dataZoom: days.length > 30 ? [{ type: 'inside' }] : undefined,
@@ -242,7 +257,7 @@ export const buildMicrowaveCurrentOption = (links: MwLink[], opts: { isDark: boo
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, ...darkTooltip(isDark) },
     legend: { textStyle: axisLabel(isDark), top: 0, right: 0, itemWidth: 14, itemHeight: 8 },
     grid: { left: 8, right: 32, top: 28, bottom: 8, containLabel: true },
-    xAxis: { type: 'value', axisLabel: { ...axisLabel(isDark), formatter: '{value}%' }, splitLine: splitLine(isDark) },
+    xAxis: { type: 'value', ...pctAxis(5), axisLabel: { ...axisLabel(isDark), formatter: '{value}%' }, splitLine: splitLine(isDark) },
     yAxis: {
       type: 'category', data: names, inverse: true,
       axisLabel: { ...axisLabel(isDark), fontSize: 10 }, axisLine: axisLine(isDark),
@@ -391,10 +406,13 @@ export const buildRatKpiOption = (
     itemStyle: { color: PALETTE[i % PALETTE.length] },
   })
 
+  // 单靠 scale:true 时，全 0 或全 100 的比率序列会外扩出负数 / 105% 刻度；
+  // 比率轴一律走 pctAxis 夹到 [0, 100]，纯业务量轴（无比率指标）保持自动缩放。
   const yAxis = useDual
     ? [
         {
-          type: 'value', scale: true,
+          type: 'value',
+          ...pctAxis(1),
           name: t('gis.chart.rateAxis'), nameTextStyle: axisLabel(isDark),
           axisLabel: { ...axisLabel(isDark), formatter: '{value}%' }, splitLine: splitLine(isDark),
         },
@@ -404,14 +422,18 @@ export const buildRatKpiOption = (
           axisLabel: axisLabel(isDark), splitLine: { show: false },
         },
       ]
-    : [{
-        type: 'value', scale: true,
-        axisLabel: {
-          ...axisLabel(isDark),
-          formatter: rateMetrics.length > 0 ? '{value}%' : '{value}',
-        },
-        splitLine: splitLine(isDark),
-      }]
+    : rateMetrics.length > 0
+      ? [{
+          type: 'value',
+          ...pctAxis(1),
+          axisLabel: { ...axisLabel(isDark), formatter: '{value}%' },
+          splitLine: splitLine(isDark),
+        }]
+      : [{
+          type: 'value', scale: true,
+          axisLabel: axisLabel(isDark),
+          splitLine: splitLine(isDark),
+        }]
 
   return {
     backgroundColor: 'transparent',
