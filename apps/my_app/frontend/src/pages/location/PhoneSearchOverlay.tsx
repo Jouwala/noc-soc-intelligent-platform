@@ -8,18 +8,17 @@
  * 完整位置页左上方的「查询订阅者」卡片（SubscriberSearchCard）不会出现 ——
  * 嵌进门户后就没有任何入口能按号码在地图上查驻留小区。本组件补上这个入口。
  *
- * 交互刻意做成「按钮 → 展开小面板」而不是常驻输入框：门户里这块画布只有
- * 约 730×410，常驻一张 280px 宽的卡片会吃掉小半张地图；收起时只占一个
- * 30px 高的按钮，紧贴在 Leaflet 缩放控件右侧（左上角 left:52，与 +/− 同一水平带）。
+ * 2026-12-14：参考 GIS Map 的 Person 搜索框，改成直接可输入的紧凑单行。
+ * 不再需要点按钮展开，也不显示卡片标题、关闭按钮与默认提示；查询状态仅在
+ * 查询中或查询后出现。位置与宽度沿用 personmap/MapSearch.tsx，避开缩放条。
  *
  * 数据仍由页面（pages/LocationMap.tsx）持有的同一个 useVmaxDiagnosis 提供：
  * 输入框、查询按钮、结果统计只是它的受控视图，查询后地图由
  * LocationMapView 的 CenterController 自动缩放到轨迹小区。本组件不取数、
  * 不碰地图实例，保持纯展示，便于每个调用方按需复用。
  * ========================================================================== */
-import { useEffect, useState } from 'react'
-import { Button, Input } from 'antd'
-import { CloseOutlined, PhoneOutlined } from '@ant-design/icons'
+import { useId } from 'react'
+import { Input } from 'antd'
 
 import { useI18n } from '../../i18n'
 import { WH } from '../../theme'
@@ -48,18 +47,8 @@ export default function PhoneSearchOverlay({
   loading, searched, hasResult, cellCount, missing, error,
 }: PhoneSearchOverlayProps) {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
+  const statusId = useId()
   const busy = loading
-
-  /* Esc 收起面板。只在本组件展开时挂监听，避免地图页常驻一个全局键盘监听。 */
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
 
   /* 点浮层不把事件交给地图：否则在输入框里按下鼠标会被 Leaflet 当成拖动开始，
      双击会缩放地图。与 LayerToggleControl / CoordinateSearchOverlay 同一处理。 */
@@ -70,7 +59,7 @@ export default function PhoneSearchOverlay({
     if (error && !hasResult) {
       return <span style={{ color: WH.danger }}>{t('loc.phone.failed', { msg: error })}</span>
     }
-    if (!searched) return t('loc.phone.hint')
+    if (!searched) return null
     if (!hasResult) return t('loc.sub.noCells')
     return (
       <>
@@ -82,101 +71,60 @@ export default function PhoneSearchOverlay({
 
   return (
     <div
+      role="search"
+      aria-label={t('loc.phone.button')}
       style={{
-        position: 'absolute',
-        left: 52,
-        top: 10,
-        zIndex: 1200,
-        width: open ? 280 : 'auto',
-        maxWidth: 'calc(100% - 62px)',
+        position: 'absolute', left: 56, top: 12, zIndex: 1200,
+        width: 'min(320px, calc(100% - 68px))',
       }}
       onMouseDown={stop}
       onDoubleClick={stop}
       onWheel={stop}
+      onKeyDown={stop}
     >
-      {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          title={t('loc.phone.hint')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            height: 30,
-            padding: '0 10px',
-            background: WH.cardBg,
-            border: WH.cardBorder,
-            borderRadius: 6,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.16)',
-            color: WH.text,
-            fontSize: 12,
-            fontWeight: 600,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <PhoneOutlined style={{ color: WH.teal }} />
-          {t('loc.phone.button')}
-        </button>
-      ) : (
+      <Input.Search
+        size="small"
+        type="tel"
+        inputMode="tel"
+        enterKeyHint="search"
+        name="msisdn"
+        autoComplete="off"
+        spellCheck={false}
+        value={msisdn}
+        onChange={(e) => onMsisdnChange(e.target.value)}
+        onSearch={(_value, event, info) => {
+          // 清空只改输入值；输入法确认候选与加载中重复提交都不触发查询。
+          if (info?.source === 'clear' || busy) return
+          if (event && 'isComposing' in event.nativeEvent && event.nativeEvent.isComposing) return
+          onSearch()
+        }}
+        loading={busy}
+        placeholder={t('loc.search.placeholder')}
+        maxLength={24}
+        allowClear
+        aria-label={t('loc.search.placeholder')}
+        aria-describedby={status ? statusId : undefined}
+        aria-invalid={error && !hasResult ? true : undefined}
+        status={error && !hasResult ? 'error' : undefined}
+        style={{ background: WH.cardBg, backdropFilter: 'blur(6px)' }}
+      />
+      {status && (
         <div
+          id={statusId}
+          role="status"
+          aria-live="polite"
           style={{
+            marginTop: 4,
+            padding: '3px 7px',
+            fontSize: 11,
+            lineHeight: 1.5,
+            color: WH.textMuted,
             background: WH.cardBg,
             border: WH.cardBorder,
-            borderRadius: 'var(--wh-radius-md, 10px)',
-            boxShadow: 'var(--wh-card-shadow)',
-            padding: '9px 11px',
+            borderRadius: 4,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-            <PhoneOutlined style={{ color: WH.teal }} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: WH.text }}>
-              {t('loc.phone.title')}
-            </span>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              title={t('loc.phone.collapse')}
-              aria-label={t('loc.phone.collapse')}
-              style={{
-                marginLeft: 'auto',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 20,
-                height: 20,
-                padding: 0,
-                background: 'transparent',
-                border: 'none',
-                borderRadius: 4,
-                color: WH.textMuted,
-                cursor: 'pointer',
-              }}
-            >
-              <CloseOutlined style={{ fontSize: 11 }} />
-            </button>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <Input
-              autoFocus
-              size="small"
-              value={msisdn}
-              onChange={(e) => onMsisdnChange(e.target.value)}
-              onPressEnter={onSearch}
-              placeholder={t('loc.search.placeholder')}
-              maxLength={24}
-              allowClear
-              aria-label={t('loc.search.placeholder')}
-              style={{ flex: '1 1 auto', minWidth: 0 }}
-            />
-            <Button type="primary" size="small" loading={busy} onClick={onSearch}>
-              {t('loc.search.button')}
-            </Button>
-          </div>
-          <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.5, color: WH.textMuted }}>
-            {status}
-          </div>
+          {status}
         </div>
       )}
     </div>
