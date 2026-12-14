@@ -40,9 +40,11 @@ export interface KpiCardsProps {
   /** 3 个比率卡 */
   rates: { closure: number | null; overdue: number | null; started: number | null }
   onDrill: OnKpiDrill
+  /** 是否显示核心比率行；PM 页默认将其随分析明细一起收起 */
+  showRates?: boolean
 }
 
-export default function PmKpiCards({ t, C, counts, plans, rates, onDrill }: KpiCardsProps) {
+export default function PmKpiCards({ t, C, counts, plans, rates, onDrill, showRates = true }: KpiCardsProps) {
   /** metric → 列头 ⓘ 的文案键。**逐条字面量**：拼串会被 check:i18n 读成 `pm.explain.` 而报缺键。 */
   const explainKey = (metric: Metric): string => {
     switch (metric) {
@@ -124,8 +126,8 @@ export default function PmKpiCards({ t, C, counts, plans, rates, onDrill }: KpiC
         ))}
       </Row>
 
-      {/* 比率卡行 */}
-      <Row gutter={[12, 12]} style={{ marginTop: 'var(--wh-space-md)' }}>
+      {/* 比率卡行（由页面按分析明细的展开状态决定是否渲染） */}
+      {showRates && <Row gutter={[12, 12]} style={{ marginTop: 'var(--wh-space-md)' }}>
         {rateCards.map(c => (
           <Col key={c.key} xs={24} md={8}>
             <CardBase
@@ -148,7 +150,7 @@ export default function PmKpiCards({ t, C, counts, plans, rates, onDrill }: KpiC
             </CardBase>
           </Col>
         ))}
-      </Row>
+      </Row>}
     </>
   )
 }

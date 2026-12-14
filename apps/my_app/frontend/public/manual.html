@@ -11687,6 +11687,7 @@ bo_fo 9、td 26、cm 36、implement 9）；<code>arrived</code> 同理。</li>
 <p>数据源 <code>eflow_pm</code>（eFlow 同步的动态建表），回答一个问题：<strong>各 PM 计划（预防性维护
 工单 PMT）执行到哪一步、多少超期、卡在谁那里</strong>。</p>
 <ul>
+<li><strong>分析明细默认收起（2026-12-14）</strong>：筛选条的 Export Excel 右侧新增 <code>Analysis details</code> / <code>分析明细</code> 按钮，通过 <code>aria-expanded</code> 表示展开态（<code>PmExecutionAnalysis.tsx:106</code>、<code>PmExecutionAnalysis.tsx:377-384</code>）。关闭率（Closure Rate）所在的三比率卡行及后续的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细共五行默认不渲染（<code>PmExecutionAnalysis.tsx:439-621</code>、<code>pmAnalysis/PmKpiCards.tsx:47</code>、<code>pmAnalysis/PmKpiCards.tsx:130</code>），点击按钮后整体展开、再点收起；页面底部「超期站点明细」保持常驻。刷新恢复默认隐藏，导出仍按当前筛选结果导出全部计划行，不受此视图开关影响（<code>PmExecutionAnalysis.tsx:331</code>）。</li>
 <li><strong>数字悬浮说明（2026-11-04，<code>AGENTS.md</code> 三.3c）</strong>：8 张计数卡与 3 张比率卡全部接入 ——
 卡标题挂 <code>ExplainLabel</code>（ⓘ 讲该字段的 SQL 判据，键 <code>pm.explain.*</code>），数字本身走 <code>StatCard.explainText</code>
 与 <code>ExplainPopover</code>（键 <code>pm.tip.count</code> / <code>pm.tip.rate</code>）。ⓘ 的键用<strong>逐条字面量 switch</strong> 映射，
@@ -22793,6 +22794,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>四个核心计数：「已完成」= 状态为 Closed；「未完成」= 尚未 Closed；「已超期」= 源表 pmt_overdue 为 Yes（直接用上游判定，不自己按日期算）；「未开始」= 已完成条目数为 0</li>
 <li>两个细分口径：「完成但超期」= 事后补录/迟交；「未完成且超期」= 真正压着没做完的，优先看这个</li>
 <li>三个比率的分母写在数字下方：工单关闭率 = 已完成 ÷ 工单总量，超期率 = 已超期 ÷ 工单总量（越低越好），已启动率 = 条目完成数 &gt; 0 的占比。分母为 0 时显示「—」而不是 0</li>
+<li>「导出 Excel」旁边的「分析明细」按钮控制下方分析的显隐：默认收起关闭率（Closure Rate）所在行及其后的四行——图表、月度趋势、流程推进/超期站点图、PM 计划执行明细；底部的超期站点明细保持可见。点击按钮展开，再点收起，刷新页面恢复默认隐藏；导出内容不受显隐影响</li>
 <li>页面顶部的「审批流程里程碑」严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每格显示「已完成」（走过该节点）与「当前滞留」（正卡在该节点等下一环节），滞留最多的节点会加「瓶颈」标记；点数字可看该节点的工单明细与已等待天数</li>
 <li>⚠️ 源表字段名有误导性：last_process_time 记录的是「进入处理」的时刻，早于 PM 经理审批时间，不要按字段名猜顺序</li>
 <li>在计划号筛选里只选 1 个计划号时，里程碑同步按该计划过滤；选多个时里程碑按全部计划统计（页面会给出提示），与下方表格小计可能不同</li>

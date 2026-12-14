@@ -3942,6 +3942,7 @@ detail 记录的是**已完成**的操作，语义上错开一格：
 数据源 `eflow_pm`（eFlow 同步的动态建表），回答一个问题：**各 PM 计划（预防性维护
 工单 PMT）执行到哪一步、多少超期、卡在谁那里**。
 
+- **分析明细默认收起（2026-12-14）**：筛选条的 Export Excel 右侧新增 `Analysis details` / `分析明细` 按钮，通过 `aria-expanded` 表示展开态（`PmExecutionAnalysis.tsx:106`、`PmExecutionAnalysis.tsx:377-384`）。关闭率（Closure Rate）所在的三比率卡行及后续的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细共五行默认不渲染（`PmExecutionAnalysis.tsx:439-621`、`pmAnalysis/PmKpiCards.tsx:47`、`pmAnalysis/PmKpiCards.tsx:130`），点击按钮后整体展开、再点收起；页面底部「超期站点明细」保持常驻。刷新恢复默认隐藏，导出仍按当前筛选结果导出全部计划行，不受此视图开关影响（`PmExecutionAnalysis.tsx:331`）。
 - **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：8 张计数卡与 3 张比率卡全部接入 ——
   卡标题挂 `ExplainLabel`（ⓘ 讲该字段的 SQL 判据，键 `pm.explain.*`），数字本身走 `StatCard.explainText`
   与 `ExplainPopover`（键 `pm.tip.count` / `pm.tip.rate`）。ⓘ 的键用**逐条字面量 switch** 映射，

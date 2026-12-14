@@ -2031,6 +2031,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'pm.filter.planNoPh': '选择 PM 计划号（可多选、可搜索）',
     'pm.filter.planNoMax': '最多同时筛选 {n} 个计划号，请先取消部分已选项。',
     'pm.filter.activePlans': '当前筛选 {n} 个计划号',
+    'pm.filter.analysisDetails': '分析明细',
 
     // 列名
     'pm.col.pmtNo': '工单号',
@@ -10645,6 +10646,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'pm.filter.planNoPh': 'Select PM Plan No. (multi-select, searchable)',
     'pm.filter.planNoMax': 'At most {n} plan numbers can be filtered at once; deselect some first.',
     'pm.filter.activePlans': '{n} plan number(s) filtered',
+    'pm.filter.analysisDetails': 'Analysis details',
 
     // Columns
     'pm.col.pmtNo': 'PMT No.',
