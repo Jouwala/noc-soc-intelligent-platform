@@ -10,7 +10,8 @@
  *
  * 2026-12-14：参考 GIS Map 的 Person 搜索框，改成直接可输入的紧凑单行。
  * 不再需要点按钮展开，也不显示卡片标题、关闭按钮与默认提示；查询状态仅在
- * 查询中或查询后出现。位置与宽度沿用 personmap/MapSearch.tsx，避开缩放条。
+ * 查询中或查询后出现。位置参考 personmap/MapSearch.tsx，避开缩放条；
+ * 2026-12-14 再按用户要求将宽度减半，宽度上限 160px，窄屏同步减半。
  *
  * 数据仍由页面（pages/LocationMap.tsx）持有的同一个 useVmaxDiagnosis 提供：
  * 输入框、查询按钮、结果统计只是它的受控视图，查询后地图由
@@ -75,7 +76,7 @@ export default function PhoneSearchOverlay({
       aria-label={t('loc.phone.button')}
       style={{
         position: 'absolute', left: 56, top: 12, zIndex: 1200,
-        width: 'min(320px, calc(100% - 68px))',
+        width: 'min(160px, calc(50% - 34px))',
       }}
       onMouseDown={stop}
       onDoubleClick={stop}
