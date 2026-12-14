@@ -1,0 +1,75 @@
+# bundle-build —— 单包版（all-in-one）组装
+#
+# 把已发布 Release 里的平台包 + 运行时包合并成一个 ZIP，用户下载一个包、
+# 解压、双击 install.bat 即可（见 ops/deploy/install.ps1）。
+# 与 runtime-build 同口径：手动触发（workflow_dispatch），在 release-build
+# 与 runtime-build 都完成、Release 附件齐全后跑；产物上传回同一 Release。
+# 产物：noc-soc-<版本>-<平台>-all-in-one.zip + .sha256
+name: bundle-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag（如 v0.0.8）'
+        required: true
+        type: string
+      dry_run:
+        description: '干跑（只组装校验，不上传）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    name: 组装单包 ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [win-x64, linux-x64]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: 下载平台包与运行时包
+        run: |
+          set -euo pipefail
+          mkdir -p dl stage
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl \
+            --pattern "noc-soc-platform-${TAG}-${PLATFORM}.zip" \
+            --pattern "noc-soc-runtime-*-${PLATFORM}.zip"
+          ls -la dl
+
+      - name: 合并为单包目录（平台包在根、运行时进 runtime/）
+        run: |
+          set -euo pipefail
+          unzip -q "dl/noc-soc-platform-${TAG}-${PLATFORM}.zip" -d stage
+          mkdir -p stage/runtime
+          unzip -q dl/noc-soc-runtime-*-"${PLATFORM}".zip -d stage/runtime
+          # 单包自检：一键安装入口与运行时关键文件必须在
+          test -f stage/install.bat
+          test -f stage/ops/deploy/install.ps1
+          test -f stage/runtime/runtime-info.json
+          ls stage | head -20
+
+      - name: 打包 + sha256
+        run: |
+          set -euo pipefail
+          OUT="noc-soc-${TAG}-${PLATFORM}-all-in-one.zip"
+          (cd stage && zip -qr "../$OUT" .)
+          sha256sum "$OUT" > "$OUT.sha256"
+          ls -la "$OUT" "$OUT.sha256"
+          cat "$OUT.sha256"
+
+      - name: 上传到 Release（非干跑）
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "noc-soc-${TAG}-${PLATFORM}-all-in-one.zip" \
+            "noc-soc-${TAG}-${PLATFORM}-all-in-one.zip.sha256"
