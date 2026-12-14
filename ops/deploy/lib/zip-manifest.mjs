@@ -106,6 +106,8 @@ export const INCLUDE_FILES = [
   { src: 'ops/deploy/bundle_data.ps1', required: true },
   { src: 'ops/deploy/bundle_data.sh', required: true },
   { src: 'ops/deploy/local_authority_tools.py', required: true },
+  // 根路径导航页：nginx.conf.template 的 location / 直接发它，缺了根路径会落到 nginx 默认欢迎页。
+  { src: 'ops/deploy/root-html/index.html', required: true },
   // 根入口与模板。
   { src: 'nginx.conf.template', required: true },
   { src: 'start.bat', required: true },
