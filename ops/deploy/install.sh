@@ -16,9 +16,12 @@ if [ -f "$ROOT/PRODUCTION.flag" ]; then
   exit 1
 fi
 
-PY="$ROOT/runtime/python312/bin/python3"
-[ -x "$PY" ] || PY="$ROOT/runtime/python312/python"
-for p in "$PY" "$ROOT/runtime/node/bin/node" "$ROOT/runtime/postgresql16/bin/pg_ctl" "$ROOT/runtime/nginx-1.28.0/sbin/nginx"; do
+# 运行时路径以 noc-paths.sh 为准（Linux 布局与 Windows 不同，如 pg 在
+# postgresql16/lib/postgresql/16/bin），不在此硬编码，防漂移。
+. "$ROOT/ops/deploy/noc-paths.sh"
+noc_paths "$ROOT"
+PY="$NP_PY_EXE"
+for p in "$PY" "$NP_NODE_EXE" "$NP_PG_BIN/pg_ctl" "$NP_NGINX_EXE"; do
   if [ ! -e "$p" ]; then
     echo "缺运行时文件 $p —— 请确认下载的是单包版（all-in-one），或已把运行时包解压到 runtime/ 下" >&2
     exit 1
@@ -40,7 +43,7 @@ else
   ok 'Python 依赖安装完成'
 fi
 
-CERT="$ROOT/runtime/nginx-1.28.0/certs/portal.crt"
+CERT="$NP_CERTS_DIR/portal.crt"
 if [ -f "$CERT" ]; then
   ok 'TLS 自签证书已存在，跳过生成'
 else
