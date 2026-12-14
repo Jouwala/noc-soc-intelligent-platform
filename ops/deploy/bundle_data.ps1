@@ -160,7 +160,7 @@ function Invoke-Restore {
         Write-Step "首次恢复，initdb -> $pgData"
         if ($DryRun) { Write-Step '<干跑> 跳过 initdb' }
         else {
-            & $initdb -D $pgData -U $TgtUser -A trust --encoding=UTF8 2>&1 | ForEach-Object { Write-Host "  $_" }
+            & $initdb -D $pgData -U $TgtUser -A trust --encoding=UTF8 --locale=C 2>&1 | ForEach-Object { Write-Host "  $_" }
             if ($LASTEXITCODE -ne 0) { throw "initdb 失败（exit=$LASTEXITCODE）" }
         }
     }

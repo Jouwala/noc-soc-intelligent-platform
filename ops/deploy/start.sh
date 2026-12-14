@@ -21,6 +21,8 @@
 #   ./ops/deploy/start.sh [--dry-run] [--skip-nginx-conf]
 # =============================================================================
 set -u
+# 子进程 Python 统一 UTF-8 模式，避免非 UTF-8 locale 下读 UTF-8 文件崩溃（P1-8）。
+PYTHONUTF8=1; export PYTHONUTF8
 trap '' HUP
 START_S=$(date +%s)
 DRY_RUN=0
@@ -150,6 +152,9 @@ set_cfg 'PORTAL_QA_HOST' '127.0.0.1'
 set_cfg 'QA_HTTP_HOST' '127.0.0.1'
 set_cfg 'QA_HTTP_PORT' "$QA_PORT"
 set_cfg 'MY_APP_API_BASE' "http://127.0.0.1:$BE_PORT"
+# my_app 后端回调门户校验登录：默认指向生产门户 9267，副本门户在隔离端口，
+# 不派生覆盖则登录后打开 myapp 报门户登录接口不可达（P1-8 实测）。
+set_cfg 'UNIPLAM_ME_URL' "http://127.0.0.1:$PORTAL_PORT/uniplam/api/auth/me"
 set_cfg 'MY_APP_BACKEND_PORT' "$BE_PORT"
 set_cfg 'MY_APP_DB_MODE' 'pg'
 set_cfg 'DATABASE_URL' "$DB_URL"
@@ -367,7 +372,7 @@ elif [ "$DRY_RUN" = "1" ]; then
 else
   if [ ! -f "$PGDATA/PG_VERSION" ]; then
     step "首次启动，initdb -> $PGDATA"
-    "$PG_BIN/initdb" -D "$PGDATA" -U "$PG_USER" -A trust --encoding=UTF8 >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
+    "$PG_BIN/initdb" -D "$PGDATA" -U "$PG_USER" -A trust --encoding=UTF8 --locale=C >"$TMP_DIR/portable-initdb.out" 2>&1 || die 'initdb 失败'
     sed 's/^/  /' "$TMP_DIR/portable-initdb.out"
   fi
   PG_LOG="$TMP_DIR/portable-pg.log"
