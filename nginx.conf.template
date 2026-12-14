@@ -92,9 +92,9 @@ http {
             return 404;
         }
 
-        # 根路径 = 副本导航页（只列保留的四样）
+        # 根路径 = 副本导航页（只列保留的四样）；导航页随包在 ops/deploy/root-html/
         location / {
-            root   html;
+            root   "{{ROOT}}/ops/deploy/root-html";
             index  index.html index.htm;
         }
 
