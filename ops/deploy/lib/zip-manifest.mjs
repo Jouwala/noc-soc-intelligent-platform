@@ -106,9 +106,14 @@ export const INCLUDE_FILES = [
   { src: 'ops/deploy/bundle_data.ps1', required: true },
   { src: 'ops/deploy/bundle_data.sh', required: true },
   { src: 'ops/deploy/local_authority_tools.py', required: true },
+  // 一键安装：install.bat/sh 薄壳 + ops/deploy/install.* 实逻辑，单包解压后双击即装。
+  { src: 'ops/deploy/install.ps1', required: true },
+  { src: 'ops/deploy/install.sh', required: true },
   // 根入口与模板。
   { src: 'nginx.conf.template', required: true },
   { src: 'start.bat', required: true },
+  { src: 'install.bat', required: true },
+  { src: 'install.sh', required: true },
   { src: 'stop.bat', required: true },
   { src: 'start.sh', required: true },
   { src: 'stop.sh', required: true },
