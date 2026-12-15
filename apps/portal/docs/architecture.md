@@ -3710,53 +3710,57 @@ error 事件、切语言、四类自动装载、报告回收后返回，以及�
 **回滚。** 还原本次上游 JS/CSS/字典、两份 HTML 和同步清单，重跑
 `patch_team_portal.py` 与 `sync_team_assets.py`；不涉及数据库、nginx 或服务重启。
 
-## 九之四十五、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 与 Customer Complaint Handling 并排同一行
+## 九之四十五、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 换成 Customer Complaint Handling 并与 GIS MAP 同一行
 
-**需求（用户原话）。**「`https://192.168.100.20/v3/cxo_portal/` 的 GIS MAP 去掉 Person
-和 Person，Knowledge Q&A 换成 Customer Complaint Handling」；随后澄清
-「Knowledge Q&A 和 Customer Complaint Handling 要放到一行」。线上实测 GIS MAP 页签为
-Alarm / Person / Power / MW / Coverage&User，其中同时存在的两个 P 开头相邻页签是
-Person（`map.person`）与 Power（`map.ipt_power`）；故按去掉这两个页签、且 Knowledge Q&A
-与 Customer Complaint Handling 两个面板都保留并排同一行落地。其它团队不受影响。
+**需求（用户最终确认）。**「`https://192.168.100.20/v3/cxo_portal/` 的 GIS MAP 去掉
+Person 和 Person，Knowledge Q&A 换成 Customer Complaint Handling，GIS MAP 和
+Customer Complaint Handling 要放到一行」。线上实测 GIS MAP 页签为
+Alarm / Person / Power / MW / Coverage&User，同时存在的两个 P 开头相邻页签是
+Person（`map.person`）与 Power（`map.ipt_power`）；故去掉这两个页签，Knowledge Q&A
+整块不显示，Customer Complaint Handling 接替 Knowledge Q&A 原来在地图右侧的位置，
+与 GIS MAP 同一行。其它团队不受影响。（中间两轮曾分别落成「QA 隐藏 + CCH 独占一行」
+与「QA 与 CCH 在地图下方并排」，均已被本最终版取代。）
 
 **可见性矩阵（只动 cxo）。**
 
 - `v3/team_portal/scope-map.json` 的 `matrix`：`map.person`、`map.ipt_power` 去掉
-  `cxo`；`cch.cch` 追加 `cxo`；`qa.rag` / `qa.assistant` **保留 `cxo`**（后续澄清两块
-  要同时显示，所以 Knowledge Q&A 面板及其右下角 Quick Q&A 助手恢复可见）。
-  `qa.eflow` / `qa.master_site` 保持原样。重跑 `gen_team_matrix.py` 更新静态生成物
-  `team-matrix.js`。
+  `cxo`；`cch.cch` 追加 `cxo`；`qa` 域全部子键去掉 `cxo`（`rag` / `assistant` 原先
+  包含，`eflow` / `master_site` 保持不含）。任何 `qa` 子键残留 cxo 都会让
+  `SCOPE.ok('qa')` 为 true，问答面板与右下角 Quick Q&A 助手都不会隐藏。
+  重跑 `gen_team_matrix.py` 更新静态生成物 `team-matrix.js`。
 - 运行时矩阵以 SQLite 的 `team_scope` 为准。事务内改写 `.20` 的
   `apps/portal/auth-data/portal-auth.db`（改前用 SQLite backup API 备份到
-  `auth-data/backups/`）：map 两项去掉 cxo、cch.cch 追加 cxo、qa.rag / qa.assistant
-  恢复 cxo。不重启 9267，刷新页面即生效。
+  `auth-data/backups/`）：map 两项去掉 cxo、cch.cch 追加 cxo、qa 域全部子键去掉 cxo，
+  **包括运行时库残留、已无渲染点消费的旧键 `qa.vmax`**。不重启 9267，刷新页面即生效。
 
-**布局（纯 CSS，CXO 专有）。** 矩阵只管显隐；DOM 里 `#qaSlot` 在 `.maprow` 右列
-（与地图同行），`#cchSlot` 在 `.qarow > .qarow-col` 里（地图下一行），两者分属不同行
-容器，单靠矩阵不会在同一行。
+**布局（纯 CSS，CXO 专有）。** 矩阵只管显隐；DOM 里 `#qaSlot` 在 `.maprow` 第二列
+（与地图同行），`#cchSlot` 在 `.qarow > .qarow-col` 里（地图下一行）。QA 隐藏后原有
+规则会把地图拉成整宽、CCH 独占下一行；要让 CCH 坐进地图右边，必须调整版式。
 
-- 新增 `v3/team_portal/assets/cxo-support-row.css`，并在团队门户 `index.html` 的
-  `team-layout.css` 之后引入；`olbr.js` 渲染逻辑一行未改。
-- 规则只在 `html[data-team="cxo"]` 且 `#qaSlot` / `#cchSlot` 都可见
-  （非 `[hidden]`、非 `[data-tl-off]`）且 `.qarow` 的 `#emailSlot` / `#ossSlot`
-  都未显示时生效：`main` 临时改两列 grid，`.maprow` / `.qarow` / `.qarow-col`
-  设 `display:contents`（DOM 不移动），地图槽位与其它直属区块占满整行，
-  `#qaSlot` 固定左列、`#cchSlot` 固定右列，同一行自动等高；≤1200px 与原有断点
-  一致退回上下叠放。其它团队、其它矩阵组合完全走原规则。
-- 结果：GIS MAP 独占上一行（整宽），下一行左 Knowledge Q&A、右 Customer Complaint
-  Handling；不再出现「CCH 掉到地图下方且独占整宽」。页面 DOM 顺序与事件绑定不变。
+- `v3/team_portal/assets/cxo-support-row.css`（2026-12-15 新增并最终定型），在团队门户
+  `index.html` 的 `team-layout.css` 之后引入；`olbr.js` 渲染逻辑一行未改。
+- 规则只在 `html[data-team="cxo"]`、`#qaSlot` 已隐藏（`[hidden]` 或
+  `[data-tl-off]`）、`#cchSlot` 可见（非 `[hidden]`、非 `[data-tl-off]`）且
+  `.qarow` 的 `#emailSlot` / `#ossSlot` 都未显示时生效：`main` 临时改两列 grid，
+  `.maprow` / `.qarow` / `.qarow-col` 设 `display:contents`（DOM 不移动，节点引用与
+  事件绑定不变）；地图槽位 `.map-slot` 固定左列、`#cchSlot` 固定右列，同一行自动等高；
+  其它直属区块各占满整行。≤1200px 与原有断点一致退回上下叠放。其它团队、其它矩阵
+  组合完全走原规则。
+- 结果：GIS MAP 在左（半栏，不再是整宽），Customer Complaint Handling 在右与地图同行；
+  Knowledge Q&A 面板与 `Ask assistant` 悬浮助手均不出现。
 
-**验证（2026-12-15，生产页面实际刷新）。** Chrome 无障碍树读回：GIS MAP 页签为
-Alarm / MW / IP / Packet Loss / Coverage&User（无 Person、Power）；Knowledge Q&A
-（RAG / MW Topology / Fiber Topology 页签）与 Customer Complaint Handling
-（CDR / Location 页签）同时出现，`Ask assistant` 悬浮入口恢复。生产截图确认两块在
-地图下方同一行左右并排。`node scripts/check-team-scope.mjs` 四检全过；
-`python scripts/gen_team_matrix.py --check`、`python scripts/check_scope_coverage.py`
+**验证（2026-12-15，生产页面实际刷新）。** Chrome 无障碍树读回：GIS MAP 组
+bounds `[x=35, y=521, w=1232, h=931]`，Customer Complaint Handling 标题
+bounds `[x=1301, y=539, w=180, h=18]` —— 同一行、左右各半栏；GIS MAP 页签为
+Alarm / MW / IP / Packet Loss / Coverage&User（无 Person、Power）；页面无
+`Knowledge Q&A` 标题、无 `Ask assistant`；出现 `Customer Complaint Handling` 及
+CDR / Location 页签。生产截图确认地图左、CCH 右。`node scripts/check-team-scope.mjs`
+四检全过；`python scripts/gen_team_matrix.py --check`、`python scripts/check_scope_coverage.py`
 通过；`npm test` 97/97 通过；`agent-done-check --full` 结果见交付记录（隔离 worktree
 中 my_app 的 live 数据用例受缺少真实 db/.env 影响，与本次只动门户静态配置/CSS无关）。
 
 **回滚。** 恢复 `team_scope` 行的改前 SQLite 备份（本次改前
-`portal-auth-20261215-153901-pre-cxo-support-row.db`；完全回到原始状态用
+`portal-auth-20261215-154951-pre-cxo-map-cch-row.db`；完全回到原始状态用
 `portal-auth-20261215-152443-pre-cxo-cch.db`），或回退 `scope-map.json` 的 `matrix`
 后重跑 `gen_team_matrix.py` 并同步数据库；删除 `cxo-support-row.css` 及 index 中的
 一行 link 即可恢复原版式。不涉及服务重启或 nginx 配置。
