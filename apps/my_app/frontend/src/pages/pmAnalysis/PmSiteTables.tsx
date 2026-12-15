@@ -306,7 +306,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
             onChange={event => setSearchInput(event.target.value)}
             placeholder={t('pm.site.searchSnag')}
             aria-label={t('pm.site.searchSnag')}
-            style={{ width: 'min(100%, 22rem)' }}
+            style={{ width: '22rem', maxWidth: '100%' }}
           />
           {activeFilterCount > 0 && <Button type="link" size="small" onClick={clearColumnFilters}>
             {t('table.colFilterClearAll')} ({activeFilterCount})
@@ -345,7 +345,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
             onChange={event => setCountySearch(event.target.value)}
             placeholder={t('pm.site.searchProgress')}
             aria-label={t('pm.site.searchProgress')}
-            style={{ width: 'min(100%, 18rem)' }}
+            style={{ width: '18rem', maxWidth: '100%' }}
           />
           {!!countyColFilters.county && <Button type="link" size="small"
             onClick={() => setCountyColFilters({})}>{t('table.colFilterClear')}</Button>}
