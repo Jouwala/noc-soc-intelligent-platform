@@ -583,7 +583,13 @@ GROUP_TASK_MAP = {
         # 10.100.27.88 会话（凭据 fmm_ume），不碰 eFlow / RAN UME 10.100.28.27。
         # 单网元 24 小时 15 分钟查询，量级远小于全网 KPI；cron 17 * * * * 避开 */5。
         # 新任务必须显式分组，否则无 worker 认领 → 队列 pending 卡死直到 300s 超时
-        "fmm_site_monitor"),
+        "fmm_site_monitor,"
+        # transmission_link_daily_email 2026-12-15 注册：MW/IPRAN/DWDM 链路最近 7 天
+        # 利用率/流量日报（每天 08:00，读本地 PG + 当前 IPRAN 拓扑 + 统一 EWS 发信）。
+        # 归 m 组理由：只读本地库/拓扑 + 写自己的 data/transmission_link_report 产物 +
+        # 走 EWS 邮件，不占任何上游数据采集会话，与其它邮件报告同组串行。
+        # 新任务必须显式分组，否则无 worker 认领 → 队列 pending 卡死直到 300s 超时。
+        "transmission_link_daily_email"),
     "c": (  # CN EMS (10.100.2.240) 独立会话：缓存同步与日聚合共享 _pmcache/daily_raw.json，
         # 同组串行保证互斥（ems_kpi_cache_sync 每15分钟 + ems_kpi_daily 每天00:20）
         "ems_kpi_cache_sync,ems_kpi_daily"),

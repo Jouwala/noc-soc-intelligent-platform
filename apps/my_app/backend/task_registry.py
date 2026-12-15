@@ -713,6 +713,21 @@ TASK_SPECS = [
          description_en="Daily 07:45: export the SP material stock & consumption summary (same scope as page=sp_material) to a UNIFIED_EXCEL_V1 Excel attachment (SP_Material_Summary_<snapshot>.xlsx) plus an inline PNG of the same table, and email it; default 15 To + 2 Cc (recipients editable under Settings → Email Recipients)",
          default_cron="45 7 * * *", category="kpi_email"),
 
+    # 19g-2. MW/IPRAN/DWDM 链路日利用率与流量日报（每天 08:00，2026-12-15 用户指定）
+    #        清单固定为用户给的 41 条（MW 15 / IPRAN 15 / DWDM 11）：有数据的 22 条输出
+    #        最近 7 个完整自然日（UTC，截止昨天）的利用率/峰值吞吐；没有数据的链路整行保留、
+    #        数值列留空。附件为 UNIFIED_EXCEL_V1 版式（excel_v1.py，与页面导出同源样式）。
+    #        收件人：Settings → 邮件收件人 → transmission_link_daily_email，默认
+    #        dong.xinmin@zte.com.cn；改收件人无需重启。MW 直接按 UME KPI 站名对取数
+    #        （不因 MW 拓扑页 IP 清单未对齐而漏掉 4 条真实存在的数据）；IPRAN 端口映射取
+    #        当前 UME IPRAN 拓扑；DWDM 当前只有光功率，全部留空。
+    dict(task_id="transmission_link_daily_email", name="MW/IPRAN/DWDM 链路日利用率与流量日报",
+         name_en="MW/IPRAN/DWDM Link Daily Utilization & Traffic Report",
+         loader=("backend.services.transmission_link_report.task", "run_transmission_link_daily_email"),
+         description="每天早上 08:00 生成 MW/IPRAN/DWDM 指定 41 条链路最近 7 个完整自然日（UTC，截止昨天）的 UNIFIED_EXCEL_V1 日报：利用率一览 / 流量一览 / MW日明细 / IPRAN日明细 / 链路清单 / 说明；无数据的链路保留整行、数值列留空（DWDM 当前仅光功率无流量/利用率）。经统一 OWA 通道发送；收件人在 Settings → 邮件收件人 → MW/IPRAN/DWDM 链路日利用率与流量日报邮件（key=transmission_link_daily_email）维护，默认主送 dong.xinmin@zte.com.cn，改后最迟 30 秒生效",
+         description_en="Daily at 08:00 UTC: generate a UNIFIED_EXCEL_V1 workbook for the 41 designated MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday): utilization overview / traffic overview / MW daily detail / IPRAN daily detail / link mapping / notes. Links without data keep their row with blank metric cells (DWDM currently has optical power only, no traffic/utilization). Sent through the unified OWA channel; recipients are editable under Settings → Email Recipients → MW/IPRAN/DWDM Link Daily Report (key=transmission_link_daily_email), default To dong.xinmin@zte.com.cn, effective within 30 seconds",
+         default_cron="0 8 * * *", category="email"),
+
     # 19d. SP 在线未关闭单报表生成（每天 06:00）：基于最新明细生成 sp_online 的 PNG+XLSX，供 06:20 发送
     dict(task_id="sp_online_report_generate", name="SP 在线未关闭单报表生成", name_en="SP Online Open Tickets Report Generate",
          loader=("backend.services.email.kpi_email_report", "run_sp_online_report_generate"),
@@ -1405,6 +1420,9 @@ EWS_DEFERRABLE_IDS = frozenset({
     "intl_mou_daily_email",
     "battery_email",
     "ipran_m6k_chart_email",
+    # 2026-12-15 新增：MW/IPRAN/DWDM 链路日利用率与流量日报（纯读本地库 + 拓扑 + EWS 发信）。
+    # EWS 通道降级时整轮延后，恢复后按 daily 档补发。
+    "transmission_link_daily_email",
     # 不是报表发信任务，但整条链路都依赖 EWS：通道不可用时探测/清理都无意义，
     # 同样延后；它不在 email_recovery.EMAIL_TASK_IDS 内，恢复后不需要补发，
     # 下一轮整点定时自然恢复。
