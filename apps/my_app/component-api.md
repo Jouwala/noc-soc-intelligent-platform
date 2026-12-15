@@ -67,7 +67,7 @@ import { CardBase, StatCard } from '../components/cards'
 
 | 组件 | 职责 |
 | --- | --- |
-| `CalcChainNote.tsx` | **口径说明条（默认收起，点标题展开）**。`title` + `sections[{title, lines}]` + `warning`（`alert` 形态下异常常驻；`icon` 形态下收进气泡，点开才显示）+ `trigger`（`alert` 默认 = 一行可展开说明条；`icon` = 标题旁只留一个图标、点击气泡看说明）+ `tone`（`info` 默认问号；`warning` 警告色，用于字段待补/占位，放在 `CardBase title` 里不占内容行）+ `placement`。`icon` 形态受控展开、带 `aria-expanded`/可读名称，点外/Esc 关闭。全站口径/待补说明的统一载体 —— **禁止**再用常驻展开的 `Alert` 堆小字（AGENTS.md 三.3b） |
+| `CalcChainNote.tsx` | **口径说明条（默认收起，点标题展开）**。`title` + `sections[{title, lines}]` + `warning`（真实运行时异常在 `alert` / `icon` 两种形态都**常驻在说明外**，不可藏进气泡；静态待补不要传这个属性，改写进 `sections`）+ `trigger`（`alert` 默认 = 一行可展开说明条；`icon` = 标题旁只留一个图标、点击气泡看正文）+ `tone`（`info` 默认问号；`warning` 警告色，用于字段待补/占位，放在 `CardBase title` 里不占内容行）+ `placement`。`icon` 形态受控展开、带 `aria-expanded`/可读名称，点外/Esc 关闭。全站口径/待补说明的统一载体 —— **禁止**再用常驻展开的 `Alert` 堆小字（AGENTS.md 三.3b） |
 | `ColumnFilterControl.tsx` | **表头逐列过滤漏斗（2026-12-15 新增）**：`label` + `value` + `onChange`，点击打开包含文本输入框，应用/清除后由调用方执行过滤。生效时实心高亮，带无障碍名称和 `aria-expanded`；服务端分页表需把条件下推后端而不是筛当前页（AGENTS.md 三.3e） |
 | `DraggableClickModal.tsx` | 可拖拽的点击弹窗（7KB）。**注意**：门户也有同名问题的 QC 弹窗拖拽需求，两端可互相参照 |
 | `ECharts.tsx` | **全站统一 ECharts 包装（2026-11-12 新增）**：`echarts-for-react/esm/core` + `utils/echarts` 的按需实例，props 与默认入口一致（option / notMerge / opts / onEvents / onChartReady / ref 全部透传）。页面一律从这里 import，**不要**直接 `from 'echarts-for-react'`（默认入口整包引入 echarts）。⚠ 必须用 `esm/` 入口：`lib/` 是 CommonJS，rolldown 的互操作会把默认导入解析成 module 对象，渲染即抛 React #130 → 全站用图的页面白屏（2026-11-16 事故，详见文件内注释）。新增图/组件去 `utils/echarts.ts` 登记 |

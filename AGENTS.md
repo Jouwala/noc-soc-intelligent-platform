@@ -194,7 +194,7 @@
     | my_app（`apps\my_app\frontend`） | `src\components\CalcChainNote.tsx`（`title` + `sections[{title, lines}]`，异常走 `warning` 口）。参考 `pages\CnKpi5mins.tsx` |
     | 统一门户（`apps\portal`） | 该子系统暂无同名组件；新写时按同一行为实现（默认收起 + 点击展开 + 「展开/收起」文案，中英双字典），并在 `src\components\` 下沉淀一个可复用组件，不要每页各写一遍 |
 
-    - **待补/占位提示进标题图标（2026-12-15 用户定）**：`Some fields are pending…`、`Data pending…`、字段待补、暂无口径、占位等静态说明**不再占一行**，不得用常驻 `Alert`、说明条、卡片内容首行或表格首行提示。所属卡片/区块的**标题文字右侧只显示一个可点击的状态图标**（待补用 warning 色），默认不展开正文；用户点击或用键盘激活后，才在锚定标题的浮层/展开区显示完整文字，再次点击、点外或 Esc 关闭。图标必须有可读的 `aria-label` 与 `aria-expanded`；不得只靠悬停 Tooltip 或原生 `title`，正文必须可复制、支持键盘，中英双语齐全。my_app 统一用 `CalcChainNote trigger="icon" tone="warning"`，放在 `CardBase title={...}` 的标题里，不占内容行。
+    - **待补/占位提示进标题图标（2026-12-15 用户定）**：`Some fields are pending…`、`Data pending…`、字段待补、暂无口径、占位等静态说明**不再占一行**，不得用常驻 `Alert`、说明条、卡片内容首行或表格首行提示。所属卡片/区块的**标题文字右侧只显示一个可点击的状态图标**（待补用 warning 色），默认不展开正文；用户点击或用键盘激活后，才在锚定标题的浮层/展开区显示完整文字，再次点击、点外或 Esc 关闭。图标必须有可读的 `aria-label` 与 `aria-expanded`；不得只靠悬停 Tooltip 或原生 `title`，正文必须可复制、支持键盘，中英双语齐全。my_app 统一用 `CalcChainNote trigger="icon" tone="warning"`，放在 `CardBase title={...}` 的标题里，不占内容行；静态待补正文放 `sections`，**不要传 `warning` 属性** —— `warning` 口在 alert/icon 两种形态都必须常驻浮层外，只用于真实运行时异常。
     - **例外是「异常」不是「解释」**：口径缺陷、数据错误、站点匹配失败、截断这类会让用户带着错数字看报表的信息，必须**常驻可见**。判断一句话：**说「怎么算的」→ 收起；说「这次算错了/算不全」→ 常驻**。这里的真实运行时异常不包括静态的“字段待补/暂无口径/占位”说明，后者按上一条收进标题图标；查询失败/结果截断等本次确实发生的不完整仍须常驻。
     - **状态反馈不受约束**：查询失败 `Alert type="error"`、加载态、空态占位该显示就显示 —— 收起来的是解释，不是状态。
     - `Alert closable`（让用户自己动手关）、一行常驻小字、悬停气泡装多段说明，**都不算满足本条**。

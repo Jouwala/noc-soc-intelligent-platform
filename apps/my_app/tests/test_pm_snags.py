@@ -234,6 +234,7 @@ def _list_index_raw(**overrides):
         "remark": "cabinet fan is not working and it's heating", "contentId": "G.108",
         "contentName": "Cabinet Fans working Properly", "processRemark": "",
         "handlingResult": "", "processImplementationResult": "", "severity": "Major",
+        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102",
     }
     row.update(overrides)
     return row
@@ -256,6 +257,15 @@ def test_fuzzy_search_folds_case_accents_and_requires_all_terms():
     assert norm._fold_search("  Gbárnga  CAFÉ ") == "gbarnga cafe"
     assert norm._matches_search(row, "GBARNGA café") is True
     assert norm._matches_search(row, "gbarnga grounded") is False
+
+
+def test_hidden_severity_and_detail_only_handler_names_are_not_search_claims():
+    """界面未展示的 severity、需明细解析的真实姓名不能凭原始候选码假装可搜。"""
+    row = norm._search_row(_list_index_raw(), _index())
+    assert norm._matches_search(row, "Major") is False
+    assert norm._matches_search(row, "Emmanuel Egbe") is False
+    assert norm._matches_search(row, "FE_FE_118") is False
+    assert norm._matches_search(row, "WaitProcess cabinet") is True
 
 
 def test_column_filters_are_per_column_case_insensitive_contains():
@@ -299,3 +309,28 @@ def test_search_filters_full_result_before_serial_and_pagination(monkeypatch):
     )
     assert filtered["total"] == 1 and requested == [2797]
     assert filtered["rows"][0]["wo_num"] == "PL-2797"
+
+
+def test_route_validates_column_filters_and_forwards_search(monkeypatch):
+    from fastapi import HTTPException
+    from backend.routers import pm_analysis as router
+
+    captured = {}
+
+    def fake_list(*args, **kwargs):
+        captured.update(kwargs)
+        return {"total": 0, "rows": []}
+
+    monkeypatch.setattr(router.snags, "list_site_snags", fake_list)
+    router.site_snags(
+        start="2026-12-01", end="2026-12-15", page=1, page_size=20,
+        plans="PMP1,PMP2", q=" grounded ", col_filters='{"county":" Nimba ","status":" "}',
+    )
+    assert captured["q"] == " grounded "
+    assert captured["filters"] == {"county": "Nimba"}
+    for bad in ("{", "[]", '{"raw_secret":"x"}', '{"county":1}', '{"county":"' + "x" * 201 + '"}'):
+        with pytest.raises(HTTPException) as exc:
+            router.site_snags(
+                start="", end="", page=1, page_size=20, plans="", q="", col_filters=bad,
+            )
+        assert exc.value.status_code == 422

@@ -3,7 +3,7 @@ export function foldTableText(value: unknown): string {
   return String(value ?? '')
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\p{M}/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
 }

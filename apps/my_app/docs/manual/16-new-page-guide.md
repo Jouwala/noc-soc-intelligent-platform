@@ -166,7 +166,7 @@ import CalcChainNote from '../components/CalcChainNote'
 </Space>}>
 ```
 
-`icon` 形态只显示一个图标（`tone="warning"` 为 warning 色），正文与 `warning` 都在气泡里，点击才出现；按钮带 `aria-expanded` 与无障碍名称，点外/Esc 关闭，不要用悬停 Tooltip 或原生 `title` 代替。查询失败等真实运行时异常仍用独立 `Alert type="error|warning"` 常驻，不要藏进图标。
+`icon` 形态标题旁只显示一个图标（`tone="warning"` 为 warning 色），**正文只在气泡里，点击才出现**；按钮带 `aria-expanded` 与无障碍名称，点外/Esc 关闭，不要用悬停 Tooltip 或原生 `title` 代替。**`warning` 属性不是“待补文字”的入口**：真实运行时异常在 `alert` / `icon` 两种形态都常驻在浮层外（组件契约），查询失败等仍用独立 `Alert type="error|warning"` 常驻；静态待补只写进 `sections`，不传 `warning`。
 - 参考实现：`pages/CnKpi5mins.tsx`（两条常驻说明合并成一条可展开说明）、`pages/NurDashboard.tsx`、`pages/MsSlaDashboard.tsx`。
 
 ### 3.4c 数字悬浮说明：每个数字都能问到「这个数怎么算」（硬要求）
@@ -277,7 +277,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
 - **模糊搜索范围是全量命中数据，不是当前页**：忽略大小写与重音（后端 `_fold_search`，前端纯函数 `pages/pmAnalysis/pmTableSearch.ts` 同口径），按空白拆词且所有词都命中，可跨列；输入可清空，服务端表短防抖后把 `q` 发后端。服务端分页表绝不能用 antd `onFilter` 只筛当前页。
 - **列过滤是逐列包含匹配**：点漏斗打开小输入框，应用后实心高亮并可清除本列/全部；多个列条件、全局搜索互相 AND。Snag 后端接收 `col_filters` JSON（键必须是 `pm_snag_normalize.py::FILTER_FIELDS` 白名单，值为字符串，长度受限），由 `pm_snag_service.py::list_site_snags` 在切页前过滤全部工单，再对当前页取明细。进度表目前只有县名有真实值，因此只在县名列放漏斗；全 `—` 占位列不伪造过滤选项。
 - **先筛后分页/计数/序号**：改搜索词/列条件回第1页；`total`、页码、序号基于过滤后的匹配集（Snag 的 `serial` 由后端回填），请求中/失败/空结果照常反馈，旧数据不能冒充筛选结果。导出默认只含当前已加载页且随当前条件变化。
-- **可搜索范围写实**：Snag 的模糊检索覆盖列表扩展字段能可靠给出的站点、县、ID、分类、日期、Snag 描述/检查项、Status、计划日期、工单号及列表可见的 Action/Severity；需要明细才有的附件照片、实际处理人/Process 操作备注不作为列过滤条件。扩大范围必须在后端有可靠数据源，不能只在前端假装过滤。
+- **可搜索范围写实**：Snag 的模糊检索覆盖列表扩展字段能可靠给出的站点、县、ID、分类、日期、Snag 描述/检查项、Status、计划日期、工单号及列表中的动作备注；界面未展示的 `severity` 不进入索引。需要明细才有的实际指派/处理人姓名、附件照片数量、Process 操作备注既不参与搜索也不作为列过滤条件，界面标题图标里的说明必须明确告知用户；只有九个带漏斗的列可过滤。扩大范围必须在后端有可靠数据源，不能只在前端假装过滤或凭原始工号/未展示字段宣称可搜。
 - **安全契约**：服务端用白名单列键与结构化参数并校验类型/长度；不拼 SQL、不返回原始响应或敏感字段。相关单测在 `tests/test_pm_snags.py` 与 `frontend/src/pages/pmAnalysis/__tests__/pmTableSearch.test.ts`。
 
 ### 3.5 其他

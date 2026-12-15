@@ -272,10 +272,9 @@ def _search_row(raw: dict, index: dict) -> dict:
         "work_order": " ".join(
             part for part in (_text(raw.get("woNum")), _text(raw.get("parentWoNum"))) if part
         ) or None,
-        "severity": _text(raw.get("severity")) or None,
     }
     row["_search_text"] = _fold_search(" ".join(_text(row.get(key)) for key in (
-        *FILTER_FIELDS, "action_taken", "severity",
+        *FILTER_FIELDS, "action_taken",
     )))
     return row
 

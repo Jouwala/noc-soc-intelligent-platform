@@ -9,7 +9,8 @@
  *   - `alert`（默认）= 既有形态：一条可展开的说明条，占一行；
  *   - `icon` = 标题旁只留一个**问号**，点开在气泡里读说明 —— 给「连这一行都不想占」的页面
  *     （如 olibTopo 参考图页：首屏全给画布，口径说明放页面最下面）。
- *     待补/占位提示用 `tone="warning"` 显示警告图标；`warning` 与正文都只在点开后出现。
+ *     待补/占位提示用 `tone="warning"` 显示警告图标，正文放在 `sections` 里只在点开后出现。
+ *     `warning` 口在两种形态都常驻在浮层外，仅用于真实运行时异常，不能藏进图标。
  *   两种形态共用同一份 `sections` 与同一套渲染，不要各页自己拼 Popover。
  *
  * 与 components/MetricExplain 的区别：
@@ -82,6 +83,8 @@ export default function CalcChainNote({
     const warningTone = tone === 'warning'
     return (
       <div style={style}>
+        {/* 真实异常必须常驻，不因入口收成图标而消失；静态待补文字走 sections + warning 色图标。 */}
+        {warning}
         <Popover
           trigger="click"
           open={open}
@@ -91,7 +94,6 @@ export default function CalcChainNote({
           content={
             <div role="region" aria-label={title}
               style={{ maxWidth: 'min(88vw, 30rem)', maxHeight: 'min(70vh, 30rem)', overflowY: 'auto', paddingRight: 4 }}>
-              {warning && <div style={{ marginBottom: 'var(--wh-space-sm)' }}>{warning}</div>}
               {body}
             </div>
           }

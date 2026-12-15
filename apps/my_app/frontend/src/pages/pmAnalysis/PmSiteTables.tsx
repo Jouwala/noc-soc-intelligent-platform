@@ -352,7 +352,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         </Space>
         <div role="region" aria-label={t('pm.site.progressTitle')} tabIndex={0} style={{ maxWidth: '100%', overflowX: 'auto' }}>
           <Table<{ county: string }> rowKey="county" columns={progressColumns} dataSource={progressRows}
-            loading={countyLoading} size="small" scroll={{ x: 1235 }} pagination={false} />
+            loading={countyLoading} size="small" scroll={{ x: 1280 }} pagination={false} />
         </div>
       </Space>
     </CardBase>
