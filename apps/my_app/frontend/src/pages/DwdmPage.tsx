@@ -15,7 +15,7 @@
  * 用户要求页面上**只留地图 + 明细**、不要顶部工具条，所以布局/着色不再提供
  * 切换控件，默认固定 nms / optical（仍认地址栏的 `layout` / `color` 深链）——
  * 用户点进来的第一眼就是门户那张卡的同一口径。桌面端左图占 2/3、右表占 1/3；
- * 网管坐标收紧为专页的小规模布局（compactDwdmLayout.ts），保留站点相对位置，
+ * 专页按固定两行五列站位绘制（compactDwdmLayout.ts），保留全部连接，
  * 避免大网间距产生大片空白；分栏与高度用本页 dwdmPage.css 的 `.wh-dwdm-layout`。
  *
  * 数据只取一次 `getIpranTopoGraph('dwdm', …, optical=1)`：`meta.optical`
@@ -146,7 +146,7 @@ export default function DwdmPage() {
   const layout = useMemo(
     () => {
       const result = cachedLayout(effLayout, nodes, idx, edges)
-      return effLayout === 'nms' ? compactDwdmLayout(result, nodes, canvasSize, edges) : result
+      return effLayout === 'nms' ? compactDwdmLayout(result, nodes, canvasSize) : result
     },
     [effLayout, nodes, idx, edges, canvasSize],
   )
@@ -197,9 +197,9 @@ export default function DwdmPage() {
                 onClick={() => void load({ force: true })}>
                 {t('ipranTopo.btn.refresh')}
               </Button>
-              <Button size="small" title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</Button>
-              <Button size="small" title={t('ipranTopo.btn.zoomOut')} onClick={() => bumpView('out')}>−</Button>
-              <Button size="small" icon={<AimOutlined />} title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')} />
+              <Button size="small" aria-label={t('ipranTopo.btn.zoomIn')} title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</Button>
+              <Button size="small" aria-label={t('ipranTopo.btn.zoomOut')} title={t('ipranTopo.btn.zoomOut')} onClick={() => bumpView('out')}>−</Button>
+              <Button size="small" icon={<AimOutlined />} aria-label={t('ipranTopo.btn.fit')} title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')} />
               <Button size="small" icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
                 title={fullscreen ? t('ipranTopo.btn.exitFullscreen') : t('ipranTopo.btn.fullscreen')}
                 aria-label={fullscreen ? t('ipranTopo.btn.exitFullscreen') : t('ipranTopo.btn.fullscreen')}
@@ -220,7 +220,8 @@ export default function DwdmPage() {
             <>
               {/* 绝对定位铺满卡片剩余高度（原因见 IpranTopo 同位置的注释：
                   flex 分到的高度对百分比是不确定的，画布会塌成 0） */}
-              <div ref={canvasRef} style={{ flex: '1 1 0%', minHeight: 0, position: 'relative' }}>
+              <div className="wh-dwdm-scroll" role="region" aria-label={t('ipranTopo.canvas.title')} tabIndex={0}>
+              <div ref={canvasRef} className="wh-dwdm-canvas">
                 <div style={{ position: 'absolute', inset: 0 }}>
                   {nmsMode ? (
                     canvasSize.width > 0 && canvasSize.height > 0 ? <NmsTopoCanvas
@@ -256,6 +257,7 @@ export default function DwdmPage() {
                     />
                   )}
                 </div>
+              </div>
               </div>
               <div style={{ flexShrink: 0 }}>
                 <TopologyLegend colorMode={colorMode} tierCounts={meta?.tierCounts} />
@@ -297,6 +299,7 @@ export default function DwdmPage() {
 
       {/* 点节点 / 点链路：与 ?page=ipranTopo 同一个详情抽屉（画布自己的交互，不是另一块内容） */}
       <Drawer
+        getContainer={() => mapHostRef.current ?? document.body}
         placement="right"
         width={selectedEdge >= 0 ? 'min(96vw, 64rem)' : 'min(95vw, 45rem)'}
         open={focusSafe >= 0 || selectedEdge >= 0}

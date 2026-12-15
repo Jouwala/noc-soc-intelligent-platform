@@ -20,8 +20,8 @@
 
 .wh-dwdm-map-host:fullscreen {
   box-sizing: border-box;
-  inline-size: 100vw;
-  block-size: 100vh;
+  inline-size: 100%;
+  block-size: 100dvh;
   padding: var(--wh-space-md);
   background: var(--wh-bg);
 }
@@ -39,18 +39,35 @@
   gap: .5rem;
 }
 
+/* 五列与 46px 图标在窄屏不改站位、不缩字：只在图内横向滚动。 */
+.wh-dwdm-scroll {
+  flex: 1 1 0%;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+}
+.wh-dwdm-canvas {
+  position: relative;
+  min-inline-size: 720px;
+  min-block-size: 520px;
+  block-size: 100%;
+}
+@media (pointer: coarse) {
+  .wh-dwdm-actions button { min-inline-size: 44px; min-block-size: 44px; }
+}
+
 @media (max-width: 1199.98px) {
   .wh-dwdm-layout {
     grid-template-columns: minmax(0, 1fr);
     block-size: auto;
   }
 
-  .wh-dwdm-map-host {
+  .wh-dwdm-map-host:not(:fullscreen) {
     display: block;
   }
 
   .wh-dwdm-map {
-    block-size: clamp(48rem, 100vw, 52rem);
+    block-size: clamp(44rem, 85dvh, 48rem);
   }
 
   .wh-dwdm-actions .wh-dwdm-meta {

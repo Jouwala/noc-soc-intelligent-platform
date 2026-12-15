@@ -34,6 +34,8 @@ import { DEVICE_PALETTE as PALETTE, familyOf, shortModel, wrapName } from './dev
 import DwdmTopoNode from './DwdmTopoNode'
 import { COMPACT_DWDM_STYLE, type DwdmCanvasSize } from './compactDwdmLayout'
 import { compactDwdmLinkStyle } from './dwdmLinkStyle'
+import { dwdmLinkGeometry } from './dwdmLinkGeometry'
+import { useDwdmFit } from './useDwdmFit'
 
 interface Props {
   nodes: TopoNode[]
@@ -151,11 +153,12 @@ export default function NmsTopoCanvas({
   const dragRef = useRef<{ sx: number; sy: number; vb: Box; moved: boolean } | null>(null)
   const skipClick = useRef(false)
   const { pos } = layout
+  const measuredHome = useDwdmFit(wrapRef, dwdmCompact, viewport, nodes, pos)
 
   /** 覆盖所有节点的包围盒 + 边距；布局本身已经是网管坐标，不再二次排版 */
   const home = useMemo<Box>(() => {
     if (dwdmCompact && viewport && viewport.width > 0 && viewport.height > 0) {
-      return { x: 0, y: 0, w: viewport.width, h: viewport.height }
+      return measuredHome ?? { x: 0, y: 0, w: viewport.width, h: viewport.height }
     }
     const pts = pos.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > -9990)
     if (!pts.length) return { x: 0, y: 0, w: 1400, h: 1150 }
@@ -167,7 +170,7 @@ export default function NmsTopoCanvas({
       w: Math.max(...xs) - Math.min(...xs) + pad * 2,
       h: Math.max(...ys) - Math.min(...ys) + pad * 2,
     }
-  }, [pos, dwdmCompact, viewport])
+  }, [pos, dwdmCompact, viewport, measuredHome])
 
   const [vb, setVb] = useState<Box>(home)
   useEffect(() => { setVb(home) }, [resetKey, home])
@@ -228,7 +231,7 @@ export default function NmsTopoCanvas({
   const tipEdge = tip?.edge != null ? edges[tip.edge] : null
   /* cap：可见线宽 / 备注。hit：点选热区，两个方向都保持适应窗口时的屏幕宽度，放大后仍点得中。 */
   /* 紧凑专页的图标、文字和线宽随缩放反向补偿，始终保持初始 Fit View 的屏幕尺寸。 */
-  const cap = dwdmCompact ? vb.w / home.w : fitCap(vb, home)
+  const cap = dwdmCompact && viewport ? vb.w / viewport.width : fitCap(vb, home)
   const hit = home.w > 0 && vb.w > 0 ? vb.w / home.w : 1
 
   return (
@@ -268,6 +271,17 @@ export default function NmsTopoCanvas({
         }}>
 
         {/* 链路 */}
+        {dwdmCompact && <g visibility="hidden" aria-hidden="true" pointerEvents="none">
+          {edges.map((edge, i) => {
+            const s = idx.byId[edge.s], t = idx.byId[edge.t]
+            if (!pos[s] || !pos[t]) return null
+            const route = dwdmLinkGeometry(pos[s], pos[t], nodes[s], nodes[t])
+            return <g key={i}>
+              <path data-dwdm-fit d={route.d} fill="none" />
+              {edge.n > 1 && <rect data-dwdm-fit x={route.label.x - 18} y={route.label.y - 9} width={36} height={18} />}
+            </g>
+          })}
+        </g>}
         <g>
           {edges.map((e, i) => {
             const a = pos[idx.byId[e.s]]
@@ -278,8 +292,10 @@ export default function NmsTopoCanvas({
             const active = nbSet ? !!(nbSet[sIdx] && nbSet[tIdx]) : !(dimmed?.[sIdx] && dimmed?.[tIdx])
             const state = linkStateOf(e)
             const picked = i === selectedEdge
-            const mx = (a.x + b.x) / 2
-            const my = (a.y + b.y) / 2
+            const route = dwdmCompact ? dwdmLinkGeometry(a, b, nodes[sIdx], nodes[tIdx], cap) : null
+            const path = route?.d ?? `M${a.x} ${a.y} L${b.x} ${b.y}`
+            const mx = route?.label.x ?? (a.x + b.x) / 2
+            const my = route?.label.y ?? (a.y + b.y) / 2
             const dbm = e.rxDbm
             const compactLook = dwdmCompact ? compactDwdmLinkStyle(colorMode, dbm, state, picked, active) : null
             const emphasize = !!compactLook?.emphasize
@@ -299,7 +315,7 @@ export default function NmsTopoCanvas({
             if (colorMode === 'traffic') {
               if (tx == null && rx == null) {
                 painted = (
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                  <path d={path} fill="none" strokeLinejoin="round"
                     stroke={TRAFFIC_NA_COLOR} strokeWidth={sw}
                     strokeOpacity={active ? 0.5 : 0.08} strokeDasharray={naDash} />
                 )
@@ -308,10 +324,10 @@ export default function NmsTopoCanvas({
                    后半段 = 宿→源（rxUtil）。缺一个方向时那半段画灰虚线，不拿 0% 冒充。 */
                 painted = (
                   <>
-                    <line x1={a.x} y1={a.y} x2={mx} y2={my}
+                    <path d={route?.d1 ?? `M${a.x} ${a.y} L${mx} ${my}`} fill="none" strokeLinejoin="round"
                       stroke={weathermapColor(tx)} strokeWidth={sw} strokeOpacity={op}
                       strokeDasharray={tx == null ? naDash : undefined} />
-                    <line x1={mx} y1={my} x2={b.x} y2={b.y}
+                    <path d={route?.d2 ?? `M${mx} ${my} L${b.x} ${b.y}`} fill="none" strokeLinejoin="round"
                       stroke={weathermapColor(rx)} strokeWidth={sw} strokeOpacity={op}
                       strokeDasharray={rx == null ? naDash : undefined} />
                   </>
@@ -319,14 +335,14 @@ export default function NmsTopoCanvas({
               }
             } else if (colorMode === 'optical') {
               painted = (
-                <line data-dwdm-link={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                <path data-dwdm-link={i} d={path} fill="none" strokeLinejoin="round"
                   stroke={opticalColor(dbm)} strokeWidth={sw}
                   strokeOpacity={compactLook?.opacity ?? (active ? (dbm == null ? 0.45 : 0.92) : 0.08)}
                   strokeDasharray={dbm == null ? naDash : undefined} />
               )
             } else {
               painted = (
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                <path d={path} fill="none" strokeLinejoin="round"
                   stroke={stateStroke} strokeWidth={sw}
                   strokeOpacity={active ? (state === 'normal' ? 0.9 : 0.95) : 0.08}
                   strokeDasharray={stateDash} />
@@ -335,13 +351,14 @@ export default function NmsTopoCanvas({
             return (
               <g key={i}>
                 {dwdmCompact && emphasize && active && (
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                  <path d={path} fill="none" strokeLinejoin="round"
                     stroke={colorMode === 'optical' ? opticalColor(dbm) : stateStroke}
                     strokeWidth={(sw + COMPACT_DWDM_STYLE.linkGlowExtra * cap)} strokeOpacity={0.18}
                     strokeLinecap="round" strokeDasharray={colorMode === 'optical' ? (dbm == null ? naDash : undefined) : stateDash} />
                 )}
                 {painted}
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 * hit}
+                <path d={path} fill="none" stroke="transparent" strokeWidth={12 * hit}
+                  data-dwdm-hit={dwdmCompact ? i : undefined}
                   style={{ cursor: 'pointer' }}
                   onPointerDown={(ev) => ev.stopPropagation()}
                   onMouseEnter={(ev) => showTip(ev, { edge: i })}
@@ -349,9 +366,13 @@ export default function NmsTopoCanvas({
                   onMouseLeave={() => setTip(null)}
                   onClick={(ev) => { ev.stopPropagation(); onSelectEdge?.(i) }} />
                 {e.n > 1 && active && (
-                  <g pointerEvents="none" transform={`translate(${mx} ${my}) scale(${cap})`}>
-                    <rect x={dwdmCompact ? -16 : -13} y={dwdmCompact ? -9 : -8}
-                      width={dwdmCompact ? 32 : 26} height={dwdmCompact ? 18 : 16} rx={dwdmCompact ? 9 : 8}
+                  <g data-dwdm-badge={dwdmCompact ? i : undefined} pointerEvents={dwdmCompact ? undefined : 'none'}
+                    transform={`translate(${mx} ${my}) scale(${cap})`}
+                    style={{ cursor: 'pointer' }} onPointerDown={(ev) => ev.stopPropagation()}
+                    onMouseEnter={(ev) => showTip(ev, { edge: i })} onMouseLeave={() => setTip(null)}
+                    onClick={(ev) => { ev.stopPropagation(); onSelectEdge?.(i) }}>
+                    <rect x={dwdmCompact ? -18 : -13} y={dwdmCompact ? -9 : -8}
+                      width={dwdmCompact ? 36 : 26} height={dwdmCompact ? 18 : 16} rx={dwdmCompact ? 9 : 8}
                       fill={WH.mapBg} stroke={dwdmCompact && colorMode === 'optical' ? opticalColor(dbm) : LINK_OK}
                       strokeWidth={dwdmCompact ? 1.4 : 1} />
                     <text x={0} y={dwdmCompact ? 4 : 3.5} fontSize={dwdmCompact ? COMPACT_DWDM_STYLE.linkLabelFontSize : 10}

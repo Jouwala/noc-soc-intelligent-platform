@@ -1,4 +1,4 @@
-/** DWDM 专页的紧凑设备图标：全部占 40×40px，用同尺寸色块和不同形状区分设备类型。
+/** DWDM 专页的紧凑设备图标：全部占 46×46px，用同尺寸色块和不同形状区分设备类型。
  * 正常着色使用与普通画布相同的型号族色；切到 tier/sev/up 时沿用画布传入的状态底色。
  */
 import type { TopoNode } from './types'
@@ -58,7 +58,7 @@ export default function DwdmDeviceGlyph({ v, fill }: { v: TopoNode; fill?: strin
   const base = fill ?? DEVICE_PALETTE[family].left
   const ink = fill ? '#ffffff' : INK[family]
   return (
-    <g data-dwdm-glyph={family}>
+    <g data-dwdm-glyph={family} transform="scale(1.15)">
       <rect data-dwdm-glyph-bg x={-20} y={-20} width={40} height={40} rx={9}
         fill={base} stroke="rgba(0,0,0,.38)" strokeWidth={1.1} />
       <path d="M-19-11V-14.5Q-19-19-14.5-19H14.5Q19-19 19-14.5V-11Q0-17-19-11Z"
