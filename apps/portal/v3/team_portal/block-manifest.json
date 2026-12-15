@@ -38,7 +38,7 @@
       "dom": "kpi",
       "sub": null,
       "probe": "s.ok('kpi')",
-      "title": "关键服务行（VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路）",
+      "title": "关键服务行（VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路利用率）",
       "note": "2026-11-23 加，位于 Network Status 之上。可见性跟 kpi 域整体（不是某个子项）：这一行是 Network Status 的前置摘要，矩阵里没有任何 kpi 子项时整行不显示。⚠️ 判据写成 s.ok('kpi') 而不是 SCOPE.ok('kpi', …)：上游 olbr.js 不引用 patch 注入的 SCOPE 变量，走 window.OLBR_SCOPE（与 wantCxortGroup 同一写法），团队生成物里这段原文就是 s.ok('kpi')。"
     },
     {
