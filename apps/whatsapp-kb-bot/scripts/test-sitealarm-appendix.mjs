@@ -247,6 +247,18 @@ console.log('\n[6] 告警必须跟主回答实际命中的站走，模糊匹配�
   }, 'zh', 1, { includeSiteInfo: false });
   check(noSiteInfo.answered === false, '站点存在性无法确认（无 site_info）→ 也不报无告警');
 
+  // 真实接口验证：site_basic_info 精确查不到会回退 LIKE，found=true 但记录全是近似站。
+  const fuzzySiteInfo = siteAlarmInternal.render({
+    site_query: 'Mamba', matched: 0, total_active: 7, alarms: [],
+    site_info: {
+      found: true, source: 'live',
+      records: [{ site_name: 'Mamba Point', site_id: '5096' }, { site_name: 'Mamba Point 2', site_id: '4246' }],
+    },
+  }, 'zh', 1, { includeSiteInfo: false });
+  check(fuzzySiteInfo.answered === false && fuzzySiteInfo.text.includes('暂时无法确认'),
+    'found=true 但记录只有近似站（Mamba Point / Mamba Point 2）→ 精确存在未确认，不报无告警', fuzzySiteInfo.text);
+  check(!fuzzySiteInfo.text.includes('当前**没有**活动告警'), '模糊记录不能当作站点存在的证据');
+
   const reallyClean = siteAlarmInternal.render({
     site_query: 'Wood Camp', matched: 0, total_active: 7, alarms: [],
     site_info: { found: true, source: 'live', records: [{ site_name: 'Wood camp' }] },

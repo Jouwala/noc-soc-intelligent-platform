@@ -194,6 +194,33 @@ function decorate(a, lang) {
   };
 }
 
+/** 站名比较键：忽略大小写与全部空白（与告警匹配的规范化口径一致）。 */
+function siteKey(v) {
+  return String(v || '').toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * 站点主数据是否**精确确认**了被问的站点存在。
+ *
+ * 不能只看 `site_info.found`：site_basic_info 在精确查询无结果时会回退
+ * LIKE 模糊查询并返回 found=true。实测查「Mamba」返回记录 Mamba Point /
+ * Mamba Point 2，查「Wood Cam」返回 East wood camp / Wood camp / Wood Camp2。
+ * 若把这种模糊回填当站点存在，exact 告警 matched=0 时就会误报「没有告警」。
+ * 只有某条记录的 site_name 与查询规范化后全等（或纯数字查询时站号全等）
+ * 才算确认存在；否则 fail-closed，输出「无法确认」。
+ */
+function siteInfoConfirmsExact(si, query) {
+  if (!si || si.found !== true) return false;
+  const records = Array.isArray(si.records) ? si.records : [];
+  const target = siteKey(query);
+  if (!target) return false;
+  const raw = String(query || '').trim();
+  return records.some((r) => {
+    if (siteKey(r?.site_name) === target) return true;
+    return /^\d+$/.test(raw) && String(r?.site_id || '').trim() === raw;
+  });
+}
+
 /**
  * @param {object} obj   脚本 stdout 的 JSON
  * @param {'zh'|'en'} lang
@@ -216,10 +243,11 @@ function render(obj, lang, code, opts = {}) {
 
   const matched = Number(obj?.matched || 0);
   if (code === 1 || matched === 0) {
-    // 「0 条匹配」只有在站点主数据确认存在时才是「明确无告警」。
+    // 「0 条匹配」只有在站点主数据精确确认该站存在时才是「明确无告警」。
     // 桥接脚本目前没有真正给出退出码 4；拼错站名/查无此站会走 matched=0 +
-    // code=1，且 site_info.found=false。此时必须回「无法确认」而不是「没有告警」。
-    if (obj?.site_info?.found !== true) {
+    // code=1，site_info 还可能只有 LIKE 模糊命中的近似站（found=true 也不算数）。
+    // 无法精确确认时必须回「无法确认」而不是「没有告警」。
+    if (!siteInfoConfirmsExact(obj?.site_info, site)) {
       const text = [t.siteUnconfirmed(site), info, t.footer]
         .filter((x) => x && x.trim())
         .join('\n\n');

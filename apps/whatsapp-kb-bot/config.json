@@ -98,7 +98,7 @@
   "ttSiteAlarmFallback": true,
   "$ttSiteAlarmTimeoutMs": "按站点拉活动告警的超时（毫秒）。比单票查询宽：要探测解释器 + 登录 eFlow + 拉全量活动告警。可用环境变量 TT_SITE_ALARM_TIMEOUT_MS 覆盖。",
   "ttSiteAlarmTimeoutMs": 180000,
-  "$siteAlarmAppendix": "站点类回答（站点属性、供电、历史告警、WO、站点可用率）是否在末尾附加 eFlow 实时活动告警状态。默认 true：主查询与告警并发；告警按主回答实际精确命中的正式站名走 exact 匹配（不做双向子串模糊），主回答只模糊命中别站或未确认站点存在时不附加/不报无告警；显式问「有没有告警」的 query_site_alarms 不重复附加；告警查不到/超时只标「未能确认，不代表没有告警」，不影响主回答。带 site 的 query_tickets 因 LIKE 模糊汇总不在此列。环境变量 SITE_ALARM_APPENDIX=0 可临时关。",
+  "$siteAlarmAppendix": "站点类回答（站点属性、供电、历史告警、WO、站点可用率）是否在末尾附加 eFlow 实时活动告警状态。默认 true：主查询与告警并发；告警按主回答实际精确命中的正式站名走 exact 匹配（不做双向子串模糊），主回答只模糊命中别站或未能精确确认站点存在时不附加/不报无告警；显式问「有没有告警」的 query_site_alarms 不重复附加；告警查不到/超时只标「未能确认，不代表没有告警」，不影响主回答。带 site 的 query_tickets 因 LIKE 模糊汇总不在此列。环境变量 SITE_ALARM_APPENDIX=0 可临时关。",
   "siteAlarmAppendix": true,
   "$siteAlarmAppendixTimeoutMs": "附加告警状态的等待上限（毫秒）。附加查询与主回答并发，超时只标记未确认，不拖住主回答太久。可用环境变量 SITE_ALARM_APPENDIX_TIMEOUT_MS 覆盖。",
   "siteAlarmAppendixTimeoutMs": 45000,
