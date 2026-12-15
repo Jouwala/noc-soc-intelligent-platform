@@ -3683,6 +3683,55 @@ Benchmark 示例卡，在不访问业务接口的 Chrome 中核对文字矩形�
 共 92 组；`--hd` 另模拟 1080P 下 100% / 125% / 150%，共 12 组。
 这是隔离布局检查，不能替代生产业务或真实屏幕缩放验收。
 
+## 九之四十五、2026-12-15 GIS Map「IP」页签收成纯地图
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/olbrportal/` 的 FIS MAP 的 IP
+页签里面要只显示地图组件，其他都不要显示」。线上该栏标题即 `GIS Map`（`FIS MAP`
+为用户笔误）；「IP」指 `olibTopo_v2` 的 Geographic map 页签。
+
+**改前现状。** IP 页签只隐藏了页面里的四视图 Segmented（`OLIBV2_IP_ONLY_CSS`），
+其余仍是 `?page=olibTopo_v2` 的完整业务页：顶部工具栏（站点/链路统计、PDF 链路
+与只看有流量两个开关、重置视图按钮）、右侧「站点查询 / 站点详情 / 图例」整列、
+底部口径说明入口都在。730×858 的 iframe 里地图卡只有 730×601，右侧栏被窄屏
+`@media` 折到地图下方，页面总高 1955px、需在 iframe 内滚动。
+
+**做法（只改门户静态资产，my_app 一行未动、无需重新构建前端）。**
+`v3/olbrportal/assets/olbr-data.js` 的 `MAP_TAB_CSS['olibTopo_v2']` 改用重写的
+自包含样式 `OLIBV2_MAP_ONLY_CSS`（原变量名 `OLIBV2_IP_ONLY_CSS`）：
+
+1. 隐藏 `.olibv2-toolbar`、`.olibv2-pane-side`（站点查询、详情、图例）与
+   `.olibv2-foot`（口径说明入口）；它们里面的按钮、开关、文字一并不可见。
+2. 照 `PL_MAP_ONLY_CSS` 的既有做法不依赖 flex 高度链：`main#main-content` 与
+   地图卡逐层 `position:absolute; inset:0` 钉满，`.olibv2-map-wrap` 与
+   `.leaflet-container` 同样铺满；窄屏页面自带的 `@media`（height:auto、
+   62vh 下限）因此不再影响嵌入形态。
+3. 保留地图组件本体：底图、县界、站点、链路、Leaflet 自带缩放按钮与署名；
+   点站点 / 点链路的原有交互不变。不套 `MAP_STRIP_CSS`（那份为 gis / person
+   等旧页结构而写，含 Alarm 专属位移与浮层规则）。
+
+只注入门户 iframe 的 document（`frameCss()` → `#olbrStrip`，仍走既有
+`wireMap` 的 load + 定时重放时序）；直开 `/myapp/?page=olibTopo_v2` 仍是完整业务页。
+`v3/team_portal/assets/olbr-data.js` 由 `sync_team_assets.py` 同步（团队门户的
+可见范围仍由团队矩阵过滤）；`olbr.js` 未改，无需重跑 `patch_team_portal.py`。
+
+**验证（2026-12-15，本机回环 127.0.0.1:7090 的真实 my_app 构建产物）。**
+把 `olbr-data.js` 实际求值出的 `MAP_TAB_CSS['olibTopo_v2']` 注入同源文档，模拟
+门户 iframe 的样式注入，四档视口 730×858 / 885×858 / 560×700 / 1100×800 全部通过：
+`.leaflet-container` 的矩形恰为整张视口（四档分别为 730×858、885×858、560×700、
+1100×800），`.olibv2-toolbar` / `.olibv2-pane-side` / `.olibv2-foot` 均
+`display:none`、矩形为 0；文档滚动尺寸等于视口，无内部滚动；缩放按钮两颗、
+缩放控件与瓦片可见；可见文字只剩县名、站名、缩放与 Leaflet 署名。
+`node --check`（上游与团队门户两份 `olbr-data.js`）、
+`npm run check:team-scope`、`check:docs`、`check:v3-i18n`、`check:i18n`、
+`npm run lint` 与 `agent-done-check`（默认与 `--full`；其中 4 条 my_app 既有
+失败与本改动无关，已在任务 worktree 的本地基线中登记）通过。未使用真实登录态访问
+`/v3/olbrportal/` 页面（无可用门户会话）；门户壳注入路径与既有 2026-12-03
+版本相同，只替换 CSS 字符串。
+
+**回滚。** 还原上游 `olbr-data.js` 的 `OLIBV2_MAP_ONLY_CSS` 定义及
+`MAP_TAB_CSS['olibTopo_v2']` 引用，重跑 `sync_team_assets.py`；只改 nginx
+直接 alias 的静态资产，不涉及数据库、nginx 配置或服务重启。
+
 ## 九之四十三、2026-12-14 内嵌内容提供加载入口与状态反馈
 
 **确定的空白原因。** 知识问答为节省内存，初始只写 `data-src`，等用户主动
@@ -3710,7 +3759,39 @@ error 事件、切语言、四类自动装载、报告回收后返回，以及�
 **回滚。** 还原本次上游 JS/CSS/字典、两份 HTML 和同步清单，重跑
 `patch_team_portal.py` 与 `sync_team_assets.py`；不涉及数据库、nginx 或服务重启。
 
-## 九之四十五、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 换成 Customer Complaint Handling 并与 GIS MAP 同一行
+## 九之四十四、2026-12-15 「关键服务监控」IP Core 卡名改为 IP Core Links Utilization
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/olbrportal/`的 Key Services Monitoring
+里面 IP CORE 的卡片名字改成”IP Core Links Utilization“」。
+
+**改动。** 只改 IP Core 卡的显示名（`keybiz.ipcore`）：
+英文 `IP Core Links` → `IP Core Links Utilization`，中文 `IP Core 链路数` →
+`IP Core 链路利用率`（沿用 2026-12-06 首次改名的中文译名）。卡片数据口径与下钻均未改动：
+大数字仍是本层链路总数（`totalEdges`），利用率仍在页脚「最高」，徽章仍是 ≥70% 的链路条数。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：中英 `keybiz.ipcore` 卡名与相关注释；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：注释中的卡名同步（无逻辑改动）；
+- `apps/portal/v3/olbrportal/index.html`：`#keybiz` 容器注释同步；
+- `apps/portal/v3/team_portal/block-manifest.json`：块标题同步；
+- `apps/portal/v3/team_portal/assets/olbr-data.js` / `olbr.js`：由
+  `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-15，生产 80/443 静态资产 + 本地字典求值）。**
+- `https://192.168.100.20/v3/olbrportal/` 与 `assets/olbr-data.js` 均返回 HTTP 200；
+  live 响应同时含 `'keybiz.ipcore': 'IP Core Links Utilization'` 与
+  `'keybiz.ipcore': 'IP Core 链路利用率'`。
+- Node 求值 `window.OLBR_DATA.S`：zh = `IP Core 链路利用率`，en = `IP Core Links Utilization`；
+  `KEYBIZ` 的 ipcore 条目仍为 `kind='ipcore'`、`unit='keybiz.unitLink'`、`page='ipcore'`。
+- 主门户与团队门户的 `olbr-data.js` 哈希一致；`node --check` 四份静态 JS 通过。
+- `npm run check:v3-i18n`、`check:team-scope`、`check:docs`、`check:i18n`、`lint` 通过；
+  `node ops/deploy/agent-done-check.mjs` 六道快守卫通过。
+
+**回滚。** 还原上述源码文件，重跑 `sync_team_assets.py` + `patch_team_portal.py`；
+只改 nginx 直接 alias 的静态资产，不涉及后端、nginx 配置或服务重启。
+
+## 九之四十六、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 换成 Customer Complaint Handling 并与 GIS MAP 同一行
 
 **需求（用户最终确认）。**「`https://192.168.100.20/v3/cxo_portal/` 的 GIS MAP 去掉
 Person 和 Person，Knowledge Q&A 换成 Customer Complaint Handling，GIS MAP 和
@@ -3764,6 +3845,7 @@ CDR / Location 页签。生产截图确认地图左、CCH 右。`node scripts/ch
 `portal-auth-20261215-152443-pre-cxo-cch.db`），或回退 `scope-map.json` 的 `matrix`
 后重跑 `gen_team_matrix.py` 并同步数据库；删除 `cxo-support-row.css` 及 index 中的
 一行 link 即可恢复原版式。不涉及服务重启或 nginx 配置。
+
 
 ## 十、相关文档
 
