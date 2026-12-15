@@ -119,8 +119,12 @@ def matched_site(r):
         # 纯数字查询（站号）与 siteInfoConfirmsExact 对齐：exact 也要看 Site ID，
         # 因为 site_of 优先返回文本站名，单比 got 会把有效站号查询误判成 0 条。
         if target.isdigit():
-            sid = norm(r.get("Site ID") or r.get("Object Name") or "")
-            return bool(sid) and sid == target
+            ids = []
+            for k in ("Site ID", "Object Name"):
+                v = norm(r.get(k))
+                if v and v not in ("--", "-"):
+                    ids.append(v)
+            return target in ids
         return False
     return bool(got) and (target in got or got in target)
 hits = [r for r in rows if matched_site(r)]
