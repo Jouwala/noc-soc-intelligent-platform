@@ -47,7 +47,7 @@ active）的 `inlet`：每轮先向 bot 网关取答案；`answered=true` 就把
 MS Assistent（deepseek-flash）→ Filter ops_kb_bot_inject.inlet
   → POST https://192.168.100.20/api/integrations/openwebui-bot/ask
   → nginx（allow 192.168.100.27; deny all）
-  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + 再查 X-Real-IP）
+  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + uvicorn 按可信代理还原后的对端地址）
   → portal_qa_ctl.ensure_service() → 127.0.0.1:9269 /ask → routeAnswer()
       ├─ bot answered=true  → 注入权威答案（外层原样输出，不改数字/结论/来源）
       └─ bot 未命中/异常    → 不改 body，MS Assistent 原流程回答
@@ -56,6 +56,10 @@ MS Assistent（deepseek-flash）→ Filter ops_kb_bot_inject.inlet
 - **为什么单独开放网关**：Open WebUI 是另一套账号体系、没有 my_app Cookie。该精确路径在
   `backend/main.py` 的会话中间件之前单独放行，由路由自己校验 `X-OWU-Bot-Token`
   与来源 IP；其余 `/api/*` 仍要求登录态，门户 `/api/portal-qa/ask` 不受影响。
+  来源 IP 不直接读可伪造的 `X-Real-IP`/`X-Forwarded-For`：使用 uvicorn
+  `ProxyHeadersMiddleware` 仅在 TCP 对端属于 `--forwarded-allow-ips` 时还原出的
+  `request.client.host`；`backend_watchdog.py` 显式固定该参数为 `127.0.0.1`
+  （只有本机 nginx 这一层可信代理），局域网主机直连后端伪造转发头会被 403。
 - **配置项（`backend/.env`，值不入库）**：`OWU_BOT_GATEWAY_TOKEN`（必填，≥32 字符随机串，
   同时填 Filter 管理员 Valves 的 `BOT_TOKEN`）、`OWU_BOT_GATEWAY_ALLOW_IPS`（默认 `192.168.100.27`）。
   `.env.example` 有键名样例。

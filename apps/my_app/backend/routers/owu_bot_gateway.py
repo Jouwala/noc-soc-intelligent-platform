@@ -18,8 +18,10 @@
    这里只认 `OWU_BOT_GATEWAY_TOKEN` 对应的专用令牌，且**永远**往 bot 传
    `privileged: False`；能否查号码仍由 bot 的 phoneAcl 按真实用户名判定。
 3. 会话中间件只放行 `ASK_PATH` 这一个精确路径（见 main.py），其余 `/api/*`
-   仍要求登录态。nginx 只对 `.27` 放行该路径（第二道闸；应用内还会再查
-   X-Real-IP，避免未来配置失误造成裸奔）。
+   仍要求登录态。nginx 只对 `.27` 放行该路径（第二道闸）；应用内不直接信任
+   可伪造的 `X-Real-IP` / `X-Forwarded-For`，而是用 uvicorn 在
+   `--proxy-headers` 下按可信代理还原后的 `request.client.host`（见 `_authorize`
+   注释与 `backend_watchdog.py` 显式固定的 `--forwarded-allow-ips`）。
 
 配置（backend/.env，值不进仓库）：
 
@@ -39,7 +41,6 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from backend.security import client_ip
 from backend.services.portal import portal_qa_ctl
 
 logger = logging.getLogger(__name__)
@@ -97,14 +98,24 @@ def _expected_token() -> str:
 
 
 def _authorize(request: Request) -> None:
-    """校验来源 IP 与专用令牌；任一不满足都拒绝，不依赖登录态。"""
+    """校验来源 IP 与专用令牌；任一不满足都拒绝，不依赖登录态。
+
+    来源地址取 `request.client.host`，**不再**调用 `security.client_ip()`：
+    后者无条件优先相信 `X-Real-IP` / `X-Forwarded-For`，任何能直连后端的局域网
+    主机都能靠伪造请求头冒充 `.27`。这里依赖 uvicorn 的 ProxyHeadersMiddleware：
+    它只在 TCP 对端属于 `--forwarded-allow-ips`（生产显式固定为本机回环
+    127.0.0.1）时才采信 `X-Forwarded-For`，否则保留真实 socket 对端。
+    本机 nginx 会覆盖 `X-Real-IP` 并用 `$proxy_add_x_forwarded_for` 追加真实
+    来源，uvicorn 从右往左取到真实客户端；直连 .27 以外主机伪造两个头都不会
+    改变未被信任的 socket 对端，因此仍被拒绝。
+    """
     expected = _expected_token()
     if len(expected) < 32:
         # 不告诉调用方是「缺少令牌」还是「令牌太短」以外的配置细节
         logger.error("[owu-bot-gw] %s 未配置或长度不足 32，拒绝服务", TOKEN_ENV)
         raise HTTPException(status_code=503, detail="Open WebUI 问答网关未配置专用令牌")
 
-    source = _normalize_ip(client_ip(request))
+    source = _normalize_ip(request.client.host if request.client else "")
     if source not in _allowed_ips():
         logger.warning("[owu-bot-gw] 拒绝来源 %s", source or "(unknown)")
         raise HTTPException(status_code=403, detail="Forbidden")

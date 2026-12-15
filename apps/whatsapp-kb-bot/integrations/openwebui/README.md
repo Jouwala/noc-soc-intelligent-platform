@@ -10,7 +10,7 @@ MS Assistent（模型 id: deepseek-flash）
   → Open WebUI Function Filter「MS Assistent · KB Bot 预取注入」（id: ops_kb_bot_inject）的 inlet
   → POST https://192.168.100.20/api/integrations/openwebui-bot/ask
   → nginx（仅 allow 192.168.100.27）
-  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + 再查 X-Real-IP）
+  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + uvicorn 按可信代理还原后的对端地址）
   → portal_qa_ctl.ensure_service() → 127.0.0.1:9269 /ask → routeAnswer()
       ├─ bot answered=true：把答案作为【权威答案】注入 system 上下文，清空本轮 tool_ids，
       │   要求外层模型原样输出（不改数字/结论/来源），外层不再调工具；
@@ -71,7 +71,7 @@ MS Assistent（模型 id: deepseek-flash）
 - **身份/权限**：Filter 用服务端注入的 `__user__` email/name 填网关 `user`，网关**永远**向 bot 传 `privileged:false`；号码（TEL/VMAX CCA）仍走 bot `phoneAcl`，普通 `.27` 用户默认被拒。不要通过改 Filter 绕过 ACL。
 - **多轮**：`clientId = owu:ms:<user.id>:<chat_id>`（API 无 chat_id 用 `api`），bot 保留最近 5 轮；与门户挂件、旧 Pipe 记忆槽隔离。追问「那昨天呢？」依赖此槽位。
 - **性能**：每轮先等 bot 返回（查表约 1–2s；实时统计约 10–15s；RAG 可达数十秒），随后外层模型原样输出（约 1–2s）。Filter 不是 token 流式直出，但最终回复会正常保存。
-- **安全**：9269 仍只绑 `127.0.0.1`；nginx 仅 `.27`；my_app 再校验专用令牌与 `X-Real-IP`；`.20` 本机带对令牌也进不来。网关日志前缀 `[owu-bot-gw]` 不记问题正文/令牌。Filter 源码里不写死令牌。
+- **安全**：9269 仍只绑 `127.0.0.1`；nginx 仅 `.27`；my_app 再校验专用令牌与来源地址。来源地址取 uvicorn `--proxy-headers` 在可信代理（`--forwarded-allow-ips` 显式固定为 `127.0.0.1`）之后还原的 `request.client.host`，不直接信任可伪造的 `X-Real-IP` / `X-Forwarded-For`；`.20` 本机带对令牌也进不来。网关日志前缀 `[owu-bot-gw]` 不记问题正文/令牌。Filter 源码里不写死令牌。
 
 ## 验证（2026-12-14 实测）
 
@@ -85,5 +85,9 @@ MS Assistent（模型 id: deepseek-flash）
 
 - MS Assistent 没答出运维问题/仍报工具错误：确认 Function `ops_kb_bot_inject` active、Valves 正确、MS Assistent `meta.filterIds` 含它；看 my_app 日志是否有 `[owu-bot-gw]` 请求。
 - Open WebUI 报连接错误：先看 `CA_PEM`/`VERIFY_TLS`，再确认 `.27 → .20:443` 与网关 URL（不是 9269）。
-- 403 / 503：分别核对来源 IP/`BOT_TOKEN`，以及 `portal_qa_ctl` / `log/portal_qa_*.log`。
+- 403 / 503：分别核对来源 IP（直连伪造 `X-Real-IP` / `X-Forwarded-For` 也会 403）/`BOT_TOKEN`，
+  以及 `portal_qa_ctl` / `log/portal_qa_*.log`。若网关出现 401（不是本路由的 403），
+  说明请求在进入本路由前就被 `main.py` 会话中间件拦下——核对正在运行的源码是否包含
+  `owu_bot_gateway.ASK_PATH` 的放行分支与 router 挂载（集成必须已合入运行分支，不能只存在于
+  临时工作区）。
 - 回退：在 Workspace → Models 把 MS Assistent 的 Filter `ops_kb_bot_inject` 移除（或停用 Function）即恢复原 MS Assistent；旧独立 Pipe `ops_kb_bot` 仍在该库中为停用状态，可在 Functions 里手动启用（管理员备用；曾提交的 Pipe 源码在 git `c83b857b`，如需长期使用可恢复）。
