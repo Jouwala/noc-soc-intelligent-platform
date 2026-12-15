@@ -12,7 +12,7 @@ import CalcChainNote from '../../components/CalcChainNote'
 import ColumnFilterControl from '../../components/ColumnFilterControl'
 import { ExplainIcon } from '../../components/MetricExplain'
 import { exportAoaReport } from '../../utils/excelReport'
-import { filterProgressCounties, hasCellData } from './pmTableSearch'
+import { filterProgressCounties, snagColumnVisibility } from './pmTableSearch'
 
 type Props = { start?: string; end?: string; plans: string[]; refreshKey: number }
 type SnagAttachment = { id: string; kind: string; name?: string | null; size?: number | null }
@@ -157,34 +157,34 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   </Space>
   const activeFilterCount = Object.keys(colFilters).length
   type SnagColumn = ColumnsType<SnagRow>[number]
-  const anyValue = (pick: (row: SnagRow) => unknown) => rows.some(row => hasCellData(pick(row)))
+  const populated = snagColumnVisibility(rows)
   // 当前页没有任何值的列不占宽度；无结果显示空态时保留表头，避免看起来像字段丢失。
-  const maybe = (populated: boolean, column: SnagColumn): SnagColumn[] => !rows.length || populated ? [column] : []
+  const maybe = (show: boolean, column: SnagColumn): SnagColumn[] => show ? [column] : []
   const columns: ColumnsType<SnagRow> = [
     {
       title: t('pm.site.serial'), key: 'serial', width: 65,
       render: (_v, row) => row.serial,
     },
-    ...maybe(anyValue(row => row.site_name), {
+    ...maybe(populated.site_name, {
       title: filteredHeading(t('pm.site.name'), 'site_name'), dataIndex: 'site_name', fixed: 'left', width: 180, render: dash,
     }),
-    ...maybe(anyValue(row => row.county), {
+    ...maybe(populated.county, {
       title: filteredHeading(t('pm.site.county'), 'county'), dataIndex: 'county', width: 160, render: dash,
     }),
-    ...maybe(anyValue(row => row.site_id), {
+    ...maybe(populated.site_id, {
       title: filteredHeading(t('pm.site.id'), 'site_id'), dataIndex: 'site_id', width: 112, render: dash,
     }),
-    ...maybe(anyValue(row => row.category), {
+    ...maybe(populated.category, {
       title: filteredHeading(t('pm.site.category'), 'category', t('pm.site.categoryNote')),
       dataIndex: 'category', width: 150, render: dash,
     }),
-    ...maybe(anyValue(row => row.auditor), {
+    ...maybe(populated.auditor, {
       title: t('pm.site.auditor'), dataIndex: 'auditor', width: 150, render: dash,
     }),
-    ...maybe(anyValue(row => row.pm_date), {
+    ...maybe(populated.pm_date, {
       title: filteredHeading(t('pm.site.pmDate'), 'pm_date'), dataIndex: 'pm_date', width: 135, render: dash,
     }),
-    ...maybe(anyValue(row => row.snag_description || row.check_item), {
+    ...maybe(populated.snag_description, {
       title: filteredHeading(t('pm.site.snag'), 'snag_description'),
       dataIndex: 'snag_description', width: 300,
       render: (value, row) => <Space direction="vertical" size={0}>
@@ -194,20 +194,20 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         </Text>}
       </Space>,
     }),
-    ...maybe(anyValue(row => row.action_taken), {
+    ...maybe(populated.action_taken, {
       title: t('pm.site.action'), dataIndex: 'action_taken', width: 170, render: dash,
     }),
-    ...maybe(anyValue(row => row.status), {
+    ...maybe(populated.status, {
       title: filteredHeading(t('pm.site.status'), 'status', t('pm.site.statusNote')),
       dataIndex: 'status', width: 155, render: dash,
     }),
-    ...maybe(anyValue(row => row.spare_needed), {
+    ...maybe(populated.spare_needed, {
       title: t('pm.site.spare'), dataIndex: 'spare_needed', width: 160, render: dash,
     }),
-    ...maybe(anyValue(row => row.plan_date), {
+    ...maybe(populated.plan_date, {
       title: filteredHeading(t('pm.site.planDate'), 'plan_date'), dataIndex: 'plan_date', width: 140, render: dash,
     }),
-    ...maybe(anyValue(row => row.attachments.length), {
+    ...maybe(populated.photos, {
       title: t('pm.site.photos'), key: 'photos', width: 155,
       render: (_v, row) => row.attachments.length
         ? <Space size={8} wrap>{row.attachments.map(att => <span key={att.id}
@@ -220,14 +220,14 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         </span>)}</Space>
         : '—',
     }),
-    ...maybe(anyValue(row => row.wo_num || row.parent_wo_num), {
+    ...maybe(populated.work_order, {
       title: filteredHeading(t('pm.site.workOrder'), 'work_order'), key: 'workOrder', width: 220,
       render: (_v, row) => <Space direction="vertical" size={0}>
         <span>{dash(row.wo_num)}</span>
         <Text type="secondary" style={{ fontSize: 11 }}>{row.parent_wo_num || '—'}</Text>
       </Space>,
     }),
-    ...maybe(anyValue(row => row.processed_by.length ? row.processed_by : row.assigned_to), {
+    ...maybe(populated.assigned, {
       title: explain(t('pm.site.assigned'), t('pm.site.assignedNote')),
       key: 'assigned', width: 190,
       render: (_v, row) => joinDash(row.processed_by.length ? row.processed_by : row.assigned_to),
