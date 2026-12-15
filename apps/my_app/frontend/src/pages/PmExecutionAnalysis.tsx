@@ -101,9 +101,9 @@ export default function PmExecutionAnalysis() {
   /** 计划号筛选超限告警：超限即显式提示，避免用户以为选全了 */
   const [planWarn, setPlanWarn] = useState('')
   /**
-   * 分析明细默认收起：隐藏关闭率行及其后四个分析行（图表、趋势、流程/超期图、
-   * 计划明细）；底部的超期站点表保持常驻。刷新页面回到收起态，导出始终按筛选
-   * 结果导出全部行，不受此视图开关影响。
+   * 统计与分析默认收起：隐藏第三行 8 张计数卡 + 3 张比率卡、图表、趋势、
+   * 流程/超期图、计划明细和底部超期站点表；默认只留筛选条、Workflow 里程碑
+   * 与两张站点 PM 表。刷新回到收起态，导出始终按筛选结果导出全部计划行。
    */
   const [showAnalysis, setShowAnalysis] = useState(false)
 
@@ -381,7 +381,7 @@ export default function PmExecutionAnalysis() {
             icon={showAnalysis ? <UpOutlined /> : <DownOutlined />}
             onClick={() => setShowAnalysis(v => !v)}
             aria-expanded={showAnalysis}
-            aria-controls="pm-analysis-details"
+            aria-controls={showAnalysis ? 'pm-analysis-details' : undefined}
           >
             {t('pm.filter.analysisDetails')}
           </Button>
@@ -422,7 +422,14 @@ export default function PmExecutionAnalysis() {
         onClosed={at => void openMsDrill('closed', 'done', at)}
       />
 
-      {/* ③ KPI 计数卡（每个数字可点下钻） */}
+      {/* ③–⑧ 统计卡与分析明细一起默认收起，仅由筛选条里的分析明细按钮展开。
+          条件挂载而非 display:none：隐藏期间不创建 ECharts 实例，展开时容器已有宽度。 */}
+      {showAnalysis && (
+        <div
+          id="pm-analysis-details"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}
+        >
+      {/* ③ KPI 计数卡与比率卡（每个数字可点下钻） */}
       <PmKpiCards
         t={t}
         C={C}
@@ -434,16 +441,9 @@ export default function PmExecutionAnalysis() {
           started: summary.start_rate,
         }}
         onDrill={(metric, at) => void openDrill(metric, {}, at)}
-        showRates={showAnalysis}
+        showRates
       />
 
-      {/* ④–⑧ 分析明细默认收起，仅由筛选条里的分析明细按钮展开。
-          条件挂载而非 display:none：隐藏期间不创建 ECharts 实例，展开时容器已有宽度。 */}
-      {showAnalysis && (
-        <div
-          id="pm-analysis-details"
-          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}
-        >
       {/* ④ 图表并排 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
@@ -626,21 +626,23 @@ export default function PmExecutionAnalysis() {
       <PmSiteTables start={start?.format('YYYY-MM-DD')} end={end?.format('YYYY-MM-DD')}
         plans={activePlans} refreshKey={siteRefreshKey} />
 
-      {/* ⑧ 超期最多的站点（表格形态，便于按站追踪） */}
-      <CardBase
-        title={t('pm.table.siteTitle')}
-        extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.table.siteHint', { n: ov?.sites?.length || 0 })}</Text>}
-      >
-        <Table
-          rowKey="site_name"
-          columns={sColumns}
-          dataSource={ov?.sites || []}
-          loading={loading}
-          size="small"
-          scroll={{ x: 640 }}
-          pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'] }}
-        />
-      </CardBase>
+      {/* ⑧ 超期最多的站点：仍在两张站点表之后，但默认随分析明细一起隐藏。 */}
+      {showAnalysis && (
+        <CardBase
+          title={t('pm.table.siteTitle')}
+          extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.table.siteHint', { n: ov?.sites?.length || 0 })}</Text>}
+        >
+          <Table
+            rowKey="site_name"
+            columns={sColumns}
+            dataSource={ov?.sites || []}
+            loading={loading}
+            size="small"
+            scroll={{ x: 640 }}
+            pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'] }}
+          />
+        </CardBase>
+      )}
 
       {/* ⑨ 下钻弹窗：KPI/计划/站点明细 + 里程碑明细 */}
       <PmMilestoneDrillModal

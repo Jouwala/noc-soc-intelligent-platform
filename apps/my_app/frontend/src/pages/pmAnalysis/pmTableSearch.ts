@@ -24,3 +24,43 @@ export function filterProgressCounties(
     return matchesAllTableTerms([county], query) && (!needle || folded.includes(needle))
   })
 }
+
+/** 表格单元格是否有可展示的数据；空串、纯空白、null/undefined、空数组都算空。 */
+export function hasCellData(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasCellData)
+  if (value === null || value === undefined) return false
+  return typeof value === 'number' ? Number.isFinite(value) : String(value).trim() !== ''
+}
+
+export interface SnagVisibilityRow {
+  site_name?: unknown; county?: unknown; site_id?: unknown; category?: unknown
+  auditor?: unknown; pm_date?: unknown; snag_description?: unknown; check_item?: unknown
+  action_taken?: unknown; status?: unknown; spare_needed?: unknown; plan_date?: unknown
+  attachments?: readonly unknown[]; wo_num?: unknown; parent_wo_num?: unknown
+  assigned_to?: readonly unknown[]; processed_by?: readonly unknown[]
+}
+
+/**
+ * Snag 表各数据列在当前页是否有真实值。当前页为空时保持全表头，只有返回了行才隐藏整列空列。
+ * Photos 必须检查 attachments 数组本身，不能检查 length（0 是有限数字，不是可展示值）。
+ */
+export function snagColumnVisibility(rows: readonly SnagVisibilityRow[]) {
+  const keep = (populated: boolean) => rows.length === 0 || populated
+  const any = (pick: (row: SnagVisibilityRow) => unknown) => rows.some(row => hasCellData(pick(row)))
+  return {
+    site_name: keep(any(row => row.site_name)),
+    county: keep(any(row => row.county)),
+    site_id: keep(any(row => row.site_id)),
+    category: keep(any(row => row.category)),
+    auditor: keep(any(row => row.auditor)),
+    pm_date: keep(any(row => row.pm_date)),
+    snag_description: keep(any(row => row.snag_description || row.check_item)),
+    action_taken: keep(any(row => row.action_taken)),
+    status: keep(any(row => row.status)),
+    spare_needed: keep(any(row => row.spare_needed)),
+    plan_date: keep(any(row => row.plan_date)),
+    photos: keep(any(row => row.attachments)),
+    work_order: keep(any(row => row.wo_num || row.parent_wo_num)),
+    assigned: keep(any(row => row.processed_by?.length ? row.processed_by : row.assigned_to)),
+  }
+}

@@ -278,6 +278,7 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
 - **列过滤是逐列包含匹配**：点漏斗打开小输入框，应用后实心高亮并可清除本列/全部；多个列条件、全局搜索互相 AND。Snag 后端接收 `col_filters` JSON（键必须是 `pm_snag_normalize.py::FILTER_FIELDS` 白名单，值为字符串，长度受限），由 `pm_snag_service.py::list_site_snags` 在切页前过滤全部工单，再对当前页取明细。进度表目前只有县名有真实值，因此只在县名列放漏斗；全 `—` 占位列不伪造过滤选项。
 - **先筛后分页/计数/序号**：改搜索词/列条件回第1页；`total`、页码、序号基于过滤后的匹配集（Snag 的 `serial` 由后端回填），请求中/失败/空结果照常反馈，旧数据不能冒充筛选结果。导出默认只含当前已加载页且随当前条件变化。
 - **可搜索范围写实**：Snag 的模糊检索覆盖列表扩展字段能可靠给出的站点、县、ID、分类、日期、Snag 描述/检查项、Status、计划日期、工单号及列表中的动作备注；界面未展示的 `severity` 不进入索引。需要明细才有的实际指派/处理人姓名、附件照片数量、Process 操作备注既不参与搜索也不作为列过滤条件，界面标题图标里的说明必须明确告知用户；只有九个带漏斗的列可过滤。扩大范围必须在后端有可靠数据源，不能只在前端假装过滤或凭原始工号/未展示字段宣称可搜。
+- **空列不占位（2026-12-15 用户定）**：当前页返回非空行时，逐列判断整列是否有真实值（`pmTableSearch.ts::snagColumnVisibility` 用 `hasCellData`：`null`/undefined/空串/纯空白/空数组均算空）；照片列检查 `attachments` 数组本身，不是数字 `attachments.length`（0 是有限数字）。整列为空的数据列不渲染、不计入横向宽度，有值时自动恢复。结果为空时保留完整表头表示字段存在。服务端分页按当前返回页判断；导出列跟随可见表头，避免导出全 `0`/全 `—` 的空列。实现见 `pages/pmAnalysis/PmSiteTables.tsx` 的 `maybe` 与 `snagScrollX`。
 - **安全契约**：服务端用白名单列键与结构化参数并校验类型/长度；不拼 SQL、不返回原始响应或敏感字段。相关单测在 `tests/test_pm_snags.py` 与 `frontend/src/pages/pmAnalysis/__tests__/pmTableSearch.test.ts`。
 
 ### 3.5 其他
