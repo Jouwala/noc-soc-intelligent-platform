@@ -260,6 +260,18 @@ export default function TopologyDetails({
                   render: (v: number | null) => dbText(v, na),
                 },
                 {
+                  title: (
+                    <span>
+                      {t('ipranTopo.col.designDb')}
+                      <ExplainIcon text={t('ipranTopo.detail.designColExplain', {
+                        date: optical?.design?.reportDate || na,
+                      })} />
+                    </span>
+                  ),
+                  dataIndex: 'designDb', width: 92,
+                  render: (v: number | null | undefined) => dbText(v, na),
+                },
+                {
                   title: t('ipranTopo.col.minInDbm'), dataIndex: 'minInDbm', width: 84,
                   render: (v: number | null) => dbText(v, na),
                 },

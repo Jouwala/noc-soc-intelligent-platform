@@ -118,7 +118,8 @@
     "opticalPorts": [{ "port": "…-10GE:2", "me": "9000-8EA_SPE02", "side": "src",
                        "peerPort": "…", "peerMe": "…",
                        "outDbm": -3.4, "inDbm": -9.8, "minInDbm": -13.2,
-                       "peerInDbm": -9.8, "lossDb": 6.4 }]    // 每条物理链路两端各一行，全部返回（含反向推断行）
+                       "peerInDbm": -9.8, "lossDb": 6.4,
+                       "linkName": "…", "designDb": 42.2 }]    // 每条物理链路两端各一行，全部返回（含反向推断行）；linkName 是本行所属 UME 链路名；designDb 只有 DWDM 有设计值的链路才有（缺省 = N/A）
   }],
   "meta": {
     "layer": "ipran", "layerName": "IP RAN 光纤",
@@ -221,7 +222,7 @@
   `selectedEdge` effect 与 `ipranTopo/TopologyDetails.tsx`。
 - **下钻趋势（`GET /api/ipran-topo/link-trend`，2026-12-07 新增）**：抽屉里的面积图。参数 `layer` + `s`/`t`（两端网元名）+ `ports`（该边的物理链路名，前端从 `edges[].ports` 带过来） + `hours`（默认 24，上限 168）。口径真相源 `topo_trend.py`，与图上当前值**同源**：同 `parse_link_ports` / `speed_gb` / 折叠边取组内最大，所以曲线最右一点 = 抽屉里那行利用率。两点容易踩：① **端口要两端都收**，很多链路只有宿端那台在采（如 `89MW02 ↔ 9000-8EA_SPE02`），只留「源端能解析速率」的那一端会把趋势挑成空的；② 时间窗用 `now ± hours` 而不是表的`MAX("Begin Time")` —— 个别网元时钟快 8 小时，拿表 MAX 当终点会让窗口整体后移、右端出现未来时刻。空结果返回 `warnings`（`trend_no_ports` / `trend_no_data`），界面据此说「无数据」，不画 0 线。
 
-- **DWDM 设计值校验（`GET /api/ipran-topo/dwdm-attenuation`，2026-12-08 新增）**：回答「实测 Loss dB 是否正常」，口径真相源 `dwdm_design.py`。设计值来自 OSS《Optical Attenuation Report》的 Design Value 列，用 `python -m backend.services.ipran_topo.dwdm_design <xlsx>` 固化成 `dwdm_design_values.json`（**14 条跨站链路 × 2 个方向**；同一 Link Name 两个方向共用设计值，冲突时生成器报错，不在读端猜）。规则：实测衰耗（本端发光 − 对端收光）**≤ 设计值 = 正常，> 设计值 = 超设计**；没有实测值记 `noData`（不是 0 dB），`abnormal = high + noData`。**只判有设计值的 14 条跨站链路** —— 拓扑 23 条折叠边里的站内 self-loop 没有设计值，不参与（所以卡面不能写 23）。匹配优先走板卡对（`Kakata-EONA...` 拼出来与报表 Source/Sink Board 精确对齐），两行都配不上时只有**站点对唯一**的链路才退到「同一对站点之间的实测值」并标 `match=span`；ODC↔Orange 这类同一站点对的并行链路（设计值 40/32 dB）必须靠板卡对区分，**不能按站点合并**。结果挂在 `?layer=dwdm&optical=1` 的 `meta.optical.design`，拓扑页右栏摘要卡/明细抽屉与门户「关键服务监控 · DWDM」卡读同一份。`dwdm_design.attenuation()` 缓存 15 分钟且**以库里最新快照时刻为准**：`dwdm_optical_sync` 刚写入新快照时强制重建一次（最多 4 次 UME 拓扑取数/小时），否则门户卡要等一整个缓存周期才追上页面。配置缺失/损坏时摘要带 `error` + `optical_design_unreadable` 警告，界面显示「无法判定」，不显示成 0 条/全部正常。
+- **DWDM 设计值校验（`GET /api/ipran-topo/dwdm-attenuation`，2026-12-08 新增）**：回答「实测 Loss dB 是否正常」，口径真相源 `dwdm_design.py`。设计值来自 OSS《Optical Attenuation Report》的 Design Value 列，用 `python -m backend.services.ipran_topo.dwdm_design <xlsx>` 固化成 `dwdm_design_values.json`（**14 条跨站链路 × 2 个方向**；同一 Link Name 两个方向共用设计值，冲突时生成器报错，不在读端猜）。规则：实测衰耗（本端发光 − 对端收光）**≤ 设计值 = 正常，> 设计值 = 超设计**；没有实测值记 `noData`（不是 0 dB），`abnormal = high + noData`。**只判有设计值的 14 条跨站链路** —— 拓扑 23 条折叠边里的站内 self-loop 没有设计值，不参与（所以卡面不能写 23）。匹配优先走板卡对（`Kakata-EONA...` 拼出来与报表 Source/Sink Board 精确对齐），两行都配不上时只有**站点对唯一**的链路才退到「同一对站点之间的实测值」并标 `match=span`；ODC↔Orange 这类同一站点对的并行链路（设计值 40/32 dB）必须靠板卡对区分，**不能按站点合并**。结果挂在 `?layer=dwdm&optical=1` 的 `meta.optical.design`，拓扑页右栏摘要卡/明细抽屉与门户「关键服务监控 · DWDM」卡读同一份。`dwdm_design.attenuation()` 缓存 15 分钟且**以库里最新快照时刻为准**：`dwdm_optical_sync` 刚写入新快照时强制重建一次（最多 4 次 UME 拓扑取数/小时），否则门户卡要等一整个缓存周期才追上页面。配置缺失/损坏时摘要带 `error` + `optical_design_unreadable` 警告，界面显示「无法判定」，不显示成 0 条/全部正常。**Link details 逐行设计值（2026-12-15 新增）**：`topo_optical.annotate` 给每条 `opticalPorts` 行写 `linkName`（推断的反向行沿用触发它的原链路），`annotate_edges` 在 DWDM 算完摘要后调 `dwdm_design.attach_design_to_rows(edges, summary)`，按该字段把 `links[].designDb` 贴到同一 Link Name 的所有行（两个方向共用、并行链路互不串值）。没有设计值的行不写 `designDb`，Link details 表格的「设计值 dB」列显示 N/A，不拿 0 dB 冒充。
 
 ## 5c. 把一层纳入端口流量采集（2026-12-05）
 
@@ -345,6 +346,8 @@ IP RAN 数据里的 93 个 ME 全是 IP RAN 网元，不含 ZXONE 9700 —— DW
 `IPRAN_OPTICAL_me_1day` 按天增长约 1.4 万行（一年约 500 万行），当前**没有保留期清理**；
 读端永远只取每个 ME 最新一天，需要腾空间时按 `Begin Time` 定期删旧行即可（不要在采集
 过程中删当前两天）。
+
+**Link details 的设计值列**：`opticalPorts[]` 每行带 `linkName`（本行所属 UME 物理链路名）与 `designDb`（DWDM 有设计值的链路才有，按 Link Name 从 `meta.optical.design` 同一份配置贴上；同一链路两个方向共用，没有设计值的行缺省、界面显示 N/A）。判定规则与数据源仍在 `dwdm_design.py`，前端只显示接口字段，不重算匹配。
 
 ## 6. 排障
 

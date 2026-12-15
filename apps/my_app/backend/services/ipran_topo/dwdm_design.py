@@ -377,6 +377,33 @@ def empty_summary(error: str, config: dict | None = None) -> dict:
     }
 
 
+def attach_design_to_rows(edges: list, summary: dict) -> int:
+    """把设计值贴到每条 `opticalPorts` 明细行（`designDb`），供 Link details 逐行展示。
+
+    - 按 **UME 链路名**匹配：`row["linkName"]` 由 `topo_optical.annotate` 写入，
+      推断的反向行沿用触发它的原链路名；折叠边里并行链路互不串值。
+    - 设计值取自 `assess()` 摘要里的 `links[].designDb`（与右栏/门户卡同一份）；
+      一条链路两个方向共用同一个设计值。
+    - 设计值配置里没有的链路（站内 self-loop 等）不写 `designDb`，界面按缺值
+      显示 N/A —— 不拿 0 或任何猜测值冒充。返回贴上设计值的行数。
+    """
+    by_link = {}
+    for item in (summary or {}).get("links") or []:
+        design = item.get("designDb")
+        if design is not None:
+            by_link[_norm(item.get("link")).lower()] = design
+    if not by_link:
+        return 0
+    attached = 0
+    for edge in edges or []:
+        for row in edge.get("opticalPorts") or []:
+            name = _norm(row.get("linkName")).lower()
+            if name in by_link:
+                row["designDb"] = by_link[name]
+                attached += 1
+    return attached
+
+
 # --------------------------------------------------------------------------- 门户摘要
 _summary_cache: dict = {"ts": 0.0, "data": None}
 
