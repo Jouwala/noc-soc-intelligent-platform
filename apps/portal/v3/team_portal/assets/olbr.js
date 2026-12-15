@@ -3759,7 +3759,7 @@
   function mapItems() {
     var all = allowed();
     /* 团队门户作用域（2026-10-29 加）：只渲染本团队在《新看板设计.xlsx》的
-       GIS MAP 域勾了的地图页签（gis / person / mwRealTime）。
+       GIS MAP 域勾了的地图页签（清单以 DATA.MAP_TABS 为准）。
        ⚠️ 页签由矩阵决定，不是「目录里有没有对应看板」—— 与本页既有的口径一致
          （见 mapItems 上方那段说明：目录是业务数据，不能决定页签存不存在）。 */
     var tabs = DATA.MAP_TABS;
@@ -6018,8 +6018,9 @@
          qaItems() 已不消费它，qaTabs() 多返回一项也无副作用。
        ⚠️ 2026-11-08：上游新增第三个页签 master_site（Master Site，站点主数据表）。
          用户最初只要求主门户 /v3/olbrportal/ 加，团队门户按矩阵走；
-         2026-11-11 起矩阵 qa/master_site 勾了 fo / bo / flm，本判据自动放行，
-         这三个团队门户也显示该页签，smc / cxo 未勾、置 null 保持两个页签。
+         2026-11-11 起矩阵 qa/master_site 勾了 fo / bo / flm，本判据自动放行；
+         2026-12-15 起 smc 也勾上（与 /v3/olbrportal/ 的 Knowledge Q&A 页签对齐），
+         cxo 仍未勾、置 null。
          以后要增删团队只改 scope-map.json 的矩阵即可，无需再动代码。 */
     if (SCOPE) {
       var qaAllow = SCOPE.qaTabs();
@@ -6027,8 +6028,8 @@
       if (qaAllow.indexOf('rag') === -1) rag = null;
       if (qaAllow.indexOf('master_site') === -1) masterSite = null;
       /* 2026-11-17：上游第四页签（当时的「Topology」）＝ 原 GIS Map 的 IP 页签
-         （olibTopo）搬过来的。可见性**沿用 map 域的 olibTopo 子键**（fo / bo / flm
-         勾了）而不是在 qa 域里另立一行 —— 页签只是搬了家，权限不换域，
+          （olibTopo）搬过来的。可见性**沿用 map 域的 olibTopo 子键**（原为 fo / bo / flm，
+          2026-12-15 起 smc 也勾上）而不是在 qa 域里另立一行 —— 页签只是搬了家，权限不换域，
          与「谁原来看得到 IP，现在就看得到 Topology」的口径一致。
          ⚠️ map.olibTopo 自 2026-11-16 起已在矩阵里（原 IP 页签的登记），
             服务端模板合并会带出来，无需新增 qa/topology 键。
