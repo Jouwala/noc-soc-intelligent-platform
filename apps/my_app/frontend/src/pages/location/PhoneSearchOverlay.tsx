@@ -33,7 +33,7 @@ export type PhoneSearchOverlayProps = {
    *  驻留小区，而四源诊断要串行跑约 20 秒；若等它，点完查询后会出现「驻留小区
    *  已经画出来了、状态还一直显示加载中」。诊断仍在后台继续，只是不挡地图。 */
   loading: boolean
-  /** 是否已经查过（false 时显示输入提示，而不是「没查到」） */
+  /** 是否已经查过（false 时状态行为空、不显示任何提示；见下方 `if (!searched) return null`） */
   searched: boolean
   /** 是否拿到了 CCA 结果（有结果不等于有坐标，cellCount 才是图上点数） */
   hasResult: boolean
