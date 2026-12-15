@@ -102,6 +102,7 @@ from backend.routers import (
     email_recipients,
     realtime_proxy,
     portal_qa,
+    owu_bot_gateway,
     settings,
     cm_flows,
     task_configs,
@@ -303,6 +304,8 @@ app.include_router(ume_in_screen.router)
 app.include_router(realtime_proxy.router)
 # 门户问答助手（v3 /olbrportal 右下角挂件 → 本机 whatsapp-kb-bot 的 9269 问答服务）
 app.include_router(portal_qa.router)
+# Open WebUI（.27）服务间问答网关：专用令牌 + 来源 IP 限制，见 routers/owu_bot_gateway.py
+app.include_router(owu_bot_gateway.router)
 # 站点属性查询（VIP / 站点类型 / 是否枢纽站）。
 # 2026-11-03：机器人曾把「VIP 站」当成 assetType 的取值从规则文档反推，
 # 结论与依据双错。站点实体属性在这里可查，机器人不必再从语料硬编。
@@ -494,6 +497,10 @@ async def require_session_middleware(request: Request, call_next):
         return await call_next(request)
     # CORS 预检放行（CORSMiddleware 在内层处理）
     if request.method == "OPTIONS":
+        return await call_next(request)
+    # Open WebUI 服务间网关：只放行这一个精确路径，由路由自己校验专用令牌 + 来源 IP。
+    # 绝不能把整个 /api/integrations/ 前缀放进来，也不依赖 my_app 的浏览器登录态。
+    if request.url.path == owu_bot_gateway.ASK_PATH:
         return await call_next(request)
     # 日常开发免登录总开关（见 backend/auth_switch.py）：整体放行，不再要求会话。
     # 默认开启鉴权，故本分支不影响现有行为；生产环境由 auth_switch 的生产保护兜底。

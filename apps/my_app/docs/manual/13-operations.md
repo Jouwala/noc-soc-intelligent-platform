@@ -30,6 +30,53 @@
 - **超时**：单次提问后端给 300 秒（`.27` 的 Ollama 只常驻一个模型，7b 与 `bge-m3` 换载一次 7~30 秒，
   知识库类问题实测 60~90 秒）。`UI` 在等待期间显示计时与「较慢」提示。
 
+### Open WebUI（`.27`）问答接入：KB Bot 已合并进 MS Assistent（2026-12-14）
+
+`.27:443` 的模型选择器**只保留 MS Assistent（`deepseek-flash`）一个入口**；KB Bot 不再作为
+独立模型出现。合并方式是挂在 MS Assistent 上的 **Function Filter `ops_kb_bot_inject`**（type `filter`，
+active）的 `inlet`：每轮先向 bot 网关取答案；`answered=true` 就把答案注入 system 上下文并清空本轮
+`tool_ids`，要求外层模型原样输出；未命中/通道异常则原样放行 MS Assistent 原有 `eflow_tt_data`、
+知识库与模型自身回答。MS Assistent 原 `params.system`、原工具列表保持不变。
+
+> 为什么不是 Tool/Pipe：实测 0.12.0 下 `deepseek-flash` native 模式把工具调用输出为 DSML 文本
+> （不是结构化 `tool_calls`），legacy 模式不选工具且慢；Pipe 会多出一个模型选项。故采用不依赖
+> 外层模型自愿调用的 inlet Filter。旧的独立 Pipe `ops_kb_bot` 已停用并撤销公开授权（管理员备用），
+> 未采用的 `ops_kb_bot_ask` Tool 已删除。
+
+```text
+MS Assistent（deepseek-flash）→ Filter ops_kb_bot_inject.inlet
+  → POST https://192.168.100.20/api/integrations/openwebui-bot/ask
+  → nginx（allow 192.168.100.27; deny all）
+  → my_app backend/routers/owu_bot_gateway.py（专用令牌 + uvicorn 按可信代理还原后的对端地址）
+  → portal_qa_ctl.ensure_service() → 127.0.0.1:9269 /ask → routeAnswer()
+      ├─ bot answered=true  → 注入权威答案（外层原样输出，不改数字/结论/来源）
+      └─ bot 未命中/异常    → 不改 body，MS Assistent 原流程回答
+```
+
+- **为什么单独开放网关**：Open WebUI 是另一套账号体系、没有 my_app Cookie。该精确路径在
+  `backend/main.py` 的会话中间件之前单独放行，由路由自己校验 `X-OWU-Bot-Token`
+  与来源 IP；其余 `/api/*` 仍要求登录态，门户 `/api/portal-qa/ask` 不受影响。
+  来源 IP 不直接读可伪造的 `X-Real-IP`/`X-Forwarded-For`：使用 uvicorn
+  `ProxyHeadersMiddleware` 仅在 TCP 对端属于 `--forwarded-allow-ips` 时还原出的
+  `request.client.host`；`backend_watchdog.py` 显式固定该参数为 `127.0.0.1`
+  （只有本机 nginx 这一层可信代理），局域网主机直连后端伪造转发头会被 403。
+- **配置项（`backend/.env`，值不入库）**：`OWU_BOT_GATEWAY_TOKEN`（必填，≥32 字符随机串，
+  同时填 Filter 管理员 Valves 的 `BOT_TOKEN`）、`OWU_BOT_GATEWAY_ALLOW_IPS`（默认 `192.168.100.27`）。
+  `.env.example` 有键名样例。
+- **权限**：网关永远给 bot 传 `privileged: false`；`user` 取 Open WebUI 的 `__user__` email/name，
+  号码查询仍按 bot `phoneAcl` / my_app「号码查询权限」名单判定。`clientId = owu:ms:<user.id>:<chat_id>`，
+  会话记忆与门户挂件隔离。
+- **Open WebUI 侧**：Filter 源码/导入 JSON/单测与详细安装步骤见
+  `apps/whatsapp-kb-bot/integrations/openwebui/README.md`。`.27` 默认不信任 `.20` 的内部 CA，
+  需在 Valves 的 `CA_PEM` 填 `apps/whatsapp-kb-bot/certs/liberia-noc-ca.pem`（保持 `VERIFY_TLS=true`）。
+  挂载点是 MS Assistent 的 `meta.filterIds` 含 `ops_kb_bot_inject`；`meta.toolIds` 仍只有原有 `eflow_tt_data`。
+- **nginx 留档**：`apps/my_app/nginx/owu_bot_gateway_location.conf`；实际生效位置是
+  `nginx-1.28.0/conf/nginx.conf` 443 server 的 `location = /api/integrations/openwebui-bot/ask`
+  （必须在 `location /api/` 之前，精确匹配优先）。改了要 `nginx -t` 再 reload。
+- **排障**：403 查来源 IP/令牌；503 查 `portal_qa_ctl` 与 `log/portal_qa_*.log`；
+  Open WebUI 报 ConnectError 先查 `CA_PEM` / `VERIFY_TLS`。网关日志前缀 `[owu-bot-gw]`
+  只记用户、通道、tool、耗时，不记问题正文或令牌。
+
 ## 日常巡检（5 分钟）
 
 1. **任务管理页**：有没有 `failed`、有没有长期 `pending`。失败聚合视图比翻列表快。

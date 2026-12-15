@@ -2291,6 +2291,33 @@ npm run serve-http          # 手动前台起（调试用）
 > 对 `/api/v1/models`、`/api/v1/chat/completions` 报 403 / 400，网页问答一直在走本地 Ollama 兜底。
 > 迁到 8443 后 `/health` 的 `channel` 恢复为 `openwebui`，`via` 是 `model`。
 
+## Open WebUI（`.27`）接入：KB Bot 已合并进 MS Assistent（2026-12-14）
+
+`.27:443` 的模型选择器只保留 **MS Assistent（deepseek-flash）** 一个入口，不再让用户在
+「MS Assistent」与独立 KB Bot 模型之间选择。合并方式是挂在 MS Assistent 上的
+**Function Filter `ops_kb_bot_inject`（inlet）**：
+
+```text
+MS Assistent（deepseek-flash）→ Filter ops_kb_bot_inject.inlet
+  → https://192.168.100.20/api/integrations/openwebui-bot/ask
+  → my_app 服务间网关（专用令牌，仅放行 .27）→ portal_qa_ctl.ensure_service()
+  → 127.0.0.1:9269 /ask → routeAnswer()（与群里、门户挂件同一套）
+      ├─ bot answered=true → 注入权威答案，要求外层原样输出（不改数字/结论/来源）
+      └─ bot 未命中/异常 → 原样放行 MS Assistent 的 eflow_tt_data/原知识库/模型回答
+```
+
+- **为什么不用 Tool 依赖外层调用**：实测 Open WebUI 0.12.0 下 `deepseek-flash` 的 native 工具调用会吐 DSML 文本（不是结构化 `tool_calls`），Legacy 也不选工具且很慢；inlet 由服务端确定性先调 bot，不依赖外层模型自愿调用。Pipe 独立模型会造成两个选择，已停用并撤销公开授权（管理员备用，源码见 git `c83b857b`）。MS Assistent 原 `meta.toolIds`（只 `eflow_tt_data`）、原 system prompt 保持不变，只新增 `meta.filterIds=['ops_kb_bot_inject']`；`ops_kb_bot_ask` Tool 未采用已删除。
+- **代码/导入 JSON/安装步骤**：[`integrations/openwebui/README.md`](integrations/openwebui/README.md)、
+  `integrations/openwebui/ops_kb_bot_filter.py`、`ops_kb_bot_inject_import.json`、单测 `test_ops_kb_bot_filter.py`。
+- **答案口径**：Filter 取 bot 的 `answer` 作为权威上下文注入，原样保留数字/级别/告警码/来源；未命中就回退原 MS Assistent。
+- **安全边界**：9269 仍只绑回环；网关要 `OWU_BOT_GATEWAY_TOKEN`（`.20` `backend/.env`，≥32 字符）+ 来源 `.27`，
+  且永远向 bot 传 `privileged:false`，号码查询仍按 `phoneAcl` 与 Open WebUI 的 `__user__` 判定。
+  `clientId` 用 `owu:ms:<user.id>:<chat_id>`，bot 留最近 5 轮。
+- **`.27` 注意**：Open WebUI 默认不信任 `.20` 内网 CA，Filter 的 `CA_PEM` Valve 要填
+  `certs/liberia-noc-ca.pem`（或把 CA 装进 `.27` 信任库），保持 `VERIFY_TLS=true`。
+- **源码位置**：网关 `apps/my_app/backend/routers/owu_bot_gateway.py`；运维说明见
+  `apps/my_app/docs/manual/13-operations.md`。
+
 ---
 
 ## 运维与排障
