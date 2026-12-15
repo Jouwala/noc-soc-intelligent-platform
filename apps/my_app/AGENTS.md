@@ -160,7 +160,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `backend\main.py`（≈39KB） | FastAPI 入口、路由挂载、生命周期 |
-| `backend\task_registry.py`（≈109KB） | **任务唯一登记处** `TASK_SPECS`（懒加载注册） |
+| `backend\task_registry.py`（≈145KB） | **任务唯一登记处** `TASK_SPECS`（懒加载注册） |
 | `backend\task_registry.md` | 任务注册表说明（字段、对外接口） |
 | `backend\worker.py`（≈38KB） | 独立任务执行 worker |
 | `backend\worker_watchdog.py`（≈57KB） | worker 看门狗（崩溃自动重拉） |
@@ -278,4 +278,3 @@ uvicorn 后端 (:7038)
 | 统一门户 | `D:\02_olbr_portal\apps\portal\docs\AGENTS.md` |
 
 > **工具负责整理，人与 AI 负责协作执行。**
-
