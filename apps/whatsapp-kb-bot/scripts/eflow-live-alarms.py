@@ -101,18 +101,24 @@ except Exception as e:
 def norm(s):
     return "".join(str(s or "").lower().split())
 target = norm(site)
+exact = os.environ.get("ALARMS_EXACT") == "1"
 def site_of(r):
     for k in ("Site Name", "site_name", "Site ID", "site", "mename", "Object Name"):
         v = r.get(k)
         if v not in (None, "", "--"):
             return v
     return ""
-hits = [r for r in rows
-        if target and (target in norm(site_of(r)) or norm(site_of(r)) in target)]
+def matched_site(r):
+    got = norm(site_of(r))
+    if not target or not got:
+        return False
+    # 附加段要精确相等：否则 Mamba Point 会把 Mamba point 2 的告警也算进来。
+    return got == target if exact else (target in got or got in target)
+hits = [r for r in rows if matched_site(r)]
 
 # 站点名可能要连站号一起匹配（用户常写「Grand Cess(3629)」）。站号在
 # "Site ID" / "Object Name" 里；上面 site_of 取的是站名，所以这里补一次。
-if not hits:
+if not hits and not exact:
     num = "".join(ch for ch in site if ch.isdigit())
     if num:
         hits = [r for r in rows
@@ -183,6 +189,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description='eFlow 实时按站点查活动告警（原型）')
     ap.add_argument('site', nargs='?', help='站点名，如 "Palm Bay"')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--exact', action='store_true',
+                    help='只匹配规范化后站名完全相等的行（供站点类回答附加告警用）')
     ap.add_argument('--which', action='store_true')
     args = ap.parse_args()
 
@@ -201,7 +209,8 @@ def main() -> int:
     try:
         child_env = {**os.environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
                      'ALARMS_APP_DIR': MY_APP_DIR, 'ALARMS_SITE': args.site.strip(),
-                     'ALARMS_SCRIPTS_DIR': os.path.dirname(os.path.abspath(__file__))}
+                     'ALARMS_SCRIPTS_DIR': os.path.dirname(os.path.abspath(__file__)),
+                     'ALARMS_EXACT': '1' if args.exact else '0'}
         p = subprocess.run([exe, '-c', code], capture_output=True, timeout=180,
                            cwd=MY_APP_DIR if os.path.isdir(MY_APP_DIR) else None,
                            env=child_env)

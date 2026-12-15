@@ -397,7 +397,7 @@ export const CONFIG = {
   ttSiteAlarmTimeoutMs: Number(process.env.TT_SITE_ALARM_TIMEOUT_MS ?? raw.ttSiteAlarmTimeoutMs ?? 180000),
   // 站点类回答问题末尾是否并发附加 eFlow 实时告警状态（默认开）。
   // 与 ttSiteAlarmFallback 的区别：后者是显式「查告警」工具的总开关；
-  // 本开关只控制属性/电源/历史告警/WO/可用率/按站点统计的回复附加段。
+  // 本开关只控制属性/电源/历史告警/WO/可用率的回复附加段（不含模糊汇总的 query_tickets）。
   siteAlarmAppendix:
     process.env.SITE_ALARM_APPENDIX != null
       ? !(process.env.SITE_ALARM_APPENDIX === '0' || process.env.SITE_ALARM_APPENDIX === 'false')

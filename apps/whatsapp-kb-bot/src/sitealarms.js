@@ -64,6 +64,8 @@ const T = {
     header: (site) => `【${site}】告警状态（eFlow 实时）`,
     hasAlarms: (n) => `站点当前有 ${n} 条活动告警：`,
     clean: (site) => `【${site}】当前**没有**活动告警（eFlow 实时活动告警列表里查无此站）。`,
+    siteUnconfirmed: (site) =>
+      `暂时无法确认「${site}」是不是有效站点，因此不能判断它当前有没有活动告警；这不代表没有告警。`,
     // 告警块：第一行是「码 + 名 + 级别」，第二行是站点身份，第三行是发生时间与持续。
     title: (a) => {
       const code = a.code ? `${a.code} ` : '';
@@ -107,6 +109,8 @@ const T = {
     header: (site) => `Alarm status for ${site} (eFlow live)`,
     hasAlarms: (n) => `The site currently has ${n} active alarm(s):`,
     clean: (site) => `${site} has **no** active alarms right now (not present in the eFlow live active-alarm list).`,
+    siteUnconfirmed: (site) =>
+      `Could not confirm that "${site}" is a valid site, so I cannot say whether it has active alarms; this does not mean it has none.`,
     title: (a) => {
       const code = a.code ? `${a.code} ` : '';
       const sev = a.severity ? ` (${a.severity})` : '';
@@ -212,6 +216,15 @@ function render(obj, lang, code, opts = {}) {
 
   const matched = Number(obj?.matched || 0);
   if (code === 1 || matched === 0) {
+    // 「0 条匹配」只有在站点主数据确认存在时才是「明确无告警」。
+    // 桥接脚本目前没有真正给出退出码 4；拼错站名/查无此站会走 matched=0 +
+    // code=1，且 site_info.found=false。此时必须回「无法确认」而不是「没有告警」。
+    if (obj?.site_info?.found !== true) {
+      const text = [t.siteUnconfirmed(site), info, t.footer]
+        .filter((x) => x && x.trim())
+        .join('\n\n');
+      return { answered: false, text };
+    }
     // 站点干净：这是**明确结论**（有依据），故 answered=true。
     // 仍然附 footer —— 用户问的可能是**已恢复**的告警，只查活动列表会说成「没有」。
     const text = [t.clean(site), info, t.footer]
@@ -251,7 +264,7 @@ function render(obj, lang, code, opts = {}) {
 /**
  * @param {string} site  站点名（原始）
  * @param {'zh'|'en'} lang
- * @param {{includeSiteInfo?:boolean, timeoutMs?:number}} [opts]
+ * @param {{includeSiteInfo?:boolean, timeoutMs?:number, exact?:boolean}} [opts]
  * @returns {Promise<{text:string, answered:boolean, channel:'sitealarm', stats?:object}>}
  */
 export async function querySiteAlarms(site, lang = 'zh', opts = {}) {
@@ -268,16 +281,23 @@ export async function querySiteAlarms(site, lang = 'zh', opts = {}) {
   // 附加查询可以有自己的更短超时（见 tools.js 的站点类回答组合）；显式问
   // 「有没有告警」仍用 TIMEOUT_MS，不受影响。
   const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : TIMEOUT_MS;
+  const childArgs = [SCRIPT, q, '--json'];
+  if (opts.exact) childArgs.push('--exact');
   return new Promise((resolvePromise) => {
     execFile(
       PYTHON,
-      [SCRIPT, q, '--json'],
+      childArgs,
       {
         timeout: timeoutMs,
         encoding: 'utf8',
         windowsHide: true,
         maxBuffer: 8 * 1024 * 1024,
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+        env: {
+          ...process.env,
+          PYTHONUTF8: '1',
+          PYTHONIOENCODING: 'utf-8',
+          ...(opts.exact ? { ALARMS_EXACT: '1' } : {}),
+        },
       },
       (err, stdout, stderr) => {
         const ms = Date.now() - t0;

@@ -3,7 +3,7 @@
  * 站点类回答附加实时告警状态（**纯离线** —— 不联网、不查库）。
  *   node scripts/test-sitealarm-appendix.mjs
  *
- * 需求：用户问站点属性 / 供电 / 历史告警 / WO / 可用率 / 某站工单数时，
+ * 需求：用户问站点属性 / 供电 / 历史告警 / WO / 可用率时，
  * 回答末尾也要能看到这个站**当前**有没有活动告警。
  *
  * 锁住四条纪律：
@@ -17,7 +17,11 @@ import {
   appendLiveAlarmStatus,
   _internal as siteAlarmInternal,
 } from '../src/sitealarms.js';
-import { alarmAppendixSiteFor, alarmSiteForDomainData } from '../src/tools.js';
+import {
+  alarmAppendixSiteFor,
+  alarmSiteForDomainData,
+  alarmSiteForAttributeData,
+} from '../src/tools.js';
 
 CONFIG.toolsEnabled = false; // 本文件只测纯函数和路由白名单，禁止触发真实查询
 
@@ -163,7 +167,7 @@ console.log('\n[4] 主回答没答上时不附加');
 console.log('\n[5] 只有明确锁定到站点的工具才走附加白名单');
 {
   const allowed = [
-    'query_site_attribute', 'query_tickets', 'query_power',
+    'query_site_attribute', 'query_power',
     'query_alarm_history', 'query_wo', 'query_site_availability',
   ];
   for (const tool of allowed) {
@@ -172,6 +176,7 @@ console.log('\n[5] 只有明确锁定到站点的工具才走附加白名单');
   }
   const excluded = [
     'query_site_alarms', // 本身就是告警回答，不重复
+    'query_tickets',      // LIKE 模糊汇总多个站，无单一实际命中站可对齐；不自动附加
     'query_vmax_cca', 'query_data', 'query_warehouse', 'query_task_stats',
     'lookup_alarm_code', 'analyze_ticket', 'search_knowledge',
   ];
@@ -213,6 +218,41 @@ console.log('\n[6] 告警必须跟主回答实际命中的站走，模糊匹配�
     '可用率找到站点 → 使用返回的正式站名');
   check(alarmSiteForDomainData('site-availability', { found: false }, 'Wood Camp') === 'Wood Camp',
     '可用率无该站记录 → 告警状态仍可按请求站名附加');
+
+  // 站点属性：后端的 site 是请求原文，site_name 才是实际命中行；只模糊命中
+  // 到 Mamba point 2 时，不能按请求原文 Mamba Point 去附加告警。
+  const fuzzyAttr = { found: true, site: 'Mamba Point', site_name: 'Mamba point 2' };
+  check(alarmSiteForAttributeData(fuzzyAttr, 'Mamba Point') === null,
+    '站点属性只模糊命中 Mamba point 2 → 跳过附加，不能把 Mamba Point 告警贴上去');
+  const exactAttr = { found: true, site: 'mamba point', site_name: 'Mamba Point' };
+  check(alarmSiteForAttributeData(exactAttr, 'mamba point') === 'Mamba Point',
+    '站点属性精确命中（仅大小写不同）→ 用返回的正式站名查告警');
+  check(alarmSiteForAttributeData({ found: false }, 'Nope Town') === null,
+    '站点属性查无此站 → 跳过附加');
+  check(alarmSiteForAttributeData({ found: true, site_name: '' }, 'Nope Town') === null,
+    '站点属性缺实际站名 → 不凭题面猜站');
+
+  // 查无此站：桥接没有稳定的退出码 4，必须由 site_info.found 守住结论。
+  const unknown = siteAlarmInternal.render({
+    site_query: 'NotARealSiteXYZ', matched: 0, total_active: 7,
+    alarms: [], site_info: { found: false, source: 'live', records: [] },
+  }, 'zh', 1, { includeSiteInfo: false });
+  check(unknown.answered === false, '查无此站（site_info.found=false + matched=0）→ 未确认，不是已答上的无告警');
+  check(unknown.text.includes('暂时无法确认') && unknown.text.includes('不代表没有告警'),
+    '查无此站文案明确说无法确认', unknown.text);
+  check(!unknown.text.includes('当前**没有**活动告警'), '查无此站不得输出「没有活动告警」');
+
+  const noSiteInfo = siteAlarmInternal.render({
+    site_query: 'Some Site', matched: 0, total_active: 7, alarms: [],
+  }, 'zh', 1, { includeSiteInfo: false });
+  check(noSiteInfo.answered === false, '站点存在性无法确认（无 site_info）→ 也不报无告警');
+
+  const reallyClean = siteAlarmInternal.render({
+    site_query: 'Wood Camp', matched: 0, total_active: 7, alarms: [],
+    site_info: { found: true, source: 'live', records: [{ site_name: 'Wood camp' }] },
+  }, 'zh', 1, { includeSiteInfo: false });
+  check(reallyClean.answered === true && reallyClean.text.includes('当前**没有**活动告警'),
+    '站点主数据确认存在 + matched=0 → 才可明确说无活动告警');
 }
 
 console.log(`\n${'='.repeat(50)}`);
