@@ -228,10 +228,10 @@ export default function IpCore() {
         </div>
       )}
 
-      {/* 点节点 / 链路滑出详情；两种详情统一为网元抽屉宽度 */}
+      {/* 点节点 / 链路滑出详情；与 ipranTopo 共用组件与宽度 */}
       <Drawer
         placement="right"
-        width="min(95vw, 45rem)"
+        width={selectedEdge >= 0 ? 'min(96vw, 64rem)' : 'min(95vw, 45rem)'}
         open={focusSafe >= 0 || selectedEdge >= 0}
         onClose={() => { setFocus(-1); setSelectedEdge(-1) }}
         title={focusSafe >= 0
