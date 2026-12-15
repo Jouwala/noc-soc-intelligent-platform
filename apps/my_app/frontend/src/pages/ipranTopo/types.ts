@@ -105,6 +105,7 @@ export interface OpticalPort {
   /**
    * 本行所属链路的设计值（dB，后端按 UME 链路名匹配 dwdm_design 配置后贴上来）。
    * 只有 DWDM 有设计值的跨站链路才有；站内 self-loop 等没有设计值的行缺省，界面显示 N/A。
+   * 前端在旧响应缺该字段时按后端已判定的方向板卡对回查（见 designValue.ts）。
    */
   designDb?: number | null
 }

@@ -347,7 +347,7 @@ IP RAN 数据里的 93 个 ME 全是 IP RAN 网元，不含 ZXONE 9700 —— DW
 读端永远只取每个 ME 最新一天，需要腾空间时按 `Begin Time` 定期删旧行即可（不要在采集
 过程中删当前两天）。
 
-**Link details 的设计值列**：`opticalPorts[]` 每行带 `linkName`（本行所属 UME 物理链路名）与 `designDb`（DWDM 有设计值的链路才有，按 Link Name 从 `meta.optical.design` 同一份配置贴上；同一链路两个方向共用，没有设计值的行缺省、界面显示 N/A）。判定规则与数据源仍在 `dwdm_design.py`，前端只显示接口字段，不重算匹配。
+**Link details 的设计值列**：`opticalPorts[]` 每行带 `linkName`（本行所属 UME 物理链路名）与 `designDb`（DWDM 有设计值的链路才有，按 Link Name 从 `meta.optical.design` 同一份配置贴上；同一链路两个方向共用，没有设计值的行缺省、界面显示 N/A）。判定规则与数据源仍在 `dwdm_design.py`，前端不重算判定：新响应直接显示行上的 `designDb`；前端产物先于后端重启生效或拿到旧图缓存响应（行上没有 `designDb`）时，`frontend/src/pages/ipranTopo/designValue.ts` 按后端已判定的 `design.links[].directions` 板卡对回查设计值（只查表，不猜站点对），仍查不到才显示 N/A。
 
 ## 6. 排障
 
