@@ -27,7 +27,8 @@
     "cch": [
       "fo",
       "bo",
-      "smc"
+      "smc",
+      "cxo"
     ]
   },
   "escalation": {
@@ -82,8 +83,7 @@
     "ipt_power": [
       "fo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ],
     "mwRealTime": [
       "fo",
@@ -113,8 +113,7 @@
     "person": [
       "fo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ]
   },
   "oss": {
@@ -184,8 +183,7 @@
       "fo",
       "bo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ],
     "eflow": [
       "fo",
@@ -203,8 +201,7 @@
       "fo",
       "bo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ]
   },
   "qc": {

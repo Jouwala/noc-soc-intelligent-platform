@@ -1,138 +1,67 @@
-/** Compact Centered Topology 的绘制尺度与纯坐标算法（只服务 DWDM 专页）。 */
-import { shortModel, wrapName } from './deviceGlyphModel'
-import type { LayoutResult, Pt, TopoEdge, TopoNode } from './types'
+/** DWDM 专页的确定性两行五列模板；只改变绘制坐标，不改 API 数据或连接。 */
+import { wrapName } from './deviceGlyphModel'
+import type { LayoutResult, TopoNode } from './types'
 
 export interface DwdmCanvasSize { width: number; height: number }
-
-/** 画布 viewBox 与容器像素一一对应，下面的尺寸就是初始 Fit View 的屏幕像素。 */
+export interface DwdmBox { x: number; y: number; w: number; h: number }
 export const COMPACT_DWDM_STYLE = {
-  iconSize: 40,
-  nameFontSize: 12.5,
-  nameLineHeight: 15,
-  nameBaseline: 39,
-  modelFontSize: 10.5,
-  modelBaseline: -27,
-  alarmRadius: 4.6,
-  linkWidth: 2.8,
-  weakLinkWidth: 3.5,
-  linkGlowExtra: 3.5,
-  linkLabelFontSize: 11.5,
+  iconSize: 46, nameFontSize: 13, nameLineHeight: 16, nameBaseline: 42,
+  modelFontSize: 10.5, modelBaseline: -32, alarmRadius: 4.6,
+  linkWidth: 2.8, weakLinkWidth: 3, linkGlowExtra: 2, linkLabelFontSize: 12,
 } as const
 
-/** 以设备图标包围盒计的占幅；名称额外向外伸出的少量宽度仍留在安全边距内。 */
-const CONTENT_WIDTH_RATIO = 0.795
-const CONTENT_HEIGHT_RATIO = 0.80
-const MIN_ROW_PITCH = 88
+export const DWDM_ROWS = [
+  ['Orange', 'Kakata', 'Gbarnga', 'Sanniquellie', 'Danane'],
+  ['ODC', 'RIA', 'Buchanan', 'Botota', 'Tokadeh'],
+] as const
 
-/** 用宽高比与节点数选择行列：10 个点、约 1.6:1 的画布得到 4×3，而不是死板的 5×2。 */
-export function chooseDwdmColumns(count: number, width: number, height: number): number {
-  if (count <= 1) return 1
-  const aspect = Math.max(0.25, width / Math.max(1, height))
-  const ideal = Math.round(Math.sqrt(count * aspect))
-  return Math.max(1, Math.min(count, Math.max(count >= 3 ? 3 : 1, ideal)))
+/** UME 的既有拼写只在显示和站位匹配时归一；id、name、接口与抽屉数据不变。 */
+export function dwdmDisplayName(name: string): string {
+  return name.trim().toLowerCase() === 'sanniqueline' ? 'Sanniquellie' : name
 }
 
-/** 按原 x 顺序连续分列，数量从中间向两侧对称分配（10 个点、4 列 → 2/3/3/2）。
- * 列数少的区段不会把节点全挤到一侧，图标包围盒的横向重心正好在画布中线。
- */
-function columnGroups(sorted: number[], cols: number): number[][] {
-  const n = sorted.length
-  const counts = Array<number>(cols).fill(Math.floor(n / cols))
-  const middle = (cols - 1) / 2
-  const order = Array.from({ length: cols }, (_, i) => i)
-    .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b)
-  for (let k = 0; k < n % cols; k++) counts[order[k]]++
-  const groups: number[][] = []
-  let start = 0
-  for (const count of counts) {
-    groups.push(sorted.slice(start, start + count))
-    start += count
+export function dwdmNodeExtent(node: TopoNode) {
+  const lines = wrapName(dwdmDisplayName(node.name))
+  return {
+    halfWidth: Math.max(37, ...lines.map((line) => line.length * 7 / 2)),
+    top: 85, // 包含站内自环、+N 徽标与型号
+    bottom: 46 + (lines.length - 1) * 16,
   }
-  return groups
 }
 
-/** 一列正好占满所有行时，试排该列（最多 6 个点）。优先避免同列首尾相连的边
- * 从中间节点背后穿过，其次才照顾原有北→南顺序；不增删任何边。
- */
-function orderFullColumn(group: number[], rows: number, source: LayoutResult, edges: TopoEdge[], nodes: TopoNode[]): number[] {
-  const sorted = [...group].sort((a, b) => source.pos[a].y - source.pos[b].y || a - b)
-  if (group.length !== rows || rows > 6) return sorted
-  const linked = new Set(edges.filter((e) => e.s !== e.t).map((e) => [e.s, e.t].sort().join('|')))
-  const ys = sorted.map((i) => source.pos[i].y)
-  const lo = Math.min(...ys)
-  const span = Math.max(1e-6, Math.max(...ys) - lo)
-  let best = sorted
-  let bestCost = Infinity
-  const visit = (prefix: number[], rest: number[]) => {
-    if (!rest.length) {
-      let cost = 0
-      for (let a = 0; a < rows; a++) {
-        cost += Math.abs((source.pos[prefix[a]].y - lo) / span - a / (rows - 1))
-        for (let b = a + 2; b < rows; b++) {
-          if (linked.has([nodes[prefix[a]].id, nodes[prefix[b]].id].sort().join('|'))) cost += 100
-        }
-      }
-      if (cost < bestCost - 1e-9) { bestCost = cost; best = prefix }
-      return
-    }
-    rest.forEach((id, k) => visit([...prefix, id], [...rest.slice(0, k), ...rest.slice(k + 1)]))
-  }
-  visit([], sorted)
-  return best
-}
-
-/** 专页紧凑坐标：输出与画布像素一致的坐标，不改原始 layout / 后端坐标。 */
-export function compactDwdmLayout(
-  source: LayoutResult,
-  nodes: TopoNode[],
-  canvas: DwdmCanvasSize,
-  edges: TopoEdge[] = [],
-): LayoutResult {
-  const visible = nodes.map((_, i) => i).filter((i) => {
-    const p = source.pos[i]
-    return !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > -9990 && p.y > -9990
-  })
-  if (!visible.length || canvas.width < 1 || canvas.height < 1) {
+/** 已知站点保留槽位；未知/重复站点按名称和 id 追加到下方，不静默丢弃。 */
+export function compactDwdmLayout(source: LayoutResult, nodes: TopoNode[], canvas: DwdmCanvasSize): LayoutResult {
+  if (!nodes.length || canvas.width <= 0 || canvas.height <= 0) {
     return { ...source, pos: source.pos.map((p) => ({ ...p })) }
   }
-
-  const n = visible.length
-  const cols = chooseDwdmColumns(n, canvas.width, canvas.height)
-  const rows = Math.ceil(n / cols)
-  const style = COMPACT_DWDM_STYLE
-
-  // 名称/型号决定纵向实际占用；名称下方可能折行，全部纳入后再对齐视觉中心。
-  const topExtent = Math.max(style.iconSize / 2,
-    ...visible.map((i) => shortModel(nodes[i].model)
-      ? -style.modelBaseline + style.modelFontSize * 1.05 : style.iconSize / 2))
-  const bottomExtent = Math.max(...visible.map((i) =>
-    style.nameBaseline + (wrapName(nodes[i].name).length - 1) * style.nameLineHeight + style.nameFontSize * 0.24))
-  const targetW = Math.max(style.iconSize, canvas.width * CONTENT_WIDTH_RATIO)
-  const targetH = Math.min(canvas.height,
-    Math.max(canvas.height * CONTENT_HEIGHT_RATIO, topExtent + bottomExtent + MIN_ROW_PITCH * (rows - 1)))
-  const spanX = targetW - style.iconSize
-  const spanY = targetH - topExtent - bottomExtent
-  const left = (canvas.width - spanX) / 2
-  const top = (canvas.height - targetH) / 2 + topExtent
-
-  const sorted = [...visible].sort((a, b) => source.pos[a].x - source.pos[b].x || a - b)
-  const groups = columnGroups(sorted, cols)
-  const overhang = (ids: number[]) => Math.max(0, ...ids.map((i) => {
-    const widest = Math.max(...wrapName(nodes[i].name).map((line) => line.length))
-    return widest * style.nameFontSize * 0.52 / 2 - style.iconSize / 2
-  }))
-  // 最左/最右列的站名可能比图标宽；把整组反向平移半个差值，让可见内容的包围盒居中。
-  const shiftX = cols > 1 ? (overhang(groups[groups.length - 1]) - overhang(groups[0])) / 2 : 0
-  const pos: Pt[] = source.pos.map((p) => ({ ...p }))
-  groups.forEach((group, col) => {
-    const ordered = orderFullColumn(group, rows, source, edges, nodes)
-    ordered.forEach((id, j) => {
-      const row = ordered.length === 1 ? (rows - 1) / 2 : (j * (rows - 1)) / (ordered.length - 1)
-      pos[id] = {
-        x: cols === 1 ? canvas.width / 2 : left - shiftX + (col * spanX) / (cols - 1),
-        y: rows === 1 ? canvas.height / 2 + (topExtent - bottomExtent) / 2 : top + (row * spanY) / (rows - 1),
-      }
-    })
+  const slots = new Map<string, { row: number; col: number }>()
+  DWDM_ROWS.forEach((row, r) => row.forEach((name, c) => slots.set(name.toLowerCase(), { row: r, col: c })))
+  const used = new Set<string>()
+  const extra: number[] = []
+  const places = nodes.map((node, i) => {
+    const key = dwdmDisplayName(node.name).trim().toLowerCase()
+    const slot = slots.get(key)
+    if (slot && !used.has(key)) { used.add(key); return slot }
+    extra.push(i)
+    return { row: 0, col: 0 }
   })
-  return { ...source, pos }
+  extra.sort((a, b) => nodes[a].name.localeCompare(nodes[b].name) || nodes[a].id.localeCompare(nodes[b].id))
+  extra.forEach((id, i) => { places[id] = { row: 2 + Math.floor(i / 5), col: i % 5 } })
+  const rows = 2 + Math.ceil(extra.length / 5)
+  const left = Math.max(...nodes.map((v, i) => places[i].col === 0 ? dwdmNodeExtent(v).halfWidth : 0), 37)
+  const right = Math.max(...nodes.map((v, i) => places[i].col === 4 ? dwdmNodeExtent(v).halfWidth : 0), 37)
+  const bottom = Math.max(...nodes.map((v) => dwdmNodeExtent(v).bottom))
+  const spanX = Math.max(440, canvas.width * .8 - left - right)
+  const spanY = Math.max((rows - 1) * 200, canvas.height * .64 - 85 - bottom)
+  const x = (canvas.width - spanX - right + left) / 2
+  const y = (canvas.height - spanY - bottom + 85) / 2
+  return { ...source, pos: places.map((p) => ({ x: x + p.col * spanX / 4, y: y + p.row * spanY / (rows - 1) })) }
+}
+
+/** Fit 根据实际 SVG 内容边界（包含文字、自环与徽标）留白，并保持画布宽高比。 */
+export function fitDwdmBounds(bounds: DwdmBox, canvas: DwdmCanvasSize): DwdmBox {
+  const ratio = canvas.width / Math.max(1, canvas.height)
+  const w = Math.max(bounds.w / .8, bounds.h / .64 * ratio, 1)
+  const h = w / ratio
+  return { x: bounds.x + bounds.w / 2 - w / 2, y: bounds.y + bounds.h / 2 - h / 2, w, h }
 }

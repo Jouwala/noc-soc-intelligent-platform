@@ -2722,6 +2722,8 @@
      2026-12-09 用户要求：IP Core 卡的大数字由「利用率百分比」改为「链路数」。
        大数字 = 本层链路总数（totalEdges），利用率退到页脚「最高」，
        徽章仍是 ≥70% 的链路条数；卡名随之改为 IP Core 链路数 / IP Core Links。
+     2026-12-15 用户要求卡名改为 IP Core Links Utilization（中文 IP Core 链路利用率）；
+       只改显示名，大数字仍是链路总数，利用率仍在页脚「最高」。
      2026-12-06 用户要求：
        · 行标题 Key Business → Key Services Monitoring；
        · VIP 卡大数字由告警条数改为 VIP 站点数，与 5G 卡同构：
@@ -2746,7 +2748,7 @@
      口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点 ② 5G 站点性能 ③ VIP 链路状态
-       ④ DWDM 光功率状态 ⑤ IP Core 链路数
+       ④ DWDM 光功率状态 ⑤ IP Core 链路利用率
 
      数据源与口径：
        · ①：VIP 站点数取 /api/tables/master_site_db/data 的 total

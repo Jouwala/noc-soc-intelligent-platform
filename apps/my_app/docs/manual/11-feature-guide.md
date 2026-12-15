@@ -642,7 +642,7 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
 - **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
-- **紧凑居中式拓扑（2026-12-15）**：复用同一套 NMS 连接、收光功率色阶与设计值判定，只调整 DWDM 专页的绘制。布局用 ResizeObserver 量到的画布宽高与节点数选行列，按原 x 顺序连续分列、数量从中间向两侧对称分配（10 个点桌面为 4 列 3 行，手机为 3 列 4 行），列内兼顾原南北次序并避免同列首尾相连的边从中间节点背后穿过；不拉伸到目标尺寸，不以固定坐标池强行铺满。按图标与文字的可见包围盒居中，实测桌面约 80%×80%、手机约 85%×80%。图标统一 40×40px，按 DWDM / 路由器 / 交换机 / SDH / 层外设备绘制不同轮廓；型号 10.5px、站名 12.5px 且最小为屏幕像素缩放（Fit / 缩放时保持），保留告警圆点、焦点虚线圈、影响圈与悬停详情。光功率普通链路 2.8px，较低两档（`OPTICAL_BINS` 的 `< -18` 与 `-18~-14`）3.5px + 柔光；未采集到仍是虚线，不新增/改判状态。初始加载、窗口变化、Fit 均以全节点实际范围重新居中；按钮为 Refetch、放大、缩小、Fit（准星）、Enter/Exit Fullscreen（四角），全屏触发重新量布并适应。共享布局缓存、后端 API、连接数据均未改。实现：`frontend/src/pages/ipranTopo/compactDwdmLayout.ts:85`、`frontend/src/pages/ipranTopo/dwdmLinkStyle.ts:6`、`frontend/src/pages/ipranTopo/DwdmTopoNode.tsx:1`、`frontend/src/pages/ipranTopo/DwdmDeviceGlyph.tsx:1`、`frontend/src/pages/ipranTopo/NmsTopoCanvas.tsx:141`、`frontend/src/pages/ipranTopo/dwdmPage.css:2`、`frontend/src/pages/DwdmPage.tsx:67`。
+- **两行五列固定拓扑（2026-12-15）**：首行 Orange → Kakata → Gbarnga → Sanniquellie → Danane；次行 ODC → RIA → Buchanan → Botota → Tokadeh。两行各自 Y 严格相同、五列 X 等距，宽高按容器在约 80% 横向 / 64% 纵向范围居中；UME 返回的 `Sanniqueline` 只做显示别名，不改 API 数据。图标 46×46px、站名 13px、普通链路 2.8px（收光极弱链路 3px），保留原收光色阶与 NA 虚线、型号/告警/焦点/影响标记。所有 API 节点和边原样保留；自环绘制成节点上方弧线并把 `+N` 放在弧顶，跨排链路绕开图标与站名；五列在窄屏维持固定顺序并允许画布内部横向滚动。ResizeObserver 随容器尺寸重排，Fit 从 SVG 实际节点/文字边界留白，全屏、缩放、平移、Refetch 和节点/链路抽屉沿用原交互。共享布局缓存、接口、光功率计算与业务数据均未改。实现见 `frontend/src/pages/ipranTopo/compactDwdmLayout.ts:8`、`frontend/src/pages/ipranTopo/dwdmLinkGeometry.ts:1`、`frontend/src/pages/ipranTopo/NmsTopoCanvas.tsx:153`、`frontend/src/pages/DwdmPage.tsx:67`。
 ## 8b3. IP Core 链路利用率（`?page=ipcore`，2026-12-09 新增）
 
 - **显示名变更（2026-12-09，用户要求）**：页面标题与左侧菜单由「IP Core Traffic Topology / IP Core 流量拓扑」改为「IP Core Links Utilization / IP Core 链路利用率」（`frontend/src/i18n.tsx` 的 `nav.ipcore`，中英两处；页面标题 `document.title` 与侧栏共用这一个键，站内帮助的页面名也取同一个键）。**仅改显示名**：路由仍是 `?page=ipcore`，页面功能、数据接口、固定默认档（IP CORE 层 / NMS 布局 / 按流量负载着色）全部不变；注意：**它和门户卡不是同一个名字**。门户 IPCORE 卡在同一天的九之四十里按用户要求把卡名改成了「IP Core 链路数」、大数字换成链路总数；本页名没有跟着改。两者指向同一块能力但口径不同，分别见 `apps/portal/docs/architecture.md` 九之三十七 / 九之四十。
@@ -3947,6 +3947,7 @@ detail 记录的是**已完成**的操作，语义上错开一格：
 工单 PMT）执行到哪一步、多少超期、卡在谁那里**。
 
 - **分析明细默认收起（2026-12-14）**：筛选条的 Export Excel 右侧新增 `Analysis details` / `分析明细` 按钮，通过 `aria-expanded` 表示展开态（`PmExecutionAnalysis.tsx:106`、`PmExecutionAnalysis.tsx:377-384`）。关闭率（Closure Rate）所在的三比率卡行及后续的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细共五行默认不渲染（`PmExecutionAnalysis.tsx:439-621`、`pmAnalysis/PmKpiCards.tsx:47`、`pmAnalysis/PmKpiCards.tsx:130`），点击按钮后整体展开、再点收起；页面底部「超期站点明细」保持常驻。刷新恢复默认隐藏，导出仍按当前筛选结果导出全部计划行，不受此视图开关影响（`PmExecutionAnalysis.tsx:331`）。
+- **站点 PM 两张表（2026-12-15）**：分析明细之外常驻 `Site PM Snag Tracker` 与 `Site PM Progress`（`frontend/src/pages/pmAnalysis/PmSiteTables.tsx:1`）。Snag Tracker 只读 eFlow Punchlist（`backend/services/pm/pm_snag_service.py:1`）：列表按 `createTime` 筛选当前页面日期范围，并可按 PM 计划号映射到父 PMT；**每张 Punchlist 工单是一行**，同一工单的多个 `relationEntities` 检查项合并到该行的 Snag 单元格（`remark` 换行拼接），总数、分页、序号与导出均按工单口径。`processRemark`、`handlingResult`、`processImplementationResult` 及 Process 操作备注仅在非空时作为 Action Taken。PM 日期取 `createTime`，计划日期取 `plannedStartTime`；备件值、审核人 API 未返回，保留 `—`，Status 展示 Punchlist 工作流状态，不从工单状态反推整改状态。指派/处理人参考由候选处理人与实际 Process 操作人解析，表格和导出优先显示实际处理人；只保留姓名或对象标识，不透传联系人电话。附件来自 `attachmentEntities`，先/后照片由 `/api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}` 后端代取，校验归属并按字节识别 JPEG/PNG/GIF/WebP；浏览器不接触 eFlow 会话。列表和明细有 30/300 秒内存缓存，服务端每页 10/20/50 张工单，导出仅含当前页；列表按上游原始分页拉取，只有收到短页才判定取完，超过 5000 条原始记录就显式截断，不因 `total` 缺失或低估提前停止。单条明细失败、站点目录不可用和截断常驻告警。Progress 暂用站点目录列县名，Global Plan / Global Progress / W43–W48 Completed 仍为 `—`，等待计划与周完成口径，不拿 PMT 工单数或 Closed 数冒充巡检完成数。新增两个只读后端端点，无数据库写操作。
 - **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：8 张计数卡与 3 张比率卡全部接入 ——
   卡标题挂 `ExplainLabel`（ⓘ 讲该字段的 SQL 判据，键 `pm.explain.*`），数字本身走 `StatCard.explainText`
   与 `ExplainPopover`（键 `pm.tip.count` / `pm.tip.rate`）。ⓘ 的键用**逐条字面量 switch** 映射，
@@ -3960,16 +3961,17 @@ detail 记录的是**已完成**的操作，语义上错开一格：
   **比率一律由后端 `_rate` 算，分母为 0 返回 null → 界面显示 —，不是 0%**，前端不重算（三.3c 硬线）。
   「总数」卡的气泡单独拆成 `pm.tip.countTotal`：原先 8 张卡共用一句「占总量 {total} 的比例你自己心算」，
   在总数卡上会读成「自己占自己」，现改为写明它同时是下方关闭率与超期率的分母。
-- 后端路由：`backend/routers/pm_analysis.py`（**5 个**只读端点：filters / overview /
-  drilldown / **workflow** / **workflow-drilldown**，后两个 2026-10-17 新增）
+- 后端路由：`backend/routers/pm_analysis.py`（**7 个**只读端点：filters / overview /
+  drilldown / **workflow** / **workflow-drilldown** / **site-snags** / **site-snags/{wo_id}/attachments/{attachment_id}**；后两个 2026-12-15 接入 Punchlist）
 - **口径层（唯一真相源）**：`backend/services/pm/pm_caliber.py` —— 表名、时间字段、
   终态、超期判定、流程顺序、窗口规整、`bucket_expr()`、`base_where()` 全在这里
 - 服务层：`backend/services/pm/pm_analysis_service.py`（拼聚合与下钻 SQL）、
-  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）
+  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）、
+  `backend/services/pm/pm_snag_service.py`（Punchlist Snag 与照片代取）
 - 前端页面：`frontend/src/pages/PmExecutionAnalysis.tsx`
 - 前端配套：`frontend/src/pages/pmAnalysis/` 下 `pmTypes.ts`、`pmCharts.ts`、
   `pmColumns.tsx`、`PmDrillModal.tsx`、`PmKpiCards.tsx`、
-  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**
+  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**、**`PmSiteTables.tsx`**
 
 > 📁 **模块划分**：与第 27 节的 CR 页**同构**（口径层 / 取数层 / 页面 / 四件套），
 > 照搬已经过验证的结构，不另起一套。各文件 87~470 行，均在 500 行以内。

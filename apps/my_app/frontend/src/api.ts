@@ -127,6 +127,26 @@ export function getPmAnalysisDrilldown(params: {
   return api.get('/pm-analysis/drilldown', { params })
 }
 
+// 站点 PM 进度表暂用已上线的只读站点目录接口列县；分页上限为 500。
+export function getPmSiteDirectory(page: number, signal?: AbortSignal) {
+  return api.get('/tables/eflow_site/data', {
+    params: { page, page_size: 500, sort_by: 'site_id', sort_order: 'asc' }, signal,
+  })
+}
+
+// Site PM Snag Tracker：后端只读 eFlow Punchlist，按页面日期窗口取当前页问题及照片元数据。
+export function getPmSiteSnags(params: {
+  start?: string; end?: string; page?: number; page_size?: number; plans?: string
+}, signal?: AbortSignal) {
+  return api.get('/pm-analysis/site-snags', { params, signal })
+}
+
+// 照片由本系统后端代取；不把 eFlow Cookie 或上游地址交给浏览器。
+export function getPmSnagAttachmentUrl(woId: number, attachmentId: string) {
+  const base = String(api.defaults.baseURL || '/api').replace(/\/$/, '')
+  return `${base}/pm-analysis/site-snags/${encodeURIComponent(String(woId))}/attachments/${encodeURIComponent(attachmentId)}`
+}
+
 // 里程碑：Create → Schedule → Accept → Process → PMManagerApprove →
 // FLMLeaderApprove → Closed（顺序对齐 eFlow 的 Workflow History / queryAllSteps，
 // 见 backend/services/pm/pm_workflow_service.py）。

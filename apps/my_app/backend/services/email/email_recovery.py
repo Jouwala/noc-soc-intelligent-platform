@@ -576,6 +576,7 @@ def _log_recovery(orig_task_id: str, success: bool, detail: str, started_iso: st
             "ipran_m6k_chart_email": "IP RAN M6K-FW Chart Email",
             "fw_kpi_sync": "FW KPI Daily Report Email",
             "ume_in_osg_report": "Customer Service KPI + OSG Weekly Report Email",
+            "transmission_link_daily_email": "MW/IPRAN/DWDM Link Daily Utilization & Traffic Report",
         }
         orig_name = _task_name_map.get(orig_task_id, orig_task_id)
         conn.execute(
@@ -663,6 +664,10 @@ _TASK_DISPATCH = {
     "ran_inventory_device_email": (
         "backend.services.ran_inventory.ran_inventory_device_mail",
         "run_ran_inventory_device_email"),
+    # 2026-12-15 新增：MW/IPRAN/DWDM 链路日利用率与流量日报。
+    "transmission_link_daily_email": (
+        "backend.services.transmission_link_report.task",
+        "run_transmission_link_daily_email"),
 }
 
 

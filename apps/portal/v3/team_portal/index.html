@@ -42,6 +42,11 @@
      只读态零样式（选择器全挂在 html[data-team-layout="edit"] 下）；
      上游 /v3/olbrportal/ 不引本文件，行为一行不变。 -->
 <link rel="stylesheet" href="assets/team-layout.css">
+<!-- CXO 专有布局（2026-12-15 加）：Knowledge Q&A 换成 Customer Complaint Handling，
+     GIS MAP 与 CCH 同一行（地图左、CCH 右，接替原 Knowledge Q&A 的右栏位）。
+     只在 html[data-team="cxo"]、QA 已隐藏且 CCH 可见时生效，其它团队不受影响。
+     样式与原因见该文件头部注释。 -->
+<link rel="stylesheet" href="assets/cxo-support-row.css">
 <!-- 主题/语言在首帧前落到 <html>，避免闪白。
    键名刻意用 olbr.* 而不是复用 msportal.* —— 两个页面各自记忆各自的选择
    （历史注：检索轨还在时本页也刻意不持久化搜索与筛选；轨已于 2026-10-16 整块移除，

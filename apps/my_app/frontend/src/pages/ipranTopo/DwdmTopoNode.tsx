@@ -5,7 +5,7 @@ import { WH } from '../../theme'
 import type { TopoNode } from './types'
 import { shortModel, wrapName } from './deviceGlyphModel'
 import DwdmDeviceGlyph from './DwdmDeviceGlyph'
-import { COMPACT_DWDM_STYLE as S } from './compactDwdmLayout'
+import { COMPACT_DWDM_STYLE as S, dwdmDisplayName } from './compactDwdmLayout'
 
 interface Props {
   x: number
@@ -18,16 +18,16 @@ interface Props {
 }
 
 export default function DwdmTopoNode({ x, y, v, cap, fill, focused, impacted }: Props) {
-  const lines = wrapName(v.name)
+  const lines = wrapName(dwdmDisplayName(v.name))
   return (
     <g data-dwdm-node={v.name} transform={`translate(${x} ${y}) scale(${cap})`}>
       <DwdmDeviceGlyph v={v} fill={fill} />
       {v.crit > 0 && (
-        <circle cx={17} cy={-17} r={S.alarmRadius} fill={WH.sev.Critical}
+        <circle cx={20} cy={-20} r={S.alarmRadius} fill={WH.sev.Critical}
           stroke={WH.mapBg} strokeWidth={1.3} />
       )}
       {v.crit === 0 && v.major > 0 && (
-        <circle cx={17} cy={-17} r={S.alarmRadius - 0.6} fill={WH.sev.Major}
+        <circle cx={20} cy={-20} r={S.alarmRadius - 0.6} fill={WH.sev.Major}
           stroke={WH.mapBg} strokeWidth={1.3} />
       )}
       {focused && (
@@ -47,7 +47,7 @@ export default function DwdmTopoNode({ x, y, v, cap, fill, focused, impacted }: 
           {line}
         </text>
       ))}
-      <rect x={-24} y={-24} width={48} height={52} fill="transparent" />
+      <rect x={-24} y={-24} width={48} height={48} fill="transparent" />
     </g>
   )
 }

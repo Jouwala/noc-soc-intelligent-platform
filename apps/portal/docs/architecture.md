@@ -3683,6 +3683,55 @@ Benchmark 示例卡，在不访问业务接口的 Chrome 中核对文字矩形�
 共 92 组；`--hd` 另模拟 1080P 下 100% / 125% / 150%，共 12 组。
 这是隔离布局检查，不能替代生产业务或真实屏幕缩放验收。
 
+## 九之四十五、2026-12-15 GIS Map「IP」页签收成纯地图
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/olbrportal/` 的 FIS MAP 的 IP
+页签里面要只显示地图组件，其他都不要显示」。线上该栏标题即 `GIS Map`（`FIS MAP`
+为用户笔误）；「IP」指 `olibTopo_v2` 的 Geographic map 页签。
+
+**改前现状。** IP 页签只隐藏了页面里的四视图 Segmented（`OLIBV2_IP_ONLY_CSS`），
+其余仍是 `?page=olibTopo_v2` 的完整业务页：顶部工具栏（站点/链路统计、PDF 链路
+与只看有流量两个开关、重置视图按钮）、右侧「站点查询 / 站点详情 / 图例」整列、
+底部口径说明入口都在。730×858 的 iframe 里地图卡只有 730×601，右侧栏被窄屏
+`@media` 折到地图下方，页面总高 1955px、需在 iframe 内滚动。
+
+**做法（只改门户静态资产，my_app 一行未动、无需重新构建前端）。**
+`v3/olbrportal/assets/olbr-data.js` 的 `MAP_TAB_CSS['olibTopo_v2']` 改用重写的
+自包含样式 `OLIBV2_MAP_ONLY_CSS`（原变量名 `OLIBV2_IP_ONLY_CSS`）：
+
+1. 隐藏 `.olibv2-toolbar`、`.olibv2-pane-side`（站点查询、详情、图例）与
+   `.olibv2-foot`（口径说明入口）；它们里面的按钮、开关、文字一并不可见。
+2. 照 `PL_MAP_ONLY_CSS` 的既有做法不依赖 flex 高度链：`main#main-content` 与
+   地图卡逐层 `position:absolute; inset:0` 钉满，`.olibv2-map-wrap` 与
+   `.leaflet-container` 同样铺满；窄屏页面自带的 `@media`（height:auto、
+   62vh 下限）因此不再影响嵌入形态。
+3. 保留地图组件本体：底图、县界、站点、链路、Leaflet 自带缩放按钮与署名；
+   点站点 / 点链路的原有交互不变。不套 `MAP_STRIP_CSS`（那份为 gis / person
+   等旧页结构而写，含 Alarm 专属位移与浮层规则）。
+
+只注入门户 iframe 的 document（`frameCss()` → `#olbrStrip`，仍走既有
+`wireMap` 的 load + 定时重放时序）；直开 `/myapp/?page=olibTopo_v2` 仍是完整业务页。
+`v3/team_portal/assets/olbr-data.js` 由 `sync_team_assets.py` 同步（团队门户的
+可见范围仍由团队矩阵过滤）；`olbr.js` 未改，无需重跑 `patch_team_portal.py`。
+
+**验证（2026-12-15，本机回环 127.0.0.1:7090 的真实 my_app 构建产物）。**
+把 `olbr-data.js` 实际求值出的 `MAP_TAB_CSS['olibTopo_v2']` 注入同源文档，模拟
+门户 iframe 的样式注入，四档视口 730×858 / 885×858 / 560×700 / 1100×800 全部通过：
+`.leaflet-container` 的矩形恰为整张视口（四档分别为 730×858、885×858、560×700、
+1100×800），`.olibv2-toolbar` / `.olibv2-pane-side` / `.olibv2-foot` 均
+`display:none`、矩形为 0；文档滚动尺寸等于视口，无内部滚动；缩放按钮两颗、
+缩放控件与瓦片可见；可见文字只剩县名、站名、缩放与 Leaflet 署名。
+`node --check`（上游与团队门户两份 `olbr-data.js`）、
+`npm run check:team-scope`、`check:docs`、`check:v3-i18n`、`check:i18n`、
+`npm run lint` 与 `agent-done-check`（默认与 `--full`；其中 4 条 my_app 既有
+失败与本改动无关，已在任务 worktree 的本地基线中登记）通过。未使用真实登录态访问
+`/v3/olbrportal/` 页面（无可用门户会话）；门户壳注入路径与既有 2026-12-03
+版本相同，只替换 CSS 字符串。
+
+**回滚。** 还原上游 `olbr-data.js` 的 `OLIBV2_MAP_ONLY_CSS` 定义及
+`MAP_TAB_CSS['olibTopo_v2']` 引用，重跑 `sync_team_assets.py`；只改 nginx
+直接 alias 的静态资产，不涉及数据库、nginx 配置或服务重启。
+
 ## 九之四十三、2026-12-14 内嵌内容提供加载入口与状态反馈
 
 **确定的空白原因。** 知识问答为节省内存，初始只写 `data-src`，等用户主动
@@ -3710,7 +3759,100 @@ error 事件、切语言、四类自动装载、报告回收后返回，以及�
 **回滚。** 还原本次上游 JS/CSS/字典、两份 HTML 和同步清单，重跑
 `patch_team_portal.py` 与 `sync_team_assets.py`；不涉及数据库、nginx 或服务重启。
 
-## 九之四十四、2026-12-15 SMC 门户的 GIS Map / Knowledge Q&A 页签与主门户一致
+## 九之四十四、2026-12-15 「关键服务监控」IP Core 卡名改为 IP Core Links Utilization
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/olbrportal/`的 Key Services Monitoring
+里面 IP CORE 的卡片名字改成”IP Core Links Utilization“」。
+
+**改动。** 只改 IP Core 卡的显示名（`keybiz.ipcore`）：
+英文 `IP Core Links` → `IP Core Links Utilization`，中文 `IP Core 链路数` →
+`IP Core 链路利用率`（沿用 2026-12-06 首次改名的中文译名）。卡片数据口径与下钻均未改动：
+大数字仍是本层链路总数（`totalEdges`），利用率仍在页脚「最高」，徽章仍是 ≥70% 的链路条数。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：中英 `keybiz.ipcore` 卡名与相关注释；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：注释中的卡名同步（无逻辑改动）；
+- `apps/portal/v3/olbrportal/index.html`：`#keybiz` 容器注释同步；
+- `apps/portal/v3/team_portal/block-manifest.json`：块标题同步；
+- `apps/portal/v3/team_portal/assets/olbr-data.js` / `olbr.js`：由
+  `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-15，生产 80/443 静态资产 + 本地字典求值）。**
+- `https://192.168.100.20/v3/olbrportal/` 与 `assets/olbr-data.js` 均返回 HTTP 200；
+  live 响应同时含 `'keybiz.ipcore': 'IP Core Links Utilization'` 与
+  `'keybiz.ipcore': 'IP Core 链路利用率'`。
+- Node 求值 `window.OLBR_DATA.S`：zh = `IP Core 链路利用率`，en = `IP Core Links Utilization`；
+  `KEYBIZ` 的 ipcore 条目仍为 `kind='ipcore'`、`unit='keybiz.unitLink'`、`page='ipcore'`。
+- 主门户与团队门户的 `olbr-data.js` 哈希一致；`node --check` 四份静态 JS 通过。
+- `npm run check:v3-i18n`、`check:team-scope`、`check:docs`、`check:i18n`、`lint` 通过；
+  `node ops/deploy/agent-done-check.mjs` 六道快守卫通过。
+
+**回滚。** 还原上述源码文件，重跑 `sync_team_assets.py` + `patch_team_portal.py`；
+只改 nginx 直接 alias 的静态资产，不涉及后端、nginx 配置或服务重启。
+
+## 九之四十六、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 换成 Customer Complaint Handling 并与 GIS MAP 同一行
+
+**需求（用户连续确认，最终口径）。**「`https://192.168.100.20/v3/cxo_portal/` 的 GIS MAP
+去掉 Person 和 Person，Knowledge Q&A 换成 Customer Complaint Handling，GIS MAP 和
+Customer Complaint Handling 要放到一行」；最后明确「GIS Map（只要 3 个）：Alarm、MW、
+Coverage&User」。线上最初实测 GIS MAP 有 Alarm / Person / Power / MW / Coverage&User，
+后来其它并行任务又给 cxo 勾上了 IP（`olibTopo_v2`）与 Packet Loss；本次按最终口径
+只保留 `gis`（页签显示 Alarm）、`mwRealTime`（MW）、`coverage`（Coverage&User）三项。
+Knowledge Q&A 整块不显示，Customer Complaint Handling 接替 Knowledge Q&A 原来在地图
+右侧的位置，与 GIS MAP 同一行。其它团队不受影响。（中间几轮曾落成「QA 隐藏 + CCH
+独占一行」与「QA 与 CCH 并排」，均已被本最终版取代。）
+
+**可见性矩阵（只动 cxo）。**
+
+- `v3/team_portal/scope-map.json` 的 `matrix`：cxo 的 `map` 域只留 `gis`、`mwRealTime`、
+  `coverage`；`map.person`、`map.ipt_power`、`map.olibTopo`、`map.olibTopo_v2`、
+  `map.packet_loss` 都不含 `cxo`（后三项本文件原本就未勾 cxo）；`cch.cch` 追加 `cxo`；
+  `qa` 域全部子键去掉 `cxo`（`rag` / `assistant` 原先包含，`eflow` / `master_site`
+  保持不含）。任何 `qa` 子键残留 cxo 都会让 `SCOPE.ok('qa')` 为 true，问答面板与
+  右下角 Quick Q&A 助手都不会隐藏。
+  重跑 `gen_team_matrix.py` 更新静态生成物 `team-matrix.js`。
+- 运行时矩阵以 SQLite 的 `team_scope` 为准。事务内改写 `.20` 的
+  `apps/portal/auth-data/portal-auth.db`（改前用 SQLite backup API 备份到
+  `auth-data/backups/`）：map 域只让 gis / mwRealTime / coverage 保留 cxo，清掉
+  person / ipt_power 以及运行时被并行任务勾上的 olibTopo / olibTopo_v2 / packet_loss；
+  cch.cch 追加 cxo；qa 域全部子键去掉 cxo，**包括运行时库残留、已无渲染点消费的旧键
+  `qa.vmax`**。不重启 9267，刷新页面即生效。
+
+**布局（纯 CSS，CXO 专有）。** 矩阵只管显隐；DOM 里 `#qaSlot` 在 `.maprow` 第二列
+（与地图同行），`#cchSlot` 在 `.qarow > .qarow-col` 里（地图下一行）。QA 隐藏后原有
+规则会把地图拉成整宽、CCH 独占下一行；要让 CCH 坐进地图右边，必须调整版式。
+
+- `v3/team_portal/assets/cxo-support-row.css`（2026-12-15 新增并最终定型），在团队门户
+  `index.html` 的 `team-layout.css` 之后引入；`olbr.js` 渲染逻辑一行未改。
+- 规则只在 `html[data-team="cxo"]`、`#qaSlot` 已隐藏（`[hidden]` 或
+  `[data-tl-off]`）、`#cchSlot` 可见（非 `[hidden]`、非 `[data-tl-off]`）且
+  `.qarow` 的 `#emailSlot` / `#ossSlot` 都未显示时生效：`main` 临时改两列 grid，
+  `.maprow` / `.qarow` / `.qarow-col` 设 `display:contents`（DOM 不移动，节点引用与
+  事件绑定不变）；地图槽位 `.map-slot` 固定左列、`#cchSlot` 固定右列，同一行自动等高；
+  其它直属区块各占满整行。≤1200px 与原有断点一致退回上下叠放。其它团队、其它矩阵
+  组合完全走原规则。
+- 结果：GIS MAP 在左（半栏，不再是整宽），Customer Complaint Handling 在右与地图同行；
+  Knowledge Q&A 面板与 `Ask assistant` 悬浮助手均不出现。
+
+**验证（2026-12-15，生产页面实际刷新）。** Chrome 无障碍树读回：GIS MAP 组
+bounds `[x=35, y=1157, w=1232, h=931]`，Customer Complaint Handling 标题
+bounds `[x=1301, y=1175, w=180, h=18]` —— 同一行、左右各半栏；GIS MAP 的 TabItem
+**恰好只有 3 个：Alarm、MW、Coverage&User**（无 Person、Power、IP、Packet Loss）；
+页面无 `Knowledge Q&A` 标题、无 `Ask assistant`；出现 `Customer Complaint Handling`
+及 CDR / Location 页签。生产截图确认地图左、CCH 右。`node scripts/check-team-scope.mjs`
+四检全过；`python scripts/gen_team_matrix.py --check`、`python scripts/check_scope_coverage.py`
+通过；`npm test` 97/97 通过；`agent-done-check --full` 结果见交付记录（隔离 worktree
+中 my_app 的 live 数据用例受缺少真实 db/.env 影响，与本次只动门户静态配置/CSS无关）。
+
+**回滚。** 恢复 `team_scope` 行的改前 SQLite 备份（本次三页签改前
+`portal-auth-20261215-160316-pre-cxo-map-three-tabs.db`；布局改前
+`portal-auth-20261215-154951-pre-cxo-map-cch-row.db`；完全回到原始状态用
+`portal-auth-20261215-152443-pre-cxo-cch.db`），或回退 `scope-map.json` 的 `matrix`
+后重跑 `gen_team_matrix.py` 并同步数据库；删除 `cxo-support-row.css` 及 index 中的
+一行 link 即可恢复原版式。不涉及服务重启或 nginx 配置。
+
+## 九之四十七、2026-12-15 SMC 门户的 GIS Map / Knowledge Q&A 页签与主门户一致
 
 **起因。** 用户要求 `/v3/smc_portal/` 的 GIS Map 和 Knowledge Q&A 页签「加全」，
 与 `/v3/olbrportal/` 的一样。
@@ -3739,6 +3881,11 @@ smc 在矩阵里只勾了部分子键。
 **验证。** `check-team-scope.mjs` 四检全过、门户 `npm test`、`check:docs` 通过；
 另从 SQLite 读回运行时矩阵确认 smc 的 map / qa 勾选与上游 `MAP_TABS` / `qaItems()`
 在 `SCOPE=null` 时的页签集合同为 7 + 5，并用 Playwright 对两页做页签对照（见交付记录）。
+
+**合线说明。** 本次合并最新 `platform/main` 时保留了主线九之四十四（IP Core 卡名）
+与九之四十六（CXO 版式与矩阵）两节，本记录编号由九之四十四顺延为九之四十七。
+`scope-map.json` 同时保留 cxo 的 map 仅 `gis` / `mwRealTime` / `coverage`、
+qa 全部隐藏、cch 追加 cxo，以及 smc 新增的 4 个子键；两类改动互不覆盖。
 
 ## 十、相关文档
 

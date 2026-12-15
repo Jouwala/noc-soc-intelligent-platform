@@ -45,6 +45,7 @@ import PmDrillModal from './pmAnalysis/PmDrillModal'
 import PmKpiCards from './pmAnalysis/PmKpiCards'
 import PmMilestones, { milestoneLabelKey } from './pmAnalysis/PmMilestones'
 import PmMilestoneDrillModal from './pmAnalysis/PmMilestoneDrillModal'
+import PmSiteTables from './pmAnalysis/PmSiteTables'
 import {
   fmtRate, rateColorDesc, summarize, COUNT_FIELDS, STEP_KEYS,
   type DetailRow, type Filters, type Metric, type MilestoneDrillRow,
@@ -93,6 +94,7 @@ export default function PmExecutionAnalysis() {
   const [filters, setFilters] = useState<Filters | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [siteRefreshKey, setSiteRefreshKey] = useState(0)
 
   /** 计划号筛选（前端过滤，只影响展示与后续下钻，不下推给概览端点） */
   const [activePlans, setActivePlans] = useState<string[]>([])
@@ -151,6 +153,7 @@ export default function PmExecutionAnalysis() {
   /* ---- 取数 ---- */
   const load = useCallback(async () => {
     setLoading(true)
+    setSiteRefreshKey(value => value + 1)
     setError('')
     const params: Record<string, string> = {}
     if (start) params.start = start.format('YYYY-MM-DD')
@@ -619,6 +622,9 @@ export default function PmExecutionAnalysis() {
 
         </div>
       )}
+
+      <PmSiteTables start={start?.format('YYYY-MM-DD')} end={end?.format('YYYY-MM-DD')}
+        plans={activePlans} refreshKey={siteRefreshKey} />
 
       {/* ⑧ 超期最多的站点（表格形态，便于按站追踪） */}
       <CardBase
