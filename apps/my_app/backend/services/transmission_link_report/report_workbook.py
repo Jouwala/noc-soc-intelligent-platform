@@ -50,7 +50,7 @@ def _overview_sheet(report: dict[str, Any], *, kind: str) -> dict[str, Any]:
     days = report["days"]
     is_util = kind == "util"
     cols = ["Domain", "Seq", "Link (as provided)", "UME Match"] + days + [
-        f"7-Day Max ({'(%)' if is_util else '(Mbps)'})", "Status",
+        "7-Day Max (%)" if is_util else "7-Day Max (Mbps)", "Status",
     ]
     rows = []
     for r in report["rows"]:

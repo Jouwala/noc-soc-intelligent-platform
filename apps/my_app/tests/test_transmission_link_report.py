@@ -180,6 +180,8 @@ def test_unified_workbook_template_and_missing_rows_blank(tmp_path, monkeypatch)
     assert ws["A3"].font.size == 11 and ws["A3"].font.bold
     assert ws["A3"].fill.fgColor.rgb.endswith("2F5496")
     assert ws["A3"].font.color.rgb.endswith("FFFFFF")
+    assert ws["L3"].value == "7-Day Max (%)" and ws["M3"].value == "Status"
+    assert wb["Traffic Overview"]["L3"].value == "7-Day Max (Mbps)"
     assert ws["A4"].fill.fgColor.rgb.endswith("F2F2F2")  # 偶数绝对行斑马纹
     assert ws["A5"].fill.fgColor.rgb.endswith("FFFFFF")
     assert ws["D4"].border.left.color.rgb.endswith("B4C6E7")
