@@ -401,7 +401,11 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
                 if mine is None:
                     continue
                 stats["matchedPorts"] += 1
-                detail.append(_end_row(me, port, side, peer_me, peer_port, mine, peer))
+                row = _end_row(me, port, side, peer_me, peer_port, mine, peer)
+                # 明细行记住自己所属的 UME 物理链路：Link details 的「设计值」列
+                # 按链路名取 dwdm_design 的基准（折叠边里可能混着并行链路）。
+                row["linkName"] = link_name
+                detail.append(row)
                 rx = mine.get("in")
                 if rx is not None and (worst_rx is None or rx < worst_rx):
                     worst_rx = rx
@@ -410,14 +414,14 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
                     worst_loss = loss
             if dwdm:
                 if row_a and row_a.get("out") is not None:
-                    known.append((me_a, port_a, me_b, port_b))
+                    known.append((me_a, port_a, me_b, port_b, link_name))
                 elif row_b and row_b.get("out") is not None:
-                    known.append((me_b, port_b, me_a, port_a))
+                    known.append((me_b, port_b, me_a, port_a, link_name))
 
         # 反向方向：拓扑层没有登记，按「同 ME 同 shelf 的伙伴板卡」在快照里配对。
         # 只加两端都有值的那一对；配不上就保持 SVG 的单向事实，不硬凑。
         if dwdm and known:
-            for src_me, src_port, dst_me, dst_port in known:
+            for src_me, src_port, dst_me, dst_port, link_name in known:
                 ps = _mo_parts(src_port)
                 pd = _mo_parts(dst_port)
                 if not ps or not pd:
@@ -438,6 +442,9 @@ def annotate(edges: list, node_names: dict, snapshot: dict, spec: layers.LayerSp
                                  rev_src["mo"], rev_dst["row"], rev_src["row"])
                 row_s["inferred"] = True
                 row_d["inferred"] = True
+                # 推断的反向行仍属于触发它的那条 UME 链路，设计值跟原链路走
+                row_s["linkName"] = link_name
+                row_d["linkName"] = link_name
                 detail.extend([row_s, row_d])
                 stats["inferredLinks"] += 1
                 stats["totalLinks"] += 1
@@ -517,6 +524,9 @@ def annotate_edges(edges: list, nodes: list, spec: layers.LayerSpec) -> dict:
     # 只有 DWDM 有设计值报表；其它层没有基准，不做「假判定」。
     if spec.key == "dwdm":
         base["design"] = dwdm_design_summary(edges, base.get("warnings"))
+        # Link details 的光功率明细表逐行显示设计值：按 linkName 贴上同一份
+        # 设计值配置里的 designDb；没有设计值的链路不写字段，界面显示 N/A。
+        dwdm_design.attach_design_to_rows(edges, base["design"])
 
     m, n = stats["matchedEdges"], stats["totalEdges"]
     if n and m == 0:

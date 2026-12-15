@@ -9,6 +9,7 @@ import { ExplainIcon } from '../../components/MetricExplain'
 import { analyzeNode, type GraphFault } from './faultAnalysis'
 import { linkStateOf } from './graphAlgorithms'
 import TopoTrendChart from './TopoTrendChart'
+import { buildDesignByBoardPair, resolveRowDesignDb } from './designValue'
 import type { LayerKey, OpticalMeta, TopoEdge, TopoIndex, TopoNode, Tier, TrafficMeta } from './types'
 
 interface Props {
@@ -71,6 +72,12 @@ export default function TopologyDetails({
     const names = new Set((edge.ports || []).map((p) => p.toLowerCase()))
     return (optical.design.links || []).filter((l) => names.has(l.link.toLowerCase()))
   }, [layer, optical, edge])
+  /* Link details 表格逐行取设计值：新响应直接用 row.designDb，旧响应/旧缓存
+     没有该字段时按后端已判定的方向板卡对回查（见 designValue.ts 注释）。 */
+  const designByPair = useMemo(
+    () => (layer === 'dwdm' ? buildDesignByBoardPair(optical?.design) : new Map<string, number>()),
+    [layer, optical],
+  )
 
   if (!node && !edge) return null
 
@@ -258,6 +265,18 @@ export default function TopologyDetails({
                 {
                   title: t('ipranTopo.col.lossDb'), dataIndex: 'lossDb', width: 74,
                   render: (v: number | null) => dbText(v, na),
+                },
+                {
+                  title: (
+                    <span>
+                      {t('ipranTopo.col.designDb')}
+                      <ExplainIcon text={t('ipranTopo.detail.designColExplain', {
+                        date: optical?.design?.reportDate || na,
+                      })} />
+                    </span>
+                  ),
+                  dataIndex: 'designDb', width: 92,
+                  render: (_v: number | null | undefined, r) => dbText(resolveRowDesignDb(r, designByPair), na),
                 },
                 {
                   title: t('ipranTopo.col.minInDbm'), dataIndex: 'minInDbm', width: 84,
