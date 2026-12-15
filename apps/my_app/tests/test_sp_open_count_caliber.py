@@ -177,6 +177,57 @@ def test_sp_report_service_uses_shared_dedup():
         "sp_report_service 不应再出现 open_count = sum(...) 的按行计数"
 
 
+def test_sp_report_exposes_portal_spms_total(monkeypatch):
+    """备件页顶部 Unclosed SPMS 必须等于两张明细表未关闭单的合计（与门户同源）。"""
+    from backend import database
+    from backend.services.sp import sp_report_service
+
+    class _Result:
+        def __init__(self, value):
+            self._value = value
+
+        def fetchone(self):
+            return (self._value,)
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql):
+            # sp_common.count_open_docs 的 SQL 决定要查哪张表；本用例给
+            # inband 0 张、outband 2 张，合计必须为 2。
+            return _Result(2 if "outband_details" in sql else 0)
+
+    monkeypatch.setattr(database, "get_raw_connection", lambda: _Conn())
+    sheets = [{"key": "Summary-Current"}, {"key": "Inbound"}, {"key": "Outbound"}]
+
+    total = sp_report_service._overlay_db_open_counts("spareparts", sheets)
+
+    assert total == 2
+    assert sheets[1]["open_count"] == 0 and sheets[1]["open_count_source"] == "db"
+    assert sheets[2]["open_count"] == 2 and sheets[2]["open_count_source"] == "db"
+    assert "open_count" not in sheets[0]
+    # 耗材不臆测库表，也不下发 SPMS 数字。
+    assert sp_report_service._overlay_db_open_counts("consumables", sheets) is None
+
+
+def test_sp_report_db_failure_returns_none_for_spms(monkeypatch):
+    """实时库失败时 SPMS 为 None（界面显示 —），不能退回 Excel 快照或 0。"""
+    from backend import database
+    from backend.services.sp import sp_report_service
+
+    def _boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(database, "get_raw_connection", _boom)
+    sheets = [{"key": "Inbound"}, {"key": "Outbound"}]
+    assert sp_report_service._overlay_db_open_counts("spareparts", sheets) is None
+    assert all("open_count" not in s for s in sheets)
+
+
 def test_portal_qc_uses_shared_dedup():
     """portal_qc 的大数字必须走 sp_common.count_open_docs（COUNT DISTINCT）。"""
     src = (PROJECT_ROOT / "backend" / "routers" / "portal_qc.py").read_text(encoding="utf-8")

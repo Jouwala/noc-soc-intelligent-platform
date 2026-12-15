@@ -2818,6 +2818,13 @@ const translations: Record<Locale, Record<string, string>> = {
     'spRep.explain.replenishment': '建议补库量 = Total 行的 Replenishment Qty 列原值。',
     'spRep.explain.urgent': '紧急补库 = Alert Level 列里值为 **Urgent Replenish 的行数**。\n⚠ 单位与旁边几张卡不同：这里是**物料条数**，Inbound/Outbound 那几张是**数量（Qty）**，两数不能相减比较。',
     'spRep.tip.urgent': '共 {n} 条物料被标为 Urgent Replenish\n判据是 Excel 生成端写在 Alert Level 列的字面值，本页只按字面等值计数\n>0 时卡片描边强调并标红',
+    // 备件页顶部原 Urgent replenish 卡已改为 Unclosed SPMS：与门户 Daily Operation
+    // 的 SPMS 大数字同源同口径（实时库 inband_details + outband_details，按单号去重）。
+    'spRep.card.unclosedSpms': 'Unclosed SPMS',
+    'spRep.explain.unclosedSpms': '未关闭单数（Unclosed SPMS）= 实时数据库中 inband_details 与 outband_details 两张表里**未关闭单据去重后的合计**（入库 + 出库）。\n判据、状态词表与去重粒度复用 backend/services/sp/sp_common.py，与统一门户 /v3/olbrportal/ Daily Operation 的 **Unclosed SPMS** 大数字同一数据源、同一口径。\n它不是工作簿里 Alert Level = Urgent Replenish 的物料条数。',
+    'spRep.tip.unclosedSpms': '共 {n} 张未关闭单（入库 + 出库，按单据号去重）\n取自实时数据库，与门户 SPMS 同源；工作簿里的记录数与数量合计仍按 05:15 的 Excel 快照',
+    'spRep.tip.unclosedSpmsUnavailable': '当前取不到实时数据库的 SPMS 数字，卡片显示 —（不会用 Excel 快照或 0 冒充）\n请检查数据库连接或稍后刷新；门户 SPMS 读取同一数据源',
+    'spRep.alertTip': '按 Summary-Current 的 {col} 列字面值等于「{value}」统计的行数（物料条数）。\n点击卡片可在下方 Summary 明细中按该条件筛选。',
     'spRep.tip.fromTotalRow': '该值 = 汇总工作簿 Summary-Current 的 **Total 行 · {col} 列**原值：{v}\n列缺失或不是数值时后端按 **0.0** 返回 —— 所以「0」可能是真的 0，也可能是那一列没值/没这列，以工作簿原件为准\n源文件：{file}',
     'spRep.tip.sheetRecords': '{sheet}：读到的数据行数 {n}（后端 len(rows)）\n点这张卡切到该表明细，明细行数与筛选后的总数会显示在工具条上',
     'spRep.tip.sheetQty': '该表数量列合计 = **{col}** 列逐行求和后保留 2 位 = {v}\n数量列名按表决定（Summary-Current 用 Inventory Qty，出入库表用各自 Qty 列），不是本页挑的',
@@ -11463,6 +11470,13 @@ const translations: Record<Locale, Record<string, string>> = {
     'spRep.explain.replenishment': 'Replenishment = the raw Replenishment Qty value in the Total row.',
     'spRep.explain.urgent': 'Urgent = the **number of rows** whose Alert Level is exactly "Urgent Replenish".\n⚠ Different unit from its neighbours: this one counts **material lines**, while Inbound / Outbound count **quantity (Qty)** — do not subtract one from the other.',
     'spRep.tip.urgent': '{n} material lines flagged Urgent Replenish\nThe test is the literal value the Excel generator wrote into Alert Level; this page only matches it exactly\nAbove 0 the card is outlined and turns red',
+    // Spare-parts overview: Urgent replenish card replaced by Unclosed SPMS, sharing the
+    // portal Daily Operation SPMS caliber (live DB, distinct document numbers).
+    'spRep.card.unclosedSpms': 'Unclosed SPMS',
+    'spRep.explain.unclosedSpms': 'Unclosed SPMS = the **de-duplicated count of open documents** across the live database tables inband_details and outband_details (inbound + outbound).\nThe status word list, predicate and COUNT(DISTINCT document number) helper come from backend/services/sp/sp_common.py — the **same source and caliber** as the Unclosed SPMS figure on the unified portal /v3/olbrportal/ Daily Operation cards.\nIt is not the workbook\'s Urgent Replenish material-line count.',
+    'spRep.tip.unclosedSpms': '{n} open documents in total (inbound + outbound, distinct document numbers)\nRead from the live database, the same source as the portal SPMS card; record counts and quantities stay on the 05:15 Excel snapshot',
+    'spRep.tip.unclosedSpmsUnavailable': 'The live-database SPMS figure is unavailable right now, so the card shows — (never faked with the Excel snapshot or 0).\nCheck the database connection or refresh later; the portal SPMS reads the same source.',
+    'spRep.alertTip': 'Counts material rows in Summary-Current whose {col} equals "{value}".\nClick the card to filter the Summary details below by that value.',
     'spRep.tip.fromTotalRow': 'This value = the raw **Total row · {col} cell** of the consolidated workbook: {v}\nWhen the column is missing or not numeric the backend returns **0.0** — so a "0" can be a real zero or an absent/empty column; check the workbook\nSource file: {file}',
     'spRep.tip.sheetRecords': '{sheet}: {n} data rows read (backend len(rows))\nClick this card to switch to that sheet; the filtered row count shows in the toolbar',
     'spRep.tip.sheetQty': 'Sheet quantity = the {col} column summed row by row, 2 decimals = {v}\nThe quantity column is decided per sheet (Summary-Current uses Inventory Qty, the movement sheets use their own Qty column), not chosen by this page',

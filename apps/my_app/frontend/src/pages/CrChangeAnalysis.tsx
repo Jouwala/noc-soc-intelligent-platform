@@ -54,6 +54,12 @@ import {
 
 const { Text } = Typography
 
+/**
+ * 第 3、4 行（KPI 计数卡 + 三个核心比率卡）默认隐藏。
+ * 保留实现与下钻逻辑，改回 true 即可恢复；用户 2026-12-15 要求隐藏这两行内容。
+ */
+const SHOW_KPI_AND_RATE_ROWS = false
+
 export default function CrChangeAnalysis() {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -295,41 +301,46 @@ export default function CrChangeAnalysis() {
         }}
       />
 
-      {/* ③ KPI 行：每个数字可点下钻 */}
-      <Row gutter={[12, 12]}>
-        {kpis.map((k, i) => (
-          <Col key={k.metric} xs={12} sm={8} lg={6} xl={3}>
-            <StatCard
-              title={<ExplainLabel label={t(k.key)} text={t('cr.explain.cards')} />}
-              value={k.value} accentColor={k.color}
-              explainText={`${k.tip}\n${t('cr.tip.sumOverCats', { n: summary.categories })}`}
-              subText={i === 0 ? t('cr.kpi.categories', { n: summary.categories }) : undefined}
-              onClick={e => void openDrill(k.metric, '', '', '', { x: e.clientX, y: e.clientY })}
-            />
-          </Col>
-        ))}
-      </Row>
+      {/* ③④ KPI 行 + 三个核心比率：按用户要求默认隐藏，常量改回 true 可恢复 */}
+      {SHOW_KPI_AND_RATE_ROWS && (
+        <>
+          {/* ③ KPI 行：每个数字可点下钻 */}
+          <Row gutter={[12, 12]}>
+            {kpis.map((k, i) => (
+              <Col key={k.metric} xs={12} sm={8} lg={6} xl={3}>
+                <StatCard
+                  title={<ExplainLabel label={t(k.key)} text={t('cr.explain.cards')} />}
+                  value={k.value} accentColor={k.color}
+                  explainText={`${k.tip}\n${t('cr.tip.sumOverCats', { n: summary.categories })}`}
+                  subText={i === 0 ? t('cr.kpi.categories', { n: summary.categories }) : undefined}
+                  onClick={e => void openDrill(k.metric, '', '', '', { x: e.clientX, y: e.clientY })}
+                />
+              </Col>
+            ))}
+          </Row>
 
-      {/* ④ 三个核心比率：分母写在数字下方，避免「100%」在小样本下被误读 */}
-      <Row gutter={[12, 12]}>
-        {rateCards.map(c => (
-          <Col key={c.key} xs={24} md={8}>
-            <CardBase
-              level={rateLevel(c.rate)}
-              interactive
-              onClick={e => void openDrill(c.metric, '', '', '', { x: e.clientX, y: e.clientY })}
-            >
-              <div style={{ fontSize: 13, color: WH.textMuted }}>{t(c.key)}</div>
-              <ExplainPopover placement="bottom" text={`${c.tip}\n${t('cr.tip.rateFrontend')}`}>
-                <div style={{ fontSize: 28, fontWeight: 700, color: rateColor(c.rate), margin: '4px 0', cursor: 'help' }}>
-                  {fmtRate(c.rate)}
-                </div>
-              </ExplainPopover>
-              <ExplainIcon text={c.hint} placement="bottomLeft" icon="question" />
-            </CardBase>
-          </Col>
-        ))}
-      </Row>
+          {/* ④ 三个核心比率：分母写在数字下方，避免「100%」在小样本下被误读 */}
+          <Row gutter={[12, 12]}>
+            {rateCards.map(c => (
+              <Col key={c.key} xs={24} md={8}>
+                <CardBase
+                  level={rateLevel(c.rate)}
+                  interactive
+                  onClick={e => void openDrill(c.metric, '', '', '', { x: e.clientX, y: e.clientY })}
+                >
+                  <div style={{ fontSize: 13, color: WH.textMuted }}>{t(c.key)}</div>
+                  <ExplainPopover placement="bottom" text={`${c.tip}\n${t('cr.tip.rateFrontend')}`}>
+                    <div style={{ fontSize: 28, fontWeight: 700, color: rateColor(c.rate), margin: '4px 0', cursor: 'help' }}>
+                      {fmtRate(c.rate)}
+                    </div>
+                  </ExplainPopover>
+                  <ExplainIcon text={c.hint} placement="bottomLeft" icon="question" />
+                </CardBase>
+              </Col>
+            ))}
+          </Row>
+        </>
+      )}
 
       {/* ⑤ 图表并排 */}
       <Row gutter={[12, 12]}>

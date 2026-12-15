@@ -3310,13 +3310,9 @@ postMessage 的唯一用途。自愈循环上限 4 次（`MAX_AUTO_RELOGIN`）�
 页面包装 `SpReport.tsx` / `ComReport.tsx` → 共用 `SpReportBase.tsx`，
 后端 `backend/routers/sp_report.py` → `backend/services/sp/sp_report_service.py`。
 
-- **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：顶部八张卡（物料数 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 补库 / 紧急补库）
-  标题挂 `ExplainIcon`、数字挂 `ExplainPopover`（该页自带的页面级 `StatCard` 加了 `explain` / `tip` 两个入参）；
-  分表卡的记录数、数量合计、「未关闭单」标签也挂气泡；工具条上数量与行数两枚标签从 `Tooltip title=` 换统一气泡。
-  口径从 `sp_report_service.py` 逐条核实并写进界面：前 7 张卡 = 汇总工作簿 `Summary-Current` 的 **Total 行逐列原值**
-  （`tot():586-591`，**列缺失或非数值时后端返回 0.0** —— 所以「0」可能是真 0 也可能是那一列没值，气泡明说这一点）；
-  `material_count = len(sd.rows)` 是**行数不是去重物料数**（`:599`）；
-  `urgent` = Alert Level 列等于 `Urgent Replenish` 的**行数**，单位是「物料条数」，与旁边几张 Qty 卡**不能相减比较**（`:593-596`）。
+- **卡片与悬浮说明（2026-12-15 改版，`AGENTS.md` 三.3b / 三.3c）**：顶部八张概览卡只显示**标题 + 数字**，不再常驻小字或 ⓘ；整张卡片悬停才弹出 `ExplainPopover` 显示算法、构成、单位与数据源（`SpReportBase.tsx` 的 `StatCard` 把 `explain` + `tip` 合并成一个悬停气泡）。前七张卡仍为物料种类 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 建议补库，取汇总工作簿 `Summary-Current` 的 **Total 行逐列原值**（`tot()`；列缺失或非数值时后端按 0.0 返回，气泡写明）；`material_count = len(sd.rows)` 是**行数不是去重物料数**。
+- **备件页顶部第八张卡换成 `Unclosed SPMS`（2026-12-15）**：原顶部 `Urgent replenish` 卡改为 `overview.unclosed_spms`，值是实时库 `inband_details` + `outband_details` 的**未关闭单据总数**（按单据号去重、入库 + 出库），与统一门户`/v3/olbrportal/` Daily Operation 的 SPMS 大数字同源同口径（`_overlay_db_open_counts()` 复用 `sp_common.count_open_docs`）。DB 查询失败时该字段为 `null`，界面显示 `—`，**不退回 Excel 快照、也不显示成 0**。耗材页第八张仍保留 Excel 快照口径的 `urgent` 卡。补库告警区五张卡仍可点击筛选；它们与概览卡一样只显示标题 + 数字，口径说明收进悬停气泡（`spRep.alertTip`）。
+- **`Per-sheet statistics`（分表统计）整块隐藏（2026-12-15）**：共享组件 `SpReportBase` 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各分表的 `sheets` 元数据与 `open_count` 仍由接口返回，供下方「明细数据」页签、筛选与导出使用。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。
 - **⚠ 本批修掉一个把错数字显示出来的缺陷（用户 2026-11-04 批准）**：`_overlay_db_open_counts()` 的文档写明"只对备件生效，非备件直接跳过"，
   但**代码里从来没有 kind 判断**，于是 `?page=com_report`（耗材）的 Inbound/Outbound「未关闭单」被**备件库表** `inband_details` / `outband_details` 覆盖。
   实测修复前 `?kind=consumables` 返回 `Outbound open_count=15 / open_count_source="db"`（那 15 张全是备件的），
@@ -3361,12 +3357,12 @@ postMessage 的唯一用途。自愈循环上限 4 次（`MAX_AUTO_RELOGIN`）�
 > 门户里看到两个数字，只会认为其中一个错了。口径唯一来源见
 > `backend/services/sp/sp_common.py`，守卫见 `tests/test_sp_open_count_caliber.py`。
 >
-> 三处页面的取舍（**刻意不同，不要"顺手统一"**）：
+> 各页面的取舍（**刻意不同，不要"顺手统一"**）：
 >
 > | 页面 | 计数粒度 | 在途态 | 数据源 |
 > | --- | --- | --- | --- |
 > | MsPortal SPMS 大数字与下钻（`portal_qc`） | 按单号去重 | 剔除 | DB |
-> | `?page=sp_report` 的 Inbound/Outbound 卡片 | 按单号去重 | 剔除 | DB |
+> | `?page=sp_report` 顶部 `Unclosed SPMS` 卡（原分表卡） | 按单号去重 | 剔除 | DB（入库 + 出库合计） |
 > | `?page=sp_details` 卡片 | 按行 | 保留 | Excel 原始快照 |
 
 ### Summary 表的 Outbound 拆分（2026-09-24 新增）
@@ -3399,11 +3395,12 @@ Others / Inventory Lost / Repair 五种）或出现空白值，都会自动落�
 > 注意 `Outbound Qty` 与 `Outbound Repair Qty` 是一对（Site + Repair = Outbound），
 > 默认一并隐藏；`Outbound Site Qty` 保留显示。
 
-### 界面的三段结构
+### 界面的两段结构（2026-12-15 起）
 
-统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ 分表卡片（点即切表）→
-明细数据卡片（Segmented 切 5 张表）。`Summary-Changed` 渲染成「天 × 仓库」矩阵，
-不走 `/rows`，也就没有分页与列控制（`SpReportBase.tsx:784` 的分支）。
+统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ 明细数据卡片（Segmented 切 5 张表）。
+原「分表统计 Per-sheet statistics」卡片区已隐藏；分表切换仍走明细数据卡片顶部的 Segmented。
+`Summary-Changed` 渲染成「天 × 仓库」矩阵，不走 `/rows`，也就没有分页与列控制
+（`SpReportBase.tsx` 的 `matrixNode` / `activeSheet === 'Summary-Changed'` 分支）。
 
 ### 显示列可自定义（每个分表各记一套）
 
@@ -3727,6 +3724,11 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
   ⚠ **`planned ≠ executed + unexecuted`**：有 actual 却无 planned 的单只进 executed 一侧，气泡写清。
   三个比率**分母各不相同**（完成率÷已排期、按时率÷已执行、关闭率÷总量），横向比这三个百分数没有意义；
   比率与 80/50 染色阈值都算在前端（`crTypes.ts:158-171`，注释自称业务约定），分母为 0 显示 `—` 不是 0%。
+
+> **2026-12-15 界面调整（用户要求）**：隐藏页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡），由
+> `CrChangeAnalysis.tsx` 的 `SHOW_KPI_AND_RATE_ROWS = false` 控制，改成 `true` 即可恢复；隐藏不影响后端
+> 接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由 11px 暗色放大为 24px 主色并加柔光，
+> 让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
 
 数据源 `eflow_cr`（eFlow 同步的动态建表），回答一个问题：**各类变更计划排了多少、
 实际执行了多少、其中多少按时**。

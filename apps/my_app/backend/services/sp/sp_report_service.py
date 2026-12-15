@@ -85,6 +85,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from backend.services.sp.sp_common import (
+    SP_DOC_COLUMNS,
     SP_SHEET_DOC_COLUMN,
     count_open_docs,
     count_open_docs_rows,
@@ -778,8 +779,12 @@ def _frequent_materials(current: Optional[SheetData], top_n: int = FREQUENT_TOP_
     }
 
 
-def _overlay_db_open_counts(kind: str, sheets: List[Dict[str, Any]]) -> None:
+def _overlay_db_open_counts(kind: str, sheets: List[Dict[str, Any]]) -> Optional[int]:
     """用 DB 的「未关闭单据数」覆盖 Excel 快照算出来的 open_count（原地修改）。
+
+    返回实时库中 inband_details + outband_details 的未关闭单据总数（与门户
+    Daily Operation 的 ``Unclosed SPMS`` 大数字同源同口径）；不适用或 DB
+    不可达时返回 ``None``，由前端显示 ``—``，绝不用 Excel 快照冒充。
 
     ## 为什么覆盖
 
@@ -818,30 +823,38 @@ def _overlay_db_open_counts(kind: str, sheets: List[Dict[str, Any]]) -> None:
     #（实测 consumables 的 Outbound open_count=15 全部来自 outband_details）。
     # 耗材的两张表由别的同步任务落库，此处不臆测表名 —— 直接跳过，让它保留 Excel 快照口径。
     if normalize_kind(kind) != "spareparts":
-        return
+        return None
     sheet_kind = (sheets[0]["key"] if sheets else "")
     if not sheet_kind:
-        return
+        return None
     # 只处理存在编号列的明细 sheet（Inbound / Outbound）
     targets = {k: v for k, v in SP_SHEET_DOC_COLUMN.items()}
     if not targets:
-        return
+        return None
 
     try:
         from backend.database import get_raw_connection
         with get_raw_connection() as conn:
+            # 两张表都按同一份词表、同一套按单据号去重逻辑计数；总数必须覆盖
+            # 门户 SPMS 的全部来源表，不能只数当前页面上存在的 sheet。
+            by_table = {
+                table: count_open_docs(conn, table, doc_col=doc_col)
+                for table, doc_col in SP_DOC_COLUMNS.items()
+            }
             for s in sheets:
                 doc_col = targets.get(s["key"])
                 if not doc_col:
                     continue
                 table = "inband_details" if s["key"] == "Inbound" else "outband_details"
-                s["open_count"] = count_open_docs(conn, table, doc_col=doc_col)
+                s["open_count"] = by_table[table]
                 s["open_count_source"] = "db"
+            return sum(by_table.values())
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "[sp_report] DB 未关闭单数覆盖失败（保留 Excel 快照口径 kind=%s）: %s",
             kind, exc,
         )
+        return None
 
 
 def get_summary(kind: str = DEFAULT_KIND) -> Dict[str, Any]:
@@ -851,10 +864,15 @@ def get_summary(kind: str = DEFAULT_KIND) -> Dict[str, Any]:
     starts = _period_starts(now)
 
     sheets = [_sheet_stats(sd) for sd in data.sheets.values()]
-    _overlay_db_open_counts(kind, sheets)
+    spms_unclosed = _overlay_db_open_counts(kind, sheets)
     current = data.sheets.get("Summary-Current")
     overview = _summary_current_stats(current) if current is not None else {}
     if overview:
+        # 门户 Daily Operation 的 SPMS 大数字 = inband_details + outband_details
+        # 的未关闭单据总数（按单号去重）。在这里一次性下发，前端只展示不重算；
+        # DB 取不到时为 None，前端显示 “—”，不能退回 Excel 快照或 0。
+        if normalize_kind(kind) == "spareparts":
+            overview["unclosed_spms"] = spms_unclosed
         # 「汇总」这张表的卡片改用 Total 行口径，与页面顶部卡片一致
         for s in sheets:
             if s["key"] == "Summary-Current":

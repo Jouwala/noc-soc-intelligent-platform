@@ -5,7 +5,7 @@ import {
 } from 'antd'
 import {
   ReloadOutlined, DownloadOutlined, SearchOutlined, InfoCircleOutlined, CloseCircleOutlined,
-  WarningOutlined, RiseOutlined, FallOutlined, SettingOutlined,
+  SettingOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -16,7 +16,7 @@ import { useTheme, WH } from '../theme'
 import DraggableClickModal from '../components/DraggableClickModal'
 // 数字悬浮口径说明（AGENTS.md 三.3c）。sp_report 与 com_report 共用本文件，改一次两页同效。
 // 口径对过 backend/services/sp/sp_report_service.py 的 _summary_current_stats() / _overlay_db_open_counts()。
-import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
+import { ExplainPopover } from '../components/MetricExplain'
 import ColumnPicker from '../components/ColumnPicker'
 import { exportReport, safeFileName, type CellValue } from '../utils/excelReport'
 
@@ -72,6 +72,9 @@ interface Overview {
   redundant: number
   failure_rate: number
   actual_consumption: number
+  /** 实时库未关闭单据总数（入库 + 出库、按单号去重），与门户 Daily Operation 的
+   *  Unclosed SPMS 大数字同源同口径；DB 取不到时为 null，界面显示 “—”。 */
+  unclosed_spms?: number | null
 }
 interface SourceInfo {
   kind: string
@@ -238,16 +241,15 @@ function StatCard(props: {
   label: string
   value: number | string
   unit?: string
-  hint?: React.ReactNode
   color?: string
   emphasis?: boolean
-  /** 标题 ⓘ（这一项怎么算） */
+  /** 卡片悬浮时显示的说明（怎么算） */
   explain?: string
-  /** 数字本身的气泡（这一格的构成，AGENTS.md 三.3c） */
+  /** 卡片悬浮时显示的说明（这个数的构成） */
   tip?: string
 }) {
-  const { label, value, unit, hint, color, emphasis, explain, tip } = props
-  return (
+  const { label, value, unit, color, emphasis, explain, tip } = props
+  const card = (
     <div
       /* 卡片皮肤交给 CSS 层（.wh-stat-card），与其余页面的 antd Card 统一走浅色档
          描边+内发光；此前内联的 background/border/borderRadius 会盖过统一层，
@@ -258,25 +260,32 @@ function StatCard(props: {
         padding: '12px 14px',
         height: '100%',
         boxSizing: 'border-box',
+        // 全局 .wh-stat-card 是横向 flex（标题左 / 数字右）；这里按门户 Daily
+        // Operation 的极简卡改为纵向两行：标题在上、数字在下，避免长标题挤压数字。
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        cursor: explain || tip ? 'help' : undefined,
       }}
     >
       <div style={{ color: WH.textMuted, fontSize: 12, marginBottom: 6, whiteSpace: 'nowrap' }}>
         {label}
-        {explain && <span style={{ marginLeft: 4 }}><ExplainIcon text={explain} /></span>}
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-        <ExplainPopover placement="bottom" text={tip || ''}>
-          <span style={{ color: color || WH.teal, fontSize: 24, fontWeight: 700, lineHeight: 1.15 }}>
-            {value}
-          </span>
-        </ExplainPopover>
+        <span style={{ color: color || WH.teal, fontSize: 24, fontWeight: 700, lineHeight: 1.15 }}>
+          {value}
+        </span>
         {unit && <span style={{ color: WH.textDim, fontSize: 12 }}>{unit}</span>}
       </div>
-      {hint && (
-        <div style={{ color: WH.textDim, fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>{hint}</div>
-      )}
     </div>
   )
+  // 卡片只展示标题与数字；算法与构成收进整个卡片的悬浮说明，参考门户
+  // Daily Operation 卡片的极简信息层级（AGENTS.md 三.3b / 三.3c）。
+  const detail = [explain, tip].filter(Boolean).join('\n')
+  return detail ? (
+    <ExplainPopover placement="bottom" text={detail}>{card}</ExplainPopover>
+  ) : card
 }
 
 export default function SpReportBase({ kind }: { kind: SpReportKind }) {
@@ -547,49 +556,72 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
     // 不是本页重新加的；列缺失或不是数值时后端按 0.0 返回（sp_report_service.py tot()）。
     const totalRowTip = (col: string, v: string) =>
       t('spRep.tip.fromTotalRow', { col, v, file: summary?.source.file || '—' })
-    return [
+    type OverviewCard = {
+      key: string
+      label: string
+      value: string
+      color?: string
+      emphasis?: boolean
+      explain?: string
+      tip?: string
+    }
+    const totalCards: OverviewCard[] = [
       {
-        key: 'materials', label: t('spRep.card.materials'), value: (ov.material_count ?? 0).toLocaleString(loc), hint: t('spRep.hint.materials'),
+        key: 'materials', label: t('spRep.card.materials'), value: (ov.material_count ?? 0).toLocaleString(loc),
         explain: t('spRep.explain.materials'), tip: t('spRep.tip.materials', { n: ov.material_count ?? 0 }),
       },
       {
-        key: 'inbound', label: t('spRep.card.inbound'), value: (ov.inbound_qty ?? 0).toLocaleString(loc), hint: t('spRep.hint.inbound'),
+        key: 'inbound', label: t('spRep.card.inbound'), value: (ov.inbound_qty ?? 0).toLocaleString(loc),
         explain: t('spRep.explain.inbound'), tip: totalRowTip('Inbound Qty', (ov.inbound_qty ?? 0).toLocaleString(loc)),
       },
       {
-        key: 'outbound', label: t('spRep.card.outbound'), value: (ov.outbound_qty ?? 0).toLocaleString(loc), hint: t('spRep.hint.outbound'),
+        key: 'outbound', label: t('spRep.card.outbound'), value: (ov.outbound_qty ?? 0).toLocaleString(loc),
         explain: t('spRep.explain.outbound'), tip: totalRowTip('Outbound Qty', (ov.outbound_qty ?? 0).toLocaleString(loc)),
       },
       {
-        key: 'inventory', label: t('spRep.card.inventory'), value: (ov.inventory_qty ?? 0).toLocaleString(loc), hint: t('spRep.hint.inventory'),
+        key: 'inventory', label: t('spRep.card.inventory'), value: (ov.inventory_qty ?? 0).toLocaleString(loc),
         explain: t('spRep.explain.inventory'), tip: totalRowTip('Inventory Qty', (ov.inventory_qty ?? 0).toLocaleString(loc)),
       },
       {
         key: 'difference',
         label: t('spRep.card.difference'),
         value: (ov.difference ?? 0).toLocaleString(loc),
-        hint: t('spRep.hint.difference'),
         color: (ov.difference ?? 0) < 0 ? WH.sev.Critical : WH.teal,
         explain: t('spRep.explain.difference'), tip: totalRowTip('Difference', (ov.difference ?? 0).toLocaleString(loc)),
       },
       {
-        key: 'safety', label: t('spRep.card.safetyStock'), value: (ov.safety_stock ?? 0).toLocaleString(loc, { maximumFractionDigits: 2 }), hint: t('spRep.hint.safetyStock'),
+        key: 'safety', label: t('spRep.card.safetyStock'), value: (ov.safety_stock ?? 0).toLocaleString(loc, { maximumFractionDigits: 2 }),
         explain: t('spRep.explain.safetyStock'), tip: totalRowTip('Safety Stock', (ov.safety_stock ?? 0).toLocaleString(loc)),
       },
       {
-        key: 'replenish', label: t('spRep.card.replenishment'), value: (ov.replenishment_qty ?? 0).toLocaleString(loc), hint: t('spRep.hint.replenishment'),
+        key: 'replenish', label: t('spRep.card.replenishment'), value: (ov.replenishment_qty ?? 0).toLocaleString(loc),
         explain: t('spRep.explain.replenishment'), tip: totalRowTip('Replenishment Qty', (ov.replenishment_qty ?? 0).toLocaleString(loc)),
       },
-      {
-        key: 'urgent', label: t('spRep.card.urgent'), value: (ov.urgent ?? 0).toLocaleString(loc),
-        hint: t('spRep.hint.urgent'),
-        color: (ov.urgent ?? 0) > 0 ? WH.sev.Critical : WH.teal,
-        emphasis: (ov.urgent ?? 0) > 0,
-        // 单位与旁边几张卡不同：这张数是**物料条数**（行数），不是数量
-        explain: t('spRep.explain.urgent'), tip: t('spRep.tip.urgent', { n: ov.urgent ?? 0 }),
-      },
     ]
-  }, [ov, t, loc, summary])
+    const spms = ov.unclosed_spms
+    // 备件页：原来与下方告警区重复的 Urgent replenish 卡，改为与门户
+    // Daily Operation 的 SPMS 大数字同源的 Unclosed SPMS（未关闭单据总数）。
+    // 取数失败时显示 “—”，不能显示成 0。
+    const lastCard: OverviewCard = kind === 'spareparts'
+      ? {
+          key: 'unclosedSpms',
+          label: t('spRep.card.unclosedSpms'),
+          value: spms == null ? '—' : spms.toLocaleString(loc),
+          color: WH.teal,
+          explain: t('spRep.explain.unclosedSpms'),
+          tip: spms == null
+            ? t('spRep.tip.unclosedSpmsUnavailable')
+            : t('spRep.tip.unclosedSpms', { n: spms }),
+        }
+      : {
+          key: 'urgent', label: t('spRep.card.urgent'), value: (ov.urgent ?? 0).toLocaleString(loc),
+          color: (ov.urgent ?? 0) > 0 ? WH.sev.Critical : WH.teal,
+          emphasis: (ov.urgent ?? 0) > 0,
+          // 单位与旁边几张卡不同：这张数是**物料条数**（行数），不是数量
+          explain: t('spRep.explain.urgent'), tip: t('spRep.tip.urgent', { n: ov.urgent ?? 0 }),
+        }
+    return [...totalCards, lastCard]
+  }, [ov, t, loc, summary, kind])
 
   const drillEntries = useMemo(() => {
     if (!drill) return []
@@ -766,7 +798,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
           <Row gutter={[12, 12]}>
             {cards.map(c => (
               <Col key={c.key} xs={12} sm={8} lg={6} xl={3}>
-                <StatCard label={c.label} value={c.value} hint={c.hint}
+                <StatCard label={c.label} value={c.value}
                   color={c.color} emphasis={c.emphasis} explain={c.explain} tip={c.tip} />
               </Col>
             ))}
@@ -782,126 +814,47 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
         <Spin spinning={summaryLoading}>
           <Row gutter={[12, 12]}>
             {([
-              { key: 'urgent', label: t('spRep.alert.urgent'), value: ov?.urgent ?? 0, color: WH.sev.Critical, icon: <WarningOutlined /> },
-              { key: 'replenish', label: t('spRep.alert.replenish'), value: ov?.replenish ?? 0, color: WH.sev.Warning, icon: <RiseOutlined /> },
-              { key: 'redundant', label: t('spRep.alert.redundant'), value: ov?.redundant ?? 0, color: WH.teal, icon: <FallOutlined /> },
-              { key: 'failure', label: t('spRep.alert.failureRate'), value: ov?.failure_rate ?? 0, color: WH.textMuted, icon: <InfoCircleOutlined /> },
-              { key: 'actual', label: t('spRep.alert.actualConsumption'), value: ov?.actual_consumption ?? 0, color: WH.textMuted, icon: <InfoCircleOutlined /> },
+              { key: 'urgent', label: t('spRep.alert.urgent'), value: ov?.urgent ?? 0, color: WH.sev.Critical, col: 'Alert Level', val: 'Urgent Replenish' },
+              { key: 'replenish', label: t('spRep.alert.replenish'), value: ov?.replenish ?? 0, color: WH.sev.Warning, col: 'Alert Level', val: 'Replenish' },
+              { key: 'redundant', label: t('spRep.alert.redundant'), value: ov?.redundant ?? 0, color: WH.teal, col: 'Alert Level', val: 'Redundant' },
+              { key: 'failure', label: t('spRep.alert.failureRate'), value: ov?.failure_rate ?? 0, color: WH.textMuted, col: 'Remark', val: 'Failure Rate' },
+              { key: 'actual', label: t('spRep.alert.actualConsumption'), value: ov?.actual_consumption ?? 0, color: WH.textMuted, col: 'Remark', val: 'Actual Consumption' },
             ]).map(a => (
               <Col key={a.key} xs={12} sm={8} xl={4}>
+                <ExplainPopover placement="bottom" text={t('spRep.alertTip', { col: a.col, value: a.val })}>
                 <div
                   onClick={() => {
                     // 点击告警卡片 → 切到汇总表并加对应筛选，形成「卡片即筛选入口」
-                    const col = a.key === 'failure' || a.key === 'actual' ? 'Remark' : 'Alert Level'
-                    const val = a.key === 'urgent' ? 'Urgent Replenish'
-                      : a.key === 'replenish' ? 'Replenish'
-                        : a.key === 'redundant' ? 'Redundant'
-                          : a.key === 'failure' ? 'Failure Rate' : 'Actual Consumption'
                     setActiveSheet('Summary-Current')
-                    setFilters({ [col]: [val] })
+                    setFilters({ [a.col]: [a.val] })
                     setSearch('')
                   }}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).click() }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') (e.target as HTMLElement).click() }}
                   style={{
                     background: WH.cardBg, border: WH.cardBorder, borderRadius: 8,
-                    padding: '10px 14px', cursor: 'pointer', height: '100%',
+                    padding: '10px 14px', cursor: 'help', height: '100%',
                     boxSizing: 'border-box',
                   }}
                 >
                   <div style={{ color: WH.textMuted, fontSize: 12, marginBottom: 4 }}>
-                    {a.icon} {a.label}
+                    {a.label}
                   </div>
                   <div style={{ color: a.color, fontSize: 20, fontWeight: 700 }}>
                     {a.value.toLocaleString(loc)}
                   </div>
                 </div>
+                </ExplainPopover>
               </Col>
             ))}
           </Row>
         </Spin>
       </Card>
 
-      {/* ==================== 分表卡片 ==================== */}
-      <Card
-        title={t('spRep.sheetCards')}
-        style={{ background: WH.cardBg, border: WH.cardBorder, marginBottom: 12 }}
-      >
-        <Spin spinning={summaryLoading}>
-          {/* 分表数量随报表变化（当前 5 张），按列数限宽总会在一行放不下后折行；
-              改成等分弹性列 + 不换行，保证所有分表卡片始终并排一行、高度齐平。 */}
-          <Row gutter={[12, 12]} wrap={false} align="stretch">
-            {sheets.map(s => {
-              const active = s.key === activeSheet
-              return (
-                <Col key={s.key} flex="1 1 0" style={{ minWidth: 0 }}>
-                  <div
-                    onClick={() => setActiveSheet(s.key)}
-                    role="button" tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveSheet(s.key) }}
-                    style={{
-                      cursor: 'pointer',
-                      background: active ? 'var(--wh-teal-20)' : WH.cardBg,
-                      border: active ? `1px solid ${WH.teal}` : WH.cardBorder,
-                      borderRadius: 8, padding: '12px 14px', height: '100%',
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <span style={{ color: active ? WH.teal : WH.text, fontWeight: 600 }}>
-                        {t(SHEET_LABEL_KEY[s.key] || s.key)}
-                      </span>
-                      <ExplainPopover placement="bottom" text={t('spRep.tip.sheetRecords', {
-                        n: s.records.toLocaleString(loc), sheet: t(SHEET_LABEL_KEY[s.key] || s.key),
-                      })}>
-                        <Tag style={{ cursor: 'help' }}>{s.records.toLocaleString(loc)}</Tag>
-                      </ExplainPopover>
-                    </div>
-                    {s.qty_column ? (
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 6 }}>
-                        <ExplainPopover placement="bottom" text={t('spRep.tip.sheetQty', {
-                          col: s.qty_column, v: s.qty_total.toLocaleString(loc, { maximumFractionDigits: 2 }),
-                        })}>
-                          <span style={{ color: WH.teal, fontSize: 22, fontWeight: 700, cursor: 'help' }}>
-                            {s.qty_total.toLocaleString(loc, { maximumFractionDigits: 2 })}
-                          </span>
-                        </ExplainPopover>
-                        <span style={{ color: WH.textDim, fontSize: 12 }}>{s.qty_column}</span>
-                      </div>
-                    ) : (
-                      <div style={{ color: WH.textDim, fontSize: 12, marginBottom: 6 }}>
-                        {t('spRep.dailyHint')}
-                      </div>
-                    )}
-                    <Space size={4} wrap style={{ marginBottom: 6 }}>
-                      {s.open_count > 0 && (
-                        <ExplainPopover placement="bottom" text={t(
-                          s.open_count_source === 'db' ? 'spRep.tip.openCountDb' : 'spRep.tip.openCountExcel',
-                          { n: s.open_count, kind: summary?.kind_label_zh || '' },
-                        )}>
-                          <Tag color="orange" style={{ cursor: 'help' }}>{`${t('spRep.openCount')} ${s.open_count}`}</Tag>
-                        </ExplainPopover>
-                      )}
-                      {s.domains.slice(0, 3).map(d => (
-                        <Tag key={d.value} style={{ marginInlineEnd: 0 }}>
-                          {`${d.value} ${d.count}`}
-                        </Tag>
-                      ))}
-                    </Space>
-                    <div style={{ color: WH.textDim, fontSize: 11, lineHeight: 1.7 }}>
-                      {s.warehouse_count > 0 && (
-                        <div>{`${t('spRep.warehouses')}: ${s.warehouse_count}`}</div>
-                      )}
-                      {s.latest_time && <div>{`${t('spRep.latestTime')}: ${s.latest_time}`}</div>}
-                    </div>
-                  </div>
-                </Col>
-              )
-            })}
-          </Row>
-        </Spin>
-      </Card>
+      {/* 分表统计（Per-sheet statistics）按用户要求隐藏：分表记录数/数量/未关闭单
+          不再作为独立卡片展示；下方「明细数据」的页签仍可切换各表，顶部保留核心
+          KPI 卡片。此段刻意不渲染，不用 CSS 隐藏以保持 DOM 与可访问性干净。 */}
 
       {/* ==================== 明细表格（Daily 页签内含每日矩阵） ==================== */}
       <Card title={t('spRep.tableTitle')} style={{ background: WH.cardBg, border: WH.cardBorder }}>
