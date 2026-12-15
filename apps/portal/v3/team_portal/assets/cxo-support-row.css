@@ -62,3 +62,17 @@ html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):
     grid-column: 1 / -1;
   }
 }
+
+/* ============================================================================
+   CXO GIS MAP 页签固定顺序（2026-12-15 用户点名）：Packet Loss → MW → Coverage&User
+   ----------------------------------------------------------------------------
+   MAP_TABS 的全局顺序是 Alarm / Person / Power / MW / IP / Packet Loss / Coverage。
+   CXO 矩阵只留 packet_loss / mwRealTime / coverage 后，按全局数组默认会显示成
+   MW → Packet Loss → Coverage&User，与用户点名的顺序相反。
+   仅对 html[data-team="cxo"] 的 #l0Map 页签按钮设 flex order（只改视觉顺序，
+   不移动 DOM、不改其它团队；其它页签即使将来被误勾也排在 9 之后，不会插队）。
+   ========================================================================== */
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab { order: 9; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="packet_loss"] { order: 1; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="mwRealTime"] { order: 2; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="coverage"] { order: 3; }

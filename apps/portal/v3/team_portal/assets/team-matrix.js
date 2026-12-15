@@ -77,8 +77,7 @@
     "gis": [
       "fo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ],
     "ipt_power": [
       "fo",
@@ -108,7 +107,8 @@
       "fo",
       "bo",
       "flm",
-      "smc"
+      "smc",
+      "cxo"
     ],
     "person": [
       "fo",
