@@ -3895,8 +3895,8 @@ smc 在矩阵里只勾了部分子键。
 
 **合线说明。** 本次合并最新 `platform/main` 时保留了主线九之四十四（IP Core 卡名）
 与九之四十六（CXO 版式与矩阵）两节，本记录编号由九之四十四顺延为九之四十七。
-`scope-map.json` 同时保留 cxo 的 map 仅 `gis` / `mwRealTime` / `coverage`、
-qa 全部隐藏、cch 追加 cxo，以及 smc 新增的 4 个子键；两类改动互不覆盖。
+`scope-map.json` 当时保留 cxo 的 map 为 `gis` / `mwRealTime` / `coverage`、
+qa 全部隐藏、cch 追加 cxo，以及 smc 新增的 4 个子键（随后 cxo 的 map 又按九之四十六的最终口径改为 `packet_loss` / `mwRealTime` / `coverage`，以最新矩阵为准）。
 
 ## 十、相关文档
 

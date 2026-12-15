@@ -57,7 +57,7 @@
       "sub": null,
       "probe": "SCOPE.mapPages()",
       "title": "GIS MAP 地图",
-      "note": "按 MAP_TABS 的 page 过滤（2026-12-06 顺序：gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。olibTopo_v2 是 IP 页签（地理拓扑），与 packet_loss 只勾 fo / bo / flm；coverage（Coverage&User）2026-12-01 起五个团队全开，2026-12-06 移到页签条最后。2026-12-15 最终：CXO 门户 GIS MAP 只要 3 个页签，依次为 Packet Loss / MW / Coverage&User —— 矩阵 map 域对 cxo 只留 packet_loss / mwRealTime / coverage（gis/Alarm 也不再勾），Person / Power / IP / Alarm 都不显示；视觉顺序由 assets/cxo-support-row.css 的 #l0Map .tab flex order 固定，其 GIS MAP 与 Customer Complaint Handling 同行的专有版式也在该文件。"
+      "note": "按 MAP_TABS 的 page 过滤（2026-12-06 顺序：gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。olibTopo_v2 是 IP 页签（地理拓扑），与 packet_loss 均对 fo / bo / flm / smc 开放（packet_loss 另含 cxo）；coverage（Coverage&User）2026-12-01 起五个团队全开，2026-12-06 移到页签条最后。2026-12-15 最终：CXO 门户 GIS MAP 只要 3 个页签，依次为 Packet Loss / MW / Coverage&User —— 矩阵 map 域对 cxo 只留 packet_loss / mwRealTime / coverage（gis/Alarm 也不再勾），Person / Power / IP / Alarm 都不显示；视觉顺序由 assets/cxo-support-row.css 的 #l0Map .tab flex order 固定，其 GIS MAP 与 Customer Complaint Handling 同行的专有版式也在该文件。"
     },
     {
       "id": "qaSlot",
@@ -66,7 +66,7 @@
       "sub": null,
       "probe": "SCOPE.qaTabs()",
       "title": "Knowledge Q&A 页签区",
-      "note": "页签级过滤：eflow / rag / master_site / topology。⚠️ 2026-11-04 起第三页签 CCH 已拆成独立面板 #cchSlot（见 cch 域），这里不再有 vmax；右下角悬浮助手由 qa-assistant.js 按 assistant 判断。⚠️ 2026-11-17：第四页签 topology（Topology）＝ 原 GIS Map 的 IP 页签（olibTopo）搬来，qa-filter 钩子按 map 域 olibTopo 子键（fo / bo / flm）放行，不在 qa 域另立键。"
+      "note": "页签级过滤：eflow / rag / master_site / topology。⚠️ 2026-11-04 起第三页签 CCH 已拆成独立面板 #cchSlot（见 cch 域），这里不再有 vmax；右下角悬浮助手由 qa-assistant.js 按 assistant 判断。⚠️ 2026-11-17：第四页签 topology（Topology）＝ 原 GIS Map 的 IP 页签（olibTopo）搬来，qa-filter 钩子按 map 域 olibTopo 子键（fo / bo / flm / smc）放行，不在 qa 域另立键。"
     },
     {
       "id": "ossSlot",

@@ -97,7 +97,7 @@
       "en": "GIS MAP",
       "excelDomain": "GIS MAP",
       "portalAnchor": "l0Map",
-      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。2026-12-01 加 coverage（Coverage&User，即位置页的只留地图形态）：用户要求团队门户也显示，五个团队全开。2026-12-15：用户要求 /v3/smc_portal/ 的 GIS Map 页签与 /v3/olbrportal/ 完全一致，smc 也勾上 olibTopo_v2 / packet_loss；olibTopo 同时放行 Knowledge Q&A 的 MW Topology / Fiber Topology。smc 的 GIS Map 共 7 个页签。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这些行，excel 留空、不参与 --check-excel 对账；olibTopo / olibTopo_v2 / packet_loss 原只勾 fo/bo/flm，2026-12-15 起加 smc（cxo 不开放这三项）。",
+      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。2026-12-01 加 coverage（Coverage&User，即位置页的只留地图形态）：用户要求团队门户也显示，五个团队全开。2026-12-15：用户要求 /v3/smc_portal/ 的 GIS Map 页签与 /v3/olbrportal/ 完全一致，smc 也勾上 olibTopo_v2 / packet_loss；olibTopo 同时放行 Knowledge Q&A 的 MW Topology / Fiber Topology。smc 的 GIS Map 共 7 个页签。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这些行，excel 留空、不参与 --check-excel 对账；olibTopo / olibTopo_v2 / packet_loss 原只勾 fo/bo/flm，2026-12-15 起加 smc；随后 CXO 最终口径又对 cxo 开放 packet_loss（gis / olibTopo / olibTopo_v2 仍不开放 cxo）。",
       "items": [
         { "key": "gis",        "zh": "告警地图", "en": "Alarm Map",   "excel": "Alarm MAP" },
         { "key": "coverage",   "zh": "覆盖与用户", "en": "Coverage&User", "excel": "" },
