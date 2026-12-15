@@ -14,7 +14,7 @@ export function compactDwdmLinkStyle(
   const weak = known && dbm < OPTICAL_BINS[1].max
   const unknown = colorMode === 'optical' && !known
   const emphasize = colorMode === 'optical' ? weak : state !== 'normal'
-  const width = (emphasize ? S.weakLinkWidth : unknown ? 2.4 : S.linkWidth) + (picked ? 1.5 : 0)
+  const width = (emphasize ? S.weakLinkWidth : unknown ? 2.5 : S.linkWidth) + (picked ? 1.5 : 0)
   const opacity = colorMode === 'optical'
     ? active ? (unknown ? 0.55 : emphasize ? 1 : 0.9) : 0.08
     : null
