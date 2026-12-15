@@ -3710,6 +3710,43 @@ error 事件、切语言、四类自动装载、报告回收后返回，以及�
 **回滚。** 还原本次上游 JS/CSS/字典、两份 HTML 和同步清单，重跑
 `patch_team_portal.py` 与 `sync_team_assets.py`；不涉及数据库、nginx 或服务重启。
 
+## 九之四十五、2026-12-15 CXO 门户：GIS MAP 去掉 Person / Power，Knowledge Q&A 换成 Customer Complaint Handling
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/cxo_portal/` 的 GIS MAP 去掉 Person
+和 Person，Knowledge Q&A 换成 Customer Complaint Handling」。线上实测 GIS MAP 页签为
+Alarm / Person / Power / MW / Coverage&User，其中同时存在的两个 P 开头相邻页签是
+Person（`map.person`）与 Power（`map.ipt_power`）；故「去掉 Person 和 Person」按
+去掉这两个页签落地，其它团队不受影响。
+
+**做法（只改可见性矩阵，渲染代码零改动）。**
+
+- `v3/team_portal/scope-map.json` 的 `matrix`：`map.person`、`map.ipt_power` 去掉
+  `cxo`；`qa` 域全部子键去掉 `cxo`（`rag` / `assistant` 原先包含，`eflow` /
+  `master_site` 原先已不含）；`cch.cch` 追加 `cxo`。重跑 `gen_team_matrix.py` 更新
+  静态生成物 `team-matrix.js`；`team-scope-map.js` 无变化。
+- 运行时矩阵以 SQLite 的 `team_scope` 为准，只改 JSON/生成物不会改变已在运行的门户。
+  事务内改写 `.20` 的 `apps/portal/auth-data/portal-auth.db`：除上述可见子键外，
+  **运行时库里还残留已无渲染点消费的旧键 `qa.vmax`，也必须去掉 `cxo`**，否则
+  `SCOPE.ok('qa')` 仍为 true，问答面板不会整块隐藏。改前用 SQLite backup API 备份到
+  `auth-data/backups/`。不重启 9267，刷新页面即生效。
+- 效果：CXO 的 Knowledge Q&A 面板、右下角 Quick Q&A 悬浮助手一并消失（整个 `qa`
+  域未勾），`Customer Complaint Handling` 面板（CDR / Location 两个页签）出现；
+  GIS MAP 不再有 Person、Power。其它团队、其它域的勾选未动。
+
+**验证（2026-12-15，生产页面实际刷新）。** Chrome 无障碍树读回：GIS MAP 只剩
+Alarm / MW / IP / Packet Loss / Coverage&User，页面中无 Knowledge Q&A 标题、无
+Ask assistant；出现 `Customer Complaint Handling` 面板及 CDR / Location 页签。
+`node scripts/check-team-scope.mjs` 四检全过；`python scripts/gen_team_matrix.py --check`
+通过；`python scripts/check_scope_coverage.py` 通过；`npm test` 97/97 通过；
+隔离 worktree 跑 `node ops/deploy/agent-done-check.mjs --full`：六道快检与门户
+`tsc --noEmit` 全过，my_app 全量 pytest 在仅有空占位 `db/app.db`、缺 `.env` 运行时
+配置的隔离 worktree 里失败 2 条 live 数据相关用例；这两条在生产树用同一 Python
+定向重跑均通过，本次改动也不含 my_app 文件。
+
+**回滚。** 恢复 `team_scope` 行的改前 SQLite 备份，或把 `scope-map.json` 的
+`matrix` 回退到本次提交之前并重跑 `gen_team_matrix.py` 后同步改回数据库；
+不涉及源码逻辑、nginx 或服务重启。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |
