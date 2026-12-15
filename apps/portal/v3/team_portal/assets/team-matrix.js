@@ -180,7 +180,8 @@
       "fo",
       "bo",
       "flm",
-      "smc"
+      "smc",
+      "cxo"
     ],
     "eflow": [
       "fo",
@@ -197,7 +198,8 @@
       "fo",
       "bo",
       "flm",
-      "smc"
+      "smc",
+      "cxo"
     ]
   },
   "qc": {
