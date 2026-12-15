@@ -21,9 +21,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from backend.services.pm import pm_analysis_service as svc
+from backend.services.pm import pm_snag_service as snags
 from backend.services.pm import pm_workflow_service as wfs
 
 logger = logging.getLogger("pm_analysis")
@@ -150,3 +151,38 @@ def workflow_drilldown(
             "key": key, "kind": kind, "pmp_no": pmp_no,
             "total": 0, "truncated": False, "rows": [],
         }
+
+
+@router.get("/site-snags")
+def site_snags(
+    start: str = Query("", description="Punchlist 创建起始日期 YYYY-MM-DD，空则用默认窗口"),
+    end: str = Query("", description="Punchlist 创建结束日期 YYYY-MM-DD，空则用默认窗口"),
+    page: int = Query(1, ge=1, description="页码，从 1 开始"),
+    page_size: int = Query(20, ge=1, le=snags.MAX_PAGE_SIZE, description="每页 Punchlist 工单数"),
+    plans: str = Query("", max_length=1200, description="逗号分隔的 PM 计划号，用于筛父 PMT"),
+):
+    """Site PM Snag Tracker 的真实问题与附件元数据（只读 eFlow Punchlist）。"""
+    plan_values = [item.strip() for item in plans.split(",") if item.strip()]
+    if len(plan_values) > 30:
+        raise HTTPException(status_code=422, detail="计划号筛选最多 30 个")
+    try:
+        return snags.list_site_snags(start, end, page=page, page_size=page_size, plans=plan_values)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-snags] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="eFlow Punchlist 读取失败，请稍后重试") from exc
+
+
+@router.get("/site-snags/{wo_id}/attachments/{attachment_id}")
+def site_snag_attachment(wo_id: int, attachment_id: str):
+    """代取 Punchlist 照片；仅返回经 magic bytes 验证的图片，不透传上游会话。"""
+    try:
+        content, mime = snags.get_attachment(wo_id, attachment_id)
+    except snags.SnagNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="附件不存在或不是可预览图片") from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-snags/attachment] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="eFlow 附件读取失败，请稍后重试") from exc
+    return Response(
+        content=content, media_type=mime,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
+    )
