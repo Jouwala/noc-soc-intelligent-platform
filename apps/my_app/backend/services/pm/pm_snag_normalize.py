@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
 from backend.services.pm import pm_caliber as cal
 
 _ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,100}$")
+# 列表扩展字段可支撑的列过滤键；只接受这些规范化后的视图字段，不暴露原始响应。
+FILTER_FIELDS = (
+    "site_name", "county", "site_id", "category", "pm_date",
+    "snag_description", "status", "plan_date", "work_order",
+)
 
 
 def _text(value: Any) -> str:
@@ -226,6 +232,66 @@ def _row_from_detail(detail: dict, fallback: dict, index: dict) -> dict:
         # 以下字段当前 Punchlist 响应没有对应值，明确留空而不造数。
         "auditor": None, "spare_needed": None,
     }
+
+
+def _fold_search(value: Any) -> str:
+    """模糊匹配口径：NFKD + 去组合重音 + casefold，保留中文和数字。"""
+    text = unicodedata.normalize("NFKD", _text(value)).casefold()
+    folded = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return " ".join(folded.split())
+
+
+def _search_row(raw: dict, index: dict) -> dict:
+    """从 eFlow 列表的扩展字段构造搜索/列过滤索引，不额外逐单请求明细。
+
+    列表只提供安全的单行投影；最终页面仍以明细规范化结果为准。索引只覆盖
+    列表能可靠给出的主列，不把需要明细才能确认的实际处理人、照片或操作备注
+    混入列过滤，避免过滤结果与页面显示不一致。
+    """
+    site_name = _text(raw.get("assetName"))
+    site_id = _text(raw.get("assetId") or raw.get("siteId"))
+    county, category, _matched = _site_for(site_id, site_name, index)
+    remark = _text(raw.get("remark"))
+    item_id = _text(raw.get("contentId"))
+    item_name = _text(raw.get("contentName"))
+    check_item = " · ".join(part for part in (item_id, item_name) if part)
+    snag_description = "\n".join(part for part in (remark, check_item) if part)
+    row = {
+        "site_name": site_name or None,
+        "county": county,
+        "site_id": site_id or None,
+        "category": category,
+        "pm_date": _date_from_ms(raw.get("createTime")),
+        "snag_description": snag_description or None,
+        "action_taken": _first_text(
+            raw.get("processRemark"), raw.get("handlingResult"),
+            raw.get("processImplementationResult"),
+        ),
+        "status": _text(raw.get("status")) or None,
+        "plan_date": _date_from_ms(raw.get("plannedStartTime")),
+        "work_order": " ".join(
+            part for part in (_text(raw.get("woNum")), _text(raw.get("parentWoNum"))) if part
+        ) or None,
+    }
+    row["_search_text"] = _fold_search(" ".join(_text(row.get(key)) for key in (
+        *FILTER_FIELDS, "action_taken",
+    )))
+    return row
+
+
+def _matches_search(row: dict, query: str, filters: dict[str, str] | None = None) -> bool:
+    """全局模糊搜索按空白拆词（所有词都命中）；列过滤逐列做包含匹配。"""
+    tokens = _fold_search(query).split()
+    haystack = row.get("_search_text") or ""
+    if any(token not in haystack for token in tokens):
+        return False
+    for key, value in (filters or {}).items():
+        if key not in FILTER_FIELDS:
+            raise ValueError(f"不支持的列过滤字段：{key}")
+        needle = _fold_search(value)
+        if needle and needle not in _fold_search(row.get(key)):
+            return False
+    return True
 
 
 def _image_mime(data: bytes) -> str | None:

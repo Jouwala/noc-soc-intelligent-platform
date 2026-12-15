@@ -137,6 +137,7 @@ export function getPmSiteDirectory(page: number, signal?: AbortSignal) {
 // Site PM Snag Tracker：后端只读 eFlow Punchlist，按页面日期窗口取当前页问题及照片元数据。
 export function getPmSiteSnags(params: {
   start?: string; end?: string; page?: number; page_size?: number; plans?: string
+  q?: string; col_filters?: string
 }, signal?: AbortSignal) {
   return api.get('/pm-analysis/site-snags', { params, signal })
 }

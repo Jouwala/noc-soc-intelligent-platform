@@ -224,3 +224,113 @@ def test_attachment_returns_only_verified_image_bytes(monkeypatch):
     monkeypatch.setattr(svc, "_post_raw", lambda path, payload: ({}, b"<html>not an image</html>"))
     with pytest.raises(svc.SnagNotFoundError):
         svc.get_attachment(2798, valid_id)
+
+
+def _list_index_raw(**overrides):
+    row = {
+        "woId": 2798, "woNum": "PL202612140024", "parentWoNum": "PMT202606230162",
+        "assetId": "4295", "assetName": "Gbarnga City", "status": "WaitProcess",
+        "createTime": 1797271099601, "plannedStartTime": 1797271099537,
+        "remark": "cabinet fan is not working and it's heating", "contentId": "G.108",
+        "contentName": "Cabinet Fans working Properly", "processRemark": "",
+        "handlingResult": "", "processImplementationResult": "", "severity": "Major",
+        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_search_index_maps_extended_list_fields_to_display_columns():
+    row = norm._search_row(_list_index_raw(), _index())
+    assert row["county"] == "Bong" and row["category"] == "REGULAR"
+    assert row["site_name"] == "Gbarnga City" and row["pm_date"] == "2026-12-14"
+    assert "cabinet fan is not working" in row["snag_description"]
+    assert "G.108" in row["snag_description"] and "Cabinet Fans" in row["snag_description"]
+    assert "PL202612140024" in row["work_order"] and "PMT202606230162" in row["work_order"]
+    assert row["status"] == "WaitProcess"
+
+
+def test_fuzzy_search_folds_case_accents_and_requires_all_terms():
+    row = norm._search_row(_list_index_raw(
+        assetName="Gbárnga City", remark="Café fan is heating",
+    ), {"4295": {("gbárnga city", "Bong", "REGULAR")}})
+    assert norm._fold_search("  Gbárnga  CAFÉ ") == "gbarnga cafe"
+    assert norm._matches_search(row, "GBARNGA café") is True
+    assert norm._matches_search(row, "gbarnga grounded") is False
+
+
+def test_hidden_severity_and_detail_only_handler_names_are_not_search_claims():
+    """界面未展示的 severity、需明细解析的真实姓名不能凭原始候选码假装可搜。"""
+    row = norm._search_row(_list_index_raw(), _index())
+    assert norm._matches_search(row, "Major") is False
+    assert norm._matches_search(row, "Emmanuel Egbe") is False
+    assert norm._matches_search(row, "FE_FE_118") is False
+    assert norm._matches_search(row, "WaitProcess cabinet") is True
+
+
+def test_column_filters_are_per_column_case_insensitive_contains():
+    row = norm._search_row(_list_index_raw(), _index())
+    assert norm._matches_search(row, "", {"county": "bO", "snag_description": "HEATING"}) is True
+    assert norm._matches_search(row, "", {"status": "approve"}) is False
+    assert norm._matches_search(row, "", {"county": "nimba"}) is False
+    with pytest.raises(ValueError):
+        norm._matches_search(row, "", {"raw_secret": "x"})
+
+
+def test_search_filters_full_result_before_serial_and_pagination(monkeypatch):
+    first = _list_index_raw()
+    second = _list_index_raw(
+        woId=2797, woNum="PL202612140023", remark="Node B not grounded",
+        contentId="H.103", status="WaitApprove",
+    )
+    source = [first, second]
+    requested = []
+
+    def fake_detail(wo_id):
+        requested.append(int(wo_id))
+        raw = _sample_detail()
+        raw["flowEntity"]["woId"] = int(wo_id)
+        raw["flowEntity"]["woNum"] = f"PL-{wo_id}"
+        return norm._sanitize_detail(raw)
+
+    monkeypatch.setattr(svc, "_get_list", lambda start, end: (source, 2, False))
+    monkeypatch.setattr(svc, "_site_index", lambda: _index())
+    monkeypatch.setattr(svc, "_get_detail", fake_detail)
+    found = svc.list_site_snags(
+        "2026-12-01", "2026-12-15", page=1, page_size=1, q="NODE grounded",
+    )
+    assert found["total"] == 1 and found["meta"]["source_rows"] == 2
+    assert found["meta"]["matched_rows"] == 1
+    assert [row["serial"] for row in found["rows"]] == [1]
+    assert requested == [2797]
+    requested.clear()
+    filtered = svc.list_site_snags(
+        "2026-12-01", "2026-12-15", page=1, page_size=1, filters={"status": "approve"},
+    )
+    assert filtered["total"] == 1 and requested == [2797]
+    assert filtered["rows"][0]["wo_num"] == "PL-2797"
+
+
+def test_route_validates_column_filters_and_forwards_search(monkeypatch):
+    from fastapi import HTTPException
+    from backend.routers import pm_analysis as router
+
+    captured = {}
+
+    def fake_list(*args, **kwargs):
+        captured.update(kwargs)
+        return {"total": 0, "rows": []}
+
+    monkeypatch.setattr(router.snags, "list_site_snags", fake_list)
+    router.site_snags(
+        start="2026-12-01", end="2026-12-15", page=1, page_size=20,
+        plans="PMP1,PMP2", q=" grounded ", col_filters='{"county":" Nimba ","status":" "}',
+    )
+    assert captured["q"] == " grounded "
+    assert captured["filters"] == {"county": "Nimba"}
+    for bad in ("{", "[]", '{"raw_secret":"x"}', '{"county":1}', '{"county":"' + "x" * 201 + '"}'):
+        with pytest.raises(HTTPException) as exc:
+            router.site_snags(
+                start="", end="", page=1, page_size=20, plans="", q="", col_filters=bad,
+            )
+        assert exc.value.status_code == 422

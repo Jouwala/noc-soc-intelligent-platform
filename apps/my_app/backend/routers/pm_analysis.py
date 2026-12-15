@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -160,13 +161,33 @@ def site_snags(
     page: int = Query(1, ge=1, description="页码，从 1 开始"),
     page_size: int = Query(20, ge=1, le=snags.MAX_PAGE_SIZE, description="每页 Punchlist 工单数"),
     plans: str = Query("", max_length=1200, description="逗号分隔的 PM 计划号，用于筛父 PMT"),
+    q: str = Query("", max_length=200, description="模糊搜索：忽略大小写与重音，多词全部命中"),
+    col_filters: str = Query("", max_length=4000, description="列过滤 JSON：列键 → 包含文本"),
 ):
     """Site PM Snag Tracker 的真实问题与附件元数据（只读 eFlow Punchlist）。"""
     plan_values = [item.strip() for item in plans.split(",") if item.strip()]
     if len(plan_values) > 30:
         raise HTTPException(status_code=422, detail="计划号筛选最多 30 个")
+    filters: dict[str, str] = {}
+    if col_filters.strip():
+        try:
+            parsed = json.loads(col_filters)
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误") from exc
+        if not isinstance(parsed, dict) or len(parsed) > len(snags.FILTER_FIELDS):
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误")
+        for key, value in parsed.items():
+            if key not in snags.FILTER_FIELDS:
+                raise HTTPException(status_code=422, detail="不支持的列过滤字段")
+            if not isinstance(value, str) or len(value) > 200:
+                raise HTTPException(status_code=422, detail="列过滤值格式错误")
+            if value.strip():
+                filters[key] = value.strip()
     try:
-        return snags.list_site_snags(start, end, page=page, page_size=page_size, plans=plan_values)
+        return snags.list_site_snags(
+            start, end, page=page, page_size=page_size,
+            plans=plan_values, q=q, filters=filters,
+        )
     except Exception as exc:  # noqa: BLE001
         logger.exception("[pm-analysis/site-snags] 读取失败: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="eFlow Punchlist 读取失败，请稍后重试") from exc

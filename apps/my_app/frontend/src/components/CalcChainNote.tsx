@@ -7,8 +7,10 @@
  *
  * 两种入口（2026-11-16 新增 `trigger`）：
  *   - `alert`（默认）= 既有形态：一条可展开的说明条，占一行；
- *   - `icon` = 只留一个**问号**，点开在气泡里读说明 —— 给「连这一行都不想占」的页面
+ *   - `icon` = 标题旁只留一个**问号**，点开在气泡里读说明 —— 给「连这一行都不想占」的页面
  *     （如 olibTopo 参考图页：首屏全给画布，口径说明放页面最下面）。
+ *     待补/占位提示用 `tone="warning"` 显示警告图标，正文放在 `sections` 里只在点开后出现。
+ *     `warning` 口在两种形态都常驻在浮层外，仅用于真实运行时异常，不能藏进图标。
  *   两种形态共用同一份 `sections` 与同一套渲染，不要各页自己拼 Popover。
  *
  * 与 components/MetricExplain 的区别：
@@ -18,7 +20,7 @@
  * ================================================================ */
 import { useState, type ReactNode } from 'react'
 import { Alert, Button, Popover, Space } from 'antd'
-import { DownOutlined, InfoCircleOutlined, QuestionCircleOutlined, UpOutlined } from '@ant-design/icons'
+import { DownOutlined, ExclamationCircleOutlined, InfoCircleOutlined, QuestionCircleOutlined, UpOutlined } from '@ant-design/icons'
 import { WH } from '../theme'
 import { useI18n } from '../i18n'
 import { renderRich } from '../utils/richText'
@@ -41,6 +43,8 @@ interface Props {
   style?: React.CSSProperties
   /** 入口形态：alert = 一行可展开说明条（默认）；icon = 只留一个问号，点开看说明 */
   trigger?: 'alert' | 'icon'
+  /** `icon` 形态的语义色：待补/占位用 warning（警告色图标），普通口径用 info（默认问号） */
+  tone?: 'info' | 'warning'
   /** `icon` 形态下气泡的展开方向（页面底部一般向上弹，默认 topRight） */
   placement?: 'top' | 'topLeft' | 'topRight' | 'bottom' | 'bottomLeft' | 'bottomRight'
 }
@@ -67,7 +71,7 @@ export function CalcChainBody({ sections, children }: { sections: CalcChainSecti
 }
 
 export default function CalcChainNote({
-  title, sections, children, warning, style, trigger = 'alert', placement = 'topRight',
+  title, sections, children, warning, style, trigger = 'alert', tone = 'info', placement = 'topRight',
 }: Props) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -76,15 +80,20 @@ export default function CalcChainNote({
   const body = <CalcChainBody sections={sections}>{children}</CalcChainBody>
 
   if (trigger === 'icon') {
+    const warningTone = tone === 'warning'
     return (
       <div style={style}>
+        {/* 真实异常必须常驻，不因入口收成图标而消失；静态待补文字走 sections + warning 色图标。 */}
         {warning}
         <Popover
           trigger="click"
+          open={open}
+          onOpenChange={setOpen}
           placement={placement}
           title={<span style={{ fontSize: 13 }}>{title}</span>}
           content={
-            <div style={{ maxWidth: 'min(88vw, 30rem)', maxHeight: 'min(70vh, 30rem)', overflowY: 'auto', paddingRight: 4 }}>
+            <div role="region" aria-label={title}
+              style={{ maxWidth: 'min(88vw, 30rem)', maxHeight: 'min(70vh, 30rem)', overflowY: 'auto', paddingRight: 4 }}>
               {body}
             </div>
           }
@@ -94,8 +103,10 @@ export default function CalcChainNote({
             size="small"
             shape="circle"
             aria-label={title}
-            title={title}
-            icon={<QuestionCircleOutlined style={{ fontSize: 14, color: WH.textDim }} />}
+            aria-expanded={open}
+            icon={warningTone
+              ? <ExclamationCircleOutlined style={{ fontSize: 14, color: WH.warn }} />
+              : <QuestionCircleOutlined style={{ fontSize: 14, color: WH.textDim }} />}
           />
         </Popover>
       </div>
