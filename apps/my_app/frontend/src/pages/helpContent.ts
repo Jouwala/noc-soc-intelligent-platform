@@ -452,7 +452,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
        所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
     dwdm: {
-      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占页面宽度的 2/3、右栏占 1/3（与 IP Core 专页同一档，窄屏上下堆叠）；网管坐标按专页设备规模收紧为紧凑布局（桌面 700×550、窄屏 900×340），不改写完整拓扑页共用的布局缓存，两栏共用可用视口高度。',
+      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表，没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占 2/3、右栏占 1/3，窄屏上下堆叠。拓扑采用紧凑居中式布局：按画布比例和节点数动态分列，图标 40px、站名 12.5px，普通链路 2.8px，较低两档收光功率的链路 3.5px 并加柔光，缺数据仍是灰虚线；节点、文字和线宽缩放时保持屏幕尺寸。初始、窗口变化和 Fit 都按全部节点重新居中，Refetch / 放大 / 缩小 / 适应画布 / 全屏均可使用。不改写完整拓扑页共用的布局缓存。',
       usage: [
         '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
         '布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）',
@@ -460,6 +460,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB',
         '站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它',
         '点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建',
+        '地图标题栏的 Refetch 重新取数，+ / − 缩放，准星图标适应画布，四角图标进入全屏；全屏结束后自动回到原分栏并重新适应',
       ],
     },
     ipcore: {
@@ -1381,7 +1382,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     },
     /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
     dwdm: {
-      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3 (the same split as the IP Core page; they stack on narrow screens). The NMS coordinates use a compact layout sized for the few devices on this page (700×550 on desktop, 900×340 when stacked) without touching the shared topology layout cache, and both columns share the available viewport height.',
+      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table, with no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3; they stack on narrow screens. The topology uses a compact, centered layout: columns adapt to the canvas ratio and node count, icons are 40px, site names 12.5px, ordinary links 2.8px, and links in the two weakest receive-power bands are 3.5px with a soft glow; missing data stays a grey dashed line. Nodes, text and strokes keep their screen size while zooming. Initial load, window resizes and Fit all recenter on every node. Refetch / Zoom In / Zoom Out / Fit / Fullscreen are available. The shared topology layout cache is not overwritten.',
       usage: [
         'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
         'Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)',
@@ -1389,6 +1390,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB',
         'Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads',
         'Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas',
+        'In the map header, Refetch reloads data, + / − zoom, the crosshair fits the view, and the corner icon enters fullscreen; exiting fullscreen returns to the split layout and fits the view again',
       ],
     },
     ipcore: {

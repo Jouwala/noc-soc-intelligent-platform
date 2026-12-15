@@ -30,6 +30,10 @@ import { linkStateOf } from './graphAlgorithms'
 import { widthOf } from './layouts'
 import { TRAFFIC_NA_COLOR, weathermapColor } from './trafficScale'
 import { OPTICAL_NA_COLOR, opticalColor } from './opticalScale'
+import { DEVICE_PALETTE as PALETTE, familyOf, shortModel, wrapName } from './deviceGlyphModel'
+import DwdmTopoNode from './DwdmTopoNode'
+import { COMPACT_DWDM_STYLE, type DwdmCanvasSize } from './compactDwdmLayout'
+import { compactDwdmLinkStyle } from './dwdmLinkStyle'
 
 interface Props {
   nodes: TopoNode[]
@@ -50,6 +54,9 @@ interface Props {
   /** 流量 / 光功率的采样时刻，只进悬停面板（画布上不标数字，避免网管图被标签糊满） */
   trafficAt?: string | null
   opticalAt?: string | null
+  /** DWDM 专页：位置由 compactDwdmLayout 按画布像素计算；图标/文字/线宽锁定屏幕像素。 */
+  dwdmCompact?: boolean
+  viewport?: DwdmCanvasSize
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -70,27 +77,6 @@ const LINK_OK = '#2EB240'
 const LINK_BAD = '#de4040'
 const LINK_PART = '#e9d426'
 
-type Family = 'switch' | 'sdh' | 'router' | 'dwdm' | 'ext'
-
-/** 设备图标的三个面：顶面最亮、左面主色、右面压暗。按型号分族，不按层级。 */
-const PALETTE: Record<Family, { top: string; left: string; right: string }> = {
-  switch: { top: '#ecd476', left: '#c9a227', right: '#a0801a' },
-  sdh: { top: '#63c6b8', left: '#2f8f83', right: '#21695f' },
-  router: { top: '#e28a84', left: '#c0504d', right: '#8f322e' },
-  dwdm: { top: '#9b8ce8', left: '#6a5acd', right: '#4b3f9e' },
-  ext: { top: '#dcc9a6', left: '#b08d57', right: '#85683d' },
-}
-
-function familyOf(v: TopoNode): Family {
-  if (v.tier === 0) return 'ext'
-  const m = (v.model || '').toLowerCase()
-  if (m.includes('m6000')) return 'router'
-  if (m.includes('zxone') || m.includes('dwdm') || m.includes('9700')) return 'dwdm'
-  if (m.includes('9904') || m.includes('8902') || m.includes('9900')) return 'sdh'
-  if (m.includes('9000')) return 'ext'
-  return 'switch'
-}
-
 /** 告警级 → 机框底色。与 TopoCanvas 的 `SEV_VAR` 同一套令牌，不另定颜色。 */
 const SEV_FILL: Record<Sev, string> = {
   crit: WH.sev.Critical,
@@ -107,29 +93,6 @@ function glyphFill(v: TopoNode, mode: ColorMode, tierColors: string[]): string |
   if (mode === 'sev') return SEV_FILL[v.sev] ?? WH.textDim
   if (mode === 'up') return v.up ? WH.ok : WH.danger
   return null
-}
-
-/** 图标上方只写型号族：`5960X-56QU-HF` → `5960X`，`15K-M6000-8S-Plus` → `M6000` */
-function shortModel(model: string): string {
-  const parts = (model || '').split('-').filter(Boolean)
-  if (!parts.length) return ''
-  if (parts[0].toLowerCase() === '15k' && parts[1]) return parts[1]
-  return parts[0]
-}
-
-/** 名称按 `-`/`_` 断行（网管导出也是这么折的），最多 3 行，超长截断。 */
-function wrapName(name: string, maxLines = 3): string[] {
-  const raw = (name || '').trim()
-  if (raw.length <= 16) return [raw]
-  const chunks = raw.split(/(?<=[-_])/)
-  const lines: string[] = []
-  let cur = ''
-  for (const c of chunks) {
-    if ((cur + c).length > 16 && cur) { lines.push(cur); cur = c } else { cur += c }
-  }
-  if (cur) lines.push(cur)
-  return lines.slice(0, maxLines).map((s, i, a) => (i === a.length - 1 && a.length === maxLines && s.length > 18
-    ? `${s.slice(0, 17)}…` : s))
 }
 
 function DeviceGlyph({ x, y, v, fill }: { x: number; y: number; v: TopoNode; fill?: string | null }) {
@@ -178,7 +141,7 @@ function DeviceGlyph({ x, y, v, fill }: { x: number; y: number; v: TopoNode; fil
 export default function NmsTopoCanvas({
   nodes, edges, idx, layout, colorMode, focus, dimmed, impacted, selectedEdge = -1,
   onToggleFocus, onSelectEdge, onBackgroundClick, viewCmd, resetKey, fill,
-  trafficAt, opticalAt,
+  trafficAt, opticalAt, dwdmCompact = false, viewport,
 }: Props) {
   const { t } = useI18n()
   const { colors } = useTheme()
@@ -191,6 +154,9 @@ export default function NmsTopoCanvas({
 
   /** 覆盖所有节点的包围盒 + 边距；布局本身已经是网管坐标，不再二次排版 */
   const home = useMemo<Box>(() => {
+    if (dwdmCompact && viewport && viewport.width > 0 && viewport.height > 0) {
+      return { x: 0, y: 0, w: viewport.width, h: viewport.height }
+    }
     const pts = pos.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > -9990)
     if (!pts.length) return { x: 0, y: 0, w: 1400, h: 1150 }
     const pad = 40
@@ -201,7 +167,7 @@ export default function NmsTopoCanvas({
       w: Math.max(...xs) - Math.min(...xs) + pad * 2,
       h: Math.max(...ys) - Math.min(...ys) + pad * 2,
     }
-  }, [pos])
+  }, [pos, dwdmCompact, viewport])
 
   const [vb, setVb] = useState<Box>(home)
   useEffect(() => { setVb(home) }, [resetKey, home])
@@ -261,7 +227,8 @@ export default function NmsTopoCanvas({
   const tipNode = tip?.node != null ? nodes[tip.node] : null
   const tipEdge = tip?.edge != null ? edges[tip.edge] : null
   /* cap：可见线宽 / 备注。hit：点选热区，两个方向都保持适应窗口时的屏幕宽度，放大后仍点得中。 */
-  const cap = fitCap(vb, home)
+  /* 紧凑专页的图标、文字和线宽随缩放反向补偿，始终保持初始 Fit View 的屏幕尺寸。 */
+  const cap = dwdmCompact ? vb.w / home.w : fitCap(vb, home)
   const hit = home.w > 0 && vb.w > 0 ? vb.w / home.w : 1
 
   return (
@@ -313,7 +280,11 @@ export default function NmsTopoCanvas({
             const picked = i === selectedEdge
             const mx = (a.x + b.x) / 2
             const my = (a.y + b.y) / 2
-            const sw = (picked ? widthOf(e.gb) + 1.4 : widthOf(e.gb) * 1.2) * cap
+            const dbm = e.rxDbm
+            const compactLook = dwdmCompact ? compactDwdmLinkStyle(colorMode, dbm, state, picked, active) : null
+            const emphasize = !!compactLook?.emphasize
+            const baseWidth = compactLook?.width ?? (picked ? widthOf(e.gb) + 1.4 : widthOf(e.gb) * 1.2)
+            const sw = baseWidth * cap
             const naDash = `${4 * cap} ${3 * cap}`
             /* 三态链路（断链红 / 部分故障黄）只在非流量、非光功率档可见：
                这两档是用户主动切来看业务量的，链路状态仍由红色断链虚线表达，
@@ -347,11 +318,10 @@ export default function NmsTopoCanvas({
                 )
               }
             } else if (colorMode === 'optical') {
-              const dbm = e.rxDbm
               painted = (
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                <line data-dwdm-link={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
                   stroke={opticalColor(dbm)} strokeWidth={sw}
-                  strokeOpacity={active ? (dbm == null ? 0.45 : 0.92) : 0.08}
+                  strokeOpacity={compactLook?.opacity ?? (active ? (dbm == null ? 0.45 : 0.92) : 0.08)}
                   strokeDasharray={dbm == null ? naDash : undefined} />
               )
             } else {
@@ -364,6 +334,12 @@ export default function NmsTopoCanvas({
             }
             return (
               <g key={i}>
+                {dwdmCompact && emphasize && active && (
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                    stroke={colorMode === 'optical' ? opticalColor(dbm) : stateStroke}
+                    strokeWidth={(sw + COMPACT_DWDM_STYLE.linkGlowExtra * cap)} strokeOpacity={0.18}
+                    strokeLinecap="round" strokeDasharray={colorMode === 'optical' ? (dbm == null ? naDash : undefined) : stateDash} />
+                )}
                 {painted}
                 <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 * hit}
                   style={{ cursor: 'pointer' }}
@@ -374,9 +350,12 @@ export default function NmsTopoCanvas({
                   onClick={(ev) => { ev.stopPropagation(); onSelectEdge?.(i) }} />
                 {e.n > 1 && active && (
                   <g pointerEvents="none" transform={`translate(${mx} ${my}) scale(${cap})`}>
-                    <rect x={-13} y={-8} width={26} height={16} rx={8}
-                      fill={WH.mapBg} stroke={LINK_OK} strokeWidth={1} />
-                    <text x={0} y={3.5} fontSize={10} textAnchor="middle" fill={WH.text}>
+                    <rect x={dwdmCompact ? -16 : -13} y={dwdmCompact ? -9 : -8}
+                      width={dwdmCompact ? 32 : 26} height={dwdmCompact ? 18 : 16} rx={dwdmCompact ? 9 : 8}
+                      fill={WH.mapBg} stroke={dwdmCompact && colorMode === 'optical' ? opticalColor(dbm) : LINK_OK}
+                      strokeWidth={dwdmCompact ? 1.4 : 1} />
+                    <text x={0} y={dwdmCompact ? 4 : 3.5} fontSize={dwdmCompact ? COMPACT_DWDM_STYLE.linkLabelFontSize : 10}
+                      fontWeight={dwdmCompact ? 600 : 400} textAnchor="middle" fill={WH.text}>
                       +{e.n}
                     </text>
                   </g>
@@ -400,7 +379,11 @@ export default function NmsTopoCanvas({
                 onMouseMove={(ev) => showTip(ev, { node: i })}
                 onMouseLeave={() => setTip(null)}
                 onClick={(ev) => { ev.stopPropagation(); onToggleFocus(i) }}>
-                <DeviceGlyph x={p.x} y={p.y} v={v} fill={glyphFill(v, colorMode, tierColors)} />
+                {dwdmCompact ? (
+                  <DwdmTopoNode x={p.x} y={p.y} v={v} cap={cap} fill={glyphFill(v, colorMode, tierColors)}
+                    focused={i === focus} impacted={!!impacted?.has(i)} />
+                ) : <DeviceGlyph x={p.x} y={p.y} v={v} fill={glyphFill(v, colorMode, tierColors)} />}
+                {!dwdmCompact && (<>
                 {v.crit > 0 && (
                   <circle cx={p.x + 18} cy={p.y - 18} r={4.2} fill={WH.sev.Critical}
                     stroke={WH.mapBg} strokeWidth={1} />
@@ -433,6 +416,7 @@ export default function NmsTopoCanvas({
                   ))}
                 </g>
                 <rect x={p.x - 26} y={p.y - 24} width={52} height={64} fill="transparent" />
+                </>)}
               </g>
             )
           })}

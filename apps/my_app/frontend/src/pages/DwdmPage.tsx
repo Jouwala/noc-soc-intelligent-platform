@@ -24,7 +24,7 @@
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Drawer, Empty, Spin } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { AimOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons'
 
 import { WH } from '../theme'
 import { useI18n } from '../i18n'
@@ -43,6 +43,7 @@ import { compactDwdmLayout } from './ipranTopo/compactDwdmLayout'
 import { analyzeGraph } from './ipranTopo/faultAnalysis'
 import { COLOR_OPTIONS, LAYOUT_OPTIONS } from './ipranTopo/TopologyControls'
 import type { ColorMode, LayoutKey, TopoResp } from './ipranTopo/types'
+import type { DwdmCanvasSize } from './ipranTopo/compactDwdmLayout'
 import './ipranTopo/dwdmPage.css'
 
 type ViewCmd = { seq: number; kind: 'in' | 'out' | 'fit' }
@@ -62,23 +63,33 @@ function readColor(): ColorMode {
   } catch { return 'optical' }
 }
 
-/** 与 dwdmPage.css 的 xl 断点一致；堆叠时改回较扁的紧凑坐标。 */
-function useWideDwdmLayout(): boolean {
-  const query = '(min-width: 1200px)'
-  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const media = window.matchMedia(query)
-    const onChange = () => setWide(media.matches)
-    onChange()
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
+/** 量画布本体（不是 window）：卡片变宽、变矮、全屏都会触发重新计算并 Fit View。 */
+function useCanvasSize() {
+  const [size, setSize] = useState<DwdmCanvasSize>({ width: 0, height: 0 })
+  const observer = useRef<ResizeObserver | null>(null)
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    if (!el) return
+    const measure = () => {
+      const box = el.getBoundingClientRect()
+      const width = Math.round(box.width)
+      const height = Math.round(box.height)
+      setSize((prev) => prev.width === width && prev.height === height ? prev : { width, height })
+    }
+    measure()
+    observer.current = new ResizeObserver(measure)
+    observer.current.observe(el)
   }, [])
-  return wide
+  useEffect(() => () => observer.current?.disconnect(), [])
+  return [ref, size] as const
 }
 
 export default function DwdmPage() {
   const { t } = useI18n()
-  const wideLayout = useWideDwdmLayout()
+  const [canvasRef, canvasSize] = useCanvasSize()
+  const mapHostRef = useRef<HTMLDivElement | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
   const [resp, setResp] = useState<TopoResp | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -116,6 +127,11 @@ export default function DwdmPage() {
     document.addEventListener('myapp-refresh', onRefresh)
     return () => document.removeEventListener('myapp-refresh', onRefresh)
   }, [load])
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === mapHostRef.current)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
   /* 2026-12-09 用户要求去掉顶部工具条：布局 / 着色不再有切换控件，只认地址栏
      深链（门户卡片本来就带 layout=nms&color=optical），所以不再回写 URL。 */
 
@@ -130,9 +146,9 @@ export default function DwdmPage() {
   const layout = useMemo(
     () => {
       const result = cachedLayout(effLayout, nodes, idx, edges)
-      return effLayout === 'nms' ? compactDwdmLayout(result, wideLayout ? 'wide' : 'stacked') : result
+      return effLayout === 'nms' ? compactDwdmLayout(result, nodes, canvasSize, edges) : result
     },
-    [effLayout, nodes, idx, edges, wideLayout],
+    [effLayout, nodes, idx, edges, canvasSize],
   )
   /* 网管布局要后端给出坐标（meta.nms.available）才画，否则退回普通画布 */
   const nmsMode = effLayout === 'nms' && !!meta?.nms?.available
@@ -142,6 +158,12 @@ export default function DwdmPage() {
   const sampledAt = meta?.optical?.sampledAt ?? null
 
   const bumpView = (kind: ViewCmd['kind']) => setViewCmd((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }))
+  const toggleFullscreen = useCallback(() => {
+    const host = mapHostRef.current
+    if (!host) return
+    if (document.fullscreenElement === host) void document.exitFullscreen().catch(() => undefined)
+    else void host.requestFullscreen().catch(() => undefined)
+  }, [])
 
   const metaLine = meta ? t('ipranTopo.meta.line', {
     sec: (meta.elapsedSec ?? 0).toFixed(2),
@@ -164,8 +186,8 @@ export default function DwdmPage() {
           占 1/3。`.wh-dwdm-layout`（dwdmPage.css）用 2fr / 1fr 的 grid 分配，两栏共用
           可用高度；少量设备使用紧凑网管坐标，窄于 xl 断点时自动上下排。 */}
       <div className="wh-dwdm-layout">
-        <CardBase
-          className="wh-dwdm-map"
+        <div ref={mapHostRef} className="wh-dwdm-map-host">
+          <CardBase className="wh-dwdm-map"
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.canvas.title')}</span>}
           extra={(
             <div className="wh-dwdm-actions">
@@ -177,7 +199,11 @@ export default function DwdmPage() {
               </Button>
               <Button size="small" title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</Button>
               <Button size="small" title={t('ipranTopo.btn.zoomOut')} onClick={() => bumpView('out')}>−</Button>
-              <Button size="small" title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')}>⛶</Button>
+              <Button size="small" icon={<AimOutlined />} title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')} />
+              <Button size="small" icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+                title={fullscreen ? t('ipranTopo.btn.exitFullscreen') : t('ipranTopo.btn.fullscreen')}
+                aria-label={fullscreen ? t('ipranTopo.btn.exitFullscreen') : t('ipranTopo.btn.fullscreen')}
+                onClick={toggleFullscreen} />
             </div>
           )}
           style={{
@@ -194,11 +220,13 @@ export default function DwdmPage() {
             <>
               {/* 绝对定位铺满卡片剩余高度（原因见 IpranTopo 同位置的注释：
                   flex 分到的高度对百分比是不确定的，画布会塌成 0） */}
-              <div style={{ flex: '1 1 0%', minHeight: 0, position: 'relative' }}>
+              <div ref={canvasRef} style={{ flex: '1 1 0%', minHeight: 0, position: 'relative' }}>
                 <div style={{ position: 'absolute', inset: 0 }}>
                   {nmsMode ? (
-                    <NmsTopoCanvas
+                    canvasSize.width > 0 && canvasSize.height > 0 ? <NmsTopoCanvas
                       fill
+                      dwdmCompact
+                      viewport={canvasSize}
                       nodes={nodes} edges={edges} idx={idx} layout={layout}
                       colorMode={colorMode} focus={focusSafe}
                       trafficAt={meta?.traffic?.sampledAt ? formatDateTime(meta.traffic.sampledAt) : null}
@@ -208,7 +236,7 @@ export default function DwdmPage() {
                       onToggleFocus={(i) => { setFocus((prev) => (prev === i ? -1 : i)); setSelectedEdge(-1) }}
                       onSelectEdge={(i) => { setSelectedEdge(i); setFocus(-1) }}
                       onBackgroundClick={() => { setFocus(-1); setSelectedEdge(-1) }}
-                    />
+                    /> : <Spin />
                   ) : (
                     <TopoCanvas
                       fill
@@ -240,6 +268,7 @@ export default function DwdmPage() {
             </>
           )}
         </CardBase>
+        </div>
 
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.design.drawerTitle')}</span>}

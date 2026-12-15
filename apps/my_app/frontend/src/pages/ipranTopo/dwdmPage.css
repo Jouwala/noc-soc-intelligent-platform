@@ -1,10 +1,34 @@
-/* DWDM 的紧凑坐标配合可用高度，不把少量站点拉成细长的整屏空线。 */
+/* DWDM 专页：紧凑居中拓扑使用像素坐标；左卡是独立的全屏宿主，右栏仍占 1/3。 */
 .wh-dwdm-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--wh-space-md);
   block-size: calc(var(--wh-page-min-height) - 1rem);
   min-block-size: 26rem;
+}
+
+.wh-dwdm-map-host {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wh-dwdm-map-host > .wh-dwdm-map {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.wh-dwdm-map-host:fullscreen {
+  box-sizing: border-box;
+  inline-size: 100vw;
+  block-size: 100vh;
+  padding: var(--wh-space-md);
+  background: var(--wh-bg);
+}
+
+.wh-dwdm-map-host:fullscreen > .wh-dwdm-map {
+  block-size: auto;
+  min-block-size: 0;
 }
 
 .wh-dwdm-actions {
@@ -21,8 +45,12 @@
     block-size: auto;
   }
 
+  .wh-dwdm-map-host {
+    display: block;
+  }
+
   .wh-dwdm-map {
-    block-size: clamp(24rem, 56vw, 36rem);
+    block-size: clamp(48rem, 100vw, 52rem);
   }
 
   .wh-dwdm-actions .wh-dwdm-meta {
