@@ -3852,6 +3852,40 @@ bounds `[x=1301, y=1175, w=180, h=18]` —— 同一行、左右各半栏；GIS 
 后重跑 `gen_team_matrix.py` 并同步数据库；删除 `cxo-support-row.css` 及 index 中的
 一行 link 即可恢复原版式。不涉及服务重启或 nginx 配置。
 
+## 九之四十七、2026-12-15 SMC 门户的 GIS Map / Knowledge Q&A 页签与主门户一致
+
+**起因。** 用户要求 `/v3/smc_portal/` 的 GIS Map 和 Knowledge Q&A 页签「加全」，
+与 `/v3/olbrportal/` 的一样。
+
+**根因。** 两个区域的页签代码和 i18n 文案在团队门户里早已齐全（`MAP_TABS` 与
+`qaItems()` 由 `patch_team_portal.py` / `sync_team_assets.py` 从上游同步），缺的
+只是可见性矩阵对 smc 放行：上游不读矩阵（`SCOPE` 为 null）恒显示全部页签，
+smc 在矩阵里只勾了部分子键。
+
+**做法（渲染代码零改动）。** 只改唯一真相源 `v3/team_portal/scope-map.json` 的
+`matrix`，给 smc 补勾以下子键并重跑 `gen_team_matrix.py` / `patch_team_portal.py`：
+
+- GIS Map：`olibTopo_v2`（IP / 地理拓扑）、`packet_loss`（PL）。连同原有
+  `gis` / `person` / `ipt_power` / `mwRealTime` / `coverage`，共 7 个页签；
+- Knowledge Q&A：`master_site`（Master Site）。`eflow` / `rag` 与悬浮入口
+  `assistant` 原本已勾；再加上沿用 `map.olibTopo` 判据的 `mw_topology` /
+  `fiber_topology`，共 5 个页签。
+- 运行时矩阵以 SQLite 的 `team_scope` 为准，`teamScopeDb.load()` 只补库里缺失的
+  键、不覆盖已有值；只改 JSON/生成物不会改变已经在运行的门户。故同时在 `.20`
+  的 `apps/portal/auth-data/portal-auth.db` 的 `team_scope` 行，在
+  `BEGIN IMMEDIATE` 事务内读取当前矩阵并只给 smc 追加上述 4 个子键
+  （`map.olibTopo` / `map.olibTopo_v2` / `map.packet_loss` / `qa.master_site`），
+  其他团队（含刚由并发任务调整的 cxo）与其他域的勾选原样保留。改前用 SQLite
+  backup API 备份到 `auth-data/backups/`。无需重启 9267，刷新团队门户页面即生效。
+
+**验证。** `check-team-scope.mjs` 四检全过、门户 `npm test`、`check:docs` 通过；
+另从 SQLite 读回运行时矩阵确认 smc 的 map / qa 勾选与上游 `MAP_TABS` / `qaItems()`
+在 `SCOPE=null` 时的页签集合同为 7 + 5，并用 Playwright 对两页做页签对照（见交付记录）。
+
+**合线说明。** 本次合并最新 `platform/main` 时保留了主线九之四十四（IP Core 卡名）
+与九之四十六（CXO 版式与矩阵）两节，本记录编号由九之四十四顺延为九之四十七。
+`scope-map.json` 同时保留 cxo 的 map 仅 `gis` / `mwRealTime` / `coverage`、
+qa 全部隐藏、cch 追加 cxo，以及 smc 新增的 4 个子键；两类改动互不覆盖。
 
 ## 十、相关文档
 

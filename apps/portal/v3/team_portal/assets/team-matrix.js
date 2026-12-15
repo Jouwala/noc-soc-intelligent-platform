@@ -95,17 +95,20 @@
     "olibTopo": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "olibTopo_v2": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "packet_loss": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "person": [
       "fo",
@@ -191,7 +194,8 @@
     "master_site": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "rag": [
       "fo",
