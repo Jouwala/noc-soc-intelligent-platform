@@ -110,10 +110,19 @@ def site_of(r):
     return ""
 def matched_site(r):
     got = norm(site_of(r))
-    if not target or not got:
+    if not target:
         return False
     # 附加段要精确相等：否则 Mamba Point 会把 Mamba point 2 的告警也算进来。
-    return got == target if exact else (target in got or got in target)
+    if exact:
+        if got == target:
+            return True
+        # 纯数字查询（站号）与 siteInfoConfirmsExact 对齐：exact 也要看 Site ID，
+        # 因为 site_of 优先返回文本站名，单比 got 会把有效站号查询误判成 0 条。
+        if target.isdigit():
+            sid = norm(r.get("Site ID") or r.get("Object Name") or "")
+            return bool(sid) and sid == target
+        return False
+    return bool(got) and (target in got or got in target)
 hits = [r for r in rows if matched_site(r)]
 
 # 站点名可能要连站号一起匹配（用户常写「Grand Cess(3629)」）。站号在
