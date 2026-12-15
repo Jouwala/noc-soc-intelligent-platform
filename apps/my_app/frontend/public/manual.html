@@ -11692,6 +11692,7 @@ bo_fo 9、td 26、cm 36、implement 9）；<code>arrived</code> 同理。</li>
 工单 PMT）执行到哪一步、多少超期、卡在谁那里</strong>。</p>
 <ul>
 <li><strong>分析明细默认收起（2026-12-14）</strong>：筛选条的 Export Excel 右侧新增 <code>Analysis details</code> / <code>分析明细</code> 按钮，通过 <code>aria-expanded</code> 表示展开态（<code>PmExecutionAnalysis.tsx:106</code>、<code>PmExecutionAnalysis.tsx:377-384</code>）。关闭率（Closure Rate）所在的三比率卡行及后续的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细共五行默认不渲染（<code>PmExecutionAnalysis.tsx:439-621</code>、<code>pmAnalysis/PmKpiCards.tsx:47</code>、<code>pmAnalysis/PmKpiCards.tsx:130</code>），点击按钮后整体展开、再点收起；页面底部「超期站点明细」保持常驻。刷新恢复默认隐藏，导出仍按当前筛选结果导出全部计划行，不受此视图开关影响（<code>PmExecutionAnalysis.tsx:331</code>）。</li>
+<li><strong>站点 PM 两张表（2026-12-15）</strong>：分析明细之外常驻 <code>Site PM Snag Tracker</code> 与 <code>Site PM Progress</code>（<code>frontend/src/pages/pmAnalysis/PmSiteTables.tsx:1</code>）。Snag Tracker 只读 eFlow Punchlist（<code>backend/services/pm/pm_snag_service.py:1</code>）：列表按 <code>createTime</code> 筛选当前页面日期范围，并可按 PM 计划号映射到父 PMT；<strong>每张 Punchlist 工单是一行</strong>，同一工单的多个 <code>relationEntities</code> 检查项合并到该行的 Snag 单元格（<code>remark</code> 换行拼接），总数、分页、序号与导出均按工单口径。<code>processRemark</code>、<code>handlingResult</code>、<code>processImplementationResult</code> 及 Process 操作备注仅在非空时作为 Action Taken。PM 日期取 <code>createTime</code>，计划日期取 <code>plannedStartTime</code>；备件值、审核人 API 未返回，保留 <code>—</code>，Status 展示 Punchlist 工作流状态，不从工单状态反推整改状态。指派/处理人参考由候选处理人与实际 Process 操作人解析，表格和导出优先显示实际处理人；只保留姓名或对象标识，不透传联系人电话。附件来自 <code>attachmentEntities</code>，先/后照片由 <code>/api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}</code> 后端代取，校验归属并按字节识别 JPEG/PNG/GIF/WebP；浏览器不接触 eFlow 会话。列表和明细有 30/300 秒内存缓存，服务端每页 10/20/50 张工单，导出仅含当前页；列表按上游原始分页拉取，只有收到短页才判定取完，超过 5000 条原始记录就显式截断，不因 <code>total</code> 缺失或低估提前停止。单条明细失败、站点目录不可用和截断常驻告警。Progress 暂用站点目录列县名，Global Plan / Global Progress / W43–W48 Completed 仍为 <code>—</code>，等待计划与周完成口径，不拿 PMT 工单数或 Closed 数冒充巡检完成数。新增两个只读后端端点，无数据库写操作。</li>
 <li><strong>数字悬浮说明（2026-11-04，<code>AGENTS.md</code> 三.3c）</strong>：8 张计数卡与 3 张比率卡全部接入 ——
 卡标题挂 <code>ExplainLabel</code>（ⓘ 讲该字段的 SQL 判据，键 <code>pm.explain.*</code>），数字本身走 <code>StatCard.explainText</code>
 与 <code>ExplainPopover</code>（键 <code>pm.tip.count</code> / <code>pm.tip.rate</code>）。ⓘ 的键用<strong>逐条字面量 switch</strong> 映射，
@@ -11705,16 +11706,17 @@ bo_fo 9、td 26、cm 36、implement 9）；<code>arrived</code> 同理。</li>
 <strong>比率一律由后端 <code>_rate</code> 算，分母为 0 返回 null → 界面显示 —，不是 0%</strong>，前端不重算（三.3c 硬线）。
 「总数」卡的气泡单独拆成 <code>pm.tip.countTotal</code>：原先 8 张卡共用一句「占总量 {total} 的比例你自己心算」，
 在总数卡上会读成「自己占自己」，现改为写明它同时是下方关闭率与超期率的分母。</li>
-<li>后端路由：<code>backend/routers/pm_analysis.py</code>（<strong>5 个</strong>只读端点：filters / overview /
-drilldown / <strong>workflow</strong> / <strong>workflow-drilldown</strong>，后两个 2026-10-17 新增）</li>
+<li>后端路由：<code>backend/routers/pm_analysis.py</code>（<strong>7 个</strong>只读端点：filters / overview /
+drilldown / <strong>workflow</strong> / <strong>workflow-drilldown</strong> / <strong>site-snags</strong> / <strong>site-snags/{wo_id}/attachments/{attachment_id}</strong>；后两个 2026-12-15 接入 Punchlist）</li>
 <li><strong>口径层（唯一真相源）</strong>：<code>backend/services/pm/pm_caliber.py</code> —— 表名、时间字段、
 终态、超期判定、流程顺序、窗口规整、<code>bucket_expr()</code>、<code>base_where()</code> 全在这里</li>
 <li>服务层：<code>backend/services/pm/pm_analysis_service.py</code>（拼聚合与下钻 SQL）、
-<code>backend/services/pm/pm_workflow_service.py</code>（里程碑与环节停留耗时）</li>
+<code>backend/services/pm/pm_workflow_service.py</code>（里程碑与环节停留耗时）、
+<code>backend/services/pm/pm_snag_service.py</code>（Punchlist Snag 与照片代取）</li>
 <li>前端页面：<code>frontend/src/pages/PmExecutionAnalysis.tsx</code></li>
 <li>前端配套：<code>frontend/src/pages/pmAnalysis/</code> 下 <code>pmTypes.ts</code>、<code>pmCharts.ts</code>、
 <code>pmColumns.tsx</code>、<code>PmDrillModal.tsx</code>、<code>PmKpiCards.tsx</code>、
-<strong><code>PmMilestones.tsx</code></strong>、<strong><code>PmMilestoneDrillModal.tsx</code></strong></li>
+<strong><code>PmMilestones.tsx</code></strong>、<strong><code>PmMilestoneDrillModal.tsx</code></strong>、<strong><code>PmSiteTables.tsx</code></strong></li>
 </ul>
 <blockquote>
 <p>📁 <strong>模块划分</strong>：与第 27 节的 CR 页<strong>同构</strong>（口径层 / 取数层 / 页面 / 四件套），
@@ -22807,6 +22809,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它</li>
 <li><strong>每个数字都能悬浮看算法</strong>（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明<strong>分母为 0 时后端返回 null → 界面显示 —，不是 0%</strong></li>
 <li>两处最容易被误读的口径写在 ⓘ 里：<strong>「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算</strong> —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比</li>
+<li>「分析明细」之外常驻两张站点表：<strong>Site PM Snag Tracker</strong> 从 eFlow Punchlist 读取真实问题 <code>relationEntities.remark</code>、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出；<strong>Site PM Progress</strong> 暂只列县名，计划/进度/周完成数待口径。API 未返回的备件、审核人和整改备注显示「—」</li>
 </ul>
 <p><a id="ch-15-s147"></a></p>
 <h5>bp_report（<code>bp_report</code>）</h5>

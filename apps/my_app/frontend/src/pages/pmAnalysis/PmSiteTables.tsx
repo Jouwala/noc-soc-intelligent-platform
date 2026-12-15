@@ -15,7 +15,7 @@ import { exportAoaReport } from '../../utils/excelReport'
 type Props = { start?: string; end?: string; plans: string[]; refreshKey: number }
 type SnagAttachment = { id: string; kind: string; name?: string | null; size?: number | null }
 type SnagRow = {
-  row_key: string; wo_id: number; wo_num: string; parent_wo_num: string
+  row_key: string; serial: number; wo_id: number; wo_num: string; parent_wo_num: string
   site_name: string | null; site_id: string | null; county: string | null
   category: string | null; site_matched: boolean
   pm_date: string | null; plan_date: string | null
@@ -125,7 +125,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const columns: ColumnsType<SnagRow> = [
     {
       title: t('pm.site.serial'), key: 'serial', width: 65,
-      render: (_v, _row, i) => (page - 1) * pageSize + i + 1,
+      render: (_v, row) => row.serial,
     },
     { title: t('pm.site.name'), dataIndex: 'site_name', fixed: 'left', width: 160, render: dash },
     { title: t('pm.site.county'), dataIndex: 'county', width: 140, render: dash },
@@ -139,8 +139,8 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     {
       title: t('pm.site.snag'), dataIndex: 'snag_description', width: 280,
       render: (value, row) => <Space direction="vertical" size={0}>
-        <span>{dash(value)}</span>
-        {row.check_item && <Text type="secondary" style={{ fontSize: 11 }}>
+        <span style={{ whiteSpace: 'pre-line' }}>{dash(value)}</span>
+        {row.check_item && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
           {row.check_item_id ? `${row.check_item_id} · ` : ''}{row.check_item}
         </Text>}
       </Space>,
@@ -199,12 +199,13 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         t('pm.site.category'), t('pm.site.auditor'), t('pm.site.pmDate'), t('pm.site.snag'),
         t('pm.site.action'), t('pm.site.status'), t('pm.site.spare'), t('pm.site.planDate'),
         t('pm.site.photos'), t('pm.site.workOrder'), t('pm.site.assigned')],
-      rows: rows.map((row, i) => [
-        (page - 1) * pageSize + i + 1, dash(row.site_name), dash(row.county), dash(row.site_id),
+      rows: rows.map(row => [
+        row.serial, dash(row.site_name), dash(row.county), dash(row.site_id),
         dash(row.category), dash(row.auditor), dash(row.pm_date),
         [row.snag_description || '—', row.check_item ? `[${row.check_item}]` : ''].filter(Boolean).join(' '),
         dash(row.action_taken), dash(row.status), dash(row.spare_needed), dash(row.plan_date),
-        row.attachments.length, `${row.wo_num} / ${row.parent_wo_num}`, joinDash(row.assigned_to),
+        row.attachments.length, `${row.wo_num} / ${row.parent_wo_num}`,
+        joinDash(row.processed_by.length ? row.processed_by : row.assigned_to),
       ]),
       numericCols: [0, 12],
     })

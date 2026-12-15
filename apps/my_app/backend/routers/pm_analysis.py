@@ -158,7 +158,7 @@ def site_snags(
     start: str = Query("", description="Punchlist 创建起始日期 YYYY-MM-DD，空则用默认窗口"),
     end: str = Query("", description="Punchlist 创建结束日期 YYYY-MM-DD，空则用默认窗口"),
     page: int = Query(1, ge=1, description="页码，从 1 开始"),
-    page_size: int = Query(20, ge=1, le=snags.MAX_PAGE_SIZE, description="每页问题条数"),
+    page_size: int = Query(20, ge=1, le=snags.MAX_PAGE_SIZE, description="每页 Punchlist 工单数"),
     plans: str = Query("", max_length=1200, description="逗号分隔的 PM 计划号，用于筛父 PMT"),
 ):
     """Site PM Snag Tracker 的真实问题与附件元数据（只读 eFlow Punchlist）。"""

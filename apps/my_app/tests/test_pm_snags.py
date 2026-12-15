@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.services.pm import pm_snag_service as svc  # noqa: E402
+from backend.services.pm import pm_snag_normalize as norm  # noqa: E402
 
 
 def _sample_detail():
@@ -72,10 +73,8 @@ def test_detail_maps_snag_remark_and_only_uses_confirmed_person_fields():
 
 
 def test_relation_becomes_row_with_site_reference_and_no_invented_fields():
-    detail = svc._sanitize_detail(_sample_detail())
-    rows = svc._rows_from_detail(detail, {}, _index())
-    assert len(rows) == 1
-    row = rows[0]
+    detail = norm._sanitize_detail(_sample_detail())
+    row = norm._row_from_detail(detail, {}, _index())
     assert row["wo_num"] == "PL202612140024"
     assert row["parent_wo_num"] == "PMT202606230162"
     assert row["site_id"] == "4295" and row["site_name"] == "Gbarnga City"
@@ -93,25 +92,25 @@ def test_relation_becomes_row_with_site_reference_and_no_invented_fields():
 
 
 def test_county_category_stay_empty_when_site_id_and_name_do_not_both_match():
-    detail = svc._sanitize_detail(_sample_detail())
-    wrong_name = svc._rows_from_detail(detail, {}, {"4295": {("another site", "Bong", "REGULAR")}})
-    duplicate = svc._rows_from_detail(detail, {}, {"4295": {
+    detail = norm._sanitize_detail(_sample_detail())
+    wrong_name = norm._row_from_detail(detail, {}, {"4295": {("another site", "Bong", "REGULAR")}})
+    duplicate = norm._row_from_detail(detail, {}, {"4295": {
         ("gbarnga city", "Bong", "REGULAR"), ("gbarnga city", "Lofa", "ERA"),
     }})
-    for rows in (wrong_name, duplicate):
-        assert rows[0]["county"] is None and rows[0]["category"] is None
-        assert rows[0]["site_matched"] is False
+    for row in (wrong_name, duplicate):
+        assert row["county"] is None and row["category"] is None
+        assert row["site_matched"] is False
         # 站点 ID 和站名仍来自 Punchlist 本身，不因目录未匹配而丢。
-        assert rows[0]["site_id"] == "4295"
+        assert row["site_id"] == "4295"
 
 
-def test_multiple_check_items_each_become_an_issue_row():
+def test_multiple_check_items_stay_in_one_punchlist_row():
     raw = _sample_detail()
     second = dict(raw["relationEntities"][0], id=337504, remark="second snag")
     raw["relationEntities"].append(second)
-    rows = svc._rows_from_detail(svc._sanitize_detail(raw), {}, _index())
-    assert [r["snag_description"] for r in rows] == ["cabinet fan is not working", "second snag"]
-    assert len({r["row_key"] for r in rows}) == 2
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["snag_description"] == "cabinet fan is not working\nsecond snag"
+    assert row["row_key"] == "2798:punchlist"
 
 
 @pytest.mark.parametrize("data,mime", [
@@ -139,3 +138,89 @@ def test_date_range_is_inclusive_utc_day():
 def datetime_from_ms(value):
     from datetime import datetime, timezone
     return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+
+
+def test_list_reads_all_short_pages_even_when_total_is_low_or_missing(monkeypatch):
+    """上游 total 只作元数据，少报或缺失不能造成提前停止；分页按工单计数。"""
+    source = [{"woId": str(i), "parentWoNum": f"PMT{i}"} for i in range(1200)]
+    starts = []
+
+    def fake_post(path, payload):
+        start, length = payload["start"], payload["length"]
+        starts.append(start)
+        return {"result": source[start:start + length], "total": 10}
+
+    svc._LIST_CACHE.clear()
+    monkeypatch.setattr(svc, "_post_json", fake_post)
+    rows, _reported, truncated = svc._get_list(1, 2)
+    assert len(rows) == 1200 and [r["woId"] for r in rows] == [r["woId"] for r in source]
+    assert starts == [0, 500, 1000]
+    assert truncated is False
+
+
+def test_raw_row_cap_sets_truncated_not_hidden_loss(monkeypatch):
+    """5200 条原始行中每 50 条一条非 PMT；到 5000 上限必须告警，不能看过滤后数量猜。"""
+    source = [
+        {"woId": str(i), "parentWoNum": f"PMT{i}" if i % 50 else "OTHER"}
+        for i in range(5200)
+    ]
+
+    def fake_post(path, payload):
+        start, length = payload["start"], payload["length"]
+        return {"result": source[start:start + length], "total": 5200}
+
+    svc._LIST_CACHE.clear()
+    monkeypatch.setattr(svc, "_post_json", fake_post)
+    rows, total, truncated = svc._get_list(3, 4)
+    assert len(rows) == 4900
+    assert total == 5200 and truncated is True
+    assert all(str(r["woId"]) != "5000" for r in rows)
+
+
+def test_one_punchlist_with_many_relations_is_one_page_row(monkeypatch):
+    """分页、总数与序号都以 Punchlist 工单为单位，不再被检查项放大。"""
+    raw = _sample_detail()
+    raw["relationEntities"].append(dict(raw["relationEntities"][0], id=337504, remark="second snag"))
+    detail = norm._sanitize_detail(raw)
+    support = {"woId": "2798", "parentWoNum": "PMT202606230162"}
+    monkeypatch.setattr(svc, "_get_list", lambda start, end: ([support], 1, False))
+    monkeypatch.setattr(svc, "_site_index", lambda: _index())
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
+    result = svc.list_site_snags("2026-12-01", "2026-12-15", page=1, page_size=20)
+    assert result["total"] == 1 and len(result["rows"]) == 1
+    assert result["rows"][0]["serial"] == 1
+    assert result["rows"][0]["snag_description"] == "cabinet fan is not working\nsecond snag"
+
+
+def test_detail_failure_uses_stable_warning_code_and_keeps_serial_gap(monkeypatch):
+    """前端按稳定码翻译告警；坏一条明细不能伪装成整页无问题或重排剩余序号。"""
+    detail = norm._sanitize_detail(_sample_detail())
+    source = [{"woId": str(i), "parentWoNum": "PMT1"} for i in (1, 2, 3)]
+    monkeypatch.setattr(svc, "_get_list", lambda start, end: (source, 3, False))
+    monkeypatch.setattr(svc, "_site_index", lambda: {})
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: (_ for _ in ()).throw(RuntimeError()) if str(wo_id) == "2" else detail)
+    result = svc.list_site_snags("2026-12-01", "2026-12-15", page=1, page_size=20)
+    assert result["total"] == 3 and result["meta"]["failed_details"] == 1
+    assert [row["serial"] for row in result["rows"]] == [1, 3]
+    assert "snag_detail_failed" in result["meta"]["warnings"]
+
+
+def test_attachment_must_belong_to_verified_punchlist(monkeypatch):
+    detail = norm._sanitize_detail(_sample_detail())
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
+    with pytest.raises(svc.SnagNotFoundError):
+        svc.get_attachment(2798, "00000000-0000-0000-0000-000000000000")
+    with pytest.raises(svc.SnagNotFoundError):
+        svc.get_attachment(2798, "not-a-valid-id")
+
+
+def test_attachment_returns_only_verified_image_bytes(monkeypatch):
+    detail = norm._sanitize_detail(_sample_detail())
+    valid_id = detail["attachments"][0]["id"]
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
+    monkeypatch.setattr(svc, "_post_raw", lambda path, payload: ({}, b"\xff\xd8\xff\xe0jpeg"))
+    content, mime = svc.get_attachment(2798, valid_id)
+    assert content.startswith(b"\xff\xd8\xff") and mime == "image/jpeg"
+    monkeypatch.setattr(svc, "_post_raw", lambda path, payload: ({}, b"<html>not an image</html>"))
+    with pytest.raises(svc.SnagNotFoundError):
+        svc.get_attachment(2798, valid_id)

@@ -182,7 +182,8 @@ def _first_text(*values: Any) -> str | None:
     return None
 
 
-def _rows_from_detail(detail: dict, fallback: dict, index: dict) -> list[dict]:
+def _row_from_detail(detail: dict, fallback: dict, index: dict) -> dict:
+    """一张 Punchlist 工单对应一行；多个检查项合并到同一 Snag 单元格。"""
     flow, asset = detail["flow"], detail["asset"]
     wo_id = _positive_int(flow.get("woId") or fallback.get("woId"))
     site_name = _text(asset.get("assetName") or flow.get("assetName") or fallback.get("assetName"))
@@ -202,24 +203,29 @@ def _rows_from_detail(detail: dict, fallback: dict, index: dict) -> list[dict]:
         "attachments": public_atts,
     }
     relations = detail["relations"] or [{}]
-    rows: list[dict] = []
-    for pos, relation in enumerate(relations):
-        rel_id = _text(relation.get("id")) or str(pos)
-        rows.append({
-            **common, "row_key": f"{wo_id}:{rel_id}:{pos}",
-            "check_item_id": _text(relation.get("contentId")) or None,
-            "check_item": _text(relation.get("contentName")) or None,
-            "check_item_type": _text(relation.get("contentTypeName")) or None,
-            "snag_description": _text(relation.get("remark")) or None,
-            "action_taken": _first_text(
-                relation.get("processRemark"), flow.get("handlingResult"),
-                flow.get("processImplementationResult"), detail.get("action_note"),
-            ),
-            "severity": _text(relation.get("severity") or flow.get("severity")) or None,
-            # 以下字段当前 Punchlist 响应没有对应值，明确留空而不造数。
-            "auditor": None, "spare_needed": None,
-        })
-    return rows
+
+    def joined(key: str, sep: str = "\n") -> str | None:
+        values: list[str] = []
+        for relation in relations:
+            value = _text(relation.get(key))
+            if value and value not in values:
+                values.append(value)
+        return sep.join(values) or None
+
+    return {
+        **common, "row_key": f"{wo_id}:punchlist",
+        "check_item_id": joined("contentId", ", "),
+        "check_item": joined("contentName", "; "),
+        "check_item_type": joined("contentTypeName", "; "),
+        "snag_description": joined("remark"),
+        "action_taken": _first_text(
+            joined("processRemark", "; "), flow.get("handlingResult"),
+            flow.get("processImplementationResult"), detail.get("action_note"),
+        ),
+        "severity": joined("severity", ", ") or _text(flow.get("severity")) or None,
+        # 以下字段当前 Punchlist 响应没有对应值，明确留空而不造数。
+        "auditor": None, "spare_needed": None,
+    }
 
 
 def _image_mime(data: bytes) -> str | None:

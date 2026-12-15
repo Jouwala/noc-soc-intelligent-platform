@@ -25,7 +25,7 @@ from backend.database import get_raw_connection
 from backend.services.eflow import eflow_api_client as eflow
 from backend.services.pm import pm_caliber as cal
 from backend.services.pm.pm_snag_normalize import (
-    _ATTACHMENT_ID, _image_mime, _positive_int, _range_ms, _rows_from_detail,
+    _ATTACHMENT_ID, _image_mime, _positive_int, _range_ms, _row_from_detail,
     _sanitize_detail, _text,
 )
 
@@ -136,9 +136,12 @@ def _get_list(start_ms: int, end_ms: int) -> tuple[list[dict], int, bool]:
     seen: set[str] = set()
     total = 0
     offset = 0
+    exhausted = False
     while offset < MAX_LIST_ROWS:
+        requested = min(_LIST_PAGE_SIZE, MAX_LIST_ROWS - offset)
         payload = {
-            "field": _LIST_FIELDS, "start": offset, "length": _LIST_PAGE_SIZE,
+            "field": _LIST_FIELDS, "start": offset,
+            "length": requested,
             "order": "createTime desc",
             "filter": (
                 f"{_STATUS_FILTER} and (createTime ge {start_ms}) "
@@ -151,7 +154,11 @@ def _get_list(start_ms: int, end_ms: int) -> tuple[list[dict], int, bool]:
         page = data.get("result")
         if not isinstance(page, list):
             raise SnagUpstreamError("eFlow Punchlist 列表结构异常")
-        total = _positive_int(data.get("total"))
+        # total 只作元数据；缺省或低估它都不能作为提前停止的依据。
+        total = max(total, _positive_int(data.get("total")))
+        if not page:
+            exhausted = True
+            break
         for item in page:
             if not isinstance(item, dict):
                 continue
@@ -161,10 +168,12 @@ def _get_list(start_ms: int, end_ms: int) -> tuple[list[dict], int, bool]:
                 continue
             seen.add(wo_id)
             rows.append(item)
-        if not page or len(page) < _LIST_PAGE_SIZE or len(rows) >= min(total, MAX_LIST_ROWS):
-            break
         offset += len(page)
-    truncated = total > len(seen) and len(rows) >= MAX_LIST_ROWS
+        # 只有上游明确返回不足一页时才确认取完；到硬上限仍有下一页则显式截断。
+        if len(page) < requested:
+            exhausted = True
+            break
+    truncated = not exhausted
     value = (rows, total, truncated)
     _LIST_CACHE.put(cache_key, value)
     return value
@@ -259,17 +268,17 @@ def list_site_snags(
         def one(row: dict):
             try:
                 detail = _get_detail(row.get("woId"))
-                return _rows_from_detail(detail, row, index)
+                return _row_from_detail(detail, row, index)
             except Exception:  # noqa: BLE001 - 单条失败不拖垮整页
                 return None
         with ThreadPoolExecutor(max_workers=min(4, len(chosen))) as pool:
-            for part in pool.map(one, chosen):
+            for pos, part in enumerate(pool.map(one, chosen)):
                 if part is None:
                     failed += 1
                 else:
-                    rows.extend(part)
+                    rows.append({**part, "serial": begin + pos + 1})
     if failed:
-        warnings.append(f"snag_detail_failed: {failed} / {len(chosen)}")
+        warnings.append("snag_detail_failed")
     return {
         "meta": {
             "start": start_day, "end": end_day, "page": page, "page_size": page_size,

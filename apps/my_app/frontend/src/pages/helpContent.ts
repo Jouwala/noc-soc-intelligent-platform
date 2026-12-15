@@ -1010,6 +1010,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它',
         '**每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**',
         '两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比',
+        '「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出；**Site PM Progress** 暂只列县名，计划/进度/周完成数待口径。API 未返回的备件、审核人和整改备注显示「—」',
       ],
     },
     bp_report: {
@@ -1936,6 +1937,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'A yellow banner appears when drill-down results are truncated — narrow the date range and retry rather than ignoring it',
         '**Every number explains itself on hover** (2026-11-04): the ⓘ on each of the eight count cards states the SQL predicate behind that field, while the bubble on the number says "this figure = the matching field of the API summary" and that the backend counted it with SUM(CASE WHEN …) in a single query. The three rate cards\' bubbles name the denominator (closure and overdue both divide by the total; started rate = (total − not started) ÷ total) and note that **a zero denominator returns null from the backend → the UI shows —, never 0%**',
         'The two easiest misreadings are in the ⓘ: **"Overdue" takes the source table\'s own pmt_overdue verdict as-is — the page never recomputes it from plan versus actual dates**, so when upstream leaves that column empty this card stays 0 even though orders may really be late; and because the dynamically created eflow_pm table holds both cases of status, every predicate normalises with UPPER(TRIM(…)) first',
+        'Two site tables stay visible outside Analysis details: **Site PM Snag Tracker** reads real Punchlist descriptions (`relationEntities.remark`), dates and photo thumbnails from eFlow, one row per Punchlist work order (multiple check items share one Snag cell), with plan/date filters, server-side pagination and current-page export. **Site PM Progress** lists county names only; plan, progress and weekly completion figures await definitions. Missing API fields such as spares, auditor and corrective notes show "—"',
       ],
     },
     bp_report: {
