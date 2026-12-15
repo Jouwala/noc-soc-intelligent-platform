@@ -3887,6 +3887,53 @@ smc 在矩阵里只勾了部分子键。
 `scope-map.json` 同时保留 cxo 的 map 仅 `gis` / `mwRealTime` / `coverage`、
 qa 全部隐藏、cch 追加 cxo，以及 smc 新增的 4 个子键；两类改动互不覆盖。
 
+## 九之四十八、2026-12-15 fo / bo 的 Auto Report 与 CCH 高度减半、LOCATION 地图随面板适配
+
+**起因（用户原话）**：「/v3/fo_portal/ 的 Auto Report 和 Customer Complaint
+Handling 高度减少一半。注意 Customer Complaint Handling 里面的 LOCATION 地图
+要适配好，不要过大。/v3/bo_portal/ 页面的 location 地图存在相同的问题。」
+
+**根因。** CCH 的 `Location` 页签是内嵌 `/myapp/?page=location&locmap=1` 的
+iframe，`.canvas` 的 `min-height: var(--qarow-h)`（860px）撑起 953px 的面板，
+iframe 与 my_app 侧地图又都按 100% 高度铺满 —— 地图大小完全由 CCH 面板决定。
+改动前 1600px 视口实测：fo 的 Auto Report 与 CCH 均为 953px；bo 的 Auto Report
+已是 469px，但 CCH 跨两行仍为 953px（Location 地图 730×858px）。
+
+**改动（2026-12-15）。** 只动 `apps/portal/scripts/sync_team_assets.py` 的
+`CSS_TEAM_SUFFIX`，再由脚本重新生成 `v3/team_portal/assets/olbr.css`（DOM、
+JS、上游 `/v3/olbrportal/` 一行未改）：
+
+- 在原有「Auto Report、CCH、OSS 三块都可见」判据上追加 `html[data-team="fo"]`
+  与 `html[data-team="bo"]`，桌面 `min-width: 1201px` 生效：Auto Report 与 CCH
+  面板固定为 **477px**（原 953px 的一半）；`.canvas` 的 860px 下限撤到 0，
+  由 `flex:1` 吃满面板剩余高度（Auto Report 画布约 386px，CCH 画布 384px）。
+- Auto Report 的 10 行在半高容器内放不下：画布改为纵向滚动、表头 sticky
+  固定。CCH 的两个页签 iframe 仍是 100% 铺满画布，Location 地图实测为
+  **730×382px**（宽 1600px 时）；my_app 侧有 ResizeObserver + invalidateSize，
+  地图随 iframe 新尺寸重排，不再出现 858px 的巨型地图，也不溢出面板。
+- bo 的 11-11 专用版（左列 Auto/OSS 各半、CCH 跨两行保持 953px）被本次要求覆盖：
+  bo 与 fo 统一为**第一行 Auto Report | CCH（各 477px），第二行 OSS Portal
+  Login 跨满整行**。这是用户 2026-12-15 对 11-11「bo 的 CCH 高度不变」的更新，
+  不要再恢复旧版。
+- flm（无 CCH）、smc（无 Auto Report）、cxo（只剩 OSS）不满足三块判据，
+  以及 `≤1200px` 的单列版面均一像素不变。
+
+**验证。** 本机隔离探针用团队门户真实静态壳（worktree 内的 `v3/team_portal/`）
++ 本机回环 `127.0.0.1:7090` 的 my_app 页面/API 渲染，不读不写生产库：
+- 1920 / 1600 / 1366 / 1280 / 1201 五档视口 × fo/bo：Auto Report 与 CCH
+  面板均为 477px，CCH iframe 与 Location 地图均 382px 高，无横向溢出；
+- fo 的 Auto Report 画布 `scrollHeight 412 / clientHeight 384`，滚到底后
+  第 10 行报告完整可见；CDR iframe 内 `main` 可滚动（`scrollHeight 1523 /
+  clientHeight 382`）；CDR ↔ Location 来回切换尺寸保持；
+- `python scripts/sync_team_assets.py --check` 与
+  `node scripts/check-team-scope.mjs` 通过（生成物与脚本一致）；
+- 这是隔离布局验证，不等于已登录生产账号的最终视觉验收。
+
+**回滚。** 还原 `apps/portal/scripts/sync_team_assets.py` 的 `CSS_TEAM_SUFFIX`
+并重跑 `python scripts/sync_team_assets.py`（或 revert 本次提交）。仅静态
+CSS，不涉及数据库、nginx 配置或进程重启。
+
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |
