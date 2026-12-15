@@ -452,18 +452,19 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
        所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
     dwdm: {
-      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率，左图与 IP Core 专页同宽。',
+      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表，没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占 2/3、右栏占 1/3，窄屏上下堆叠。拓扑固定两行五列：上排 Orange → Kakata → Gbarnga → Sanniquellie → Danane，下排 ODC → RIA → Buchanan → Botota → Tokadeh；每排同 Y、五列等距，按容器居中。图标 46px、站名 13px、链路 2.5–3px，保留既有收光色阶和缺数据灰虚线；全部节点/连接（含可点击的自环与 +N）保留，跨行边绕开站名。窄屏可在图内横向滚动，不改站位或缩小字号。初始、窗口变化和 Fit 都按全部节点重新居中，Refetch / 放大 / 缩小 / 适应画布 / 全屏均可使用。不改写完整拓扑页共用的布局缓存。',
       usage: [
         '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
         '布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）',
-        '右栏宽度与 IP Core 页右栏一致，所以表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动',
+        '右栏与 IP Core 页右栏同占页宽的 1/3，表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动',
         '右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB',
         '站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它',
         '点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建',
+        '地图标题栏的 Refetch 重新取数，+ / − 缩放，准星图标适应画布，四角图标进入全屏；全屏结束后自动回到原分栏并重新适应',
       ],
     },
     ipcore: {
-      desc: 'IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。',
+      desc: 'IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。桌面端左图占页面宽度的 2/3，右栏（统计卡 + Top 10）占 1/3；窄屏上下堆叠。',
       usage: [
         '地图默认档是固定的：IP CORE 层 + 网管（NMS）布局 + 按流量负载；首屏就带 `traffic=1` 取端口性能，不存在「先按在线状态画一次再切流量」的闪跳',
         '六张统计卡与 Top 10 和 `?page=ipranTopo` 的 IP CORE 层同一份接口、同一套组件：点卡仍可下钻构成行，点榜上网元名仍可在地图上聚焦并滑出详情抽屉',
@@ -1001,6 +1002,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '四个核心计数：「已完成」= 状态为 Closed；「未完成」= 尚未 Closed；「已超期」= 源表 pmt_overdue 为 Yes（直接用上游判定，不自己按日期算）；「未开始」= 已完成条目数为 0',
         '两个细分口径：「完成但超期」= 事后补录/迟交；「未完成且超期」= 真正压着没做完的，优先看这个',
         '三个比率的分母写在数字下方：工单关闭率 = 已完成 ÷ 工单总量，超期率 = 已超期 ÷ 工单总量（越低越好），已启动率 = 条目完成数 > 0 的占比。分母为 0 时显示「—」而不是 0',
+        '「导出 Excel」旁边的「分析明细」按钮控制下方分析的显隐：默认收起关闭率（Closure Rate）所在行及其后的四行——图表、月度趋势、流程推进/超期站点图、PM 计划执行明细；底部的超期站点明细保持可见。点击按钮展开，再点收起，刷新页面恢复默认隐藏；导出内容不受显隐影响',
         '页面顶部的「审批流程里程碑」严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每格显示「已完成」（走过该节点）与「当前滞留」（正卡在该节点等下一环节），滞留最多的节点会加「瓶颈」标记；点数字可看该节点的工单明细与已等待天数',
         '⚠️ 源表字段名有误导性：last_process_time 记录的是「进入处理」的时刻，早于 PM 经理审批时间，不要按字段名猜顺序',
         '在计划号筛选里只选 1 个计划号时，里程碑同步按该计划过滤；选多个时里程碑按全部计划统计（页面会给出提示），与下方表格小计可能不同',
@@ -1008,6 +1010,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它',
         '**每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**',
         '两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比',
+        '「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出；**Site PM Progress** 暂只列县名，计划/进度/周完成数待口径。API 未返回的备件、审核人和整改备注显示「—」。两张表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。Snag 表顶部的搜索框对**全量命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），9 个有可靠来源的列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。Progress 表可按县名搜索与过滤。导出只包含当前可见/已加载行并受条件影响；实际指派/处理人姓名（需从明细解析）、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤',
       ],
     },
     bp_report: {
@@ -1380,18 +1383,19 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     },
     /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
     dwdm: {
-      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power, with the left map as wide as the IP Core page.',
+      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table, with no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3; they stack on narrow screens. The topology uses two fixed rows of five: Orange → Kakata → Gbarnga → Sanniquellie → Danane above ODC → RIA → Buchanan → Botota → Tokadeh. Each row shares one Y coordinate and five equally spaced columns, centered within the container. Icons are 46px, names 13px and links 2.5–3px; receive-power colors and grey NA dashes are unchanged. Every node and connection remains, including clickable self-loops and +N badges. Cross-row links avoid names. Narrow screens scroll within the diagram without changing site order or shrinking text. Nodes, text and strokes keep their screen size while zooming. Initial load, window resizes and Fit all recenter on every node. Refetch / Zoom In / Zoom Out / Fit / Fullscreen are available. The shared topology layout cache is not overwritten.',
       usage: [
         'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
         'Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)',
-        'The rail is as narrow as the IP Core page rail, so the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling',
+        'The rail takes the same 1/3 as the IP Core page rail, and the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling',
         'The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB',
         'Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads',
         'Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas',
+        'In the map header, Refetch reloads data, + / − zoom, the crosshair fits the view, and the corner icon enters fullscreen; exiting fullscreen returns to the split layout and fits the view again',
       ],
     },
     ipcore: {
-      desc: 'IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export.',
+      desc: 'IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export. On desktop the map takes 2/3 of the page width and the right rail (stat cards + Top 10) takes 1/3; they stack on narrow screens.',
       usage: [
         'The map defaults are fixed: IP CORE layer + NMS layout + traffic load; the first request already carries `traffic=1`, so the canvas never draws once by online state and then jumps to traffic',
         'The six stat cards and the Top 10 use the same API and components as the IP CORE layer of `?page=ipranTopo`: cards still drill into their constituent rows, and clicking a name in the list still focuses that NE on the map and opens the details drawer',
@@ -1925,6 +1929,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'Four core counts: "Closed" = status is Closed; "Open" = not yet Closed; "Overdue" = the source column pmt_overdue is Yes (the upstream verdict is used as-is, never recomputed from dates); "Not Started" = completed item count is 0',
         'Two finer breakdowns: "Closed & Overdue" = back-filled / late delivery; "Open & Overdue" = genuinely still unfinished — look at this one first',
         'Each rate shows its denominator: Closure Rate = closed ÷ total, Overdue Rate = overdue ÷ total (lower is better), Started Rate = share of work orders with at least one item completed. Shows "—" instead of 0 when the denominator is zero',
+        'The "Analysis details" button next to Export Excel controls the analysis below: by default it hides the rate row containing Closure Rate and the following four rows (charts, monthly trend, workflow/overdue charts, and PM Plan Execution Detail); the Overdue Sites table at the bottom remains visible. Click the button to expand and click again to collapse; refreshing restores the default hidden state. Export contents are not affected by this view toggle',
         'The "Workflow Milestones" bar at the top of the page strictly follows the eFlow Workflow History: Create → Schedule → Accept → Process → PM Manager Approve → FLM Leader Approve → Closed. Each node shows "Done" (work orders that passed it) and "Waiting" (work orders stuck there awaiting the next step); the node with the most waiting work orders is tagged "Bottleneck". Click any number to see those work orders and how long they have waited',
         '⚠️ The source column names are misleading: last_process_time is the moment of ENTERING Process and precedes the PM Manager approve time — never infer the order from the column names',
         'With exactly one plan number selected, milestones follow that plan; with several selected, milestones cover all plans (the page says so) and may differ from the plan table subtotal',
@@ -1932,6 +1937,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'A yellow banner appears when drill-down results are truncated — narrow the date range and retry rather than ignoring it',
         '**Every number explains itself on hover** (2026-11-04): the ⓘ on each of the eight count cards states the SQL predicate behind that field, while the bubble on the number says "this figure = the matching field of the API summary" and that the backend counted it with SUM(CASE WHEN …) in a single query. The three rate cards\' bubbles name the denominator (closure and overdue both divide by the total; started rate = (total − not started) ÷ total) and note that **a zero denominator returns null from the backend → the UI shows —, never 0%**',
         'The two easiest misreadings are in the ⓘ: **"Overdue" takes the source table\'s own pmt_overdue verdict as-is — the page never recomputes it from plan versus actual dates**, so when upstream leaves that column empty this card stays 0 even though orders may really be late; and because the dynamically created eflow_pm table holds both cases of status, every predicate normalises with UPPER(TRIM(…)) first',
+        'Two site tables stay visible outside Analysis details: **Site PM Snag Tracker** reads real Punchlist descriptions (`relationEntities.remark`), dates and photo thumbnails from eFlow, one row per Punchlist work order (multiple check items share one Snag cell), with plan/date filters, server-side pagination and current-page export. **Site PM Progress** lists county names only; plan, progress and weekly completion figures await definitions. Missing API fields such as spares, auditor and corrective notes show "—". Pending/placeholder notes do not occupy a content row: they live behind the **warning icon beside each card title**, opened by click or keyboard to reveal the full notes. The search box above Snag performs fuzzy search over the **entire matching work-order set** (case/accent-insensitive, all terms must match); funnels on nine columns with reliable sources apply per-column contains filters. Filters run before totals, pagination and serial numbers, and changing a condition returns to page 1. Progress supports county-name search and filtering. Export contains only currently visible/loaded rows under active conditions; actual assignee/handler names (resolved from details), photo counts and Process operation notes are not searchable or filterable, and only columns with a funnel can be filtered.',
       ],
     },
     bp_report: {

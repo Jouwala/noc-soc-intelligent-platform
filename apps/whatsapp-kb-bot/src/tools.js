@@ -34,7 +34,7 @@ import { CONFIG } from './config.js';
 import { chat } from './llm.js';
 import { answer as ragAnswer, withWebHint } from './rag.js';
 import { extractTtNos, analyzeTickets, lookupLevelByRule } from './tt.js';
-import { querySiteAlarms } from './sitealarms.js';
+import { querySiteAlarms, appendLiveAlarmStatus } from './sitealarms.js';
 import { querySiteAttribute, renderSiteAttribute } from './siteattr.js';
 import { queryDataDomain, renderDataDomain, fetchDatasets } from './datadomains.js';
 import { queryData, renderDataQuery, NL2SQL_HINT } from './dataquery.js';
@@ -1541,7 +1541,8 @@ function normalizeArgs(args, now = new Date(), question = '') {
 }
 
 /**
- * 执行一个工具调用。
+ * 执行一个工具调用（主体）。对外请走下面的 runTool 包装：站点类工具还要
+ * 在回答末尾并发附加实时活动告警状态。
  *
  * @param {{tool:string,args:object}} call
  * @param {object} index      知识库索引（search_knowledge 用）
@@ -1549,7 +1550,7 @@ function normalizeArgs(args, now = new Date(), question = '') {
  * @param {object} [opts]     { onDebug, onRetry, onLive, now, caller }（caller 供号码查询鉴权，见 src/phoneAcl.js）
  * @returns {Promise<{text:string, answered:boolean, channel:string, stats?:object}>}
  */
-export async function runTool(call, index, lang, opts = {}) {
+async function runToolCore(call, index, lang, opts = {}) {
   const t0 = Date.now();
 
   // 查表工具：脚本渲染，不经 LLM（P0 准确率最大杠杆）。
@@ -1614,6 +1615,9 @@ export async function runTool(call, index, lang, opts = {}) {
       answered: true,
       channel: 'siteattr',
       text: renderSiteAttribute(r.data, lang, !!r.degraded),
+      // 告警附加段按**主数据实际命中的站名**查，不用题面原始写法；查无此站
+      // 或只模糊命中到别的站名（site_name 与请求不一致）时置 null，跳过附加。
+      alarmSiteOverride: alarmSiteForAttributeData(r.data, site),
       // ⚠️ source 必须来自**数据源**（r.data.source），不是 degraded 标志 ——
       // degraded=false 也可能是本地副本（HTTP 没配时），反过来 degraded=true
       // 一定不是 HTTP。少了它，日志会把实时查询说成「本地副本」（2026-11-03 实测）。
@@ -1758,6 +1762,9 @@ export async function runTool(call, index, lang, opts = {}) {
       answered: true,
       channel: 'datadomain',
       text: renderDataDomain(domain, r.data, lang, site),
+      // 主回答若是**纯模糊匹配**（如问 Mamba Point，供电只匹配到 Mamba point 2），
+      // 不能把请求站名的告警贴在另一个站的读数后面；helper 会返回 null 跳过附加。
+      alarmSiteOverride: alarmSiteForDomainData(domain, r.data, site),
       stats: {
         ...(r.stats || {}),
         totalMs: Date.now() - t0,
@@ -1892,6 +1899,151 @@ export async function runTool(call, index, lang, opts = {}) {
     history: opts.history,
   });
   return { ...res, channel: 'kb' };
+}
+
+/**
+ * 哪些工具的回答末尾要附加「当前告警状态」。
+ *
+ * 只认**已经明确锁定到一个站点**的站点类事实工具。以下工具特意不在表里：
+ *   · query_site_alarms：它本身就是实时告警回答，再附加会重复；
+ *   · query_tickets：按站点统计的底层是 LIKE 模糊匹配，结果可能汇总了同前缀
+ *     的多个站（如 Wood Camp / Wood Camp 2），没有单一「实际命中站点」可对齐；
+ *     为保证告警不张冠李戴，本 PR 不自动附加，仍走显式 query_site_alarms；
+ *   · query_vmax_cca：按手机号查，不是站点问题；
+ *   · query_data / search_knowledge：结果未必是某一个站，不能凭题面猜站名；
+ *   · lookup_*：查的是告警码/规则，不是某个站的状态。
+ */
+const LIVE_ALARM_APPENDIX_TOOLS = new Set([
+  'query_site_attribute',
+  'query_power',
+  'query_alarm_history',
+  'query_wo',
+  'query_site_availability',
+]);
+
+/**
+ * 从工具调用里取「需要附加当前告警状态」的站点名；不适用返回空串。
+ */
+export function alarmAppendixSiteFor(call) {
+  if (!call || !LIVE_ALARM_APPENDIX_TOOLS.has(call.tool)) return '';
+  return String(call.args?.site || '').trim();
+}
+
+/** 附加段查询：不带 Basic Info（主回答已有站点本身的信息），且失败不抛。 */
+function queryAlarmsForAppendix(site, lang) {
+  const timeoutMs = Number(CONFIG.siteAlarmAppendixTimeoutMs) > 0
+    ? Number(CONFIG.siteAlarmAppendixTimeoutMs)
+    : 45000;
+  // exact=true：附加段只认规范化后站名完全相等的告警行。桥接默认是双向子串
+  // 匹配（Mamba Point 会连 Mamba point 2 一起命中），附加段不能沿用那个口子。
+  return querySiteAlarms(site, lang, { includeSiteInfo: false, timeoutMs, exact: true }).catch((err) => ({
+    answered: false,
+    channel: 'sitealarm',
+    text: '',
+    stats: { error: String(err?.message || err).slice(0, 200) },
+  }));
+}
+
+/** 两个站名是否只是大小写/首尾空白不同（不做子串或模糊匹配）。 */
+export function isSameSiteName(a, b) {
+  const x = String(a || '').trim().toLowerCase();
+  const y = String(b || '').trim().toLowerCase();
+  return !!x && x === y;
+}
+
+/**
+ * 站点属性主回答实际命中的是不是所问的站。
+ *
+ * 后端 `/api/site-attribute` 的 `site` 字段是**请求原文**，`site_name` 才是
+ * 实际选中的行；没有精确命中时它会回退 rows[0]（例：问 Mamba Point 可能
+ * 返回 Mamba point 2 的属性）。只有 `site_name` 与请求站名精确相等才允许
+ * 附加告警；否则返回 null 让包装层跳过，防止把另一个站的告警贴到属性后面。
+ */
+export function alarmSiteForAttributeData(data, requested = '') {
+  const actual = String(data?.site_name || '').trim();
+  if (data?.found !== true || !isSameSiteName(actual, requested)) return null;
+  return actual;
+}
+
+/**
+ * 站点级数据域（供电 / 历史告警 / WO / 可用率）主回答实际锁定到哪个站。
+ *
+ * 为什么不能直接用题面里的站名：
+ *   实测问「Mamba Point 站电源状态怎么样？」时，供电数据没有精确匹配，只模糊
+ *   匹配到了 **Mamba point 2**；若仍按题面拿 Mamba Point 的告警附在后面，读者
+ *   会把另一个站的电源读数与本店告警当同一站。数据域接口对 history_alarm /
+ *   eflow_wo 会 prefer-exact，所以有精确命中时以行里的正式站名为准。
+ *
+ * 返回值：
+ *   · 非空字符串 = 可用于附加告警的正式站名；
+ *   · null       = 主回答只有模糊匹配（无精确命中），包装层应跳过附加；
+ *   · 无行/空结果 = 仍按请求站名附加（主回答是「该站无这类记录」，告警仍有效）。
+ */
+export function alarmSiteForDomainData(domain, data, requested = '') {
+  const req = String(requested || '').trim();
+  const rows = Array.isArray(data?.rows) ? data.rows : [];
+  const nameKey = domain === 'power' ? 'name' : domain === 'alarm-history' || domain === 'wo' ? 'site_name' : '';
+
+  if (nameKey) {
+    if (!req) return '';
+    const names = [...new Set(
+      rows.map((r) => String(r?.[nameKey] || '').trim()).filter(Boolean)
+    )];
+    if (!names.length) return req;
+    const exact = names.find((n) => isSameSiteName(n, req));
+    // 命中了精确站名才附加；只有模糊站（如 Mamba point 2）时宁可不附，也不张冠李戴。
+    return exact || null;
+  }
+  if (domain === 'site-availability' && data?.found) {
+    return String(data.site || req).trim();
+  }
+  return req;
+}
+
+/**
+ * 执行工具，并在**站点类回答**末尾附加 eFlow 实时活动告警状态。
+ *
+ * 时序：主查询与告警查询**并发**启动，正常时总等待≈较慢的那一个，而不是两段相加。
+ * 只有主回答 answered=true 才附加；告警查询失败/超时/查无此站时如实标「未能确认」，
+ * 不改写主回答的 answered，也绝不说成「没有告警」。
+ * 可用 CONFIG.siteAlarmAppendix=false（环境变量 SITE_ALARM_APPENDIX=0）单独关闭附加段。
+ */
+export async function runTool(call, index, lang, opts = {}) {
+  const appendixOn = CONFIG.siteAlarmAppendix !== false;
+  const initialSite = appendixOn ? alarmAppendixSiteFor(call) : '';
+  const pending = initialSite ? queryAlarmsForAppendix(initialSite, lang) : null;
+
+  const result = await runToolCore(call, index, lang, opts);
+  if (!result) return result;
+  // alarmSiteOverride 只在本模块内部传给包装层；返回给调用方前剥掉。
+  const { alarmSiteOverride, ...publicResult } = result;
+
+  // 主查询失败时不追加，也不为了附加段继续拖住错误回复；已经发出的告警
+  // 查询带 catch（queryAlarmsForAppendix），自行收尾，不会产生 unhandled rejection。
+  if (!appendixOn || publicResult.answered !== true) return publicResult;
+  // 主回答是纯模糊匹配：明确放弃附加（已发出的查询自行收尾），不能答错站。
+  if (alarmSiteOverride === null || alarmSiteOverride === '') return publicResult;
+
+  let alarmResult = pending ? await pending : null;
+
+  let site = initialSite;
+  if (alarmSiteOverride !== undefined) {
+    const canonical = String(alarmSiteOverride).trim();
+    if (!site) {
+      // 例：模型路由时漏填 site，core 从主数据实际命中的站名补出。
+      site = canonical;
+      if (!alarmResult) alarmResult = await queryAlarmsForAppendix(site, lang);
+    } else if (site.toLowerCase() !== canonical.toLowerCase()) {
+      // 主数据返回的正式站名与题面不同（仍属精确命中）：按正式站名重新查。
+      site = canonical;
+      alarmResult = await queryAlarmsForAppendix(site, lang);
+    } else {
+      // 仅大小写/首尾空白差异：沿用已发出的同一站查询，不重复调用。
+      site = canonical || site;
+    }
+  }
+  if (!site) return publicResult;
+  return appendLiveAlarmStatus(publicResult, site, alarmResult, lang);
 }
 
 /** 「查不到时去网页版问」的尾巴：网页挂件自己要传 webHint:false 关掉（见 http-server.js）。 */

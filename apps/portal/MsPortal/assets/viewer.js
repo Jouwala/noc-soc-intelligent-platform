@@ -574,6 +574,21 @@
     frame.src = embedSrc(it);
   }
 
+  /* 外部系统新窗口的目标地址（2026-12-14 加）：RAG（Open WebUI）单独归一到
+     `.20:9443` 反代入口并显式带 `?lang=`。目录里存量 RAG 地址仍有 `.27` 直连
+     与旧端口形态，原样打开既绕过 VPN 放行的反代，又丢掉语言参数 ——
+     Open WebUI 会退到本 origin 的 localStorage.locale / 浏览器语言，英文门户
+     点开仍是中文。判定与 v3 olbr.js 的 isRagUrl()/ragSrc() 同口径；其他外部
+     系统保持目录原 URL，不塞第三方不认识的参数。 */
+  function externalOpenSrc(raw) {
+    var u = String(raw || '');
+    if (!u) return u;
+    if (u.indexOf('192.168.100.27') === -1 &&
+        u.indexOf(':3000') === -1 &&
+        u.indexOf(':9443') === -1) return u;
+    return 'https://192.168.100.20:9443/?lang=' + encodeURIComponent(LANG === 'en' ? 'en' : 'zh');
+  }
+
   /* 打开外部系统的**唯一入口**（2026-10-02 新增）。
      为什么不让各处自己写 window.open：'noreferrer' 漏一个地方就复现 403
      （Referer 一旦带上，ZTE UME 的 /api/oauth2/v1/authorize 就按 host 拒掉，
@@ -592,7 +607,7 @@
     loading.style.display = 'none';
     phTitle.textContent = titleOf(it);
     phDesc.textContent = TXT.ext;
-    phBtn.href = it.url;
+    phBtn.href = externalOpenSrc(it.url);
     placeholder.classList.add('show');
   }
 
@@ -693,14 +708,14 @@
   });
   document.getElementById('reloadBtn').addEventListener('click', function () {
     if (current && isEmbeddable(current)) { loading.style.display = 'flex'; syncEmbedTheme(); try { frame.contentWindow.location.reload(); } catch (e) { frame.src = embedSrc(current); } }
-    else if (current) { openExternal(current.url); }
+    else if (current) { openExternal(externalOpenSrc(current.url)); }
   });
   document.getElementById('openBtn').addEventListener('click', function () {
     if (!current) return;
     /* 2026-11-10：可内嵌的 my_app 深链改用 embedSrc() —— 同源自适应 + 带 ?lang=，
        新窗口打开的语言与 iframe 内一致；外部系统保持原 URL，别给第三方塞参数。 */
     if (isEmbeddable(current)) openExternal(embedSrc(current));
-    else openExternal(current.url);
+    else openExternal(externalOpenSrc(current.url));
   });
 
   /* 门户在**另一个标签页**切了主题 → 本页外壳和内嵌看板一起跟着切。

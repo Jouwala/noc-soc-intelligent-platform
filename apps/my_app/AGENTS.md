@@ -82,8 +82,9 @@
 
    > **卡片、Excel、弹窗的详细契约**见 `component-api.md` 第二节与 `docs\EXCEL_EXPORT_STANDARD.md`。
    > **国际化漏键有自动守卫**：`cd frontend && npm run check:i18n`（已内置进 `npm run build`，不通过会**中断构建**）。机制与踩坑案例见 `docs\manual\16-new-page-guide.md` 3.6。
-3b. **⭐ 口径说明默认隐藏，用户点击才展开（全站硬要求，2026-11-02 如意定）**：凡是解释「这个数字是怎么来的」的说明文字 —— 数据源、粒度、分子/分母、筛选作用范围、空卡片原因、上游模板缺档等 —— **一律默认收起**，只留一行标题 + 「展开/收起」入口；**禁止**用常驻展开的 `Alert` / 大段小字占据首屏。
-   - **载体统一用 `frontend\src\components\CalcChainNote.tsx`**（`title` + `sections[{title, lines}]`，内部已管好展开态、i18n 的 `calcNote.expand`/`calcNote.collapse`、主题色）。不要各页自己写 `useState` + `Alert` 折叠。
+3b. **⭐ 口径说明默认隐藏，用户点击才展开（全站硬要求，2026-11-02 如意定）**：凡是解释「这个数字是怎么来的」的说明文字 —— 数据源、粒度、分子/分母、筛选作用范围、空卡片原因、上游模板缺档等 —— **一律默认收起，只留入口**；**禁止**用常驻展开的 `Alert` / 大段小字占据首屏。
+   - **待补/占位提示也不再占行（2026-12-15 用户定）**：`Some fields are pending…`、`Data pending…`、字段待补、暂无口径、占位说明等静态提示，不得放进卡片内容区或表格首行，也不得用常驻 `Alert`。所属卡片/区块的**标题文字右侧只显示一个可点击的状态图标**；默认收起，用户点击或用键盘激活后才展开完整文字，再点、点外或 Esc 关闭。图标用 warning 色，必须有 `aria-label` 与 `aria-expanded`，不得只靠悬停 Tooltip/原生 `title`；正文可复制、中英双语。统一写法：`<CardBase title={<Space …><CardTitle>标题</CardTitle><CalcChainNote trigger="icon" tone="warning" title={…} sections={…} /></Space>}>`；组件已管好受控展开态和点外/Esc 关闭。**静态待补文字只放 `sections`，不得传 `warning` 属性**：`warning` 口在 `alert` / `icon` 两种形态都常驻在说明内容之外，只用于真实运行时异常（查询失败、站点匹配失败、截断等），不属于“待补”懒加载范围，也不能藏进气泡。
+   - **载体统一用 `frontend\src\components\CalcChainNote.tsx`**（`title` + `sections[{title, lines}]`，`trigger="icon"` 标题旁图标、`tone="warning"` 待补警告色；内部已管好展开态、i18n 的 `calcNote.expand`/`calcNote.collapse`、主题色）。不要各页自己写 `useState` + `Alert` 折叠。
    - **文案里的 `**强调**` 必须渲染出来**：口径说明多数是从手册/复盘搬来的长文案，天然带 Markdown 强调。`CalcChainNote` 与 `MetricExplain` 内部已走 `utils/richText.tsx` 的 `renderRich`；若自己往 `title=` 属性或剪贴板塞文案，用 `stripBold`。**直接 `{t('key')}` 会让界面显示 `**名称**` 这种星号**（2026-11-02 实测 `avail_county` 展开态即如此，全站同类文案 17 处）。
    - **参考实现**：`pages/CnKpi5mins.tsx`（`?page=cn_kpi_5mins`，原两条常驻说明条合并成一条可展开的「数据口径说明」）、`pages/NurDashboard.tsx` 与 `components/NurCalcChainNote.tsx`、`pages/MsSlaDashboard.tsx`。
    - **唯一的例外是「异常」而不是「解释」**：口径缺陷、数据错误、站点匹配失败、截断告警这类**会让用户带着错数字看报表**的信息，必须**常驻可见**（走 `CalcChainNote` 的 `warning` 口或独立 `Alert type="warning|error"`）。判断标准一句话：**说「怎么算的」→ 收起；说「这次算错了/算不全」→ 常驻**。
@@ -107,6 +108,11 @@
      2. 若整页重挂载代价大（表单、长任务、地图、上传中、iframe 大屏），把该页登记进 `AR_INPLACE_REFRESH_PAGES`（React 页：页面自己监听 `document` 上的 `myapp-refresh` 事件静默重取数，画面不重建）或 `AR_SOFT_REFRESH_PAGES` + `frontend\public\myapp-refresh-protocol.js`（iframe / legacy 页：靠 `postMessage` 在文档内原地重载）。不登记的页走默认的重挂载兜底，同样能刷新，只是会闪一下。
    - **有机器守卫**：`tests\test_doc_consistency.py::test_every_page_has_refresh_setting` 核对 `PAGE_META` 里每个自研页面都在 `AR_PAGE_DEFAULTS` 登记了合法档位，并要求 App.tsx 里**不得**再出现 `AR_BOARD_PAGES`、`disabled={!arIsBoard` 这类按页禁用。**加了页面忘了登记，本地钩子与 CI 都会拦下。**（`finebi_*` 原生看板由 `FINEBI_BOARDS` 动态注入，统一落全局建议 `AR_PAGE_DEFAULT_SEC`，不在逐页登记要求内。）
    - 细则与实现位置见 `docs\manual\16-new-page-guide.md` 3.4d、`docs\manual\02-architecture.md` 的「自动刷新」。
+3e. **⭐ 数据表格必须有全局模糊搜索和逐列过滤（2026-12-15 用户定，全站硬要求）**：多行业务表（如 `Site PM Snag Tracker`、`Site PM Progress`）必须同时支持两者；新表第一版就做，改旧表一并补齐（指标卡、纯图表不算）。
+   - **全局模糊搜索**：表格上方可见带放大镜搜索框、可清空；搜索**全量结果集而不是当前页/当前已加载行**。忽略大小写与重音（NFKD + 去组合符），中文/数字原样保留；按空白拆词、所有词都要命中（可跨列、不要求连续）。服务端分页表把 `q` 传到后端，在分页/总数/序号之前过滤；本地表复用 `pages/pmAnalysis/pmTableSearch.ts` 的纯函数，可短防抖。
+   - **逐列过滤**：每个有真实数据的列头文字旁放 `components/ColumnFilterControl.tsx` 小漏斗，点击打开输入框，使用包含匹配（大小写/重音折叠）；已生效时图标变实心品牌色，支持清本列和清除全部。服务端分页表把条件作为结构化 `col_filters` 交给后端；本地表逐行判断。全局搜索与列过滤、多个列条件均为 AND，**先过滤再分页/总数/序号**，不得用 antd `onFilter` 只筛当前页。
+   - **契约/边界**：后端只接受白名单列键（`pm_snag_normalize.py::FILTER_FIELDS`），校验类型与长度；不能把输入拼成 SQL 或把原始数据交给浏览器。没有真实值的占位列不放漏斗；列表扩展字段不足以可靠过滤的明细列（如需明细的图片/实际处理人/操作人备注）不得冒充已过滤，文档写明搜索/过滤范围。改条件回第 1 页，错误保留提示；导出默认只含当前已加载页且受当前条件影响。加载、失败、空结果状态照常显示，旧数据不能冒充筛选结果。
+   - 参考实现：`pages/pmAnalysis/PmSiteTables.tsx`、`backend/services/pm/pm_snag_service.py::list_site_snags`、`backend/routers/pm_analysis.py::site_snags`；旧 `pages/TableBrowser.tsx` 已有更丰富的服务端列筛选，可沿用其契约模式，但新页面不要再自写漏斗 UI。细则见 `docs\manual\16-new-page-guide.md` 3.4f。
 4. **新增定时任务必须登记** `backend\task_registry.py` 的 `TASK_SPECS`，否则**根本不会被执行**；同时更新 `docs\manual\04-task-system.md` 的分组表。
 5. **前端构建产物目录必须是 `_fe_dist`**，否则后端找不到静态文件会白屏（`docs\manual\10-quickstart.md`）。改完前端源码须重新 `npm run build`；产物非 HMR，需刷新页面。
    **验证改动是否真的上线，要看产物而不是看时间戳**：`vite preview` 直接读 `_fe_dist`，但浏览器会缓存 `index.html`。三步确认：
@@ -160,7 +166,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `backend\main.py`（≈39KB） | FastAPI 入口、路由挂载、生命周期 |
-| `backend\task_registry.py`（≈109KB） | **任务唯一登记处** `TASK_SPECS`（懒加载注册） |
+| `backend\task_registry.py`（≈145KB） | **任务唯一登记处** `TASK_SPECS`（懒加载注册） |
 | `backend\task_registry.md` | 任务注册表说明（字段、对外接口） |
 | `backend\worker.py`（≈38KB） | 独立任务执行 worker |
 | `backend\worker_watchdog.py`（≈57KB） | worker 看门狗（崩溃自动重拉） |
@@ -278,4 +284,3 @@ uvicorn 后端 (:7038)
 | 统一门户 | `D:\02_olbr_portal\apps\portal\docs\AGENTS.md` |
 
 > **工具负责整理，人与 AI 负责协作执行。**
-

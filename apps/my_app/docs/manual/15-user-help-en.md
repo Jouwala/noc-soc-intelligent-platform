@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-14.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-15.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (92 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (93 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (92 tasks)
+### 3.3 Full task catalog (93 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -179,6 +179,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | RAN KPI 15-Min Sync | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI Parameter & Coverage Sync | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | Composite Assessment 200 m Layer Build | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
+| MW/IPRAN/DWDM Link Daily Utilization & Traffic Report | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
 
 Workflow & maintenance notes per task:
 
@@ -1952,6 +1953,30 @@ Workflow & maintenance notes per task:
 - Manual run: cd apps/my_app && python -m backend.services.ngi_data.ngi_composite (reads PG, writes the same outputs); --selftest only does the UTM round-trip check, and --source files --input-dir X --out-dir Y reproduces a run offline
 - Troubleshooting: check the exception in the task execution log first; if the browser still shows the old layer, check built_at in _fe_dist/layers/composite_200m.json and refresh the page (json and bin are cached by built_at)
 
+#### MW/IPRAN/DWDM Link Daily Utilization & Traffic Report（`transmission_link_daily_email`）
+
+- Default cron: `0 8 * * *`　|　worker group: **m**
+- Workflow script: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
+
+**What it does**: Every day at 08:00 UTC, build a UNIFIED_EXCEL_V1 workbook for the designated 41 MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday) and email it through the unified OWA channel; links without data keep their row with blank metric cells (not 0). All visible workbook text (sheet names, titles, headers, statuses, notes) is in English only; the email body is also in English.
+
+**Workflow & data flow**:
+
+1. MW: read-only app.mw_ume_bw_ultilazation (UME daily KPI, already the daily maximum), matched by ME/Neighbor ME site names (fixed aliases Samay/Sammy, Nrokwia/Nwrokia, Gbanken/Gbaken, Gbarnga2/Gbarnga); each physical link has two reverse rows (A→B and B→A), use the single A→B direction from zte_mw_links (if no record, the endpoint with larger 7-day cumulative TX becomes the main sender)
+1. IPRAN: read-only 15-minute KPI tables in ipran_ume (IPRAN_ALL_me_15mins primarily, plus overlapping Metro_ring etc.), port mapping from the current UME IPRAN topology folded edges; 96 samples/day, peak = max sample, daily average = arithmetic mean of the day’s samples; TX = source→sink, RX = sink→source; a folded edge takes the busiest member port at each timestamp; R.I.A-Luwein is an inferred alias from the old site table Luwein(Bokaytown), pending confirmation
+1. DWDM: only input/output optical power (dBm) is collected — no traffic/utilization KPI; all cells blank with per-link notes; optical power is never presented as utilization
+1. Output: all 41 rows stay in six English sheets (Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes) with UNIFIED_EXCEL_V1 title/subtitle/header/#2F5496 fill/zebra/borders/freeze/filter; metric cells stay blank when no data. **All visible workbook text must be English-only (CJK scan guard in tests)**
+1. Email: attachment saved under data/transmission_link_report/<end-date>/, sent via email_reports/owa_mail_report.py (EWS); recipients = Settings → Email Recipients → MW/IPRAN/DWDM Link Daily Utilization & Traffic Report, default To dong.xinmin@zte.com.cn, effective within 30s without restart
+
+**Maintenance**:
+
+- WARNING: the fixed catalog is backend/services/transmission_link_report/catalog.py (41 rows: MW 15 with 13 with UME KPI, IPRAN 15 with 9 usable incl. one alias pending, DWDM 11 optical power only); missing items have kind ending in _missing and automatically keep blank rows
+- WARNING: MW Gbarnga-Palala, Cocopa-Kpein2, Buchanan2-Zardun and Botota-Samay show no KPI on the MW topology page because the IP inventory in zte_mw_links does not match the KPI row IPs; this task reads the UME KPI site pairs directly (raw rows exist for the whole 7 days), so do not remove those four; Nwrokia-Gbanken is absent from the physical inventory but has KPI data
+- WARNING: guard: if MW available is 0 or IPRAN available is 0 the whole run fails rather than sending an empty workbook (partial missing links are fine and stay blank); under pytest _send_email raises to block real sends (external side-effect guard A0)
+- WARNING: schedule/group: task_id=transmission_link_daily_email, default cron 0 8 * * * (server/UTC 08:00), group m (read-only DB/topology + EWS, no upstream collection session). After deployment restart the backend to reload the registry and confirm the effective cron in Task Manager (task_schedule_config may override the default)
+- Manual check: cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send (only generates the attachment under data/transmission_link_report/<end-date>/); send failures are retried by the task system and recovered by email_recovery daily policy (registered in EWS_DEFERRABLE_IDS / _TASK_DISPATCH)
+- WARNING: user requirement 2026-12-15: **the Excel workbook must be English-only, no Chinese**. Keep sheet names, titles, subtitles, headers, status, match level, notes, Notes sheet and email body in English; Chinese is allowed only in source comments/docstrings; run the CJK scan guard in tests/test_transmission_link_report.py after any change
+
 ### 3.4 Reliability mechanisms (timeout / retry / self-healing)
 
 | Mechanism | Description |
@@ -2249,7 +2274,7 @@ UME topology in four layers (IP RAN Fiber / IP Core / Metro Ring / DWDM): all fo
 
 #### ipcore（`ipcore`）
 
-IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export.
+IP Core dedicated view and the landing page of the portal "Key Services Monitoring · IPCORE" card: only the IP CORE UME NMS topology (fixed to traffic-load coloring), the six stat cards and "NEs with most critical alarms (Top 10)". It deliberately has no layer/layout/color switcher, Weathermap, geographic view or export. On desktop the map takes 2/3 of the page width and the right rail (stat cards + Top 10) takes 1/3; they stack on narrow screens.
 
 - The map defaults are fixed: IP CORE layer + NMS layout + traffic load; the first request already carries `traffic=1`, so the canvas never draws once by online state and then jumps to traffic
 - The six stat cards and the Top 10 use the same API and components as the IP CORE layer of `?page=ipranTopo`: cards still drill into their constituent rows, and clicking a name in the list still focuses that NE on the map and opens the details drawer
@@ -2259,14 +2284,15 @@ IP Core dedicated view and the landing page of the portal "Key Services Monitori
 
 #### dwdm（`dwdm`）
 
-DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power, with the left map as wide as the IP Core page.
+DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table, with no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3; they stack on narrow screens. The topology uses two fixed rows of five: Orange → Kakata → Gbarnga → Sanniquellie → Danane above ODC → RIA → Buchanan → Botota → Tokadeh. Each row shares one Y coordinate and five equally spaced columns, centered within the container. Icons are 46px, names 13px and links 2.5–3px; receive-power colors and grey NA dashes are unchanged. Every node and connection remains, including clickable self-loops and +N badges. Cross-row links avoid names. Narrow screens scroll within the diagram without changing site order or shrinking text. Nodes, text and strokes keep their screen size while zooming. Initial load, window resizes and Fit all recenter on every node. Refetch / Zoom In / Zoom Out / Fit / Fullscreen are available. The shared topology layout cache is not overwritten.
 
 - Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here
 - Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)
-- The rail is as narrow as the IP Core page rail, so the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling
+- The rail takes the same 1/3 as the IP Core page rail, and the table uses compact columns: each row shows the site pair, and per-direction details (card-pair vs site-pair match, inferred reverse directions) appear when the row is expanded; all five columns stay visible without horizontal scrolling
 - The right rail lists the 14 cross-site links that have a design value: measured attenuation (local transmit − peer receive) ≤ design = normal, > design = over design; a missing measurement is "no data", never 0 dB
 - Intra-site self-loops have no design value and are not judged — that is why the table has 14 rows, not the 23 folded topology edges. The single source of truth for the rule is backend/services/ipran_topo/dwdm_design.py, which the portal card also reads
 - Clicking a node or link still opens the detail drawer (Overview / Interfaces / Alarms / Impact; a link drawer also shows its design-value comparison). Header auto-refresh is off by default and suggests 300s here; when on it refetches in place without rebuilding the canvas
+- In the map header, Refetch reloads data, + / − zoom, the crosshair fits the view, and the corner icon enters fullscreen; exiting fullscreen returns to the split layout and fits the view again
 
 #### olibTopo（`olibTopo`）
 
@@ -2489,6 +2515,7 @@ PM Execution Analysis: shows preventive-maintenance work orders (PMT) by PM plan
 - Four core counts: "Closed" = status is Closed; "Open" = not yet Closed; "Overdue" = the source column pmt_overdue is Yes (the upstream verdict is used as-is, never recomputed from dates); "Not Started" = completed item count is 0
 - Two finer breakdowns: "Closed & Overdue" = back-filled / late delivery; "Open & Overdue" = genuinely still unfinished — look at this one first
 - Each rate shows its denominator: Closure Rate = closed ÷ total, Overdue Rate = overdue ÷ total (lower is better), Started Rate = share of work orders with at least one item completed. Shows "—" instead of 0 when the denominator is zero
+- The "Analysis details" button next to Export Excel controls the analysis below: by default it hides the rate row containing Closure Rate and the following four rows (charts, monthly trend, workflow/overdue charts, and PM Plan Execution Detail); the Overdue Sites table at the bottom remains visible. Click the button to expand and click again to collapse; refreshing restores the default hidden state. Export contents are not affected by this view toggle
 - The "Workflow Milestones" bar at the top of the page strictly follows the eFlow Workflow History: Create → Schedule → Accept → Process → PM Manager Approve → FLM Leader Approve → Closed. Each node shows "Done" (work orders that passed it) and "Waiting" (work orders stuck there awaiting the next step); the node with the most waiting work orders is tagged "Bottleneck". Click any number to see those work orders and how long they have waited
 - ⚠️ The source column names are misleading: last_process_time is the moment of ENTERING Process and precedes the PM Manager approve time — never infer the order from the column names
 - With exactly one plan number selected, milestones follow that plan; with several selected, milestones cover all plans (the page says so) and may differ from the plan table subtotal
@@ -2496,6 +2523,7 @@ PM Execution Analysis: shows preventive-maintenance work orders (PMT) by PM plan
 - A yellow banner appears when drill-down results are truncated — narrow the date range and retry rather than ignoring it
 - **Every number explains itself on hover** (2026-11-04): the ⓘ on each of the eight count cards states the SQL predicate behind that field, while the bubble on the number says "this figure = the matching field of the API summary" and that the backend counted it with SUM(CASE WHEN …) in a single query. The three rate cards' bubbles name the denominator (closure and overdue both divide by the total; started rate = (total − not started) ÷ total) and note that **a zero denominator returns null from the backend → the UI shows —, never 0%**
 - The two easiest misreadings are in the ⓘ: **"Overdue" takes the source table's own pmt_overdue verdict as-is — the page never recomputes it from plan versus actual dates**, so when upstream leaves that column empty this card stays 0 even though orders may really be late; and because the dynamically created eflow_pm table holds both cases of status, every predicate normalises with UPPER(TRIM(…)) first
+- Two site tables stay visible outside Analysis details: **Site PM Snag Tracker** reads real Punchlist descriptions (`relationEntities.remark`), dates and photo thumbnails from eFlow, one row per Punchlist work order (multiple check items share one Snag cell), with plan/date filters, server-side pagination and current-page export. **Site PM Progress** lists county names only; plan, progress and weekly completion figures await definitions. Missing API fields such as spares, auditor and corrective notes show "—". Pending/placeholder notes do not occupy a content row: they live behind the **warning icon beside each card title**, opened by click or keyboard to reveal the full notes. The search box above Snag performs fuzzy search over the **entire matching work-order set** (case/accent-insensitive, all terms must match); funnels on nine columns with reliable sources apply per-column contains filters. Filters run before totals, pagination and serial numbers, and changing a condition returns to page 1. Progress supports county-name search and filtering. Export contains only currently visible/loaded rows under active conditions; actual assignee/handler names (resolved from details), photo counts and Process operation notes are not searchable or filterable, and only columns with a funnel can be filtered.
 
 #### bp_report（`bp_report`）
 

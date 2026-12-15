@@ -217,6 +217,14 @@ def _default_tt_alarm() -> Tuple[List[str], List[str]]:
     return ["dong.xinmin@zte.com.cn"], []
 
 
+def _default_transmission_link_daily() -> Tuple[List[str], List[str]]:
+    """MW/IPRAN/DWDM 链路日利用率与流量日报的默认收件人（用户 2026-12-15 指定）。
+
+    默认只写在这里；用户在 Settings → 邮件收件人 保存后以页面值为准。
+    """
+    return ["dong.xinmin@zte.com.cn"], []
+
+
 # ============================================================
 # 收件人组注册表（key、显示名、默认来源 loader）
 # key 与 task_registry.py 中各邮件任务的 task_id 对齐（liberia 1h/8h 共用一组）。
@@ -345,6 +353,13 @@ EMAIL_RECIPIENT_GROUPS = [
         "name": "RAN 资产台账按设备邮件",
         "name_en": "RAN Asset Ledger by Device Email",
         "default_loader": _default_ran_inventory_device,
+    },
+    {
+        # 2026-12-15 新增：MW/IPRAN/DWDM 链路最近 7 个完整自然日利用率/流量日报（每天 08:00）。
+        "key": "transmission_link_daily_email",
+        "name": "MW/IPRAN/DWDM 链路日利用率与流量日报",
+        "name_en": "MW/IPRAN/DWDM Link Daily Utilization & Traffic Report",
+        "default_loader": _default_transmission_link_daily,
     },
     {
         # P1 TT 通报邮件的收件人（2026-10-06 新增，原为 WhatsApp 推送的附加邮件通道）

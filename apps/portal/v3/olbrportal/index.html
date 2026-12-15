@@ -293,7 +293,7 @@
          · DWDM 光功率状态（2026-12-08 起显示设计值校验统计：跨站链路数 /
            超设计 / 无数据；点卡进 my_app 的 DWDM 光衰专页 ?page=dwdm
            （左图 NMS 拓扑，右栏常驻光衰明细）
-         · IP Core 链路数（大数字 = 本层链路总数，利用率退到页脚「最高」；
+         · IP Core 链路利用率（2026-12-15 用户要求改回该卡名；大数字仍是本层链路总数，利用率退到页脚「最高」；
            2026-12-09 起点卡进 my_app 的专用落地页
            ?page=ipcore：固定 IP CORE 层 + NMS 布局 + 按流量负载，只留地图、
            统计卡与紧急告警 Top 10；完整四层页仍是 ipranTopo）
@@ -568,6 +568,7 @@
      它用当前 olbr_token Cookie 换 myapp_session，解决主门户在「有门户会话、
      没有/过期 my_app 会话」时首屏全部 401（数据库统计不可用）的问题。 -->
 <script src="assets/team-session.js"></script>
+<script src="assets/embed-state.js"></script>
 <script src="assets/olbr.js"></script>
 <!-- 网页问答助手（2026-10-27 加）：右下角悬浮入口 + 对话面板，走同源
      /api/portal-qa/*（my_app 后端转发到本机 9269 的 whatsapp-kb-bot 问答服务）。

@@ -27,7 +27,8 @@
     "cch": [
       "fo",
       "bo",
-      "smc"
+      "smc",
+      "cxo"
     ]
   },
   "escalation": {
@@ -82,8 +83,7 @@
     "ipt_power": [
       "fo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ],
     "mwRealTime": [
       "fo",
@@ -95,23 +95,25 @@
     "olibTopo": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "olibTopo_v2": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "packet_loss": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "person": [
       "fo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ]
   },
   "oss": {
@@ -181,8 +183,7 @@
       "fo",
       "bo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ],
     "eflow": [
       "fo",
@@ -193,14 +194,14 @@
     "master_site": [
       "fo",
       "bo",
-      "flm"
+      "flm",
+      "smc"
     ],
     "rag": [
       "fo",
       "bo",
       "flm",
-      "smc",
-      "cxo"
+      "smc"
     ]
   },
   "qc": {

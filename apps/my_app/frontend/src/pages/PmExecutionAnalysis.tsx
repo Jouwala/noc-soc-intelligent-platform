@@ -28,7 +28,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Col, DatePicker, Empty, Row, Select, Space, Table, Typography } from 'antd'
-import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DownOutlined, DownloadOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import ReactECharts from '../components/ECharts'
 
@@ -45,6 +45,7 @@ import PmDrillModal from './pmAnalysis/PmDrillModal'
 import PmKpiCards from './pmAnalysis/PmKpiCards'
 import PmMilestones, { milestoneLabelKey } from './pmAnalysis/PmMilestones'
 import PmMilestoneDrillModal from './pmAnalysis/PmMilestoneDrillModal'
+import PmSiteTables from './pmAnalysis/PmSiteTables'
 import {
   fmtRate, rateColorDesc, summarize, COUNT_FIELDS, STEP_KEYS,
   type DetailRow, type Filters, type Metric, type MilestoneDrillRow,
@@ -93,11 +94,18 @@ export default function PmExecutionAnalysis() {
   const [filters, setFilters] = useState<Filters | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [siteRefreshKey, setSiteRefreshKey] = useState(0)
 
   /** 计划号筛选（前端过滤，只影响展示与后续下钻，不下推给概览端点） */
   const [activePlans, setActivePlans] = useState<string[]>([])
   /** 计划号筛选超限告警：超限即显式提示，避免用户以为选全了 */
   const [planWarn, setPlanWarn] = useState('')
+  /**
+   * 分析明细默认收起：隐藏关闭率行及其后四个分析行（图表、趋势、流程/超期图、
+   * 计划明细）；底部的超期站点表保持常驻。刷新页面回到收起态，导出始终按筛选
+   * 结果导出全部行，不受此视图开关影响。
+   */
+  const [showAnalysis, setShowAnalysis] = useState(false)
 
   /** 计划号下拉选项：后端按工单量倒序返回，这里保持原序不重排 */
   const planOptions = useMemo(
@@ -145,6 +153,7 @@ export default function PmExecutionAnalysis() {
   /* ---- 取数 ---- */
   const load = useCallback(async () => {
     setLoading(true)
+    setSiteRefreshKey(value => value + 1)
     setError('')
     const params: Record<string, string> = {}
     if (start) params.start = start.format('YYYY-MM-DD')
@@ -368,6 +377,14 @@ export default function PmExecutionAnalysis() {
           <Button icon={<DownloadOutlined />} onClick={exportSummary} disabled={!rows.length}>
             {t('common.exportExcel')}
           </Button>
+          <Button
+            icon={showAnalysis ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setShowAnalysis(v => !v)}
+            aria-expanded={showAnalysis}
+            aria-controls="pm-analysis-details"
+          >
+            {t('pm.filter.analysisDetails')}
+          </Button>
         </Space>
       </CardBase>
 
@@ -405,7 +422,7 @@ export default function PmExecutionAnalysis() {
         onClosed={at => void openMsDrill('closed', 'done', at)}
       />
 
-      {/* ③④ KPI 计数卡 + 核心比率卡（每个数字可点下钻） */}
+      {/* ③ KPI 计数卡（每个数字可点下钻） */}
       <PmKpiCards
         t={t}
         C={C}
@@ -417,8 +434,16 @@ export default function PmExecutionAnalysis() {
           started: summary.start_rate,
         }}
         onDrill={(metric, at) => void openDrill(metric, {}, at)}
+        showRates={showAnalysis}
       />
 
+      {/* ④–⑧ 分析明细默认收起，仅由筛选条里的分析明细按钮展开。
+          条件挂载而非 display:none：隐藏期间不创建 ECharts 实例，展开时容器已有宽度。 */}
+      {showAnalysis && (
+        <div
+          id="pm-analysis-details"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}
+        >
       {/* ④ 图表并排 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
@@ -594,6 +619,12 @@ export default function PmExecutionAnalysis() {
           )}
         />
       </CardBase>
+
+        </div>
+      )}
+
+      <PmSiteTables start={start?.format('YYYY-MM-DD')} end={end?.format('YYYY-MM-DD')}
+        plans={activePlans} refreshKey={siteRefreshKey} />
 
       {/* ⑧ 超期最多的站点（表格形态，便于按站追踪） */}
       <CardBase

@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-14。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-15。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（92 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（93 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（92 个）
+### 3.3 全量任务清单（93 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -179,6 +179,7 @@
 | RAN KPI 15分钟同步 | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI 工参与覆盖数据同步 | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | 综合评估（200 米）图层生成 | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
+| MW/IPRAN/DWDM 链路日利用率与流量日报 | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
 
 每个任务的工作流与维护要点：
 
@@ -1953,6 +1954,30 @@
 - 手动运行：cd apps/my_app && python -m backend.services.ngi_data.ngi_composite（读 PG，写同样的输出）；`--selftest` 只做 UTM 往返自检，`--source files --input-dir X --out-dir Y` 可离线复现
 - 排障：先看任务执行日志里的异常信息；浏览器里图层没更新时先确认 _fe_dist/layers/composite_200m.json 的 built_at，再刷新页面（json 与 bin 按 built_at 缓存）
 
+#### MW/IPRAN/DWDM 链路日利用率与流量日报（`transmission_link_daily_email`）
+
+- 默认 cron: `0 8 * * *`　|　worker 组: **m**
+- 工作流脚本: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
+
+**功能**: 每天早上 08:00（UTC）生成 MW / IPRAN / DWDM 指定 41 条链路最近 7 个完整自然日（截止昨天）的 UNIFIED_EXCEL_V1 报告，经统一 OWA 通道发送邮件；没有数据的链路保留整行、数值列留空（不是 0）。Excel 内所有可见文字（表名/标题/列头/状态/说明）全部为英文，不出现中文；邮件正文也是英文。
+
+**工作流与数据流**:
+
+1. MW：只读 app.mw_ume_bw_ultilazation（UME 日 KPI，当天最大值），按 ME/Neighbor ME 站名对匹配清单（含固定别名 Samay/Sammy、Nrokwia/Nwrokia、Gbanken/Gbaken、Gbarnga2/Gbarnga）；同一物理链路有 A→B/B→A 两条反向行，优先按 zte_mw_links 的 A→B 方向只取单向（无方向记录时取 7 天累计 TX 较大端为主发送方向）
+1. IPRAN：只读 ipran_ume 的 15 分钟 KPI 表（IPRAN_ALL_me_15mins 为主，合并 Metro_ring 等重叠表），端口映射取当前 UME IPRAN 拓扑折叠边；每天 96 个采样点，峰值=当天最大、日均=当天 96 个采样算术平均；TX=源→宿，RX=宿→源；折叠边每时刻取组内最忙端口；R.I.A-Luwein 是按旧站点表 Luwein(Bokaytown) 推断的别名（待确认）
+1. DWDM：当前只有收/发光功率(dBm)，没有流量/利用率 KPI；全部留空并逐条说明，不拿光功率冒充利用率
+1. 输出：41 条清单全部保留在工作簿的 Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes 六个英文 sheet（UNIFIED_EXCEL_V1 标题/副标题/表头/#2F5496 底纹/斑马纹/边框/冻结/筛选）；没有数据的数值列保持空白；**工作簿全部可见文字必须为英文，测试有 CJK 扫描守卫**
+1. 发信：附件落盘 data/transmission_link_report/<截止日>/，走 email_reports/owa_mail_report.py（EWS）；收件人在 Settings → 邮件收件人 → MW/IPRAN/DWDM 链路日利用率与流量日报维护，默认主送 dong.xinmin@zte.com.cn，改后最迟 30 秒生效，无需重启
+
+**维护要点**:
+
+- ⚠ 清单与别名固定文件是 backend/services/transmission_link_report/catalog.py（41 条：MW 15/可从 UME KPI 出 13、IPRAN 15/可出 9（含 1 条别名待确认）、DWDM 11/全部只有光功率）；缺失项在 catalog 中 kind 以 _missing 结尾，表格自动保留空白行
+- ⚠ MW 的 Gbarnga-Palala、Cocopa-Kpein2、Buchanan2-Zardun、Botota-Samay 在 MW 拓扑页因 zte_mw_links IP 清单与 KPI 行 IP 对不上会显示无 KPI；本任务直接按 UME KPI 站名对取数（原始行存在且 7 天完整），不要误删这 4 条；Nwrokia-Gbanken 不在当前物理链路清单但 KPI 有数
+- ⚠ 数据为空保护：MW 可输出 0 条或 IPRAN 可输出 0 条时整轮失败、不发空表（业务偶发缺某几条时仍照常发送，缺失行留空）；pytest 中 _send_email 直接断言禁止真实发信（A0 副作用闸门）
+- ⚠ 调度/分组：task_id=transmission_link_daily_email，默认 cron 0 8 * * *（服务器/UTC 08:00），归 m 组（只读库/拓扑 + EWS，不占上游采集会话）；上线后需重启后端让注册表重载，并在任务管理页确认生效 cron（task_schedule_config 可覆盖默认值）
+- 手工核对：cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send（只生成 data/transmission_link_report/<end-date>/ 附件，不发信）；发信失败按任务系统重试 + email_recovery daily 策略补发（已登记 EWS_DEFERRABLE_IDS / _TASK_DISPATCH）
+- ⚠ 2026-12-15 用户明确要求：**Excel 里全部英文、不要出现中文**。sheet 名/标题/副标题/列名/状态/匹配级别/备注/说明和邮件正文都写成英文；catalog 的中文只能留在源码注释/docstring；改动后跑 tests/test_transmission_link_report.py 的 CJK 扫描守卫
+
 ### 3.4 可靠性机制（超时 / 重试 / 自愈）
 
 | 机制 | 说明 |
@@ -2250,7 +2275,7 @@ UME 四层拓扑（IP RAN 光纤 / IP Core / Metro Ring / DWDM）：四层共用
 
 #### ipcore（`ipcore`）
 
-IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。
+IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。桌面端左图占页面宽度的 2/3，右栏（统计卡 + Top 10）占 1/3；窄屏上下堆叠。
 
 - 地图默认档是固定的：IP CORE 层 + 网管（NMS）布局 + 按流量负载；首屏就带 `traffic=1` 取端口性能，不存在「先按在线状态画一次再切流量」的闪跳
 - 六张统计卡与 Top 10 和 `?page=ipranTopo` 的 IP CORE 层同一份接口、同一套组件：点卡仍可下钻构成行，点榜上网元名仍可在地图上聚焦并滑出详情抽屉
@@ -2260,14 +2285,15 @@ IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitori
 
 #### dwdm（`dwdm`）
 
-DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率，左图与 IP Core 专页同宽。
+DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表，没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占 2/3、右栏占 1/3，窄屏上下堆叠。拓扑固定两行五列：上排 Orange → Kakata → Gbarnga → Sanniquellie → Danane，下排 ODC → RIA → Buchanan → Botota → Tokadeh；每排同 Y、五列等距，按容器居中。图标 46px、站名 13px、链路 2.5–3px，保留既有收光色阶和缺数据灰虚线；全部节点/连接（含可点击的自环与 +N）保留，跨行边绕开站名。窄屏可在图内横向滚动，不改站位或缩小字号。初始、窗口变化和 Fit 都按全部节点重新居中，Refetch / 放大 / 缩小 / 适应画布 / 全屏均可使用。不改写完整拓扑页共用的布局缓存。
 
 - 只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算
 - 布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）
-- 右栏宽度与 IP Core 页右栏一致，所以表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动
+- 右栏与 IP Core 页右栏同占页宽的 1/3，表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动
 - 右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB
 - 站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它
 - 点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建
+- 地图标题栏的 Refetch 重新取数，+ / − 缩放，准星图标适应画布，四角图标进入全屏；全屏结束后自动回到原分栏并重新适应
 
 #### olibTopo（`olibTopo`）
 
@@ -2490,6 +2516,7 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 四个核心计数：「已完成」= 状态为 Closed；「未完成」= 尚未 Closed；「已超期」= 源表 pmt_overdue 为 Yes（直接用上游判定，不自己按日期算）；「未开始」= 已完成条目数为 0
 - 两个细分口径：「完成但超期」= 事后补录/迟交；「未完成且超期」= 真正压着没做完的，优先看这个
 - 三个比率的分母写在数字下方：工单关闭率 = 已完成 ÷ 工单总量，超期率 = 已超期 ÷ 工单总量（越低越好），已启动率 = 条目完成数 > 0 的占比。分母为 0 时显示「—」而不是 0
+- 「导出 Excel」旁边的「分析明细」按钮控制下方分析的显隐：默认收起关闭率（Closure Rate）所在行及其后的四行——图表、月度趋势、流程推进/超期站点图、PM 计划执行明细；底部的超期站点明细保持可见。点击按钮展开，再点收起，刷新页面恢复默认隐藏；导出内容不受显隐影响
 - 页面顶部的「审批流程里程碑」严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每格显示「已完成」（走过该节点）与「当前滞留」（正卡在该节点等下一环节），滞留最多的节点会加「瓶颈」标记；点数字可看该节点的工单明细与已等待天数
 - ⚠️ 源表字段名有误导性：last_process_time 记录的是「进入处理」的时刻，早于 PM 经理审批时间，不要按字段名猜顺序
 - 在计划号筛选里只选 1 个计划号时，里程碑同步按该计划过滤；选多个时里程碑按全部计划统计（页面会给出提示），与下方表格小计可能不同
@@ -2497,6 +2524,7 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它
 - **每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**
 - 两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比
+- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出；**Site PM Progress** 暂只列县名，计划/进度/周完成数待口径。API 未返回的备件、审核人和整改备注显示「—」。两张表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。Snag 表顶部的搜索框对**全量命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），9 个有可靠来源的列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。Progress 表可按县名搜索与过滤。导出只包含当前可见/已加载行并受条件影响；实际指派/处理人姓名（需从明细解析）、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤
 
 #### bp_report（`bp_report`）
 
