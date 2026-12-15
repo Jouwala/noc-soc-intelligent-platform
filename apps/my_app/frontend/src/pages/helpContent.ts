@@ -452,7 +452,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     /* 2026-12-09：门户「关键服务监控 · DWDM」卡的下钻专页。不进侧栏，
        所以帮助条目要自己把「它是什么、从哪进、为什么是 14 条」说清楚。 */
     dwdm: {
-      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占页面宽度的 2/3、右栏占 1/3（与 IP Core 专页同一档，窄屏上下堆叠）。',
+      desc: 'DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占页面宽度的 2/3、右栏占 1/3（与 IP Core 专页同一档，窄屏上下堆叠）；网管坐标按专页设备规模收紧为紧凑布局（桌面 700×550、窄屏 900×340），不改写完整拓扑页共用的布局缓存，两栏共用可用视口高度。',
       usage: [
         '只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算',
         '布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）',
@@ -1381,7 +1381,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     },
     /* 2026-12-09: landing page of the portal "Key Services Monitoring · DWDM" card */
     dwdm: {
-      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3 (the same split as the IP Core page; they stack on narrow screens).',
+      desc: 'DWDM optical power status page — where the portal "Key Services Monitoring · DWDM" card lands. The left side is the DWDM NMS topology; the right side is a permanent "DWDM link attenuation details (design value)" table. The layer is fixed to DWDM (it cannot be switched); the page holds only the map and the table — no top toolbar and no layout/color switcher, fixed to DWDM — NMS — By received power. On desktop the map takes 2/3 of the page width and the right rail takes 1/3 (the same split as the IP Core page; they stack on narrow screens). The NMS coordinates use a compact layout sized for the few devices on this page (700×550 on desktop, 900×340 when stacked) without touching the shared topology layout cache, and both columns share the available viewport height.',
       usage: [
         'Fetches once from /api/ipran-topo/graph?layer=dwdm&optical=1: the same response colors the map (five steps by the worst-end receive power) and feeds the design-value check on the right. It is the same data as ?page=ipranTopo&layer=dwdm and nothing is recomputed here',
         'Layout and color have no switcher and are fixed to "NMS" + "By received power", the same caliber as the portal card; deep links still honor layout / color (invalid values fall back to the defaults)',

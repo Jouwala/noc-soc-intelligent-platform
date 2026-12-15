@@ -1,0 +1,31 @@
+/* DWDM 的紧凑坐标配合可用高度，不把少量站点拉成细长的整屏空线。 */
+.wh-dwdm-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--wh-space-md);
+  block-size: calc(var(--wh-page-min-height) - 1rem);
+  min-block-size: 26rem;
+}
+
+.wh-dwdm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem;
+}
+
+@media (max-width: 1199.98px) {
+  .wh-dwdm-layout {
+    grid-template-columns: minmax(0, 1fr);
+    block-size: auto;
+  }
+
+  .wh-dwdm-map {
+    block-size: clamp(24rem, 56vw, 36rem);
+  }
+
+  .wh-dwdm-actions .wh-dwdm-meta {
+    display: none;
+  }
+}

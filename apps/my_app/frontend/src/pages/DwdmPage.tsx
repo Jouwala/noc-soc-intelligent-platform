@@ -14,15 +14,16 @@
  * 层固定 `dwdm`（本页只服务 DWDM，没有「切到别的层」这回事）；2026-12-09
  * 用户要求页面上**只留地图 + 明细**、不要顶部工具条，所以布局/着色不再提供
  * 切换控件，默认固定 nms / optical（仍认地址栏的 `layout` / `color` 深链）——
- * 用户点进来的第一眼就是门户那张卡的同一口径。左图占 2/3、右栏占 1/3
- * （与 `?page=ipcore` 共用 `.wh-topo-split`，窄屏上下堆叠）。
+ * 用户点进来的第一眼就是门户那张卡的同一口径。桌面端左图占 2/3、右表占 1/3；
+ * 网管坐标收紧为专页的小规模布局（compactDwdmLayout.ts），保留站点相对位置，
+ * 避免大网间距产生大片空白；分栏与高度用本页 dwdmPage.css 的 `.wh-dwdm-layout`。
  *
  * 数据只取一次 `getIpranTopoGraph('dwdm', …, optical=1)`：`meta.optical`
  * 同一份同时喂地图着色与明细表，与 ?page=ipranTopo 的 DWDM 层同源；
  * 判定规则在后端 `backend/services/ipran_topo/dwdm_design.py`，本页不重算。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Empty, Space, Spin } from 'antd'
+import { Alert, Button, Drawer, Empty, Spin } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 
 import { WH } from '../theme'
@@ -38,9 +39,11 @@ import TopologyLegend from './ipranTopo/TopologyLegend'
 import DwdmAttenuationTable from './ipranTopo/DwdmAttenuationTable'
 import { buildIndex } from './ipranTopo/layouts'
 import { cachedLayout } from './ipranTopo/layoutCache'
+import { compactDwdmLayout } from './ipranTopo/compactDwdmLayout'
 import { analyzeGraph } from './ipranTopo/faultAnalysis'
 import { COLOR_OPTIONS, LAYOUT_OPTIONS } from './ipranTopo/TopologyControls'
 import type { ColorMode, LayoutKey, TopoResp } from './ipranTopo/types'
+import './ipranTopo/dwdmPage.css'
 
 type ViewCmd = { seq: number; kind: 'in' | 'out' | 'fit' }
 
@@ -59,8 +62,23 @@ function readColor(): ColorMode {
   } catch { return 'optical' }
 }
 
+/** 与 dwdmPage.css 的 xl 断点一致；堆叠时改回较扁的紧凑坐标。 */
+function useWideDwdmLayout(): boolean {
+  const query = '(min-width: 1200px)'
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const onChange = () => setWide(media.matches)
+    onChange()
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
+  return wide
+}
+
 export default function DwdmPage() {
   const { t } = useI18n()
+  const wideLayout = useWideDwdmLayout()
   const [resp, setResp] = useState<TopoResp | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -110,8 +128,11 @@ export default function DwdmPage() {
   const effLayout: LayoutKey = resp && layoutKey === 'nms' && !resp.meta?.nms?.available
     ? 'force' : layoutKey
   const layout = useMemo(
-    () => cachedLayout(effLayout, nodes, idx, edges),
-    [effLayout, nodes, idx, edges],
+    () => {
+      const result = cachedLayout(effLayout, nodes, idx, edges)
+      return effLayout === 'nms' ? compactDwdmLayout(result, wideLayout ? 'wide' : 'stacked') : result
+    },
+    [effLayout, nodes, idx, edges, wideLayout],
   )
   /* 网管布局要后端给出坐标（meta.nms.available）才画，否则退回普通画布 */
   const nmsMode = effLayout === 'nms' && !!meta?.nms?.available
@@ -140,15 +161,16 @@ export default function DwdmPage() {
       )}
 
       {/* 左：地图（默认 DWDM--NMS--By received power）占 2/3；右：光衰明细（设计值判定）
-          占 1/3。`.wh-topo-split` 用 grid 的 2fr / 1fr 精确分配（gap 之外），
-          窄于 xl 断点时自动变成上下排。 */}
-      <div className="wh-topo-split">
+          占 1/3。`.wh-dwdm-layout`（dwdmPage.css）用 2fr / 1fr 的 grid 分配，两栏共用
+          可用高度；少量设备使用紧凑网管坐标，窄于 xl 断点时自动上下排。 */}
+      <div className="wh-dwdm-layout">
         <CardBase
+          className="wh-dwdm-map"
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.canvas.title')}</span>}
           extra={(
-            <Space size={8}>
+            <div className="wh-dwdm-actions">
               <ExplainIcon text={t('ipranTopo.canvas.hint')} placement="bottomLeft" icon="question" />
-              {metaLine && <span style={{ color: WH.textDim, fontSize: 12 }}>{metaLine}</span>}
+              {metaLine && <span className="wh-dwdm-meta" style={{ color: WH.textDim, fontSize: 12 }}>{metaLine}</span>}
               <Button size="small" icon={<ReloadOutlined />} loading={loading}
                 onClick={() => void load({ force: true })}>
                 {t('ipranTopo.btn.refresh')}
@@ -156,11 +178,10 @@ export default function DwdmPage() {
               <Button size="small" title={t('ipranTopo.btn.zoomIn')} onClick={() => bumpView('in')}>+</Button>
               <Button size="small" title={t('ipranTopo.btn.zoomOut')} onClick={() => bumpView('out')}>−</Button>
               <Button size="small" title={t('ipranTopo.btn.fit')} onClick={() => bumpView('fit')}>⛶</Button>
-            </Space>
+            </div>
           )}
           style={{
-            /* 与 ?page=ipcore 同一档：由 .wh-topo-split 的 2fr 轨道占 2/3。
-               两页画布同一档宽度，同一套网管布局坐标下站点显示宽度一致。 */
+            /* 由 .wh-dwdm-layout 的 2fr 轨道占 2/3（与 ?page=ipcore 的 2/3:1/3 对齐）。 */
             minWidth: 0, minHeight: 360,
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
           }}
@@ -223,7 +244,7 @@ export default function DwdmPage() {
         <CardBase
           title={<span style={{ whiteSpace: 'normal' }}>{t('ipranTopo.design.drawerTitle')}</span>}
           style={{
-            /* 与 ?page=ipcore 的右栏同一档：由 .wh-topo-split 的 1fr 轨道占 1/3 */
+            /* 由 .wh-dwdm-layout 的 1fr 轨道占 1/3，表格在卡片内滚动。 */
             minWidth: 0, minHeight: 0,
             /* 明细表 14 行 + 展开方向，天然比一屏高。这里按「页头之外可用高度」封顶，
                否则它会按内容撑高整行，把地图一起拉出视口（实测 1000px 视口下地图
