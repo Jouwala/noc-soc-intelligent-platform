@@ -1,0 +1,234 @@
+# -*- coding: utf-8 -*-
+"""Punchlist 明细 → 站点 Snag 行的纯映射（不访问网络或数据库）。
+
+只搬运源字段；审核人、备件字段当前 eFlow 不提供，保留 None。原始响应中的
+联系人、电话、候选人联系方式和审核备注不进入规范化结果，避免透传到浏览器。
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from backend.services.pm import pm_caliber as cal
+
+_ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,100}$")
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _positive_int(value: Any) -> int:
+    try:
+        number = int(float(value))
+        return number if number > 0 else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _date_from_ms(value: Any) -> str | None:
+    ms = _positive_int(value)
+    if not ms:
+        return None
+    try:
+        return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _range_ms(start: str, end: str) -> tuple[int, int, str, str]:
+    """沿用 PM 页面的 YYYY-MM-DD 闭区间，转成 Punchlist 的毫秒时间戳。"""
+    start_ts, end_ts = cal.normalize_window(start, end)
+    fmt = "%Y-%m-%d %H:%M:%S"
+    start_dt = datetime.strptime(start_ts, fmt).replace(tzinfo=timezone.utc)
+    end_dt = datetime.strptime(end_ts, fmt).replace(tzinfo=timezone.utc)
+    return (
+        int(start_dt.timestamp() * 1000),
+        int(end_dt.timestamp() * 1000) + 999,
+        start_ts[:10], end_ts[:10],
+    )
+
+
+def _candidate_list(raw: Any) -> list[dict]:
+    if isinstance(raw, list):
+        return [x for x in raw if isinstance(x, dict)]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            return [x for x in parsed if isinstance(x, dict)] if isinstance(parsed, list) else []
+        except json.JSONDecodeError:
+            return []
+    return []
+
+
+def _split_display(value: Any) -> list[str]:
+    """仅保留指派对象的技术标识，去掉人员电话等无关敏感字段。"""
+    out: list[str] = []
+    for token in _text(value).split(","):
+        name = token.strip()
+        if name[:2] in ("P:", "G:"):
+            name = name[2:].strip()
+        if name and name not in out:
+            out.append(name)
+    return out[:12]
+
+
+def _handlers(ops: list[Any], flow: dict, fallback: dict) -> tuple[list[str], list[str], str | None]:
+    """还原候选工程师和实际处理人；只使用候选人名称与工号映射。"""
+    names_by_id: dict[str, str] = {}
+    assigned: list[str] = []
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        for candidate in _candidate_list(op.get("candidateOperator")):
+            cid, name = _text(candidate.get("id")), _text(candidate.get("name"))
+            kind = _text(candidate.get("type")).lower()
+            if not cid or not name or cid == name or kind not in ("", "person"):
+                continue
+            names_by_id[cid] = name
+            if name not in assigned:
+                assigned.append(name)
+    if not assigned:
+        assigned = _split_display(flow.get("candidateOperatorRealName") or fallback.get("candidateOperatorRealName"))
+    processed: list[str] = []
+    notes: list[str] = []
+    for op in ops:
+        if not isinstance(op, dict) or _text(op.get("opName")) == "Create":
+            continue
+        if _text(op.get("remark")) and op["remark"] not in notes:
+            notes.append(_text(op["remark"]))
+        operator = _text(op.get("operator"))
+        if operator and operator not in ("admin", "auto_robot"):
+            display = names_by_id.get(operator, operator)
+            if display not in processed:
+                processed.append(display)
+    return assigned[:12], processed[:12], (notes[0] if notes else None)
+
+
+def _attachments(raw: Any) -> list[dict]:
+    out: list[dict] = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        aid = _text(item.get("id"))
+        path = _text(item.get("ftpPath"))
+        if not _ATTACHMENT_ID.fullmatch(aid):
+            continue
+        # 代理只允许取上游附件目录，绝不把浏览器参数拼进上游 URL。
+        if not path.startswith("/attachment/") or ".." in path or any(c in path for c in "\r\n"):
+            continue
+        raw_kind = _text(item.get("type") or item.get("pmTaskType")).lower()
+        kind = "before" if raw_kind.startswith("before") else (
+            "after" if raw_kind.startswith("after") else raw_kind or "other"
+        )
+        out.append({
+            "id": aid, "kind": kind, "name": _text(item.get("name")) or None,
+            "size": _positive_int(item.get("fileSize")) or None,
+            "_ftp_path": path,
+        })
+    return out
+
+
+def _sanitize_detail(raw: dict) -> dict:
+    raw_flow = raw.get("flowEntity")
+    if not isinstance(raw_flow, dict):
+        raise ValueError("eFlow Punchlist 明细结构异常")
+    asset = raw.get("assetEntity") if isinstance(raw.get("assetEntity"), dict) else {}
+    ops = raw.get("opEntities") if isinstance(raw.get("opEntities"), list) else []
+    flow_keys = (
+        "woId", "woNum", "parentWoNum", "status", "completionStatus", "displayName",
+        "createTime", "plannedStartTime", "plannedEndTime", "lastModifiedTime",
+        "handlingResult", "processImplementationResult", "resloveType", "severity",
+        "candidateOperatorRealName", "opName", "siteId", "assetName", "creator",
+        "contentName", "ticketType",
+    )
+    flow = {k: raw_flow.get(k) for k in flow_keys if raw_flow.get(k) is not None}
+    asset_keys = ("assetId", "siteId", "assetName", "assetClass", "regionId", "circle")
+    asset = {k: asset.get(k) for k in asset_keys if asset.get(k) not in (None, "")}
+    assigned, processed, action_note = _handlers(ops, raw_flow, asset)
+    relation_keys = (
+        "id", "contentId", "itemNo", "contentName", "contentTypeName", "remark",
+        "processRemark", "status", "result", "processResult", "severity", "review",
+    )
+    relations = [
+        {k: source.get(k) for k in relation_keys if source.get(k) is not None}
+        for source in (raw.get("relationEntities") or []) if isinstance(source, dict)
+    ]
+    return {
+        "flow": flow, "asset": asset, "relations": relations,
+        "attachments": _attachments(raw.get("attachmentEntities")),
+        "assigned_to": assigned, "processed_by": processed, "action_note": action_note,
+    }
+
+
+def _site_for(asset_id: str, site_name: str, index: dict) -> tuple[str | None, str | None, bool]:
+    hits = index.get(asset_id) or set()
+    # 只在 ID 唯一且站名同时匹配时使用站点主数据，避免串县。
+    matched = [h for h in hits if h[0] == site_name.casefold()]
+    if len(matched) == 1:
+        return matched[0][1] or None, matched[0][2] or None, True
+    return None, None, False
+
+
+def _first_text(*values: Any) -> str | None:
+    for value in values:
+        text = _text(value)
+        if text:
+            return text
+    return None
+
+
+def _rows_from_detail(detail: dict, fallback: dict, index: dict) -> list[dict]:
+    flow, asset = detail["flow"], detail["asset"]
+    wo_id = _positive_int(flow.get("woId") or fallback.get("woId"))
+    site_name = _text(asset.get("assetName") or flow.get("assetName") or fallback.get("assetName"))
+    asset_id = _text(asset.get("siteId") or flow.get("siteId") or fallback.get("siteId") or asset.get("assetId") or fallback.get("assetId"))
+    county, category, matched = _site_for(asset_id, site_name, index)
+    public_atts = [{k: v for k, v in a.items() if not k.startswith("_")} for a in detail["attachments"]]
+    common = {
+        "wo_id": wo_id, "wo_num": _text(flow.get("woNum") or fallback.get("woNum")),
+        "parent_wo_num": _text(flow.get("parentWoNum") or fallback.get("parentWoNum")),
+        "site_name": site_name or None, "site_id": asset_id or None,
+        "county": county, "category": category, "site_matched": matched,
+        "pm_date": _date_from_ms(flow.get("createTime") or fallback.get("createTime")),
+        "plan_date": _date_from_ms(flow.get("plannedStartTime") or fallback.get("plannedStartTime")),
+        "status": _text(flow.get("status") or fallback.get("status")) or None,
+        "completion_status": _text(flow.get("completionStatus")) or None,
+        "assigned_to": detail["assigned_to"], "processed_by": detail["processed_by"],
+        "attachments": public_atts,
+    }
+    relations = detail["relations"] or [{}]
+    rows: list[dict] = []
+    for pos, relation in enumerate(relations):
+        rel_id = _text(relation.get("id")) or str(pos)
+        rows.append({
+            **common, "row_key": f"{wo_id}:{rel_id}:{pos}",
+            "check_item_id": _text(relation.get("contentId")) or None,
+            "check_item": _text(relation.get("contentName")) or None,
+            "check_item_type": _text(relation.get("contentTypeName")) or None,
+            "snag_description": _text(relation.get("remark")) or None,
+            "action_taken": _first_text(
+                relation.get("processRemark"), flow.get("handlingResult"),
+                flow.get("processImplementationResult"), detail.get("action_note"),
+            ),
+            "severity": _text(relation.get("severity") or flow.get("severity")) or None,
+            # 以下字段当前 Punchlist 响应没有对应值，明确留空而不造数。
+            "auditor": None, "spare_needed": None,
+        })
+    return rows
+
+
+def _image_mime(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None

@@ -3947,6 +3947,7 @@ detail 记录的是**已完成**的操作，语义上错开一格：
 工单 PMT）执行到哪一步、多少超期、卡在谁那里**。
 
 - **分析明细默认收起（2026-12-14）**：筛选条的 Export Excel 右侧新增 `Analysis details` / `分析明细` 按钮，通过 `aria-expanded` 表示展开态（`PmExecutionAnalysis.tsx:106`、`PmExecutionAnalysis.tsx:377-384`）。关闭率（Closure Rate）所在的三比率卡行及后续的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细共五行默认不渲染（`PmExecutionAnalysis.tsx:439-621`、`pmAnalysis/PmKpiCards.tsx:47`、`pmAnalysis/PmKpiCards.tsx:130`），点击按钮后整体展开、再点收起；页面底部「超期站点明细」保持常驻。刷新恢复默认隐藏，导出仍按当前筛选结果导出全部计划行，不受此视图开关影响（`PmExecutionAnalysis.tsx:331`）。
+- **站点 PM 两张表（2026-12-15）**：分析明细之外常驻 `Site PM Snag Tracker` 与 `Site PM Progress`（`frontend/src/pages/pmAnalysis/PmSiteTables.tsx:1`）。Snag Tracker 只读 eFlow Punchlist（`backend/services/pm/pm_snag_service.py:1`）：列表按 `createTime` 筛选当前页面日期范围，并可按 PM 计划号映射到父 PMT；每个 `relationEntities` 检查项是一行，`remark` 为 Snags Description，`processRemark`、`handlingResult`、`processImplementationResult` 及 Process 操作备注仅在非空时作为 Action Taken。PM 日期取 `createTime`，计划日期取 `plannedStartTime`；备件值、审核人 API 未返回，保留 `—`，Status 展示 Punchlist 工作流状态，不从工单状态反推整改状态。指派/处理人参考由候选处理人与实际 Process 操作人解析，只保留姓名或对象标识，不透传联系人电话。附件来自 `attachmentEntities`，先/后照片由 `/api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}` 后端代取，校验归属并按字节识别 JPEG/PNG/GIF/WebP；浏览器不接触 eFlow 会话。列表和明细有 30/300 秒内存缓存，服务端分页 10/20/50 条，导出仅含当前页；单条明细失败、站点目录不可用和截断常驻告警。Progress 暂用站点目录列县名，Global Plan / Global Progress / W43–W48 Completed 仍为 `—`，等待计划与周完成口径，不拿 PMT 工单数或 Closed 数冒充巡检完成数。新增两个只读后端端点，无数据库写操作。
 - **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：8 张计数卡与 3 张比率卡全部接入 ——
   卡标题挂 `ExplainLabel`（ⓘ 讲该字段的 SQL 判据，键 `pm.explain.*`），数字本身走 `StatCard.explainText`
   与 `ExplainPopover`（键 `pm.tip.count` / `pm.tip.rate`）。ⓘ 的键用**逐条字面量 switch** 映射，
@@ -3960,16 +3961,17 @@ detail 记录的是**已完成**的操作，语义上错开一格：
   **比率一律由后端 `_rate` 算，分母为 0 返回 null → 界面显示 —，不是 0%**，前端不重算（三.3c 硬线）。
   「总数」卡的气泡单独拆成 `pm.tip.countTotal`：原先 8 张卡共用一句「占总量 {total} 的比例你自己心算」，
   在总数卡上会读成「自己占自己」，现改为写明它同时是下方关闭率与超期率的分母。
-- 后端路由：`backend/routers/pm_analysis.py`（**5 个**只读端点：filters / overview /
-  drilldown / **workflow** / **workflow-drilldown**，后两个 2026-10-17 新增）
+- 后端路由：`backend/routers/pm_analysis.py`（**7 个**只读端点：filters / overview /
+  drilldown / **workflow** / **workflow-drilldown** / **site-snags** / **site-snags/{wo_id}/attachments/{attachment_id}**；后两个 2026-12-15 接入 Punchlist）
 - **口径层（唯一真相源）**：`backend/services/pm/pm_caliber.py` —— 表名、时间字段、
   终态、超期判定、流程顺序、窗口规整、`bucket_expr()`、`base_where()` 全在这里
 - 服务层：`backend/services/pm/pm_analysis_service.py`（拼聚合与下钻 SQL）、
-  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）
+  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）、
+  `backend/services/pm/pm_snag_service.py`（Punchlist Snag 与照片代取）
 - 前端页面：`frontend/src/pages/PmExecutionAnalysis.tsx`
 - 前端配套：`frontend/src/pages/pmAnalysis/` 下 `pmTypes.ts`、`pmCharts.ts`、
   `pmColumns.tsx`、`PmDrillModal.tsx`、`PmKpiCards.tsx`、
-  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**
+  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**、**`PmSiteTables.tsx`**
 
 > 📁 **模块划分**：与第 27 节的 CR 页**同构**（口径层 / 取数层 / 页面 / 四件套），
 > 照搬已经过验证的结构，不另起一套。各文件 87~470 行，均在 500 行以内。
