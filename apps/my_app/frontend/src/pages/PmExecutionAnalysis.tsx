@@ -422,7 +422,14 @@ export default function PmExecutionAnalysis() {
         onClosed={at => void openMsDrill('closed', 'done', at)}
       />
 
-      {/* ③ KPI 计数卡（每个数字可点下钻） */}
+      {/* ③–⑧ 统计卡与分析明细一起默认收起，仅由筛选条里的分析明细按钮展开。
+          条件挂载而非 display:none：隐藏期间不创建 ECharts 实例，展开时容器已有宽度。 */}
+      {showAnalysis && (
+        <div
+          id="pm-analysis-details"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}
+        >
+      {/* ③ KPI 计数卡与比率卡（每个数字可点下钻） */}
       <PmKpiCards
         t={t}
         C={C}
@@ -434,16 +441,9 @@ export default function PmExecutionAnalysis() {
           started: summary.start_rate,
         }}
         onDrill={(metric, at) => void openDrill(metric, {}, at)}
-        showRates={showAnalysis}
+        showRates
       />
 
-      {/* ④–⑧ 分析明细默认收起，仅由筛选条里的分析明细按钮展开。
-          条件挂载而非 display:none：隐藏期间不创建 ECharts 实例，展开时容器已有宽度。 */}
-      {showAnalysis && (
-        <div
-          id="pm-analysis-details"
-          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}
-        >
       {/* ④ 图表并排 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
@@ -620,13 +620,7 @@ export default function PmExecutionAnalysis() {
         />
       </CardBase>
 
-        </div>
-      )}
-
-      <PmSiteTables start={start?.format('YYYY-MM-DD')} end={end?.format('YYYY-MM-DD')}
-        plans={activePlans} refreshKey={siteRefreshKey} />
-
-      {/* ⑧ 超期最多的站点（表格形态，便于按站追踪） */}
+      {/* ⑧ 超期最多的站点（表格形态，便于按站追踪）— 随分析明细一起显隐 */}
       <CardBase
         title={t('pm.table.siteTitle')}
         extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.table.siteHint', { n: ov?.sites?.length || 0 })}</Text>}
@@ -641,6 +635,12 @@ export default function PmExecutionAnalysis() {
           pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'] }}
         />
       </CardBase>
+
+        </div>
+      )}
+
+      <PmSiteTables start={start?.format('YYYY-MM-DD')} end={end?.format('YYYY-MM-DD')}
+        plans={activePlans} refreshKey={siteRefreshKey} />
 
       {/* ⑨ 下钻弹窗：KPI/计划/站点明细 + 里程碑明细 */}
       <PmMilestoneDrillModal

@@ -24,3 +24,10 @@ export function filterProgressCounties(
     return matchesAllTableTerms([county], query) && (!needle || folded.includes(needle))
   })
 }
+
+/** 表格单元格是否有可展示的数据；空串、纯空白、null/undefined、空数组都算空。 */
+export function hasCellData(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasCellData)
+  if (value === null || value === undefined) return false
+  return typeof value === 'number' ? Number.isFinite(value) : String(value).trim() !== ''
+}

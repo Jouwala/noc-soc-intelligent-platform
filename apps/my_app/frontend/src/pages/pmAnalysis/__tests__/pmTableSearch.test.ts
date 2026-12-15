@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterProgressCounties, foldTableText, matchesAllTableTerms } from '../pmTableSearch'
+import { filterProgressCounties, foldTableText, hasCellData, matchesAllTableTerms } from '../pmTableSearch'
 
 describe('pmTableSearch', () => {
   it('折叠大小写、重音与多余空白', () => {
@@ -18,5 +18,16 @@ describe('pmTableSearch', () => {
     expect(filterProgressCounties(counties, '', 'bassa')).toEqual(['Grand Bassa'])
     expect(filterProgressCounties(counties, 'grand', 'gedeh')).toEqual(['Grand Gedeh'])
     expect(filterProgressCounties(counties, 'gbarnga', '')).toEqual(['Gbárnga'])
+  })
+
+  it('空列判定把空串、空白、空数组都视为无数据', () => {
+    expect(hasCellData('WaitProcess')).toBe(true)
+    expect(hasCellData(0)).toBe(true)
+    expect(hasCellData(['name'])).toBe(true)
+    expect(hasCellData('   ')).toBe(false)
+    expect(hasCellData('')).toBe(false)
+    expect(hasCellData(null)).toBe(false)
+    expect(hasCellData(undefined)).toBe(false)
+    expect(hasCellData([])).toBe(false)
   })
 })
