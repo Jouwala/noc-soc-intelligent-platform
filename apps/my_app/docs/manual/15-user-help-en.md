@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (92 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (93 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (92 tasks)
+### 3.3 Full task catalog (93 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -179,6 +179,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | RAN KPI 15-Min Sync | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI Parameter & Coverage Sync | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | Composite Assessment 200 m Layer Build | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
+| MW/IPRAN/DWDM Link Daily Utilization & Traffic Report | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
 
 Workflow & maintenance notes per task:
 
@@ -1951,6 +1952,30 @@ Workflow & maintenance notes per task:
 - Needs numpy / scipy / Pillow (already in requirements); the UTM conversion is self-implemented (no pyproj). A missing population file fails the run instead of drawing a map without population
 - Manual run: cd apps/my_app && python -m backend.services.ngi_data.ngi_composite (reads PG, writes the same outputs); --selftest only does the UTM round-trip check, and --source files --input-dir X --out-dir Y reproduces a run offline
 - Troubleshooting: check the exception in the task execution log first; if the browser still shows the old layer, check built_at in _fe_dist/layers/composite_200m.json and refresh the page (json and bin are cached by built_at)
+
+#### MW/IPRAN/DWDM Link Daily Utilization & Traffic Report（`transmission_link_daily_email`）
+
+- Default cron: `0 8 * * *`　|　worker group: **m**
+- Workflow script: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
+
+**What it does**: Every day at 08:00 UTC, build a UNIFIED_EXCEL_V1 workbook for the designated 41 MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday) and email it through the unified OWA channel; links without data keep their row with blank metric cells (not 0). All visible workbook text (sheet names, titles, headers, statuses, notes) is in English only; the email body is also in English.
+
+**Workflow & data flow**:
+
+1. MW: read-only app.mw_ume_bw_ultilazation (UME daily KPI, already the daily maximum), matched by ME/Neighbor ME site names (fixed aliases Samay/Sammy, Nrokwia/Nwrokia, Gbanken/Gbaken, Gbarnga2/Gbarnga); each physical link has two reverse rows (A→B and B→A), use the single A→B direction from zte_mw_links (if no record, the endpoint with larger 7-day cumulative TX becomes the main sender)
+1. IPRAN: read-only 15-minute KPI tables in ipran_ume (IPRAN_ALL_me_15mins primarily, plus overlapping Metro_ring etc.), port mapping from the current UME IPRAN topology folded edges; 96 samples/day, peak = max sample, daily average = arithmetic mean of the day’s samples; TX = source→sink, RX = sink→source; a folded edge takes the busiest member port at each timestamp; R.I.A-Luwein is an inferred alias from the old site table Luwein(Bokaytown), pending confirmation
+1. DWDM: only input/output optical power (dBm) is collected — no traffic/utilization KPI; all cells blank with per-link notes; optical power is never presented as utilization
+1. Output: all 41 rows stay in six English sheets (Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes) with UNIFIED_EXCEL_V1 title/subtitle/header/#2F5496 fill/zebra/borders/freeze/filter; metric cells stay blank when no data. **All visible workbook text must be English-only (CJK scan guard in tests)**
+1. Email: attachment saved under data/transmission_link_report/<end-date>/, sent via email_reports/owa_mail_report.py (EWS); recipients = Settings → Email Recipients → MW/IPRAN/DWDM Link Daily Utilization & Traffic Report, default To dong.xinmin@zte.com.cn, effective within 30s without restart
+
+**Maintenance**:
+
+- WARNING: the fixed catalog is backend/services/transmission_link_report/catalog.py (41 rows: MW 15 with 13 with UME KPI, IPRAN 15 with 9 usable incl. one alias pending, DWDM 11 optical power only); missing items have kind ending in _missing and automatically keep blank rows
+- WARNING: MW Gbarnga-Palala, Cocopa-Kpein2, Buchanan2-Zardun and Botota-Samay show no KPI on the MW topology page because the IP inventory in zte_mw_links does not match the KPI row IPs; this task reads the UME KPI site pairs directly (raw rows exist for the whole 7 days), so do not remove those four; Nwrokia-Gbanken is absent from the physical inventory but has KPI data
+- WARNING: guard: if MW available is 0 or IPRAN available is 0 the whole run fails rather than sending an empty workbook (partial missing links are fine and stay blank); under pytest _send_email raises to block real sends (external side-effect guard A0)
+- WARNING: schedule/group: task_id=transmission_link_daily_email, default cron 0 8 * * * (server/UTC 08:00), group m (read-only DB/topology + EWS, no upstream collection session). After deployment restart the backend to reload the registry and confirm the effective cron in Task Manager (task_schedule_config may override the default)
+- Manual check: cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send (only generates the attachment under data/transmission_link_report/<end-date>/); send failures are retried by the task system and recovered by email_recovery daily policy (registered in EWS_DEFERRABLE_IDS / _TASK_DISPATCH)
+- WARNING: user requirement 2026-12-15: **the Excel workbook must be English-only, no Chinese**. Keep sheet names, titles, subtitles, headers, status, match level, notes, Notes sheet and email body in English; Chinese is allowed only in source comments/docstrings; run the CJK scan guard in tests/test_transmission_link_report.py after any change
 
 ### 3.4 Reliability mechanisms (timeout / retry / self-healing)
 
