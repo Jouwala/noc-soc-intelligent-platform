@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Image, Space, Table, Typography } from 'antd'
+import { Alert, Button, Image, Input, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   getPmSiteDirectory, getPmSiteSnags, getPmSnagAttachmentUrl,
 } from '../../api'
 import { useI18n } from '../../i18n'
-import { CardBase } from '../../components/cards'
+import { CardBase, CardTitle } from '../../components/cards'
 import CalcChainNote from '../../components/CalcChainNote'
+import ColumnFilterControl from '../../components/ColumnFilterControl'
 import { ExplainIcon } from '../../components/MetricExplain'
 import { exportAoaReport } from '../../utils/excelReport'
+import { filterProgressCounties } from './pmTableSearch'
 
 type Props = { start?: string; end?: string; plans: string[]; refreshKey: number }
 type SnagAttachment = { id: string; kind: string; name?: string | null; size?: number | null }
@@ -51,9 +53,25 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const [counties, setCounties] = useState<string[]>([])
   const [countyLoading, setCountyLoading] = useState(false)
   const [countyError, setCountyError] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [query, setQuery] = useState('')
+  const [colFilters, setColFilters] = useState<Record<string, string>>({})
+  const [countySearch, setCountySearch] = useState('')
+  const [countyColFilters, setCountyColFilters] = useState<Record<string, string>>({})
 
   // 日期或计划筛选变化后回到第一页；refreshKey 来自父页面刷新。
   useEffect(() => { setPage(1) }, [start, end, plansKey, refreshKey])
+  // 模糊搜索短暂防抖；服务端在分页前筛完整命中集，不是在当前页上做二次过滤。
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(searchInput.trim())
+      setPage(1)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+  const colFiltersKey = useMemo(() => JSON.stringify(
+    Object.fromEntries(Object.entries(colFilters).sort(([a], [b]) => a.localeCompare(b))),
+  ), [colFilters])
 
   useEffect(() => {
     if (!start || !end) return
@@ -65,6 +83,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     setFailedDetails(0)
     getPmSiteSnags({
       start, end, page, page_size: pageSize, plans: plansKey || undefined,
+      q: query || undefined, col_filters: colFiltersKey === '{}' ? undefined : colFiltersKey,
     }, controller.signal).then(response => {
       if (!alive) return
       const data = response.data as SnagPage
@@ -80,7 +99,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
       setError(typeof detail === 'string' ? detail : (err?.message || String(err)))
     }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false; controller.abort() }
-  }, [start, end, plansKey, page, pageSize, refreshKey, retry])
+  }, [start, end, plansKey, page, pageSize, refreshKey, retry, query, colFiltersKey])
 
   // Progress 暂时只列出现有县名；计划/进度/周完成字段尚未拿到，不推算。
   useEffect(() => {
@@ -122,22 +141,38 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const kindLabel = (kind: string) => kind === 'before'
     ? t('pm.site.photoBefore') : (kind === 'after' ? t('pm.site.photoAfter') : t('pm.site.photoOther'))
   const explain = (title: string, note: string) => <>{title} <ExplainIcon text={note} /></>
+  const setColumnFilter = (key: string, value: string) => {
+    setColFilters(previous => {
+      const next = { ...previous }
+      if (value.trim()) next[key] = value.trim()
+      else delete next[key]
+      return next
+    })
+    setPage(1)
+  }
+  const filteredHeading = (title: string, key: string, note?: string) => <Space size={2}>
+    {note ? explain(title, note) : title}
+    <ColumnFilterControl label={title} value={colFilters[key]}
+      onChange={value => setColumnFilter(key, value)} />
+  </Space>
+  const activeFilterCount = Object.keys(colFilters).length
   const columns: ColumnsType<SnagRow> = [
     {
       title: t('pm.site.serial'), key: 'serial', width: 65,
       render: (_v, row) => row.serial,
     },
-    { title: t('pm.site.name'), dataIndex: 'site_name', fixed: 'left', width: 160, render: dash },
-    { title: t('pm.site.county'), dataIndex: 'county', width: 140, render: dash },
-    { title: t('pm.site.id'), dataIndex: 'site_id', width: 90, render: dash },
+    { title: filteredHeading(t('pm.site.name'), 'site_name'), dataIndex: 'site_name', fixed: 'left', width: 180, render: dash },
+    { title: filteredHeading(t('pm.site.county'), 'county'), dataIndex: 'county', width: 160, render: dash },
+    { title: filteredHeading(t('pm.site.id'), 'site_id'), dataIndex: 'site_id', width: 112, render: dash },
     {
-      title: explain(t('pm.site.category'), t('pm.site.categoryNote')),
-      dataIndex: 'category', width: 130, render: dash,
+      title: filteredHeading(t('pm.site.category'), 'category', t('pm.site.categoryNote')),
+      dataIndex: 'category', width: 150, render: dash,
     },
     { title: t('pm.site.auditor'), dataIndex: 'auditor', width: 150, render: dash },
-    { title: t('pm.site.pmDate'), dataIndex: 'pm_date', width: 110, render: dash },
+    { title: filteredHeading(t('pm.site.pmDate'), 'pm_date'), dataIndex: 'pm_date', width: 135, render: dash },
     {
-      title: t('pm.site.snag'), dataIndex: 'snag_description', width: 280,
+      title: filteredHeading(t('pm.site.snag'), 'snag_description'),
+      dataIndex: 'snag_description', width: 300,
       render: (value, row) => <Space direction="vertical" size={0}>
         <span style={{ whiteSpace: 'pre-line' }}>{dash(value)}</span>
         {row.check_item && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
@@ -147,11 +182,11 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     },
     { title: t('pm.site.action'), dataIndex: 'action_taken', width: 170, render: dash },
     {
-      title: explain(t('pm.site.status'), t('pm.site.statusNote')),
-      dataIndex: 'status', width: 130, render: dash,
+      title: filteredHeading(t('pm.site.status'), 'status', t('pm.site.statusNote')),
+      dataIndex: 'status', width: 155, render: dash,
     },
     { title: t('pm.site.spare'), dataIndex: 'spare_needed', width: 160, render: dash },
-    { title: t('pm.site.planDate'), dataIndex: 'plan_date', width: 115, render: dash },
+    { title: filteredHeading(t('pm.site.planDate'), 'plan_date'), dataIndex: 'plan_date', width: 140, render: dash },
     {
       title: t('pm.site.photos'), key: 'photos', width: 155,
       render: (_v, row) => row.attachments.length
@@ -166,7 +201,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         : '—',
     },
     {
-      title: t('pm.site.workOrder'), key: 'workOrder', width: 190,
+      title: filteredHeading(t('pm.site.workOrder'), 'work_order'), key: 'workOrder', width: 220,
       render: (_v, row) => <Space direction="vertical" size={0}>
         <span>{dash(row.wo_num)}</span>
         <Text type="secondary" style={{ fontSize: 11 }}>{row.parent_wo_num || '—'}</Text>
@@ -180,7 +215,17 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   ]
 
   const progressColumns: ColumnsType<{ county: string }> = [
-    { title: t('pm.site.county'), dataIndex: 'county', fixed: 'left', width: 180 },
+    {
+      title: <Space size={2}>{t('pm.site.county')}<ColumnFilterControl label={t('pm.site.county')}
+        value={countyColFilters.county}
+        onChange={value => setCountyColFilters(previous => {
+          const next = { ...previous }
+          if (value.trim()) next.county = value.trim()
+          else delete next.county
+          return next
+        })} /></Space>,
+      dataIndex: 'county', fixed: 'left', width: 205,
+    },
     { title: explain(t('pm.site.globalPlan'), t('pm.site.progressNote')), key: 'plan', width: 145, render: () => '—' },
     { title: explain(t('pm.site.globalProgress'), t('pm.site.progressNote')), key: 'progress', width: 160, render: () => '—' },
     ...WEEKS.map(week => ({
@@ -188,7 +233,10 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
       children: [{ title: t('pm.site.completed'), key: `completed${week}`, width: 125, render: () => '—' }],
     })),
   ]
-  const progressRows = useMemo(() => counties.map(county => ({ county })), [counties])
+  const progressRows = useMemo(
+    () => filterProgressCounties(counties, countySearch, countyColFilters.county || '').map(county => ({ county })),
+    [counties, countySearch, countyColFilters],
+  )
 
   const exportSnags = () => {
     if (!rows.length) return
@@ -220,26 +268,53 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
       rows: progressRows.map(row => [row.county, ...Array(8).fill('—')]),
     })
   }
+  const clearColumnFilters = () => {
+    setColFilters({})
+    setPage(1)
+  }
+  const snagNoticeSections = [
+    { title: t('pm.site.pendingSection'), lines: [t('pm.site.snagPartial')] },
+    { title: t('pm.site.trackerTitle'), lines: [
+      t('pm.site.trackerNote'), t('pm.site.categoryNote'), t('pm.site.statusNote'), t('pm.site.assignedNote'),
+    ] },
+  ]
+  const progressNoticeSections = [
+    { title: t('pm.site.pendingSection'), lines: [t('pm.site.progressPending')] },
+    { title: t('pm.site.progressTitle'), lines: [t('pm.site.progressNote')] },
+  ]
 
   return <>
-    <CardBase title={t('pm.site.trackerTitle')} extra={<Space wrap>
+    <CardBase title={<Space size={2} align="center">
+      <CardTitle>{t('pm.site.trackerTitle')}</CardTitle>
+      <CalcChainNote trigger="icon" tone="warning" placement="bottomLeft"
+        title={t('pm.site.notesTitle')} sections={snagNoticeSections} />
+    </Space>} extra={<Space wrap>
       <Text type="secondary" style={{ fontSize: 12 }}>{t('pm.site.total', { n: total })}</Text>
       <Button icon={<ReloadOutlined />} onClick={() => setRetry(value => value + 1)} loading={loading}>{t('pm.filter.refresh')}</Button>
       <Button icon={<DownloadOutlined />} onClick={exportSnags} disabled={loading || !rows.length}>{t('common.exportExcel')}</Button>
     </Space>}>
       <Space direction="vertical" style={{ width: '100%' }}>
-        <Alert showIcon type="warning" message={t('pm.site.snagPartial')} />
         {error && <Alert showIcon type="error" message={t('pm.site.snagLoadError')} description={error} />}
         {!!warningTexts.length && <Alert showIcon type="warning" message={warningTexts.join('; ')} />}
-        <CalcChainNote title={t('pm.site.notesTitle')} sections={[
-          { title: t('pm.site.trackerTitle'), lines: [
-            t('pm.site.trackerNote'), t('pm.site.categoryNote'), t('pm.site.statusNote'), t('pm.site.assignedNote'),
-          ] },
-          { title: t('pm.site.progressTitle'), lines: [t('pm.site.progressNote')] },
-        ]} />
+        <Space wrap size="small">
+          <Input
+            prefix={<SearchOutlined />}
+            allowClear
+            size="small"
+            maxLength={200}
+            value={searchInput}
+            onChange={event => setSearchInput(event.target.value)}
+            placeholder={t('pm.site.searchSnag')}
+            aria-label={t('pm.site.searchSnag')}
+            style={{ width: 'min(100%, 22rem)' }}
+          />
+          {activeFilterCount > 0 && <Button type="link" size="small" onClick={clearColumnFilters}>
+            {t('table.colFilterClearAll')} ({activeFilterCount})
+          </Button>}
+        </Space>
         <div role="region" aria-label={t('pm.site.trackerTitle')} tabIndex={0} style={{ maxWidth: '100%', overflowX: 'auto' }}>
           <Table<SnagRow> rowKey="row_key" columns={columns} dataSource={rows}
-            loading={loading} size="small" scroll={{ x: 2360, y: 480 }}
+            loading={loading} size="small" scroll={{ x: 2530, y: 480 }}
             pagination={{
               current: page, pageSize, total, showSizeChanger: true,
               pageSizeOptions: ['10', '20', '50'], showTotal: (n: number) => t('pm.site.total', { n }),
@@ -251,13 +326,30 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         </div>
       </Space>
     </CardBase>
-    <CardBase title={t('pm.site.progressTitle')} extra={<Space wrap>
+    <CardBase title={<Space size={2} align="center">
+      <CardTitle>{t('pm.site.progressTitle')}</CardTitle>
+      <CalcChainNote trigger="icon" tone="warning" placement="bottomLeft"
+        title={t('pm.site.notesTitle')} sections={progressNoticeSections} />
+    </Space>} extra={<Space wrap>
       <Button icon={<ReloadOutlined />} onClick={() => setRetry(value => value + 1)} loading={countyLoading}>{t('pm.filter.refresh')}</Button>
       <Button icon={<DownloadOutlined />} onClick={exportProgress} disabled={countyLoading || !progressRows.length}>{t('common.exportExcel')}</Button>
     </Space>}>
       <Space direction="vertical" style={{ width: '100%' }}>
-        <Alert showIcon type="warning" message={t('pm.site.progressPending')} />
         {countyError && <Alert showIcon type="error" message={t('pm.site.countyLoadError')} description={countyError} />}
+        <Space wrap size="small">
+          <Input
+            prefix={<SearchOutlined />}
+            allowClear
+            size="small"
+            value={countySearch}
+            onChange={event => setCountySearch(event.target.value)}
+            placeholder={t('pm.site.searchProgress')}
+            aria-label={t('pm.site.searchProgress')}
+            style={{ width: 'min(100%, 18rem)' }}
+          />
+          {!!countyColFilters.county && <Button type="link" size="small"
+            onClick={() => setCountyColFilters({})}>{t('table.colFilterClear')}</Button>}
+        </Space>
         <div role="region" aria-label={t('pm.site.progressTitle')} tabIndex={0} style={{ maxWidth: '100%', overflowX: 'auto' }}>
           <Table<{ county: string }> rowKey="county" columns={progressColumns} dataSource={progressRows}
             loading={countyLoading} size="small" scroll={{ x: 1235 }} pagination={false} />

@@ -25,8 +25,8 @@ from backend.database import get_raw_connection
 from backend.services.eflow import eflow_api_client as eflow
 from backend.services.pm import pm_caliber as cal
 from backend.services.pm.pm_snag_normalize import (
-    _ATTACHMENT_ID, _image_mime, _positive_int, _range_ms, _row_from_detail,
-    _sanitize_detail, _text,
+    FILTER_FIELDS, _ATTACHMENT_ID, _image_mime, _matches_search, _positive_int,
+    _range_ms, _row_from_detail, _sanitize_detail, _search_row, _text,
 )
 
 LIST_PATH = "/api/eflow-punchlist/v1/eflow-punchlist/base/list"
@@ -38,7 +38,9 @@ _LIST_PAGE_SIZE = 500
 _LIST_FIELDS = (
     "woId,woNum,parentWoNum,status,completionStatus,displayName,assetName,"
     "assetId,siteId,plannedStartTime,plannedEndTime,createTime,lastModifiedTime,"
-    "candidateOperatorRealName,opName,contentName,creator"
+    "candidateOperatorRealName,opName,contentName,creator,"
+    "remark,processRemark,processResult,result,severity,contentId,"
+    "contentName,contentTypeName,handlingResult,processImplementationResult,review"
 )
 _STATUS_FILTER = (
     '(status eq "WaitApprove" or status eq "WaitProcess" or status eq "WaitUpdate" '
@@ -240,9 +242,9 @@ def _get_detail(wo_id: int | str) -> dict:
 
 def list_site_snags(
     start: str = "", end: str = "", page: int = 1, page_size: int = 20,
-    plans: list[str] | None = None,
+    plans: list[str] | None = None, q: str = "", filters: dict[str, str] | None = None,
 ) -> dict:
-    """返回当前页的 Snag 行；翻页时只取该页工单的明细，避免整库详情请求。"""
+    """返回当前页的 Snag 行；模糊搜索/列过滤先用列表字段筛全量，再取该页明细。"""
     start_ms, end_ms, start_day, end_day = _range_ms(start, end)
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), MAX_PAGE_SIZE))
@@ -254,16 +256,32 @@ def list_site_snags(
     if plan_values:
         pmts = _pmts_for_plans(plan_values)
         list_rows = [row for row in list_rows if _text(row.get("parentWoNum")) in pmts]
-    total = len(list_rows)
-    begin = (page - 1) * page_size
-    chosen = list_rows[begin:begin + page_size]
-    rows: list[dict] = []
-    failed = 0
+    base_total = len(list_rows)
+    active_filters = {
+        key: _text(value).strip() for key, value in (filters or {}).items()
+        if _text(value).strip()
+    }
+    unknown = sorted(set(active_filters) - set(FILTER_FIELDS))
+    if unknown:
+        raise ValueError(f"不支持的列过滤字段：{', '.join(unknown)}")
+    # 在取当前页明细之前完成筛选，保证 total、页码、序号与全量命中一致。
     try:
         index = _site_index()
     except Exception:  # noqa: BLE001 - 站点目录不可用时仍展示上游 Snag
         index = {}
         warnings.append("snag_site_reference_unavailable")
+    if q.strip() or active_filters:
+        matched = [
+            raw for raw in list_rows
+            if _matches_search(_search_row(raw, index), q, active_filters)
+        ]
+    else:
+        matched = list_rows
+    total = len(matched)
+    begin = (page - 1) * page_size
+    chosen = matched[begin:begin + page_size]
+    rows: list[dict] = []
+    failed = 0
     if chosen:
         def one(row: dict):
             try:
@@ -282,7 +300,8 @@ def list_site_snags(
     return {
         "meta": {
             "start": start_day, "end": end_day, "page": page, "page_size": page_size,
-            "source_rows": total, "warnings": warnings, "failed_details": failed,
+            "source_rows": base_total, "matched_rows": total,
+            "warnings": warnings, "failed_details": failed,
             "time_field": "createTime", "list_source": "punchlist",
         },
         "total": total, "rows": rows,

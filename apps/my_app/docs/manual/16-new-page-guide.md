@@ -139,7 +139,7 @@ xAxis: { axisLabel: axisLabel(isDark), axisLine: axisLine(isDark) }
 
 ### 3.4b 口径说明：默认收起，用户点击才展开（硬要求）
 
-页面顶部解释「这个数字怎么来的」的文字（数据源、粒度、分子/分母、筛选作用范围、空卡片原因、上游模板缺档……）**一律默认收起**，只留一行标题 + 「展开/收起」。
+解释「这个数字怎么来的」的文字（数据源、粒度、分子/分母、筛选作用范围、空卡片原因、上游模板缺档……）**一律默认收起**，只留一行标题 + 「展开/收起」。**待补/占位提示（`Some fields are pending…`、`Data pending…`、暂无口径等）不得占内容行**：在所属卡片标题文字右侧只放一个可点击的状态图标，默认收起，点击/键盘激活才展开正文（2026-12-15 用户定）。
 
 ```tsx
 import CalcChainNote from '../components/CalcChainNote'
@@ -155,6 +155,18 @@ import CalcChainNote from '../components/CalcChainNote'
 - **不要**用常驻展开的 `<Alert type="info">` 挂几行小字 —— 那会吃掉首屏 4~6 行，而它只在第一次看不懂时有用。
 - **不要**各页自己写 `useState` + 折叠，组件已经管好展开态、`calcNote.expand`/`calcNote.collapse` 文案、主题色。
 - **例外是「异常」不是「解释」**：口径缺陷、数据错误、站点匹配失败、截断告警必须**常驻可见**（走组件的 `warning` 口，或独立的 `type="warning|error"` 告警条）。判断一句话：**说「怎么算的」→ 收起；说「这次算错了/算不全」→ 常驻**。
+- **静态待补提示走标题内 warning 图标**：不是这次请求失败，而是字段尚未接入/口径待定，按上面的“不再占行”处理。统一写法（参考 `pages/pmAnalysis/PmSiteTables.tsx`）：
+
+```tsx
+<CardBase title={<Space size={2} align="center"><CardTitle>{t('xxx.title')}</CardTitle>
+  <CalcChainNote trigger="icon" tone="warning" title={t('xxx.notes.title')} sections={[
+    { title: t('xxx.pending'), lines: [t('xxx.pending.body')] },
+    { title: t('xxx.note.sec'), lines: [t('xxx.note.body')] },
+  ]} />
+</Space>}>
+```
+
+`icon` 形态只显示一个图标（`tone="warning"` 为 warning 色），正文与 `warning` 都在气泡里，点击才出现；按钮带 `aria-expanded` 与无障碍名称，点外/Esc 关闭，不要用悬停 Tooltip 或原生 `title` 代替。查询失败等真实运行时异常仍用独立 `Alert type="error|warning"` 常驻，不要藏进图标。
 - 参考实现：`pages/CnKpi5mins.tsx`（两条常驻说明合并成一条可展开说明）、`pages/NurDashboard.tsx`、`pages/MsSlaDashboard.tsx`。
 
 ### 3.4c 数字悬浮说明：每个数字都能问到「这个数怎么算」（硬要求）
@@ -257,6 +269,16 @@ const AR_PAGE_DEFAULTS: Partial<Record<PageKey, number>> = {
 - **legacy 静态页**（`public/*.html`，iframe 页）用共享基线的 `.wht`：页签条容器加 `class="wht"`，
   直接子元素自动成为页签项，选中态沿用 `.active` / `.on` / `[aria-selected="true"]`。
   见 `public/legacy-glass-baseline.css` 顶部说明，别在页面里另写一套。
+
+### 3.4f 数据表格：全局模糊搜索 + 逐列过滤（硬要求，2026-12-15 用户定）
+
+多行业务表（`Site PM Snag Tracker`、`Site PM Progress` 等）上方必须有可见的带放大镜搜索框，每个有真实数据的列头文字旁必须有可点击的小漏斗。参考实现 `pages/pmAnalysis/PmSiteTables.tsx`，列头入口统一用 `components/ColumnFilterControl.tsx`。
+
+- **模糊搜索范围是全量命中数据，不是当前页**：忽略大小写与重音（后端 `_fold_search`，前端纯函数 `pages/pmAnalysis/pmTableSearch.ts` 同口径），按空白拆词且所有词都命中，可跨列；输入可清空，服务端表短防抖后把 `q` 发后端。服务端分页表绝不能用 antd `onFilter` 只筛当前页。
+- **列过滤是逐列包含匹配**：点漏斗打开小输入框，应用后实心高亮并可清除本列/全部；多个列条件、全局搜索互相 AND。Snag 后端接收 `col_filters` JSON（键必须是 `pm_snag_normalize.py::FILTER_FIELDS` 白名单，值为字符串，长度受限），由 `pm_snag_service.py::list_site_snags` 在切页前过滤全部工单，再对当前页取明细。进度表目前只有县名有真实值，因此只在县名列放漏斗；全 `—` 占位列不伪造过滤选项。
+- **先筛后分页/计数/序号**：改搜索词/列条件回第1页；`total`、页码、序号基于过滤后的匹配集（Snag 的 `serial` 由后端回填），请求中/失败/空结果照常反馈，旧数据不能冒充筛选结果。导出默认只含当前已加载页且随当前条件变化。
+- **可搜索范围写实**：Snag 的模糊检索覆盖列表扩展字段能可靠给出的站点、县、ID、分类、日期、Snag 描述/检查项、Status、计划日期、工单号及列表可见的 Action/Severity；需要明细才有的附件照片、实际处理人/Process 操作备注不作为列过滤条件。扩大范围必须在后端有可靠数据源，不能只在前端假装过滤。
+- **安全契约**：服务端用白名单列键与结构化参数并校验类型/长度；不拼 SQL、不返回原始响应或敏感字段。相关单测在 `tests/test_pm_snags.py` 与 `frontend/src/pages/pmAnalysis/__tests__/pmTableSearch.test.ts`。
 
 ### 3.5 其他
 
