@@ -133,13 +133,12 @@ export default function IpCore() {
       {error && <Alert type="error" showIcon message={error} />}
       {meta?.stale && !error && <Alert type="warning" showIcon message={t('ipranTopo.warn.stale')} />}
 
-      <div style={{
-        display: 'flex', gap: 12, alignItems: 'stretch', flexWrap: 'wrap',
-        flex: 1, minHeight: 0,
-      }}>
-        {/* ---- 左：地图（占约 75%，吃掉下方全部高度） ---- */}
+      {/* 左图占 2/3、右栏（统计卡 + Top 10）占 1/3；窄于 xl 断点上下堆叠。
+          右栏只在有数据时渲染，取数中 / 空数据时加 --single 让地图占满整行。 */}
+      <div className={`wh-topo-split${nodes.length > 0 ? '' : ' wh-topo-split--single'}`}>
+        {/* ---- 左：地图（占 2/3，吃掉下方全部高度） ---- */}
         <div style={{
-          flex: '3 1 640px', minWidth: 0, minHeight: 0,
+          minWidth: 0, minHeight: 0,
           display: 'flex', flexDirection: 'column',
         }}>
           <CardBase
@@ -203,10 +202,10 @@ export default function IpCore() {
           </CardBase>
         </div>
 
-        {/* ---- 右：统计卡 + 紧急告警 Top 10（与完整页同一套组件） ---- */}
+        {/* ---- 右：统计卡 + 紧急告警 Top 10（占 1/3，与完整页同一套组件） ---- */}
         {nodes.length > 0 && (
           <div style={{
-            flex: '1 1 260px', minWidth: 260, maxWidth: '100%',
+            minWidth: 0, maxWidth: '100%',
             minHeight: 0, alignSelf: 'stretch', overflow: 'hidden',
             display: 'flex', flexDirection: 'column', gap: 12,
           }}>

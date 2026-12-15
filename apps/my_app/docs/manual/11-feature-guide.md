@@ -638,7 +638,7 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 
 门户 `/v3/olbrportal/`「Key Services Monitoring · DWDM」卡的下钻落点（此前落在 `?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation` 的完整诊断页）。**不进侧栏**（`App.tsx` 的 `MENU_HIDDEN_PAGES`），所以不在上面的菜单表里，也不参与「按导航顺序」的编号；直开 `?page=dwdm` 即可。
 
-- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；**2026-12-09 用户要求去掉顶部工具条**（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 `layout` / `color`，非法值回落默认档）。左图与 `?page=ipcore` 同为 **3:1** 分栏（`flex: 3 1 640px` / `1 1 260px`），两页的网管布局都是 1880×1030 坐标系，所以站点的屏幕宽度与 IPCORE 页一致；右栏因此变窄，表格走 `DwdmAttenuationTable` 的 `compact` 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。实现见 `frontend/src/pages/DwdmPage.tsx`。
+- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；**2026-12-09 用户要求去掉顶部工具条**（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 `layout` / `color`，非法值回落默认档）。**2026-12-14 分栏调整（用户要求）**：左图与 `?page=ipcore` 共用 `.wh-topo-split`（`frontend/src/index.css`），桌面端 `display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr)`，扣掉 12px gap 后左图占 2/3、右栏占 1/3（严格 2:1，不随页宽漂移）；窄于 `xl` 断点（1200px）上下堆叠。两页左栏（地图卡）宽度一致（1600px 视口实测均 1028.66px），两页的网管布局都是 1880×1030 坐标系，所以站点的屏幕宽度一致；右栏仍比地图窄，表格走 `DwdmAttenuationTable` 的 `compact` 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。实现见 `frontend/src/pages/DwdmPage.tsx`。
 - **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
 - **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
@@ -648,8 +648,10 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 
 门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的**落地面**，不是第二个完整拓扑页。用户只要三块，所以页面上只有：**地图**（固定 IP CORE 层 + UME 网管布局 + 按流量负载着色）、**六张统计卡**、**紧急告警最多的网元（Top 10）**；层/布局/着色切换、Weathermap、地理视图、导出与口径面板一律留在完整页 `?page=ipranTopo`（8b）。
 
+- **分栏（2026-12-14，用户要求）**：桌面端左图占 2/3、右栏（六张统计卡 + Top 10）占 1/3；与 `?page=dwdm` 共用 `frontend/src/index.css` 的 `.wh-topo-split`（grid 2fr/1fr，扣掉 12px gap 后严格 2:1；窄于 `xl` 断点 1200px 上下堆叠）。右栏只在有数据时渲染，首屏取数中 / 空数据时加 `.wh-topo-split--single` 让地图占满整行。
 - **固定默认档**：层 `ipcore`、布局 `nms`、着色 `traffic` 都是页面常量，不走 URL 开关；首屏第一次 `GET /api/ipran-topo/graph?layer=ipcore&traffic=1` 就带流量，因此不会出现「先按在线状态画一次、再切流量重画」的闪跳。网管布局缺失时 `layoutNms` 自己退回力导向（`layouts.ts` 的 `layoutNms`）。
 - **组件复用，不建第二套口径**：画布 `NmsTopoCanvas`、统计卡 `TopologyMetrics`、告警榜 `TopAlarmList`、详情抽屉 `TopologyDetails`、下钻 `TopoDrillModal` 全部与 8b 同一份；`TopAlarmList` 是为这次第二个真实用例从 `IpranTopo.tsx` 抽出的（候选 = 层内 `crit>0 || major>0`，按 critical、major 降序取前 10）。
+- **详情抽屉宽度（2026-12-14）**：地图点击链路与点击网元统一使用 `min(95vw, 45rem)`，宽屏最大 45rem、窄屏不超过视口宽度的 95%（`frontend/src/pages/IpCore.tsx:234`）。
 - **流量覆盖不足是异常，常驻**：`meta.traffic.matchedEdges < totalEdges` 时页底常驻 `ipranTopo.warn.trafficPartial`（只覆盖 m/n、pct%），未覆盖的链路画灰虚线 + N/A。IP Core 自 2026-12-08 起接入 UME 交换机 Interface 性能表，实测 115/126 条边有数（见 8b 的流量口径）。
 - **刷新**：`AR_PAGE_DEFAULTS` 建议 300 秒，并登记 `AR_INPLACE_REFRESH_PAGES`；页面监听 `myapp-refresh` 静默重取（`frontend/src/pages/IpCore.tsx`），画布不重建、聚焦与抽屉不丢。
 - **门户侧**：`v3/olbrportal/assets/olbr-data.js` 的 `KEYBIZ` 里 IPCORE 卡从 `page=ipranTopo&layer=ipcore&layout=nms&color=traffic` 改为 `page=ipcore`；默认档由页面自身保证，链接不再重复携带。

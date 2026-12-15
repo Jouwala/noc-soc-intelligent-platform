@@ -3505,6 +3505,8 @@ my_app：还原 `App.tsx` / `i18n.tsx` / `helpContent.ts` / `DwdmAttenuationDraw
 `python tests/test_doc_consistency.py`（18/18）通过。回滚：还原 `DwdmPage.tsx` /
 `DwdmAttenuationTable.tsx` / `helpContent.ts` 后 `npm run build`。
 
+**2026-12-14 追加调整（用户要求）。** 原话：「`?page=dwdm` 和 `?page=ipcore`，左边的地图占宽度的 2/3，其他 1/3 给右边的组件使用」。两页的 `DwdmPage.tsx` / `IpCore.tsx` 由 `flex: 3 1 640px` / `1 1 260px` 改为共用 `apps/my_app/frontend/src/index.css` 的 `.wh-topo-split`：`display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:12px`，扣掉 gap 后左图:右栏严格 2:1（Playwright 实测 1920 宽：1242 / 621 px；1600 宽：1028.66 / 514.33 px；1280 宽：815.33 / 407.66 px；1024 宽上下堆叠），无横向溢出、无 pageerror。窄于 `xl` 断点（1200px）仍上下堆叠；IpCore 右栏只在有数据时渲染，取数中 / 空数据加 `.wh-topo-split--single` 让地图占满整行。DwdmPage 右栏继续用 `compact` 表格。`helpContent.ts` 中英两份与 `11-feature-guide.md` 8b2 / 8b3 已同步；`npm run docs` 重生成用户帮助。回滚：还原 `DwdmPage.tsx` / `IpCore.tsx` / `index.css` / `DwdmAttenuationTable.tsx`（仅注释）/ `helpContent.ts` / `11-feature-guide.md` 后 `npm run build`。
+
 ## 九之三十九、2026-12-09 打开页面时三个组件固定落在默认页签；Knowledge Q&A 的 RAG 页签改名
 
 **需求（用户原话）。**「打开 https://localhost/v3/olbrportal/ 页面的时候 GIS Map
