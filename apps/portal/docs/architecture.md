@@ -3710,6 +3710,38 @@ error 事件、切语言、四类自动装载、报告回收后返回，以及�
 **回滚。** 还原本次上游 JS/CSS/字典、两份 HTML 和同步清单，重跑
 `patch_team_portal.py` 与 `sync_team_assets.py`；不涉及数据库、nginx 或服务重启。
 
+## 九之四十四、2026-12-15 「关键服务监控」IP Core 卡名改为 IP Core Links Utilization
+
+**需求（用户原话）。**「`https://192.168.100.20/v3/olbrportal/`的 Key Services Monitoring
+里面 IP CORE 的卡片名字改成”IP Core Links Utilization“」。
+
+**改动。** 只改 IP Core 卡的显示名（`keybiz.ipcore`）：
+英文 `IP Core Links` → `IP Core Links Utilization`，中文 `IP Core 链路数` →
+`IP Core 链路利用率`（沿用 2026-12-06 首次改名的中文译名）。卡片数据口径与下钻均未改动：
+大数字仍是本层链路总数（`totalEdges`），利用率仍在页脚「最高」，徽章仍是 ≥70% 的链路条数。
+
+**改动文件。**
+- `apps/portal/v3/olbrportal/assets/olbr-data.js`：中英 `keybiz.ipcore` 卡名与相关注释；
+- `apps/portal/v3/olbrportal/assets/olbr.js`：注释中的卡名同步（无逻辑改动）；
+- `apps/portal/v3/olbrportal/index.html`：`#keybiz` 容器注释同步；
+- `apps/portal/v3/team_portal/block-manifest.json`：块标题同步；
+- `apps/portal/v3/team_portal/assets/olbr-data.js` / `olbr.js`：由
+  `sync_team_assets.py` + `patch_team_portal.py` 重新生成，不手改；
+- `apps/portal/docs/architecture.md`：本记录。
+
+**验证（2026-12-15，生产 80/443 静态资产 + 本地字典求值）。**
+- `https://192.168.100.20/v3/olbrportal/` 与 `assets/olbr-data.js` 均返回 HTTP 200；
+  live 响应同时含 `'keybiz.ipcore': 'IP Core Links Utilization'` 与
+  `'keybiz.ipcore': 'IP Core 链路利用率'`。
+- Node 求值 `window.OLBR_DATA.S`：zh = `IP Core 链路利用率`，en = `IP Core Links Utilization`；
+  `KEYBIZ` 的 ipcore 条目仍为 `kind='ipcore'`、`unit='keybiz.unitLink'`、`page='ipcore'`。
+- 主门户与团队门户的 `olbr-data.js` 哈希一致；`node --check` 四份静态 JS 通过。
+- `npm run check:v3-i18n`、`check:team-scope`、`check:docs`、`check:i18n`、`lint` 通过；
+  `node ops/deploy/agent-done-check.mjs` 六道快守卫通过。
+
+**回滚。** 还原上述源码文件，重跑 `sync_team_assets.py` + `patch_team_portal.py`；
+只改 nginx 直接 alias 的静态资产，不涉及后端、nginx 配置或服务重启。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

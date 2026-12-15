@@ -330,6 +330,8 @@ window.OLBR_DATA = (function () {
            2026-12-09 按用户要求把 IP Core 卡的大数字从「利用率百分比」改为「链路数」，
            卡名随之改成 IP Core 链路数 / IP Core Links（名字与数字必须同一件事，
            利用率退到页脚「最高」，徽章仍是 ≥70% 的链路条数）。
+           2026-12-15 用户要求把卡名改回 IP Core Links Utilization（中文 IP Core 链路利用率）；
+           只改显示名，口径不变：大数字仍是本层链路总数，利用率仍在页脚「最高」。
            2026-12-07 按用户要求再改两张卡名：VIP 站点 → VIP 站点告警（VIP Sites Alarm）；
            VIP 链路 → VIP 链路流量状态（VIP Link Traffic Status）。
            VIP 卡大数字改为 VIP 站点数（与 5G 卡一致：大数字 = 站点数，徽章 / 页脚 = 告警数）。
@@ -354,7 +356,7 @@ window.OLBR_DATA = (function () {
       'keybiz.site5g': '5G 站点性能',
       'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
-      'keybiz.ipcore': 'IP Core 链路数',
+      'keybiz.ipcore': 'IP Core 链路利用率',
       'keybiz.unitAlarm': '条',
       'keybiz.unitLink': '条',
       'keybiz.vipAsOf': '站点台账 + 实时告警 · {t}',
@@ -1212,6 +1214,10 @@ window.OLBR_DATA = (function () {
          user's request: VIP sites → VIP Sites Alarm; VIP link → VIP Link Traffic Status.
          On 2026-12-09 the IP Core big number changed from the utilization percentage to
          the link count (card renamed accordingly); utilization moved to the footer.
+         On 2026-12-15 the user asked to change the IP Core card title back to
+         IP Core Links Utilization (zh: IP Core 链路利用率); the metric is unchanged:
+         the big number is still the layer's total link count and utilization stays
+         in the footer.
          Definitions:
            · VIP sites: master_site_db rows with vip_site = Y (site count) plus
              rt_alarm_count summed over VIP sites in the real-time alarming-site feed;
@@ -1231,7 +1237,7 @@ window.OLBR_DATA = (function () {
       'keybiz.site5g': '5G Site Performance',
       'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
-      'keybiz.ipcore': 'IP Core Links',
+      'keybiz.ipcore': 'IP Core Links Utilization',
       'keybiz.unitAlarm': 'alarms',
       'keybiz.unitLink': 'links',
       'keybiz.vipAsOf': 'Site ledger + live alarms · {t}',
