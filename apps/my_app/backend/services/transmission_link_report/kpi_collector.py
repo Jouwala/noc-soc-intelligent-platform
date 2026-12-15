@@ -106,7 +106,7 @@ def aggregate_mw(days: list[date], raw_rows: list[dict[str, Any]],
         a, b = item["mw_sites"]
         rows = by_pair.get(_pair_key(a, b), [])
         if not rows:
-            out[item["id"]] = {"available": False, "days": {}, "warnings": [f"MW无KPI行: {item['label']}"]}
+            out[item["id"]] = {"available": False, "days": {}, "warnings": [f"No MW KPI rows: {item['label']}"]}
             continue
 
         # 同站点对按无序 IP 对切物理链路（同一链路两端各上报一条反向行）
@@ -160,10 +160,10 @@ def aggregate_mw(days: list[date], raw_rows: list[dict[str, Any]],
             }
         # 7 天都没有选出行才视为无数据；只有部分天缺行时保留其它天并给 warning
         if not any(v is not None for v in metrics_by_day.values()):
-            out[item["id"]] = {"available": False, "days": {}, "warnings": [f"MW窗口内无KPI行: {item['label']}"]}
+            out[item["id"]] = {"available": False, "days": {}, "warnings": [f"No MW KPI rows in window: {item['label']}"]}
             continue
         if any(v is None for v in metrics_by_day.values()):
-            warnings.append(f"MW部分日期无KPI行: {item['label']}")
+            warnings.append(f"MW KPI rows missing on some dates: {item['label']}")
         out[item["id"]] = {
             "available": True, "ume_target": ume_target, "direction_source": direction_source,
             "days": metrics_by_day, "warnings": warnings,
@@ -230,7 +230,7 @@ def aggregate_ipran(days: list[date], graph: dict[str, Any],
         pair = frozenset(item["ipran_nodes"] or [])
         cands = edges_by_pair.get(pair, [])
         if not cands:
-            resolved[item["id"]] = {"missing": True, "warning": f"当前UME IPRAN拓扑找不到设备对: {item['label']}"}
+            resolved[item["id"]] = {"missing": True, "warning": f"UME IPRAN topology device pair not found: {item['label']}"}
             continue
         e, sn, tn = cands[0]
         links = topo_trend.resolve_links(e.get("ports") or [], sn, tn, spec)
@@ -344,9 +344,9 @@ def aggregate_ipran(days: list[date], graph: dict[str, Any],
         day_values = list(metrics_by_day.values())
         has_data = any(v is not None for v in day_values)
         if not has_data:
-            warnings.append(f"IPRAN窗口内无KPI行: {info['edge'].get('s')}-{info['edge'].get('t')}")
+            warnings.append(f"No IPRAN KPI rows in window: {info['edge'].get('s')}-{info['edge'].get('t')}")
         elif any(v is None for v in day_values):
-            warnings.append(f"IPRAN部分日期无KPI行: {info['edge'].get('s')}-{info['edge'].get('t')}")
+            warnings.append(f"IPRAN KPI rows missing on some dates: {info['edge'].get('s')}-{info['edge'].get('t')}")
         out[lid] = {
             "available": has_data, "source_device": info["s"], "dest_device": info["t"],
             "gb": e.get("gb"), "port_count": len(e.get("ports") or []),
@@ -460,5 +460,5 @@ def collect_ipran(days: list[date], graph: dict[str, Any] | None = None) -> dict
     if meta.get("stale"):
         for v in result.values():
             if v.get("available"):
-                v.setdefault("warnings", []).append("IPRAN拓扑为上次缓存(stale)映射")
+                v.setdefault("warnings", []).append("IPRAN topology mapping came from stale cache")
     return result

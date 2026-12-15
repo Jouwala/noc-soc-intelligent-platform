@@ -11,6 +11,11 @@
 
 没有数据不是 0：对应项 ``kind`` 以 ``_missing`` 结尾（或 ``ipran_alias`` 需确认），
 日报中保留整行、数值列保持空白。新增/修改清单只改本文件。
+
+⚠ 用户 2026-12-15 要求：**Excel 内所有可见文字必须为英文，不得出现中文**。
+本文件中 status / match_level / note / source 等会写入工作簿的字段一律写英文；
+中文只允许留在源码注释/文档字符串里（不进 xlsx）。改字段后请跑
+``tests/test_transmission_link_report.py`` 的 CJK 扫描守卫。
 """
 from __future__ import annotations
 
@@ -20,30 +25,30 @@ MW = "MW"
 IPRAN = "IPRAN"
 DWDM = "DWDM"
 
-SOURCE_MW = "app.mw_ume_bw_ultilazation（UME MW 日KPI）"
-SOURCE_IPRAN = "ipran_ume 15分钟KPI + 当前UME IPRAN拓扑"
-SOURCE_DWDM = "ipran_ume.DWDM_OPTICAL_me_15mins（仅光功率）+ DWDM拓扑"
+SOURCE_MW = "app.mw_ume_bw_ultilazation (UME MW daily KPI)"
+SOURCE_IPRAN = "ipran_ume 15-min KPI + current UME IPRAN topology"
+SOURCE_DWDM = "ipran_ume.DWDM_OPTICAL_me_15mins (optical power only) + DWDM topology"
 
 
 def _mw(seq: int, label: str, sites: tuple[str, str] | None, level: str, note: str) -> dict[str, Any]:
     return {
         "id": f"mw-{seq:02d}", "domain": MW, "seq": seq, "label": label,
         "kind": "mw_kpi" if sites else "mw_missing",
-        "status": "可输出" if sites else "空白（MW无KPI）",
+        "status": "Available" if sites else "Blank (no MW KPI)",
         "match_level": level, "mw_sites": list(sites) if sites else None,
         "ipran_nodes": None, "dwdm_span": None, "note": note, "source": SOURCE_MW,
     }
 
 
 def _ipran(seq: int, label: str, nodes: tuple[str, str] | None, *, alias: bool = False,
-           level: str = "直接匹配", target: str = "", note: str = "") -> dict[str, Any]:
+           level: str = "Exact", target: str = "", note: str = "") -> dict[str, Any]:
     if nodes is None:
         kind = "ipran_missing"
-        status = "空白（IPRAN无端点）" if "无端点" in level else "空白（IPRAN无直连边）"
+        status = "Blank (no IPRAN endpoint)" if level == "No endpoint" else "Blank (no direct IPRAN edge)"
     elif alias:
-        kind, status = "ipran_alias", "可输出（别名待确认）"
+        kind, status = "ipran_alias", "Available (alias pending confirmation)"
     else:
-        kind, status = "ipran_kpi", "可输出"
+        kind, status = "ipran_kpi", "Available"
     return {
         "id": f"ipran-{seq:02d}", "domain": IPRAN, "seq": seq, "label": label,
         "kind": kind, "status": status, "match_level": level,
@@ -55,59 +60,110 @@ def _ipran(seq: int, label: str, nodes: tuple[str, str] | None, *, alias: bool =
 def _dwdm(seq: int, label: str, span: str | None, note: str) -> dict[str, Any]:
     return {
         "id": f"dwdm-{seq:02d}", "domain": DWDM, "seq": seq, "label": label,
-        "kind": "dwdm_missing", "status": "空白（DWDM仅光功率）",
-        "match_level": "仅拓扑span，无流量指标" if span else "拓扑无同名直连span",
+        "kind": "dwdm_missing", "status": "Blank (DWDM optical power only)",
+        "match_level": "Topology span only; no traffic metrics" if span else "No same-name direct span in topology",
         "mw_sites": None, "ipran_nodes": None, "dwdm_span": span, "note": note, "source": SOURCE_DWDM,
     }
 
 
 LINKS: list[dict[str, Any]] = [
     # ---------------- MW ----------------
-    _mw(1, "Klay-ricks", ("Klay", "Ricks"), "直接匹配（忽略大小写）", "UME 站名 Klay / Ricks；主方向按 zte_mw_links（Ricks→Klay）。"),
-    _mw(2, "Ricks-Banjor", ("Ricks", "Banjor"), "直接匹配", "UME 站名 Ricks / Banjor；主方向按 zte_mw_links（Banjor→Ricks）。"),
-    _mw(3, "Tubmanburg-Compound su", ("Tubmanburg", "CompoundSu"), "站名规范化（CompoundSu）", "UME 站名 CompoundSu；主方向 CompoundSu→Tubmanburg。"),
-    _mw(4, "Gbarnga-Weinzu", ("Gbarnga2", "Weinzu"), "站名规范化（Gbarnga2）", "UME 站名 Gbarnga2 / Weinzu；主方向按 zte_mw_links（Weinzu→Gbarnga2）。"),
-    _mw(5, "Gbarnga-Sammy", ("Gbarnga2", "Samay"), "站名别名（Samay）", "UME 拼写 Samay；UME 站名 Gbarnga2；主方向 Gbarnga2→Samay。"),
-    _mw(6, "Gbarnga-Palala", ("Gbarnga2", "Palala"), "站名规范化（Gbarnga2）", "UME 站名 Gbarnga2 / Palala；MW 拓扑页因 IP 清单未对齐显示无 KPI，本任务直接按 UME KPI 站名对取数（数据存在）。"),
-    _mw(7, "Ganta-Kpein 2", None, "无 KPI", "UME MW KPI 全历史均无 Ganta–Kpein 2 站名对（同名方向仅在 IPRAN 层有直连边）；本项留空。"),
-    _mw(8, "Cocopa-Kpein 2", ("Cocopa", "Kpein2"), "站名规范化（Kpein2）", "UME 站名 Cocopa / Kpein2；主方向 Cocopa→Kpein2；MW 拓扑页因 IP 清单未对齐显示无 KPI，本任务直接按 UME KPI 取数。"),
-    _mw(9, "Cocopa-Kparglay", None, "无 KPI", "UME MW KPI 全历史无此站名对；Cocopa 的 MW 邻居为 Flumpa / Kpein2 / Saclepea，Kparglay 的邻居为 Belege / Payee / Zayglay / Zuoplay；本项留空。"),
-    _mw(10, "Nwrokia-Gbaken", ("Nrokwia", "Gbanken"), "站名别名（Nrokwia / Gbanken）", "UME 拼写 Nrokwia / Gbanken；当前 MW 物理链路清单无此链路，直接按 UME KPI 取数；无拓扑方向，按 7 天累计发送吞吐较大端确定主方向（Nrokwia→Gbanken）。"),
-    _mw(11, "Woffiken-Tartuken", ("Woffiken", "Tartuken"), "直接匹配", "UME 站名 Woffiken / Tartuken；主方向按 zte_mw_links（Tartuken→Woffiken）。"),
-    _mw(12, "Buchanan 2-Palm bay", ("Buchanan2", "PalmBay"), "站名规范化（Buchanan2 / PalmBay）", "UME 站名 Buchanan2 / PalmBay；主方向 Buchanan2→PalmBay。"),
-    _mw(13, "Buchanan 2-Zardun", ("Buchanan2", "Zardun"), "站名规范化（Buchanan2）", "UME 站名 Buchanan2 / Zardun；主方向 Zardun→Buchanan2；MW 拓扑页因 IP 清单未对齐显示无 KPI，本任务直接按 UME KPI 取数。"),
-    _mw(14, "Botota-Sammy", ("Botota", "Samay"), "站名别名（Samay）", "UME 站名 Botota / Samay；主方向 Botota→Samay；MW 拓扑页因 IP 清单未对齐显示无 KPI，本任务直接按 UME KPI 取数。"),
-    _mw(15, "Banjor-Kebbah", ("Banjor", "Kebbah"), "直接匹配", "UME 站名 Banjor / Kebbah；主方向按 zte_mw_links（Kebbah→Banjor）。"),
+    _mw(1, "Klay-ricks", ("Klay", "Ricks"), "Exact (case-insensitive)",
+        "UME sites Klay / Ricks; main direction from zte_mw_links (Ricks → Klay)."),
+    _mw(2, "Ricks-Banjor", ("Ricks", "Banjor"), "Exact",
+        "UME sites Ricks / Banjor; main direction from zte_mw_links (Banjor → Ricks)."),
+    _mw(3, "Tubmanburg-Compound su", ("Tubmanburg", "CompoundSu"), "Normalized site name (CompoundSu)",
+        "UME site CompoundSu; main direction CompoundSu → Tubmanburg."),
+    _mw(4, "Gbarnga-Weinzu", ("Gbarnga2", "Weinzu"), "Normalized site name (Gbarnga2)",
+        "UME sites Gbarnga2 / Weinzu; main direction from zte_mw_links (Weinzu → Gbarnga2)."),
+    _mw(5, "Gbarnga-Sammy", ("Gbarnga2", "Samay"), "Site alias (Samay)",
+        "UME spelling Samay; UME site Gbarnga2; main direction Gbarnga2 → Samay."),
+    _mw(6, "Gbarnga-Palala", ("Gbarnga2", "Palala"), "Normalized site name (Gbarnga2)",
+        "UME sites Gbarnga2 / Palala. The MW topology page reports no KPI because the IP inventory does not match the KPI row IPs; this report reads the UME MW KPI by site-name pair directly (the data rows exist)."),
+    _mw(7, "Ganta-Kpein 2", None, "No KPI",
+        "UME MW KPI has no Ganta–Kpein 2 site pair in its full history (the same direction only exists as an IPRAN direct edge); this link is left blank."),
+    _mw(8, "Cocopa-Kpein 2", ("Cocopa", "Kpein2"), "Normalized site name (Kpein2)",
+        "UME sites Cocopa / Kpein2; main direction Cocopa → Kpein2. The MW topology page reports no KPI because the IP inventory does not match; this report reads the UME MW KPI directly."),
+    _mw(9, "Cocopa-Kparglay", None, "No KPI",
+        "UME MW KPI has no such site pair in its full history. Existing MW KPI neighbors: Cocopa → Flumpa / Kpein2 / Saclepea; Kparglay → Belege / Payee / Zayglay / Zuoplay. This link is left blank."),
+    _mw(10, "Nwrokia-Gbaken", ("Nrokwia", "Gbanken"), "Site alias (Nrokwia / Gbanken)",
+        "UME spellings Nrokwia / Gbanken. This link is absent from the current MW physical inventory; read UME MW KPI directly by site pair. No topology orientation exists, so the endpoint with larger 7-day cumulative TX throughput is the main sender (Nrokwia → Gbanken)."),
+    _mw(11, "Woffiken-Tartuken", ("Woffiken", "Tartuken"), "Exact",
+        "UME sites Woffiken / Tartuken; main direction from zte_mw_links (Tartuken → Woffiken)."),
+    _mw(12, "Buchanan 2-Palm bay", ("Buchanan2", "PalmBay"), "Normalized site names (Buchanan2 / PalmBay)",
+        "UME sites Buchanan2 / PalmBay; main direction Buchanan2 → PalmBay."),
+    _mw(13, "Buchanan 2-Zardun", ("Buchanan2", "Zardun"), "Normalized site name (Buchanan2)",
+        "UME sites Buchanan2 / Zardun; main direction Zardun → Buchanan2. The MW topology page reports no KPI because the IP inventory does not match; this report reads the UME MW KPI directly."),
+    _mw(14, "Botota-Sammy", ("Botota", "Samay"), "Site alias (Samay)",
+        "UME sites Botota / Samay; main direction Botota → Samay. The MW topology page reports no KPI because the IP inventory does not match; this report reads the UME MW KPI directly."),
+    _mw(15, "Banjor-Kebbah", ("Banjor", "Kebbah"), "Exact",
+        "UME sites Banjor / Kebbah; main direction from zte_mw_links (Kebbah → Banjor)."),
 
     # ---------------- IPRAN ----------------
-    _ipran(1, "HQ-Logan town", None, level="无直连边", note="当前 UME IPRAN 拓扑没有 HQ–Logan Town 直连边：HQ-M6K-8S_Plus_PS01/PS02 只连 SPE01/SPE02；Logan Town 连 SPE01 / NewKruTown / Sigma / Topoe / Chocolate City 等。若指 SPE01–Logan Town：该边两端是 ETH 口、速率无法解析，最新快照也无可用流量；本项留空。"),
-    _ipran(2, "HQ-Methodist compound", None, level="无端点", note="当前 UME IPRAN 拓扑没有 Methodist Compound 节点/设备，无法匹配直连边（MW 侧有 MethodistCompound 微波站，但那是 MW 域，不能当 IPRAN）；本项留空。"),
-    _ipran(3, "Banjor-Island clinic", None, level="无直连边", note="UME IPRAN 节点 Banjor（6120H-S_Banjor_UPE18）与 IslandClinic（6120H-S_IslandClinic_UPE17）都存在，但无直连边；两者都经 NewKruTown 两跳，不能把两跳相加当一条链路；本项留空。"),
-    _ipran(4, "Banjor-Duala market", None, level="无直连边", note="UME IPRAN 节点 Banjor 与 DualaMarket 都存在，但无直连边；两者都接 NewKruTown；本项留空。"),
-    _ipran(5, "SKD3-Morris farm", None, level="无直连边", note="UME 有 SKD3（6120H-S_SKD3_UPE21）与 MorrisFarm，但无直连边：SKD3 只连 72nd Road；MorrisFarm 直连 SKD（M6K_2s16_SKD_UPE98）、Redlight、Fendell。若实际指 SKD–MorrisFarm 请确认；本项留空。"),
-    _ipran(6, "SKD3-Redlight", None, level="无直连边", note="UME 有 SKD3 与 Redlight，但无直连边；SKD3 只连 72nd Road。Redlight 直连 MorrisFarm 与 StevenTolbert；SKD（M6K 核心）也不直连 Redlight；本项留空。"),
-    _ipran(7, "LBS-Duport road", ("6120H-S_Duport_Road_UPE11", "M6K_2s16_LBS_UPE59"), target="Duport Road ↔ LBS", note="UME 设备：6120H-S_Duport_Road_UPE11 ↔ M6K_2s16_LBS_UPE59；10G 边。"),
-    _ipran(8, "LBS-ELWA", ("6120H-S_ELWA_UPE68", "M6K_2s16_LBS_UPE59"), target="ELWA ↔ LBS", note="UME 设备：6120H-S_ELWA_UPE68 ↔ M6K_2s16_LBS_UPE59；源口 100GE、宿口 50GE（速率不同）。"),
-    _ipran(9, "LBS-Tower hill", ("6120H-S_Tower_Hill_UPE23", "M6K_2s16_LBS_UPE59"), target="Tower Hill ↔ LBS", note="UME 设备：6120H-S_Tower_Hill_UPE23 ↔ M6K_2s16_LBS_UPE59；10G 边。"),
-    _ipran(10, "R.I.A-Tower hill", ("6120H-S_Tower_Hill_UPE23", "6180H-A_RIA_UPE24"), target="Tower Hill ↔ RIA", note="UME 设备：6120H-S_Tower_Hill_UPE23 ↔ 6180H-A_RIA_UPE24；10G 边。"),
-    _ipran(11, "R.I.A-Luwein", ("6120HA_Bokay Town_UPE36", "6180H-A_RIA_UPE24"), alias=True, level="别名推断（待确认）", target="Bokay Town ↔ RIA（Luwein 别名推断）", note="UME 当前 IPRAN 拓扑没有 Luwein 节点；旧站点表写作 Luwein(Bokaytown)，据此推断 UME 的 Bokay Town 对应旧称 Luwein，即 RIA–Bokay Town（6120HA_Bokay Town_UPE36 ↔ 6180H-A_RIA_UPE24，10G）。**该条为别名推断，请现场确认**；如确认不是同一条链路，可在清单中把本项改为 missing 或替换设备名。"),
-    _ipran(12, "R.I.A-Kakata city", ("6180H-A_RIA_UPE24", "6180H-A_Kakata_City_UPE29"), target="RIA ↔ Kakata City", note="UME 设备：6180H-A_RIA_UPE24 ↔ 6180H-A_Kakata_City_UPE29；10G 边。"),
-    _ipran(13, "Gbarnga 2-Kpein 2", ("6120HA_Kpein2_UPE50", "M6K_2s16_Gbarnga_UPE76"), target="Kpein2 ↔ Gbarnga", level="编号规范化", note="用户写 Gbarnga 2；UME 当前 IPRAN 站名为 Gbarnga（MW 侧另有 Gbarnga2）。设备：6120HA_Kpein2_UPE50 ↔ M6K_2s16_Gbarnga_UPE76；10G 边。"),
-    _ipran(14, "Kpein 2-Suakoko", ("6120H-S_Suakoko_UPE34", "6120HA_Kpein2_UPE50"), target="Suakoko ↔ Kpein2", note="UME 设备：6120H-S_Suakoko_UPE34 ↔ 6120HA_Kpein2_UPE50；10G 边。"),
-    _ipran(15, "Kpein 2-Ganta", ("6120HA_Ganta_UPE55", "6120HA_Kpein2_UPE50"), target="Ganta ↔ Kpein2", note="UME 设备：6120HA_Ganta_UPE55 ↔ 6120HA_Kpein2_UPE50；该折叠边含 2 条物理链路（1GE + 10GE），每时刻取组内最大（最忙端口）。"),
+    _ipran(1, "HQ-Logan town", None, level="No direct edge",
+           note="Current UME IPRAN topology has no direct HQ–Logan Town edge: HQ-M6K-8S_Plus_PS01/PS02 connect only to SPE01/SPE02; Logan Town connects to SPE01 / NewKruTown / Sigma / Topoe / Chocolate City, etc. If you mean SPE01–Logan Town: that edge exists but both ends are ETH ports with no parsable speed, and the latest snapshot also has no usable traffic; this link is left blank."),
+    _ipran(2, "HQ-Methodist compound", None, level="No endpoint",
+           note="Current UME IPRAN topology has no Methodist Compound node/device, so no direct edge can be matched (the MW side has a MethodistCompound microwave site, but that is MW domain, not IPRAN); this link is left blank."),
+    _ipran(3, "Banjor-Island clinic", None, level="No direct edge",
+           note="UME IPRAN nodes Banjor (6120H-S_Banjor_UPE18) and IslandClinic (6120H-S_IslandClinic_UPE17) both exist, but there is no direct edge; both are two hops apart via NewKruTown, and the two hops must not be added together as one link; this link is left blank."),
+    _ipran(4, "Banjor-Duala market", None, level="No direct edge",
+           note="UME IPRAN nodes Banjor and DualaMarket both exist, but there is no direct edge; both connect to NewKruTown; this link is left blank."),
+    _ipran(5, "SKD3-Morris farm", None, level="No direct edge",
+           note="UME has SKD3 (6120H-S_SKD3_UPE21) and MorrisFarm, but no direct edge: SKD3 connects only to 72nd Road; MorrisFarm directly connects to SKD (M6K_2s16_SKD_UPE98), Redlight and Fendell. If you actually mean SKD–MorrisFarm, please confirm; this link is left blank."),
+    _ipran(6, "SKD3-Redlight", None, level="No direct edge",
+           note="UME has SKD3 and Redlight, but no direct edge; SKD3 connects only to 72nd Road. Redlight directly connects to MorrisFarm and StevenTolbert; SKD (M6K core) does not directly connect to Redlight either; this link is left blank."),
+    _ipran(7, "LBS-Duport road", ("6120H-S_Duport_Road_UPE11", "M6K_2s16_LBS_UPE59"),
+           target="Duport Road ↔ LBS",
+           note="UME devices: 6120H-S_Duport_Road_UPE11 ↔ M6K_2s16_LBS_UPE59; 10G edge."),
+    _ipran(8, "LBS-ELWA", ("6120H-S_ELWA_UPE68", "M6K_2s16_LBS_UPE59"),
+           target="ELWA ↔ LBS",
+           note="UME devices: 6120H-S_ELWA_UPE68 ↔ M6K_2s16_LBS_UPE59; source port 100GE, sink port 50GE (different speeds)."),
+    _ipran(9, "LBS-Tower hill", ("6120H-S_Tower_Hill_UPE23", "M6K_2s16_LBS_UPE59"),
+           target="Tower Hill ↔ LBS",
+           note="UME devices: 6120H-S_Tower_Hill_UPE23 ↔ M6K_2s16_LBS_UPE59; 10G edge."),
+    _ipran(10, "R.I.A-Tower hill", ("6120H-S_Tower_Hill_UPE23", "6180H-A_RIA_UPE24"),
+           target="Tower Hill ↔ RIA",
+           note="UME devices: 6120H-S_Tower_Hill_UPE23 ↔ 6180H-A_RIA_UPE24; 10G edge."),
+    _ipran(11, "R.I.A-Luwein", ("6120HA_Bokay Town_UPE36", "6180H-A_RIA_UPE24"),
+           alias=True, level="Alias inferred (pending confirmation)",
+           target="Bokay Town ↔ RIA (Luwein alias inferred)",
+           note="Current UME IPRAN topology has no Luwein node; the old site table lists Luwein(Bokaytown), so this report infers UME's Bokay Town corresponds to the old name Luwein, i.e. the RIA–Bokay Town direct edge (6120HA_Bokay Town_UPE36 ↔ 6180H-A_RIA_UPE24, 10G). **This alias is inferred and needs field confirmation.** If it is confirmed not to be the same link, change this item to missing or replace the device names in catalog.py."),
+    _ipran(12, "R.I.A-Kakata city", ("6180H-A_RIA_UPE24", "6180H-A_Kakata_City_UPE29"),
+           target="RIA ↔ Kakata City",
+           note="UME devices: 6180H-A_RIA_UPE24 ↔ 6180H-A_Kakata_City_UPE29; 10G edge."),
+    _ipran(13, "Gbarnga 2-Kpein 2", ("6120HA_Kpein2_UPE50", "M6K_2s16_Gbarnga_UPE76"),
+           target="Kpein2 ↔ Gbarnga", level="Number normalization",
+           note="The user writes Gbarnga 2; the current UME IPRAN site is named Gbarnga (the MW side has Gbarnga2). Devices: 6120HA_Kpein2_UPE50 ↔ M6K_2s16_Gbarnga_UPE76; 10G edge."),
+    _ipran(14, "Kpein 2-Suakoko", ("6120H-S_Suakoko_UPE34", "6120HA_Kpein2_UPE50"),
+           target="Suakoko ↔ Kpein2",
+           note="UME devices: 6120H-S_Suakoko_UPE34 ↔ 6120HA_Kpein2_UPE50; 10G edge."),
+    _ipran(15, "Kpein 2-Ganta", ("6120HA_Ganta_UPE55", "6120HA_Kpein2_UPE50"),
+           target="Ganta ↔ Kpein2",
+           note="UME devices: 6120HA_Ganta_UPE55 ↔ 6120HA_Kpein2_UPE50. This folded edge contains 2 physical links (1GE + 10GE); each timestamp takes the group maximum (busiest port)."),
 
     # ---------------- DWDM ----------------
-    _dwdm(1, "HQ-ODC", None, "当前 UME DWDM 拓扑 10 个节点无 HQ；不存在 HQ–ODC 直连 span。本地 DWDM 仅有收/发光功率(dBm)，无流量/利用率。"),
-    _dwdm(2, "HQ-KAKATA CITY", None, "无 HQ 节点；当前有 Kakata–Orange、Kakata–Gbarnga、Kakata–RIA 等 span。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(3, "HQ-R.I.A", None, "无 HQ 节点；当前有 RIA–Orange、RIA–Kakata、RIA–Buchanan 等 span。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(4, "R.I.A-Kakata city", "RIA–Kakata", "当前 DWDM 拓扑有直连 span RIA–Kakata；但本地 DWDM 仅有收/发光功率(dBm)，无流量/利用率，本项留空。"),
-    _dwdm(5, "HQ-Gbarnga 2", None, "无 HQ 节点；当前 Gbarnga 相关 span 为 Gbarnga–Kakata、Gbarnga–Botota、Gbarnga–Sanniqueline。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(6, "HQ-Buchanan 2", None, "无 HQ 节点；当前 Buchanan 相关 span 为 Buchanan–RIA、Buchanan–Botota。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(7, "HQ-Sanniquellie 2", None, "无 HQ 节点；当前 Sanniqueline 相关 span 为 Sanniqueline–Gbarnga、Sanniqueline–Tokadeh、Sanniqueline–Danane。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(8, "HQ-Tokadeh", None, "无 HQ 节点；当前 Tokadeh 相关 span 为 Tokadeh–Botota、Tokadeh–Sanniqueline、Tokadeh–Danane。本地 DWDM 仅有光功率，无流量/利用率。"),
-    _dwdm(9, "Botota-Gbarnga 2", "Botota–Gbarnga", "当前 DWDM 拓扑有直连 span Botota–Gbarnga；但本地 DWDM 仅有收/发光功率(dBm)，无流量/利用率，本项留空。"),
-    _dwdm(10, "Botota-Tokadeh", "Botota–Tokadeh", "当前 DWDM 拓扑有直连 span Botota–Tokadeh；但本地 DWDM 仅有收/发光功率(dBm)，无流量/利用率，本项留空。"),
-    _dwdm(11, "Botota-Buchanan 2", "Botota–Buchanan", "当前 DWDM 拓扑有直连 span Botota–Buchanan；但本地 DWDM 仅有收/发光功率(dBm)，无流量/利用率，本项留空。"),
+    _dwdm(1, "HQ-ODC", None,
+          "Current UME DWDM topology has 10 nodes and no HQ; there is no direct HQ–ODC span. Local DWDM data has only input/output optical power (dBm), no traffic/utilization."),
+    _dwdm(2, "HQ-KAKATA CITY", None,
+          "No HQ node; current spans include Kakata–Orange, Kakata–Gbarnga, Kakata–RIA, etc. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(3, "HQ-R.I.A", None,
+          "No HQ node; current spans include RIA–Orange, RIA–Kakata, RIA–Buchanan, etc. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(4, "R.I.A-Kakata city", "RIA–Kakata",
+          "Current DWDM topology has the direct span RIA–Kakata, but local DWDM data has only input/output optical power (dBm), no traffic/utilization; this link is left blank."),
+    _dwdm(5, "HQ-Gbarnga 2", None,
+          "No HQ node; current Gbarnga-related spans are Gbarnga–Kakata, Gbarnga–Botota, Gbarnga–Sanniqueline. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(6, "HQ-Buchanan 2", None,
+          "No HQ node; current Buchanan-related spans are Buchanan–RIA, Buchanan–Botota. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(7, "HQ-Sanniquellie 2", None,
+          "No HQ node; current Sanniqueline-related spans are Sanniqueline–Gbarnga, Sanniqueline–Tokadeh, Sanniqueline–Danane. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(8, "HQ-Tokadeh", None,
+          "No HQ node; current Tokadeh-related spans are Tokadeh–Botota, Tokadeh–Sanniqueline, Tokadeh–Danane. Local DWDM data has only optical power, no traffic/utilization."),
+    _dwdm(9, "Botota-Gbarnga 2", "Botota–Gbarnga",
+          "Current DWDM topology has the direct span Botota–Gbarnga, but local DWDM data has only input/output optical power (dBm), no traffic/utilization; this link is left blank."),
+    _dwdm(10, "Botota-Tokadeh", "Botota–Tokadeh",
+          "Current DWDM topology has the direct span Botota–Tokadeh, but local DWDM data has only input/output optical power (dBm), no traffic/utilization; this link is left blank."),
+    _dwdm(11, "Botota-Buchanan 2", "Botota–Buchanan",
+          "Current DWDM topology has the direct span Botota–Buchanan, but local DWDM data has only input/output optical power (dBm), no traffic/utilization; this link is left blank."),
 ]
 
 CATALOG_BY_ID = {x["id"]: x for x in LINKS}

@@ -1959,14 +1959,14 @@
 - 默认 cron: `0 8 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
 
-**功能**: 每天早上 08:00（UTC）生成 MW / IPRAN / DWDM 指定 41 条链路最近 7 个完整自然日（截止昨天）的 UNIFIED_EXCEL_V1 报告，经统一 OWA 通道发送邮件；没有数据的链路保留整行、数值列留空（不是 0）。
+**功能**: 每天早上 08:00（UTC）生成 MW / IPRAN / DWDM 指定 41 条链路最近 7 个完整自然日（截止昨天）的 UNIFIED_EXCEL_V1 报告，经统一 OWA 通道发送邮件；没有数据的链路保留整行、数值列留空（不是 0）。Excel 内所有可见文字（表名/标题/列头/状态/说明）全部为英文，不出现中文；邮件正文也是英文。
 
 **工作流与数据流**:
 
 1. MW：只读 app.mw_ume_bw_ultilazation（UME 日 KPI，当天最大值），按 ME/Neighbor ME 站名对匹配清单（含固定别名 Samay/Sammy、Nrokwia/Nwrokia、Gbanken/Gbaken、Gbarnga2/Gbarnga）；同一物理链路有 A→B/B→A 两条反向行，优先按 zte_mw_links 的 A→B 方向只取单向（无方向记录时取 7 天累计 TX 较大端为主发送方向）
 1. IPRAN：只读 ipran_ume 的 15 分钟 KPI 表（IPRAN_ALL_me_15mins 为主，合并 Metro_ring 等重叠表），端口映射取当前 UME IPRAN 拓扑折叠边；每天 96 个采样点，峰值=当天最大、日均=当天 96 个采样算术平均；TX=源→宿，RX=宿→源；折叠边每时刻取组内最忙端口；R.I.A-Luwein 是按旧站点表 Luwein(Bokaytown) 推断的别名（待确认）
 1. DWDM：当前只有收/发光功率(dBm)，没有流量/利用率 KPI；全部留空并逐条说明，不拿光功率冒充利用率
-1. 输出：41 条清单全部保留在工作簿的利用率一览 / 流量一览 / MW日明细 / IPRAN日明细 / 链路清单 / 说明 六个 sheet（UNIFIED_EXCEL_V1 标题/副标题/表头/#2F5496 底纹/斑马纹/边框/冻结/筛选）；没有数据的数值列保持空白
+1. 输出：41 条清单全部保留在工作簿的 Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes 六个英文 sheet（UNIFIED_EXCEL_V1 标题/副标题/表头/#2F5496 底纹/斑马纹/边框/冻结/筛选）；没有数据的数值列保持空白；**工作簿全部可见文字必须为英文，测试有 CJK 扫描守卫**
 1. 发信：附件落盘 data/transmission_link_report/<截止日>/，走 email_reports/owa_mail_report.py（EWS）；收件人在 Settings → 邮件收件人 → MW/IPRAN/DWDM 链路日利用率与流量日报维护，默认主送 dong.xinmin@zte.com.cn，改后最迟 30 秒生效，无需重启
 
 **维护要点**:
@@ -1976,6 +1976,7 @@
 - ⚠ 数据为空保护：MW 可输出 0 条或 IPRAN 可输出 0 条时整轮失败、不发空表（业务偶发缺某几条时仍照常发送，缺失行留空）；pytest 中 _send_email 直接断言禁止真实发信（A0 副作用闸门）
 - ⚠ 调度/分组：task_id=transmission_link_daily_email，默认 cron 0 8 * * *（服务器/UTC 08:00），归 m 组（只读库/拓扑 + EWS，不占上游采集会话）；上线后需重启后端让注册表重载，并在任务管理页确认生效 cron（task_schedule_config 可覆盖默认值）
 - 手工核对：cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send（只生成 data/transmission_link_report/<end-date>/ 附件，不发信）；发信失败按任务系统重试 + email_recovery daily 策略补发（已登记 EWS_DEFERRABLE_IDS / _TASK_DISPATCH）
+- ⚠ 2026-12-15 用户明确要求：**Excel 里全部英文、不要出现中文**。sheet 名/标题/副标题/列名/状态/匹配级别/备注/说明和邮件正文都写成英文；catalog 的中文只能留在源码注释/docstring；改动后跑 tests/test_transmission_link_report.py 的 CJK 扫描守卫
 
 ### 3.4 可靠性机制（超时 / 重试 / 自愈）
 

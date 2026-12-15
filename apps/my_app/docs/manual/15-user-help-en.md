@@ -1958,14 +1958,14 @@ Workflow & maintenance notes per task:
 - Default cron: `0 8 * * *`　|　worker group: **m**
 - Workflow script: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
 
-**What it does**: Every day at 08:00 UTC, build a UNIFIED_EXCEL_V1 workbook for the designated 41 MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday) and email it through the unified OWA channel; links without data keep their row with blank metric cells (not 0).
+**What it does**: Every day at 08:00 UTC, build a UNIFIED_EXCEL_V1 workbook for the designated 41 MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday) and email it through the unified OWA channel; links without data keep their row with blank metric cells (not 0). All visible workbook text (sheet names, titles, headers, statuses, notes) is in English only; the email body is also in English.
 
 **Workflow & data flow**:
 
 1. MW: read-only app.mw_ume_bw_ultilazation (UME daily KPI, already the daily maximum), matched by ME/Neighbor ME site names (fixed aliases Samay/Sammy, Nrokwia/Nwrokia, Gbanken/Gbaken, Gbarnga2/Gbarnga); each physical link has two reverse rows (A→B and B→A), use the single A→B direction from zte_mw_links (if no record, the endpoint with larger 7-day cumulative TX becomes the main sender)
 1. IPRAN: read-only 15-minute KPI tables in ipran_ume (IPRAN_ALL_me_15mins primarily, plus overlapping Metro_ring etc.), port mapping from the current UME IPRAN topology folded edges; 96 samples/day, peak = max sample, daily average = arithmetic mean of the day’s samples; TX = source→sink, RX = sink→source; a folded edge takes the busiest member port at each timestamp; R.I.A-Luwein is an inferred alias from the old site table Luwein(Bokaytown), pending confirmation
 1. DWDM: only input/output optical power (dBm) is collected — no traffic/utilization KPI; all cells blank with per-link notes; optical power is never presented as utilization
-1. Output: all 41 rows stay in six sheets (utilization overview / traffic overview / MW daily detail / IPRAN daily detail / link mapping / notes) with UNIFIED_EXCEL_V1 title/subtitle/header/#2F5496 fill/zebra/borders/freeze/filter; metric cells stay blank when no data
+1. Output: all 41 rows stay in six English sheets (Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes) with UNIFIED_EXCEL_V1 title/subtitle/header/#2F5496 fill/zebra/borders/freeze/filter; metric cells stay blank when no data. **All visible workbook text must be English-only (CJK scan guard in tests)**
 1. Email: attachment saved under data/transmission_link_report/<end-date>/, sent via email_reports/owa_mail_report.py (EWS); recipients = Settings → Email Recipients → MW/IPRAN/DWDM Link Daily Utilization & Traffic Report, default To dong.xinmin@zte.com.cn, effective within 30s without restart
 
 **Maintenance**:
@@ -1975,6 +1975,7 @@ Workflow & maintenance notes per task:
 - WARNING: guard: if MW available is 0 or IPRAN available is 0 the whole run fails rather than sending an empty workbook (partial missing links are fine and stay blank); under pytest _send_email raises to block real sends (external side-effect guard A0)
 - WARNING: schedule/group: task_id=transmission_link_daily_email, default cron 0 8 * * * (server/UTC 08:00), group m (read-only DB/topology + EWS, no upstream collection session). After deployment restart the backend to reload the registry and confirm the effective cron in Task Manager (task_schedule_config may override the default)
 - Manual check: cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send (only generates the attachment under data/transmission_link_report/<end-date>/); send failures are retried by the task system and recovered by email_recovery daily policy (registered in EWS_DEFERRABLE_IDS / _TASK_DISPATCH)
+- WARNING: user requirement 2026-12-15: **the Excel workbook must be English-only, no Chinese**. Keep sheet names, titles, subtitles, headers, status, match level, notes, Notes sheet and email body in English; Chinese is allowed only in source comments/docstrings; run the CJK scan guard in tests/test_transmission_link_report.py after any change
 
 ### 3.4 Reliability mechanisms (timeout / retry / self-healing)
 

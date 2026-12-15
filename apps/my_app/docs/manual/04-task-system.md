@@ -302,7 +302,7 @@ APScheduler 到点 (backend 进程内)
 | `sp_email_details` | SP 备件明细报表邮件 | `5 7 * * *` | m |
 | `sp_details_files_email` | SP 备件明细分文件邮件（6 份 xlsx 一文件一邮件发 NOC） | `5 10 * * *` | m |
 | `sp_material_report` | SP 物料库存与消耗报表邮件 | `45 7 * * *` | m |
-| `transmission_link_daily_email` | MW/IPRAN/DWDM 链路日利用率与流量日报（41 条清单全部保留，无数据行留空；UNIFIED_EXCEL_V1 附件；收件人可在 Settings → 邮件收件人 → `transmission_link_daily_email` 修改，默认 dong.xinmin@zte.com.cn） | `0 8 * * *` | m |
+| `transmission_link_daily_email` | MW/IPRAN/DWDM 链路日利用率与流量日报（41 条清单全部保留，无数据行留空；UNIFIED_EXCEL_V1 附件的 6 个 sheet 及所有可见文字全部英文、不出现中文；收件人可在 Settings → 邮件收件人 → `transmission_link_daily_email` 修改，默认 dong.xinmin@zte.com.cn） | `0 8 * * *` | m |
 | `sp_online_report_generate` | SP 在线未关闭单报表生成（Inbound 读明细 xlsx；**Outbound 读库表 `sp_outbound`**，跟踪等待归还/等待确认，2026-12-07 起不再跟踪等待更新 `WaitingForUpdate`；每个 sheet 标题下带 `Filters:` 过滤条件备注行） | `0 6 * * *` | m |
 | `sp_online_report_send` | SP 在线未关闭单报表发送 | `35 6 * * *` | m |
 | `sp_whatsapp_report` | Comsumables&SpareParts Report Whatsapp | `55 7 * * *` | m |

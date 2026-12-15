@@ -2,6 +2,7 @@
 """MW/IPRAN/DWDM 链路日报：目录、聚合口径、统一 Excel 模板、任务/收件人/发信闸门（全离线）。"""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -15,6 +16,14 @@ from backend.services.transmission_link_report.catalog import LINKS
 
 DAYS = [date(2026, 12, 8) + timedelta(days=i) for i in range(7)]
 DAY_S = [d.isoformat() for d in DAYS]
+CJK_RE = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]")
+
+
+def _assert_no_cjk(value, where="workbook"):
+    if value is None:
+        return
+    m = CJK_RE.search(str(value))
+    assert m is None, f"CJK character {m.group(0)!r} found in {where}: {str(value)[:120]!r}"
 
 
 def _mw_metrics(**over):
@@ -70,6 +79,10 @@ def test_catalog_has_41_items_with_expected_availability():
     assert [x["label"] for x in LINKS if x["domain"] == "MW"][:3] == [
         "Klay-ricks", "Ricks-Banjor", "Tubmanburg-Compound su",
     ]
+    # 写入 Excel 的目录字段必须全英文（用户 2026-12-15 要求）
+    for x in LINKS:
+        for k in ("status", "match_level", "note", "source", "ume_target", "dwdm_span", "label"):
+            _assert_no_cjk(x.get(k), f"catalog {x['id']}.{k}")
 
 
 def test_recipient_group_default_is_dong_and_editable():
@@ -126,6 +139,8 @@ def test_ipran_aggregate_source_priority_and_max_across_tables():
     # 拓扑边存在但窗口内没有任何 KPI 行时必须标为不可用（否则空数据也可能被当“可输出”发出去）
     empty = kc.aggregate_ipran(DAYS, graph, {})["ipran-07"]
     assert empty["available"] is False and empty["days"] == {}
+    for w in empty["warnings"]:
+        _assert_no_cjk(w, "IPRAN warning")
 
 
 def test_build_report_keeps_all_41_rows_and_blanks(monkeypatch):
@@ -137,6 +152,11 @@ def test_build_report_keeps_all_41_rows_and_blanks(monkeypatch):
     assert by_id["mw-01"]["available"] is True and by_id["ipran-07"]["available"] is True
     assert by_id["mw-07"]["available"] is False and by_id["ipran-01"]["available"] is False
     assert by_id["mw-07"]["data"] == {}
+    for info in rep["info_rows"]:
+        for val in info:
+            _assert_no_cjk(val, "Notes sheet")
+    for w in rep["warnings"]:
+        _assert_no_cjk(w, "report warning")
     assert rep["days"] == ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11",
                            "2026-12-12", "2026-12-13", "2026-12-14"]
 
@@ -145,14 +165,17 @@ def test_unified_workbook_template_and_missing_rows_blank(tmp_path, monkeypatch)
     rep = _build_fake_report(monkeypatch)
     out = rw.write_report_workbook(rep, tmp_path / "report.xlsx")
     wb = load_workbook(out)
-    assert wb.sheetnames == ["利用率一览", "流量一览", "MW日明细", "IPRAN日明细", "链路清单", "说明"]
+    assert wb.sheetnames == ["Utilization Overview", "Traffic Overview", "MW Daily Detail",
+                             "IPRAN Daily Detail", "Link List", "Notes"]
+    for sname in wb.sheetnames:
+        _assert_no_cjk(sname, "sheet name")
 
-    ws = wb["利用率一览"]
+    ws = wb["Utilization Overview"]
     assert ws.max_row == 3 + 41 and ws.max_column == 13
     assert ws.freeze_panes == "A4"
     assert ws["A1"].font.name == "Calibri" and ws["A1"].font.size == 14 and ws["A1"].font.bold
     assert ws["A1"].font.color.rgb.endswith("1F3864")
-    assert str(ws["A2"].value).startswith("Generated:") and "Sheet: 利用率一览" in ws["A2"].value
+    assert str(ws["A2"].value).startswith("Generated:") and "Sheet: Utilization Overview" in ws["A2"].value
     assert ws["A2"].font.size == 9 and ws["A2"].font.color.rgb.endswith("808080")
     assert ws["A3"].font.size == 11 and ws["A3"].font.bold
     assert ws["A3"].fill.fgColor.rgb.endswith("2F5496")
@@ -168,16 +191,16 @@ def test_unified_workbook_template_and_missing_rows_blank(tmp_path, monkeypatch)
     # 没有数据的 Ganta-Kpein 2：仍占一行，指标列全空，不是 0/破折号
     gm = next(r for r in range(4, ws.max_row + 1) if ws.cell(r, 3).value == "Ganta-Kpein 2")
     assert all(ws.cell(gm, c).value is None for c in range(5, 13))
-    assert "空白" in str(ws.cell(gm, 13).value)
+    assert "Blank" in str(ws.cell(gm, 13).value)
     # DWDM 也保留空白行
     dw = next(r for r in range(4, ws.max_row + 1) if ws.cell(r, 3).value == "HQ-ODC")
     assert ws.cell(dw, 1).value == "DWDM"
     assert all(ws.cell(dw, c).value is None for c in range(5, 13))
 
-    assert wb["流量一览"].max_row == 3 + 41
-    mw_detail = wb["MW日明细"]
+    assert wb["Traffic Overview"].max_row == 3 + 41
+    mw_detail = wb["MW Daily Detail"]
     assert mw_detail.max_row == 3 + 15 * 7
-    ip_detail = wb["IPRAN日明细"]
+    ip_detail = wb["IPRAN Daily Detail"]
     assert ip_detail.max_row == 3 + 15 * 7
     # IPRAN 明细：LBS-Duport road 第一天 96 样本/全部指标；缺失项保持空白
     row_ip = next(r for r in range(4, ip_detail.max_row + 1)
@@ -187,9 +210,17 @@ def test_unified_workbook_template_and_missing_rows_blank(tmp_path, monkeypatch)
     row_missing = next(r for r in range(4, ip_detail.max_row + 1)
                        if ip_detail.cell(r, 3).value == "HQ-Logan town" and ip_detail.cell(r, 1).value == DAY_S[0])
     assert all(ip_detail.cell(row_missing, c).value is None for c in range(6, 21))
-    assert wb["链路清单"].max_row == 3 + 41
-    info = wb["说明"]
+    assert wb["Link List"].max_row == 3 + 41
+    info = wb["Notes"]
     assert info.max_row > 5 and info["A1"].font.size == 14
+    # 用户硬要求：Excel 内全部英文，不允许任何中文/CJK 全角字符（包括表名/标题/列头/数据/说明）
+    for sname in wb.sheetnames:
+        _assert_no_cjk(sname, "sheet name")
+        sheet = wb[sname]
+        for row in sheet.iter_rows(values_only=True):
+            for val in row:
+                if isinstance(val, str):
+                    _assert_no_cjk(val, f"{sname} cell")
 
 
 def test_task_generates_and_sends_to_configured_recipient(tmp_path, monkeypatch):
@@ -205,11 +236,11 @@ def test_task_generates_and_sends_to_configured_recipient(tmp_path, monkeypatch)
     assert res["success"] is True
     assert len(calls) == 1 and calls[0]["to"] == ["dong.xinmin@zte.com.cn"] and calls[0]["cc"] == []
     assert "2026-12-08 ~ 2026-12-14" in calls[0]["subject"]
-    assert "UNIFIED_EXCEL_V1" in calls[0]["body"] and "留空" in calls[0]["body"]
+    assert "UNIFIED_EXCEL_V1" in calls[0]["body"] and "fully in English" in calls[0]["body"]
     xlsx = tmp_path / "2026-12-14" / "MW_IPRAN_DWDM_Link_Daily_Report_2026-12-08_to_2026-12-14.xlsx"
     assert xlsx.is_file() and res["excel"] == str(xlsx)
     wb = load_workbook(xlsx)
-    assert wb.sheetnames[0] == "利用率一览"
+    assert wb.sheetnames[0] == "Utilization Overview"
 
 
 def test_task_empty_domain_guard_refuses_to_send(tmp_path, monkeypatch):
@@ -220,7 +251,7 @@ def test_task_empty_domain_guard_refuses_to_send(tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(T, "_send_email", lambda *a, **k: called.append(1) or {"success": True})
     res = T.run_transmission_link_daily_email(end_date="2026-12-14", output_root=tmp_path)
-    assert res["success"] is False and "拒绝发送空表" in res["error"] and not called
+    assert res["success"] is False and "refused to send a blank report" in res["error"] and not called
     assert not (tmp_path / "2026-12-14").exists()
 
 
