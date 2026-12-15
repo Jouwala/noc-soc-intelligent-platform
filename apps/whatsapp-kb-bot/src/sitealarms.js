@@ -194,8 +194,10 @@ function decorate(a, lang) {
  * @param {object} obj   脚本 stdout 的 JSON
  * @param {'zh'|'en'} lang
  * @param {number} code  脚本退出码
+ * @param {{includeSiteInfo?:boolean}} [opts] includeSiteInfo=false 只渲染告警，
+ *   供其他站点类回答附加时复用，避免把 Basic Info 再贴一遍
  */
-function render(obj, lang, code) {
+function render(obj, lang, code, opts = {}) {
   const t = T[lang] || T.zh;
   const site = obj?.site_query || '';
 
@@ -204,7 +206,9 @@ function render(obj, lang, code) {
 
   // 站点基本信息（GIS 下钻口径）—— 与告警是不同事实，作为附加块拼在告警正文后。
   // 查询失败/查无此站都由 siteinfo.js 如实标注，不影响告警通道的 answered 判定。
-  const info = renderSiteInfo(obj?.site_info, lang);
+  // 其他站点类回答（属性/电源/工单等）附加告警时传 includeSiteInfo=false：
+  // 主回答已经讲了站点本身，这里只补当前告警状态，避免重复贴一遍站点信息。
+  const info = opts.includeSiteInfo === false ? '' : renderSiteInfo(obj?.site_info, lang);
 
   const matched = Number(obj?.matched || 0);
   if (code === 1 || matched === 0) {
@@ -247,9 +251,10 @@ function render(obj, lang, code) {
 /**
  * @param {string} site  站点名（原始）
  * @param {'zh'|'en'} lang
+ * @param {{includeSiteInfo?:boolean, timeoutMs?:number}} [opts]
  * @returns {Promise<{text:string, answered:boolean, channel:'sitealarm', stats?:object}>}
  */
-export async function querySiteAlarms(site, lang = 'zh') {
+export async function querySiteAlarms(site, lang = 'zh', opts = {}) {
   const t = T[lang] || T.zh;
   const q = String(site || '').trim();
   if (!q) {
@@ -260,12 +265,15 @@ export async function querySiteAlarms(site, lang = 'zh') {
   }
 
   const t0 = Date.now();
+  // 附加查询可以有自己的更短超时（见 tools.js 的站点类回答组合）；显式问
+  // 「有没有告警」仍用 TIMEOUT_MS，不受影响。
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : TIMEOUT_MS;
   return new Promise((resolvePromise) => {
     execFile(
       PYTHON,
       [SCRIPT, q, '--json'],
       {
-        timeout: TIMEOUT_MS,
+        timeout: timeoutMs,
         encoding: 'utf8',
         windowsHide: true,
         maxBuffer: 8 * 1024 * 1024,
@@ -281,7 +289,7 @@ export async function querySiteAlarms(site, lang = 'zh') {
         if (out) {
           try {
             const obj = JSON.parse(out);
-            const rendered = render(obj, lang, codeFromErr ?? 0);
+            const rendered = render(obj, lang, codeFromErr ?? 0, opts);
             return resolvePromise({
               ...rendered,
               channel: 'sitealarm',
@@ -294,6 +302,14 @@ export async function querySiteAlarms(site, lang = 'zh') {
 
         // 无 stdout：区分「通道不可用」(2) 与「真出错」(3)
         const detail = (stderr || err?.message || '').trim().split('\n').pop() || '';
+        if (err?.killed || err?.code === 'ETIMEDOUT' || err?.signal === 'SIGTERM') {
+          return resolvePromise({
+            answered: false,
+            channel: 'sitealarm',
+            text: t.unavailable,
+            stats: { totalMs: ms, timedOut: true, timeoutMs },
+          });
+        }
         if (codeFromErr === 2) {
           return resolvePromise({
             answered: false,
@@ -313,4 +329,62 @@ export async function querySiteAlarms(site, lang = 'zh') {
   });
 }
 
-export const _internal = { enabled, SCRIPT };
+/**
+ * 把实时告警状态附加到**已经答上的站点类回答**末尾。
+ *
+ * 为什么不复用整段 querySiteAlarms().text：那里为了「问告警」还带 Basic Info，
+ * 附加到属性/电源/历史告警等回答时会重复。调用方传 includeSiteInfo=false 的
+ * 查询结果即可。本函数只负责组合，不做 I/O，方便离线测试。
+ *
+ * 三条纪律：
+ *   ① 主回答没答上（answered=false）时不追加，不能把失败回答包装成成功；
+ *   ② 告警查询失败/超时/查无此站时**如实说未确认**，绝不写成「没有告警」；
+ *   ③ 追加后的完整正文必须全量发出去。WhatsApp 默认 maxReplyChars≈1500 从尾部
+ *      截断，若不抬高上限，附加在末尾的告警状态反而会被切掉。
+ *
+ * @param {{answered?:boolean,text?:string,stats?:object,maxReplyChars?:number}} result
+ * @param {string} site
+ * @param {{answered?:boolean,text?:string,stats?:object}|null} alarmResult
+ * @param {'zh'|'en'} lang
+ */
+export function appendLiveAlarmStatus(result, site, alarmResult, lang = 'zh') {
+  if (!result || result.answered !== true) return result;
+  const base = String(result.text || '').trim();
+  const name = String(site || '').trim();
+  if (!base || !name) return result;
+
+  const en = lang === 'en';
+  let appendix;
+  let alarmStats;
+  if (alarmResult && alarmResult.answered === true && String(alarmResult.text || '').trim()) {
+    appendix = String(alarmResult.text).trim();
+    alarmStats = { ...(alarmResult.stats || {}), answered: true };
+  } else {
+    const detail = String(alarmResult?.text || '').trim();
+    appendix = detail
+      ? (en
+          ? `Alarm status for ${name} (eFlow live)\nCurrent alarm status **could not be confirmed**; this does not mean the site has no active alarms.\n${detail}`
+          : `【${name}】当前告警状态（eFlow 实时）\n当前告警状态**未能确认**，这不代表站点没有活动告警。\n${detail}`)
+      : (en
+          ? `Alarm status for ${name} (eFlow live)\nLive alarm status is unavailable right now; this does not mean the site has no active alarms.`
+          : `【${name}】当前告警状态（eFlow 实时）\n暂时取不到实时告警状态；这不代表站点没有活动告警。`);
+    // 失败结果只留下状态与耗时诊断，不把整段错误当正常数据。
+    alarmStats = { ...(alarmResult?.stats || {}), answered: false };
+  }
+
+  const text = `${base}\n\n${appendix}`;
+  return {
+    ...result,
+    text,
+    stats: { ...(result.stats || {}), liveAlarm: alarmStats },
+    // 原来的通道上限（如有）和全局默认上限都只增不减；这里至少放到当前完整
+    // 正文长度，否则 whatsapp.js 的 truncate 会从尾部切掉刚加上去的告警状态。
+    maxReplyChars: Math.max(
+      Number(result.maxReplyChars) || 0,
+      Number(CONFIG.maxReplyChars) || 0,
+      text.length
+    ),
+  };
+}
+
+export const _internal = { enabled, SCRIPT, render };
