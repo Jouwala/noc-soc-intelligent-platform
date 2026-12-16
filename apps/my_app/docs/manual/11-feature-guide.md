@@ -3725,10 +3725,22 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
   三个比率**分母各不相同**（完成率÷已排期、按时率÷已执行、关闭率÷总量），横向比这三个百分数没有意义；
   比率与 80/50 染色阈值都算在前端（`crTypes.ts:158-171`，注释自称业务约定），分母为 0 显示 `—` 不是 0%。
 
-> **2026-12-15 界面调整（用户要求）**：隐藏页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡），由
-> `CrChangeAnalysis.tsx` 的 `SHOW_KPI_AND_RATE_ROWS = false` 控制，改成 `true` 即可恢复；隐藏不影响后端
-> 接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由 11px 暗色放大为 24px 主色并加柔光，
-> 让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
+> **2026-12-15 / 12-16 界面调整（用户要求）**：页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）
+> **默认隐藏**，刷新不渲染；`Export Excel` 右侧新增「显示汇总 / Show Summary」按钮，点击展开这两行，
+> 按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。状态由
+> `CrChangeAnalysis.tsx` 的 `showSummaryRows`（默认 `false`）控制，按钮带 `aria-expanded` / `aria-controls`。
+> 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
+> 11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
+
+**类别显示名修复（2026-12-16）**：CR 列表直查接口的 `changeCategory` / `subCategory` 返回的是 eFlow
+选项编码（如 `1022006` / `1022604`），旧异步导出给的才是显示名（`RAN` / `ZTE_BTS`）。同步现在在写库前
+按 eFlow CMDB 选项字典转换：场景配置 `/api/eflow-asset/v1/scene/ui/conf` 的 `modelName` 指向
+`ChangeCategory`、`ChangeSubCategory`，分别由 `POST /api/eflow-asset/v1/cmdb/data/search/{模型名}`
+读取（实测 8 + 57 项）。实现见 `backend/services/eflow/eflow_cr_options.py`：每次同步优先拉上游字典，
+失败回退内置快照；未知数字编码保留原值并只告警一次，已是显示名的历史值只清理空白、不二次转换。
+`_fetch_cr_via_list` 在写库前转换两列；存量 327 行已用 `eflow_cr_category_backfill --apply` 回填（两列
+各 327 行，回填后库内数字编码 0 条），并只重启 worker `n` 组加载新代码。页面、筛选、下钻和导出因此
+统一使用显示名，行数与映射前逐项一致（如 RAN 98 / CS Core 67 / MW 55）。
 
 数据源 `eflow_cr`（eFlow 同步的动态建表），回答一个问题：**各类变更计划排了多少、
 实际执行了多少、其中多少按时**。

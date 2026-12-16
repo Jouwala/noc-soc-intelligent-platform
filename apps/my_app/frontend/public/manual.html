@@ -6702,7 +6702,7 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 </ul>
 <p>门户 <code>/v3/olbrportal/</code>「Key Services Monitoring · DWDM」卡的下钻落点（此前落在 <code>?page=ipranTopo&amp;layer=dwdm&amp;layout=nms&amp;drill=attenuation</code> 的完整诊断页）。<strong>不进侧栏</strong>（<code>App.tsx</code> 的 <code>MENU_HIDDEN_PAGES</code>），所以不在上面的菜单表里，也不参与「按导航顺序」的编号；直开 <code>?page=dwdm</code> 即可。</p>
 <ul>
-<li><strong>页面只有两块</strong>：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 <code>?page=ipranTopo</code> 的完整诊断视图。层固定 <code>dwdm</code>；<strong>2026-12-09 用户要求去掉顶部工具条</strong>（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 <code>layout</code> / <code>color</code>，非法值回落默认档）。<strong>2026-12-14 分栏调整（用户要求）</strong>：桌面端左图占 2/3、右栏占 1/3（<code>frontend/src/pages/ipranTopo/dwdmPage.css</code> 的 <code>.wh-dwdm-layout</code>，<code>display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr)</code>，扣掉 12px gap 后严格 2:1；与 <code>?page=ipcore</code> 共用的 <code>.wh-topo-split</code> 同款布局）；窄于 <code>xl</code> 断点（1200px）上下堆叠。右栏比地图窄，表格走 <code>DwdmAttenuationTable</code> 的 <code>compact</code> 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。实现见 <code>frontend/src/pages/DwdmPage.tsx</code>。</li>
+<li><strong>页面只有两块</strong>：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 <code>?page=ipranTopo</code> 的完整诊断视图。层固定 <code>dwdm</code>；<strong>2026-12-09 用户要求去掉顶部工具条</strong>（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 <code>layout</code> / <code>color</code>，非法值回落默认档）。<strong>2026-12-14 分栏调整（用户要求）</strong>：桌面端左图占 2/3、右栏占 1/3（<code>frontend/src/pages/ipranTopo/dwdmPage.css</code> 的 <code>.wh-dwdm-layout</code>，<code>display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr)</code>，扣掉 12px gap 后严格 2:1；与 <code>?page=ipcore</code> 共用的 <code>.wh-topo-split</code> 同款布局）；窄于 <code>xl</code> 断点（1200px）上下堆叠。右栏比地图窄，表格走 <code>DwdmAttenuationTable</code> 的 <code>compact</code> 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。<strong>2026-12-16 表头单行</strong>：紧凑表头由 <code>index.css</code> 的 <code>.wh-dwdm-atten-compact</code> 强制 <code>white-space: nowrap</code>，统一 12px（<code>1200~1359px</code> 的窄桌面档 11px）；Design/Delta 列宽略增，实测列在紧凑表里简称「实测 dB / Loss dB」以留在 74px 列内，抽屉与信息气泡仍保留完整列名和口径。实现见 <code>frontend/src/pages/DwdmPage.tsx</code>。</li>
 <li><strong>数据只取一次</strong> <code>GET /api/ipran-topo/graph?layer=dwdm&amp;optical=1</code>：<code>meta.optical</code> 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 <code>?page=ipranTopo&amp;layer=dwdm</code> 完全同源，本页不重算（判定规则见 <code>backend/services/ipran_topo/dwdm_design.py</code>）。</li>
 <li><strong>右栏表格与下钻抽屉共用一份</strong>：表格本体拆到 <code>frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx</code>，<code>DwdmAttenuationDrawer.tsx</code> 与 <code>DwdmPage.tsx</code> 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，&gt; 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。</li>
 <li><strong>画布交互不变</strong>：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、<code>Esc</code> 关闭与 <code>?page=ipranTopo</code> 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 <code>AR_INPLACE_REFRESH_PAGES</code>，开启后原地重取、画布不重建。</li>
@@ -11402,11 +11402,22 @@ TT 侧在 <code>tt_wo_dashboard.py</code>，WO 侧镜像在 <code>wo_dashboard_s
 比率与 80/50 染色阈值都算在前端（<code>crTypes.ts:158-171</code>，注释自称业务约定），分母为 0 显示 <code>—</code> 不是 0%。</li>
 </ul>
 <blockquote>
-<p><strong>2026-12-15 界面调整（用户要求）</strong>：隐藏页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡），由
-<code>CrChangeAnalysis.tsx</code> 的 <code>SHOW_KPI_AND_RATE_ROWS = false</code> 控制，改成 <code>true</code> 即可恢复；隐藏不影响后端
-接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由 11px 暗色放大为 24px 主色并加柔光，
-让流程方向更醒目（<code>CrWorkflowMilestones.tsx</code>）。</p>
+<p><strong>2026-12-15 / 12-16 界面调整（用户要求）</strong>：页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）
+<strong>默认隐藏</strong>，刷新不渲染；<code>Export Excel</code> 右侧新增「显示汇总 / Show Summary」按钮，点击展开这两行，
+按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。状态由
+<code>CrChangeAnalysis.tsx</code> 的 <code>showSummaryRows</code>（默认 <code>false</code>）控制，按钮带 <code>aria-expanded</code> / <code>aria-controls</code>。
+隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
+11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（<code>CrWorkflowMilestones.tsx</code>）。</p>
 </blockquote>
+<p><strong>类别显示名修复（2026-12-16）</strong>：CR 列表直查接口的 <code>changeCategory</code> / <code>subCategory</code> 返回的是 eFlow
+选项编码（如 <code>1022006</code> / <code>1022604</code>），旧异步导出给的才是显示名（<code>RAN</code> / <code>ZTE_BTS</code>）。同步现在在写库前
+按 eFlow CMDB 选项字典转换：场景配置 <code>/api/eflow-asset/v1/scene/ui/conf</code> 的 <code>modelName</code> 指向
+<code>ChangeCategory</code>、<code>ChangeSubCategory</code>，分别由 <code>POST /api/eflow-asset/v1/cmdb/data/search/{模型名}</code>
+读取（实测 8 + 57 项）。实现见 <code>backend/services/eflow/eflow_cr_options.py</code>：每次同步优先拉上游字典，
+失败回退内置快照；未知数字编码保留原值并只告警一次，已是显示名的历史值只清理空白、不二次转换。
+<code>_fetch_cr_via_list</code> 在写库前转换两列；存量 327 行已用 <code>eflow_cr_category_backfill --apply</code> 回填（两列
+各 327 行，回填后库内数字编码 0 条），并只重启 worker <code>n</code> 组加载新代码。页面、筛选、下钻和导出因此
+统一使用显示名，行数与映射前逐项一致（如 RAN 98 / CS Core 67 / MW 55）。</p>
 <p>数据源 <code>eflow_cr</code>（eFlow 同步的动态建表），回答一个问题：<strong>各类变更计划排了多少、
 实际执行了多少、其中多少按时</strong>。</p>
 <ul>
@@ -22874,17 +22885,18 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p>CR 变更分析：既看「现在卡在哪」（状态分布、审批流程滞留），也看「过去做得怎样」（计划达成、按时、关闭率），回答「还有多少没走完、卡在哪一步、谁那边最慢」。</p>
 <ul>
 <li>数据来自 eflow_cr（eFlow 同步），默认区间取全表实际时间范围</li>
-<li>2026-12-15 起隐藏第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）：这两行不渲染，下面的图表、审批流程、月度趋势、类别与子类别表保持可见；这两行的下钻与悬浮口径暂不提供界面入口（后端 summary 与接口仍保留）</li>
+<li>类别与子类别显示名由同步时按 eFlow CMDB 选项字典（ChangeCategory / ChangeSubCategory）转换，不再显示 1022xxx 数字编码；旧数据已回填，未知编码保留原值并告警</li>
+<li>第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认隐藏：刷新后不渲染，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。Export Excel 右侧的「显示汇总」按钮点击后展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径</li>
 <li>最上面是 <strong>Workflow 里程碑条</strong>，顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每个节点显示「已完成」与「等待中」两个数，「等待中」最大的那个节点会标红为<strong>瓶颈</strong>，并显示最久已等待多少天</li>
 <li>里程碑按流程节点归并：驳回到 BO/FO 的「Waiting for Update」并入 BO/FO 审批节点，不单独成环。若要看 7 个原始状态的精确分布，看下方「状态分布」环形图</li>
 <li>状态名是上游原值，不做翻译；「Waiting for Implement」表示审批已全部通过、正在等实施，不是「等待审批」</li>
-<li>（当前隐藏的 KPI 卡）四个核心计数：「已排期」= 有计划开始时间；「已执行」= 有实际开始时间；「未执行」= 排了期但没动；「按时/延期」= 实际开始早于 / 晚于计划开始</li>
-<li>（当前隐藏）<strong>每个数字都能悬浮看算法</strong>（2026-11-04）：八个桶的判据都在后端 SQL（<strong>「按时」是文本字典序比较</strong>，依赖上游时间格式一致，代码注释自己承认这是假设）；⚠ <strong>已排期 ≠ 已执行 + 未执行</strong> —— 有实际开始却没计划开始的单只进「已执行」一侧</li>
+<li>（展开后的 KPI 卡）四个核心计数：「已排期」= 有计划开始时间；「已执行」= 有实际开始时间；「未执行」= 排了期但没动；「按时/延期」= 实际开始早于 / 晚于计划开始</li>
+<li>（展开后）<strong>每个数字都能悬浮看算法</strong>（2026-11-04）：八个桶的判据都在后端 SQL（<strong>「按时」是文本字典序比较</strong>，依赖上游时间格式一致，代码注释自己承认这是假设）；⚠ <strong>已排期 ≠ 已执行 + 未执行</strong> —— 有实际开始却没计划开始的单只进「已执行」一侧</li>
 <li>类别筛选已交给后端：勾了类别时页面把类别作为 <code>categories</code> 参数发给接口，由后端在<strong>同一条 SQL</strong> 里按类别收窄（值走占位符），概览、比率、类别表、状态分布、月度与子类别因此都出自<strong>同一个集合</strong>；前端不再自己相加、也不再复制比率公式（2026-11-04）。⚠ <strong>三个比率分母各不相同</strong>（÷已排期 / ÷已执行 / ÷总量），横向比这三个百分数没有意义；只有 80/50 的染色阈值在前端</li>
-<li>（当前隐藏的三张比率卡）分母写在数字下方：计划达成率 = 已执行 ÷ 已排期，按时执行率 = 按时 ÷ 已执行，关闭率 = 已关闭 ÷ 总量。分母为 0 时显示「—」而不是 0</li>
+<li>（展开后的三张比率卡）分母写在数字下方：计划达成率 = 已执行 ÷ 已排期，按时执行率 = 按时 ÷ 已执行，关闭率 = 已关闭 ÷ 总量。分母为 0 时显示「—」而不是 0</li>
 <li>「审批流程与停留耗时」解析源表的步骤记录：到达数 = 走过该步的 CR 数；平均/最长停留 = 该步用了多久；当前滞留 = 还停在该步的 CR 数；最久已等待 = 其中等得最长的那张已等多少天。步骤按<strong>实际流程顺序</strong>（创建 → BO/FO 审批 → 域技术总监审批 → 变更经理审批 → 实施 → 结果反馈），不是源表列名字母序</li>
 <li>「当前滞留」的数字往往就是最该看的：某一步滞留多、等待久，说明该审批环节是瓶颈</li>
-<li>页面上的可点数字都可下钻：状态卡、环形图扇区、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能落到明细，明细行数与卡片数字严格一致</li>
+<li>页面上的可点数字都可下钻：展开后的 KPI 卡与比率卡、状态卡、环形图扇区、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能落到明细，明细行数与卡片数字严格一致</li>
 <li>下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它</li>
 </ul>
 <p><a id="ch-15-s147"></a></p>

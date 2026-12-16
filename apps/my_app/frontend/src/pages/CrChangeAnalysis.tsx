@@ -22,7 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Col, DatePicker, Empty, Row, Space, Table, Tag, Typography } from 'antd'
-import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DownOutlined, DownloadOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import ReactECharts from '../components/ECharts'
 
@@ -54,12 +54,6 @@ import {
 
 const { Text } = Typography
 
-/**
- * 第 3、4 行（KPI 计数卡 + 三个核心比率卡）默认隐藏。
- * 保留实现与下钻逻辑，改回 true 即可恢复；用户 2026-12-15 要求隐藏这两行内容。
- */
-const SHOW_KPI_AND_RATE_ROWS = false
-
 export default function CrChangeAnalysis() {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -79,6 +73,12 @@ export default function CrChangeAnalysis() {
 
   /* ---- 筛选条上的类别前端过滤（只影响展示，不影响下钻口径） ---- */
   const [activeCats, setActiveCats] = useState<string[]>([])
+
+  /**
+   * 第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认收起。
+   * 点击 Export Excel 旁的「显示汇总」按钮后展开，再点可收起；刷新页面恢复默认隐藏。
+   */
+  const [showSummaryRows, setShowSummaryRows] = useState(false)
 
   /* ---- 取数 ---- */
   const load = useCallback(async () => {
@@ -276,6 +276,14 @@ export default function CrChangeAnalysis() {
           <Button icon={<DownloadOutlined />} onClick={exportSummary} disabled={!rows.length}>
             {t('common.exportExcel')}
           </Button>
+          <Button
+            icon={showSummaryRows ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setShowSummaryRows(v => !v)}
+            aria-expanded={showSummaryRows}
+            aria-controls={showSummaryRows ? 'cr-summary-rows' : undefined}
+          >
+            {showSummaryRows ? t('cr.filter.hideSummary') : t('cr.filter.showSummary')}
+          </Button>
         </Space>
       </CardBase>
 
@@ -301,9 +309,9 @@ export default function CrChangeAnalysis() {
         }}
       />
 
-      {/* ③④ KPI 行 + 三个核心比率：按用户要求默认隐藏，常量改回 true 可恢复 */}
-      {SHOW_KPI_AND_RATE_ROWS && (
-        <>
+      {/* ③④ KPI 行 + 三个核心比率：默认收起，由 Export Excel 旁按钮切换 */}
+      {showSummaryRows && (
+        <div id="cr-summary-rows" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
           {/* ③ KPI 行：每个数字可点下钻 */}
           <Row gutter={[12, 12]}>
             {kpis.map((k, i) => (
@@ -339,7 +347,7 @@ export default function CrChangeAnalysis() {
               </Col>
             ))}
           </Row>
-        </>
+        </div>
       )}
 
       {/* ⑤ 图表并排 */}
