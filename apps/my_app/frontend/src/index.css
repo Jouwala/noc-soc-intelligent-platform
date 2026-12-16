@@ -2172,11 +2172,29 @@ button.gis-rank-more {
 }
 
 /* DWDM 光衰专页（?page=dwdm）右栏占 1/3 页宽（窄屏仍会上下堆叠）：
-   表格用紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
+   表格用紧凑模式（DwdmAttenuationTable 的 compact）收窄横向内边距，
    五列都能留在可视区内，Link 列也多出一些宽度。抽屉里的完整列宽不受影响。 */
-.wh-dwdm-atten-compact .ant-table-thead > tr > th,
 .wh-dwdm-atten-compact .ant-table-tbody > tr > td {
   padding-inline: 5px !important;
+}
+/* 紧凑表头禁止折成两行（2026-12-16）：1/3 页宽的右栏里，14px 的
+   「Design dB / Measured loss dB / Delta dB + ⓘ」必然被拆成两行。
+   表头收到 12px、横向内边距收到 4px，并强制 nowrap；实测/设计/偏差三列
+   的宽度由 DwdmAttenuationTable 的 compact 列宽配套留足。展开行的方向子表
+   同样在这个窄容器内，随同一规则保持单行表头。 */
+.wh-dwdm-atten-compact .ant-table-thead > tr > th {
+  padding-inline: 4px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+/* 1280~1359 CSS px 的窄桌面：右栏只有约 380~400px，12px 单行表头还会
+   比卡片宽十几像素。表头再降一档到 11px、内边距 2px，仍保持单行，
+   同时把横向滚动条挡在卡片之外（抽屉不套这个紧凑类，不受影响）。 */
+@media (min-width: 1200px) and (max-width: 1359.98px) {
+  .wh-dwdm-atten-compact .ant-table-thead > tr > th {
+    padding-inline: 2px !important;
+    font-size: 11px !important;
+  }
 }
 
 /* 分页器在小屏下允许横向滚动 */
