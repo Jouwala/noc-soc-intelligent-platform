@@ -3,12 +3,15 @@
 
 对应页面：前端「运维监控 / PM 执行分析」（`frontend/src/pages/PmExecutionAnalysis.tsx`）。
 
-五个端点，全部只读：
+八个端点，全部只读：
   GET /api/pm-analysis/filters            筛选项（PM 计划 / 状态 / 站点 / 处理人 / 时间范围）
   GET /api/pm-analysis/overview           按 PM 计划 (pmp_no) 的聚合（KPI + 图表 + 表格）
   GET /api/pm-analysis/drilldown          明细下钻，卡片上的每个数字都能点进来
   GET /api/pm-analysis/workflow           里程碑到达量 / 滞留量 / 各环节停留耗时
   GET /api/pm-analysis/workflow-drilldown 里程碑下钻（走过 / 当前停在该节点）
+  GET /api/pm-analysis/site-progress     最新实际计划季度的县级进度与站点工单
+  GET /api/pm-analysis/site-snags        Punchlist 问题工单
+  GET /api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}  问题照片
 
 口径说明（字段语义陷阱、超期定义、下钻与概览如何保持一致）
 统一写在 `backend/services/pm/pm_caliber.py` 的模块 docstring —— 改口径只改那里。
@@ -26,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 
 from backend.services.pm import pm_analysis_service as svc
 from backend.services.pm import pm_snag_service as snags
+from backend.services.pm import pm_site_progress as progress
 from backend.services.pm import pm_workflow_service as wfs
 
 logger = logging.getLogger("pm_analysis")
@@ -152,6 +156,16 @@ def workflow_drilldown(
             "key": key, "kind": kind, "pmp_no": pmp_no,
             "total": 0, "truncated": False, "rows": [],
         }
+
+
+@router.get("/site-progress")
+def site_progress():
+    """最新实际计划季度的县级 PMT 进度及同口径站点工单投影，不受日历跨年影响。"""
+    try:
+        return progress.build_site_progress()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-progress] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Site PM Progress 读取失败，请稍后重试") from exc
 
 
 @router.get("/site-snags")
