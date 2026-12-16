@@ -127,11 +127,11 @@ export function getPmAnalysisDrilldown(params: {
   return api.get('/pm-analysis/drilldown', { params })
 }
 
-// 站点 PM 进度表暂用已上线的只读站点目录接口列县；分页上限为 500。
-export function getPmSiteDirectory(page: number, signal?: AbortSignal) {
-  return api.get('/tables/eflow_site/data', {
-    params: { page, page_size: 500, sort_by: 'site_id', sort_order: 'asc' }, signal,
-  })
+// 全表实际最大计划季度；不接收页面顶部的日期或计划筛选。
+export function getPmSiteProgress(signal?: AbortSignal) {
+  return api.get<import('./pages/pmAnalysis/pmSiteProgressData').SiteProgressResponse>(
+    '/pm-analysis/site-progress', { signal },
+  )
 }
 
 // Site PM Snag Tracker：后端只读 eFlow Punchlist，按页面日期窗口取当前页问题及照片元数据。

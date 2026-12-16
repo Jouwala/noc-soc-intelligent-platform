@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
-  getPmSiteDirectory, getPmSiteSnags, getPmSnagAttachmentUrl,
+  getPmSiteSnags, getPmSnagAttachmentUrl,
 } from '../../api'
 import { useI18n } from '../../i18n'
 import { CardBase, CardTitle } from '../../components/cards'
@@ -12,7 +12,8 @@ import CalcChainNote from '../../components/CalcChainNote'
 import ColumnFilterControl from '../../components/ColumnFilterControl'
 import { ExplainIcon } from '../../components/MetricExplain'
 import { exportAoaReport } from '../../utils/excelReport'
-import { filterProgressCounties, snagColumnVisibility } from './pmTableSearch'
+import { snagColumnVisibility } from './pmTableSearch'
+import PmSiteProgress from './PmSiteProgress'
 
 type Props = { start?: string; end?: string; plans: string[]; refreshKey: number }
 type SnagAttachment = { id: string; kind: string; name?: string | null; size?: number | null }
@@ -31,9 +32,6 @@ type SnagPage = {
   meta?: { warnings?: string[]; failed_details?: number }
   total?: number; rows?: SnagRow[]
 }
-type SiteDir = { site_id?: string | number; province_county?: string | null }
-
-const WEEKS = [43, 44, 45, 46, 47, 48]
 const { Text } = Typography
 const dash = (value: unknown) => value == null || value === '' ? '—' : String(value)
 const joinDash = (values: string[]) => values.length ? values.join(', ') : '—'
@@ -50,14 +48,9 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const [warnings, setWarnings] = useState<string[]>([])
   const [failedDetails, setFailedDetails] = useState(0)
   const [retry, setRetry] = useState(0)
-  const [counties, setCounties] = useState<string[]>([])
-  const [countyLoading, setCountyLoading] = useState(false)
-  const [countyError, setCountyError] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const [query, setQuery] = useState('')
   const [colFilters, setColFilters] = useState<Record<string, string>>({})
-  const [countySearch, setCountySearch] = useState('')
-  const [countyColFilters, setCountyColFilters] = useState<Record<string, string>>({})
 
   // 日期或计划筛选变化后回到第一页；refreshKey 来自父页面刷新。
   useEffect(() => { setPage(1) }, [start, end, plansKey, refreshKey])
@@ -100,36 +93,6 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false; controller.abort() }
   }, [start, end, plansKey, page, pageSize, refreshKey, retry, query, colFiltersKey])
-
-  // Progress 暂时只列出现有县名；计划/进度/周完成字段尚未拿到，不推算。
-  useEffect(() => {
-    const controller = new AbortController()
-    let alive = true
-    setCountyLoading(true)
-    setCountyError('')
-    async function loadDirectory() {
-      const first = (await getPmSiteDirectory(1, controller.signal)).data
-      const pages = Number(first.total_pages)
-      if (!Number.isInteger(pages) || pages < 0 || pages > 10) throw new Error('PM_SITE_DIRECTORY_LIMIT')
-      const directory: SiteDir[] = [...(first.data || [])]
-      for (let n = 2; n <= pages; n++) {
-        const next = (await getPmSiteDirectory(n, controller.signal)).data
-        directory.push(...(next.data || []))
-      }
-      if (directory.length !== Number(first.total)) throw new Error('PM_SITE_DIRECTORY_INCOMPLETE')
-      return directory
-    }
-    loadDirectory().then(directory => {
-      if (!alive) return
-      const values = [...new Set(directory
-        .map(site => String(site.province_county || '').trim()).filter(Boolean))].sort()
-      setCounties(values)
-    }).catch((err: any) => {
-      if (!alive || controller.signal.aborted || err?.code === 'ERR_CANCELED') return
-      setCountyError(err?.message || String(err))
-    }).finally(() => { if (alive) setCountyLoading(false) })
-    return () => { alive = false; controller.abort() }
-  }, [retry, refreshKey])
 
   const warningTexts = useMemo(() => warnings.map(code => {
     if (code === 'snag_list_truncated') return t('pm.site.warnListTruncated')
@@ -235,30 +198,6 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   ]
   const snagScrollX = columns.reduce((sum, column) => sum + (typeof column.width === 'number' ? column.width : 0), 0)
 
-  const progressColumns: ColumnsType<{ county: string }> = [
-    {
-      title: <Space size={2}>{t('pm.site.county')}<ColumnFilterControl label={t('pm.site.county')}
-        value={countyColFilters.county}
-        onChange={value => setCountyColFilters(previous => {
-          const next = { ...previous }
-          if (value.trim()) next.county = value.trim()
-          else delete next.county
-          return next
-        })} /></Space>,
-      dataIndex: 'county', fixed: 'left', width: 205,
-    },
-    { title: explain(t('pm.site.globalPlan'), t('pm.site.progressNote')), key: 'plan', width: 145, render: () => '—' },
-    { title: explain(t('pm.site.globalProgress'), t('pm.site.progressNote')), key: 'progress', width: 160, render: () => '—' },
-    ...WEEKS.map(week => ({
-      title: `W${week}`, key: `week${week}`, width: 125,
-      children: [{ title: t('pm.site.completed'), key: `completed${week}`, width: 125, render: () => '—' }],
-    })),
-  ]
-  const progressRows = useMemo(
-    () => filterProgressCounties(counties, countySearch, countyColFilters.county || '').map(county => ({ county })),
-    [counties, countySearch, countyColFilters],
-  )
-
   const exportSnags = () => {
     if (!rows.length) return
     // 导出列跟随当前可见表头，空列不导出成全“—”；行仍只含当前已加载页。
@@ -294,16 +233,6 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
       numericCols: shown.flatMap((definition, index) => definition.numeric ? [index] : []),
     })
   }
-  const exportProgress = () => {
-    if (!progressRows.length) return
-    void exportAoaReport({
-      filename: `Site_PM_Progress_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`,
-      sheetName: 'Site PM Progress', title: t('pm.site.progressTitle'),
-      header: [t('pm.site.county'), t('pm.site.globalPlan'), t('pm.site.globalProgress'),
-        ...WEEKS.map(week => `W${week} ${t('pm.site.completed')}`)],
-      rows: progressRows.map(row => [row.county, ...Array(8).fill('—')]),
-    })
-  }
   const clearColumnFilters = () => {
     setColFilters({})
     setPage(1)
@@ -313,10 +242,6 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     { title: t('pm.site.trackerTitle'), lines: [
       t('pm.site.trackerNote'), t('pm.site.categoryNote'), t('pm.site.statusNote'), t('pm.site.assignedNote'),
     ] },
-  ]
-  const progressNoticeSections = [
-    { title: t('pm.site.pendingSection'), lines: [t('pm.site.progressPending')] },
-    { title: t('pm.site.progressTitle'), lines: [t('pm.site.progressNote')] },
   ]
 
   return <>
@@ -362,35 +287,6 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         </div>
       </Space>
     </CardBase>
-    <CardBase title={<Space size={2} align="center">
-      <CardTitle>{t('pm.site.progressTitle')}</CardTitle>
-      <CalcChainNote trigger="icon" tone="warning" placement="bottomLeft"
-        title={t('pm.site.notesTitle')} sections={progressNoticeSections} />
-    </Space>} extra={<Space wrap>
-      <Button icon={<ReloadOutlined />} onClick={() => setRetry(value => value + 1)} loading={countyLoading}>{t('pm.filter.refresh')}</Button>
-      <Button icon={<DownloadOutlined />} onClick={exportProgress} disabled={countyLoading || !progressRows.length}>{t('common.exportExcel')}</Button>
-    </Space>}>
-      <Space direction="vertical" style={{ width: '100%' }}>
-        {countyError && <Alert showIcon type="error" message={t('pm.site.countyLoadError')} description={countyError} />}
-        <Space wrap size="small">
-          <Input
-            prefix={<SearchOutlined />}
-            allowClear
-            size="small"
-            value={countySearch}
-            onChange={event => setCountySearch(event.target.value)}
-            placeholder={t('pm.site.searchProgress')}
-            aria-label={t('pm.site.searchProgress')}
-            style={{ width: '18rem', maxWidth: '100%' }}
-          />
-          {!!countyColFilters.county && <Button type="link" size="small"
-            onClick={() => setCountyColFilters({})}>{t('table.colFilterClear')}</Button>}
-        </Space>
-        <div role="region" aria-label={t('pm.site.progressTitle')} tabIndex={0} style={{ maxWidth: '100%', overflowX: 'auto' }}>
-          <Table<{ county: string }> rowKey="county" columns={progressColumns} dataSource={progressRows}
-            loading={countyLoading} size="small" scroll={{ x: 1280 }} pagination={false} />
-        </div>
-      </Space>
-    </CardBase>
+    <PmSiteProgress refreshKey={refreshKey} />
   </>
 }

@@ -80,6 +80,10 @@
   --wh-ok: #0bc78c;
   --wh-danger: #ff5c6c;
   --wh-warn: #f6cf00;
+  /* 可点击数字链接与表格置顶汇总行：浅色档在下面换成更深蓝，保证浅底可读。 */
+  --wh-link: #7fd2ee;
+  --wh-link-hover: #a8e6f7;
+  --wh-table-summary-bg: rgba(37, 140, 255, 0.14);
   /* 任务分发时间线的三个语义点色（Task Manager 的 Task Distribution Timeline）。
      原来在 DataSync.tsx 里写死 antd 预设色（#8c8c8c / #b7eb8f / #ff4d4f），
      深色下与 vmax 的深空蓝+电光青体系脱节 —— 实测时间线上有 1300+ 个点，
@@ -274,6 +278,9 @@
   --wh-ok: #0f9d58;
   --wh-danger: #d93025;
   --wh-warn: #d97706;
+  --wh-link: #0b4f9c;
+  --wh-link-hover: #073b78;
+  --wh-table-summary-bg: rgba(11, 79, 156, 0.10);
   /* 时间线语义点色：浅色档保持换版前的原值不变 */
   --wh-tl-done: #8c8c8c;
   --wh-tl-fail: #ff4d4f;
@@ -3290,6 +3297,29 @@ button.gis-rank-more {
 .wh-pl-label {
   font-size: 0.75rem;
   color: var(--wh-text-dim);
+}
+
+/* Site PM Progress：可点击数字用统一链接令牌并加重字重，浅色主题下换深蓝提升对比度。 */
+.pm-progress-card .pm-progress-link.ant-btn-link {
+  color: var(--wh-link);
+  font-weight: 600;
+}
+
+.pm-progress-card .pm-progress-link.ant-btn-link:not(:disabled):hover,
+.pm-progress-card .pm-progress-link.ant-btn-link:not(:disabled):focus-visible {
+  color: var(--wh-link-hover);
+}
+
+/* 置顶汇总行需盖过 antd 的固定列与悬停底色，整行保持同一层浅蓝底。 */
+.pm-progress-card .pm-progress-summary-row > td,
+.pm-progress-card .pm-progress-summary-row:hover > td,
+.pm-progress-card .pm-progress-summary-row > td.ant-table-cell-fix-left {
+  background: var(--wh-table-summary-bg) !important;
+  font-weight: 600;
+}
+
+.pm-progress-card .pm-progress-summary-row > td {
+  border-bottom: 1px solid var(--wh-glass-border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
