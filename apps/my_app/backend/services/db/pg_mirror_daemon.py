@@ -9,14 +9,56 @@ start.bat / 前端帮助），代价与收益不成比例。看板镜像已有 d
 """
 from __future__ import annotations
 
+import ast
 import logging
 import os
 import threading
 import time
 
-from backend.services.db.pg_mirror import run_mirror
+from backend.services.child_runner import run_module
 
 logger = logging.getLogger("pg_mirror")
+
+#: 单轮镜像的子进程超时。正常一轮 10~25 秒；卡死时到点杀掉，下一轮再来，
+#: 不再把 API 进程的线程/GIL 拖住。
+_CHILD_TIMEOUT_SEC = 240.0
+
+
+def _summary_from_child(stdout: str) -> dict:
+    """解析并校验 CLI 摘要；只解析最后一行，不执行任何代码。"""
+    lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+    if not lines:
+        return {}
+    try:
+        value = ast.literal_eval(lines[-1])
+    except (ValueError, SyntaxError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    # CLI 协议的最小字段集：缺摘要时不能被守护线程误记成 0 表成功。
+    if not isinstance(value.get("ok"), bool):
+        return {}
+    if not isinstance(value.get("tables"), int) or not isinstance(value.get("rows"), int):
+        return {}
+    if "failures" in value and not isinstance(value["failures"], list):
+        return {}
+    return value
+
+
+def _run_mirror_child() -> dict:
+    """在独立 Python 子进程里跑一整轮镜像，父进程只等待并解析摘要。"""
+    try:
+        cp = run_module("backend.services.db.pg_mirror", timeout=_CHILD_TIMEOUT_SEC)
+    except Exception as e:  # noqa: BLE001 - 超时/起不来都只影响本轮
+        logger.error("[PG-MIRROR] 独立子进程本轮失败（下一轮重试）：%s", e)
+        return {"ok": False, "error": str(e)}
+    out = _summary_from_child(cp.stdout)
+    if not out:
+        tail = (cp.stderr or "").strip()[-500:]
+        reason = f"returncode={cp.returncode}" if cp.returncode else "摘要协议无效"
+        logger.error("[PG-MIRROR] 独立子进程失败（下一轮重试）：%s %s", reason, tail)
+        return {"ok": False, "error": reason}
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -64,12 +106,17 @@ def start_mirror_daemon(initial_delay: float = 30.0,
         while True:
             t0 = time.time()
             try:
-                out = run_mirror()
+                # 隔离到独立子进程：SQLite 读取、Python 组装行与 PG 写入都不再占用
+                # API 进程的 GIL/事件循环（2026-12-16 问答助手延迟事件）。
+                out = _run_mirror_child()
                 if out.get("failures"):
                     logger.warning("[PG-MIRROR] %d 张表失败：%s",
                                    len(out["failures"]), out["failures"][:3])
+                elif out.get("ok") is False:
+                    logger.warning("[PG-MIRROR] 本轮未完成（下一轮重试）：%s",
+                                   str(out.get("error") or "")[:300])
                 else:
-                    logger.info("[PG-MIRROR] 完成：%d 表 / %d 行 / %.1fs",
+                    logger.info("[PG-MIRROR] 完成（独立子进程）：%d 表 / %d 行 / %.1fs",
                                 out.get("tables", 0), out.get("rows", 0),
                                 time.time() - t0)
             except Exception as e:  # noqa: BLE001 — 守护线程绝不退出

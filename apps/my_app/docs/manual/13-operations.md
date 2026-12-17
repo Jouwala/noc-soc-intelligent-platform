@@ -119,6 +119,11 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 #    [startup] 本机 PG 镜像守护已启动（每 5 分钟）
 ```
 
+> 2026-12-16 起：守护线程只负责定时与汇总日志，每一轮实际镜像在独立 Python 子进程
+> `python -m backend.services.db.pg_mirror` 里执行；成功日志形如
+> `[PG-MIRROR] 完成（独立子进程）：64 表 / ... / 14.1s`。单轮子进程超时 240 秒；
+> 子进程退出异常/超时只记 `[PG-MIRROR] ...`，下一轮重试，不再拖慢同进程 API 与问答助手。
+
 判断顺序：
 
 | 现象 | 先查 | 结论 |
