@@ -2639,6 +2639,8 @@
      2026-12-09 用户要求：IP Core 卡的大数字由「利用率百分比」改为「链路数」。
        大数字 = 本层链路总数（totalEdges），利用率退到页脚「最高」，
        徽章仍是 ≥70% 的链路条数；卡名随之改为 IP Core 链路数 / IP Core Links。
+     2026-12-15 用户要求卡名改为 IP Core Links Utilization（中文 IP Core 链路利用率）；
+       只改显示名，大数字仍是链路总数，利用率仍在页脚「最高」。
      2026-12-06 用户要求：
        · 行标题 Key Business → Key Services Monitoring；
        · VIP 卡大数字由告警条数改为 VIP 站点数，与 5G 卡同构：
@@ -2663,7 +2665,7 @@
      口径在 my_app 的 key_link.py，门户只排版（见 kbLinkCard）。
      当前顺序（卡片清单在 olbr-data.js 的 KEYBIZ）：
        ① VIP 站点 ② 5G 站点性能 ③ VIP 链路状态
-       ④ DWDM 光功率状态 ⑤ IP Core 链路数
+       ④ DWDM 光功率状态 ⑤ IP Core 链路利用率
 
      数据源与口径：
        · ①：VIP 站点数取 /api/tables/master_site_db/data 的 total
@@ -3848,6 +3850,19 @@
   function armEmbed(frame, src, force) {
     if (!frame || !src) return;
     frame.setAttribute('data-src', src);
+    window.OLBR_EMBED_STATE.prepare(frame, {
+      labels: function () {
+        return { load: t('embed.load'), loading: t('map.load'),
+          slow: t('embed.slow'), error: t('embed.error'), retry: t('qc.retry') };
+      },
+      activate: function () {
+        var target = frame.getAttribute('data-src') || src;
+        frame.dataset.embedWant = '1';
+        // 重试必须重新导航；force 本身只越过延迟闸门，不会刷新相同 src。
+        if (!embedIsBlank(frame)) frame.setAttribute('src', 'about:blank');
+        armEmbed(frame, target, true);
+      }
+    });
     /* 关键业务的冷查询还没回来时，视口里的 iframe 先别装。
        用户点刷新（force）不受这道闸限制。 */
     if (state.lcpGate && !force) return;
@@ -5871,6 +5886,29 @@
     var list = qaItems();
     return list.filter(function (x) { return x.key === state.qaTab; })[0] || list[0] || null;
   }
+  /* RAG（Open WebUI）地址判定：历史上三种形态（.27 直连 / 旧端口 3000、8443 / .20:9443）
+     都要命中；qaItems() 的识别条件与这里同源，改时两边一起看。 */
+  function isRagUrl(u) {
+    u = String(u || '');
+    return u.indexOf('192.168.100.27') !== -1 ||
+      u.indexOf(':3000') !== -1 ||
+      u.indexOf(':9443') !== -1;
+  }
+  /* RAG 统一出口：门户走 `.20:9443` 反代（VPN 白名单，见 docs/architecture.md 九之十三），
+     并把当前语言显式交给 Open WebUI（i18next 的 `lookupQuerystring` 就是 `lang`）。
+     内嵌 iframe 与「Open Link」新窗口共用，避免两条路各拼一份再漂移。 */
+  function ragSrc() {
+    return 'https://192.168.100.20:9443/?lang=' + encodeURIComponent(langVal());
+  }
+  /* 「Open Link」新窗口的目标：RAG 必须与内嵌同出口（归一地址 + 语言参数）。
+     2026-12-14 修：原先直接用目录原始 url，存量 .27 直连既绕过 .20:9443 反代，又丢掉
+     `?lang=` → Open WebUI 落到本 origin 的 localStorage.locale / 浏览器语言，英文门户点开是中文。
+     其余页签保持目录原 URL：my_app 在新窗口要完整页，不能带 embed=1 / maponly=1。 */
+  function qaOpenSrc(tab) {
+    if (!tab) return '#';
+    var u = String(tab.item.url || '');
+    return isRagUrl(u) ? ragSrc() : (u || '#');
+  }
   /* 内嵌 src：目录 url 原样用（RAG 是绝对外域、eFlow 是绝对 .20 → 但门户经
      同源 /myapp/ 更稳）。这里对 my_app 页面统一转成**同源相对路径**，
      与地图 mapSrc() 同一理由：换机房/换域名时不用跟着改，且 stripFrame 的
@@ -5923,17 +5961,13 @@
        `fallbackLng.default` 是 en-US，且 detection.order **不含 cookie**
        （["querystring","localStorage","defaultLocale","navigator"]）——
        所以跨域 iframe 里靠 URL 参数切语言完全可靠，不受分区影响。
-       语言值写死 'en'（此分支只在英文下进入，无需 encodeURIComponent）；
        这里用 `?` 不是 `&`：RAG 的 URL 结尾是 `/`、**没有已有 query**
-       （与 my_app 分支的 `&lang=` 不同）。只在语言为英文时补参数：
-       中文时 Open WebUI 走它自己的 navigator/默认判定，且避免给中文用户
-       多带一个无谓参数。 */
-    if (u && (u.indexOf('192.168.100.27') !== -1 ||
-              u.indexOf(':3000') !== -1 ||
-              u.indexOf(':9443') !== -1)) {
-      return 'https://192.168.100.20:9443/' +
-        (state.lang === 'en' ? '?lang=en' : '');
-    }
+       （与 my_app 分支的 `&lang=` 不同）。
+       ⚠️ 2026-12-14：中英文都显式带 `?lang=`（原来只在英文时带）。Open WebUI 会把
+       检测到的语言缓存进本 origin 的 localStorage['locale']；只给英文带参数时，
+       先在英文门户打开过 `.20:9443`、再切回中文从新窗口进来，会命中缓存仍是英文。
+       统一交给 `ragSrc()`，与 `qaOpenSrc()` 的新窗口打开共用同一出口。 */
+    if (u && isRagUrl(u)) return ragSrc();
     return u || 'about:blank';
   }
   /* 2026-10-14 删除：RAG 页签上原有的「登录凭据」提示条（.qa-cred）整条链路。
@@ -5974,7 +6008,7 @@
       '<button type="button" class="gb gb--t" id="qaReload" data-act="qa-reload" aria-label="' +
         esc(t('map.reload')) + '" title="' + esc(t('map.reload')) +
         '"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>' +
-      '<a class="gb gb--t" id="qaOpen" href="' + esc(cur.item.url || '#') +
+      '<a class="gb gb--t" id="qaOpen" href="' + esc(qaOpenSrc(cur)) +
         '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(t('map.open')) +
         '" title="' + esc(t('map.open')) + '">' +
         '<i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>';
@@ -7589,14 +7623,25 @@
   }
 
   /* ---------------------------------------------------------------- QC -- */
+  /* 数据接口统一带 401 自愈（见 assets/team-session.js）：
+     - 只对只读 GET 重试，api() 的全部调用点都是 GET；
+     - 收到 401 时先强制用 olbr_token Cookie 换一次 myapp_session，再重试一次；
+     - 第二次仍失败就原样抛出，由卡片/面板显示错误态。
+     window.OLBR_SESSION 由 index.html 在 olbr.js 之前加载；取不到时退回原始请求。 */
   function api(u) {
-    return fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
-      var ct = (r.headers.get('Content-Type') || '').toLowerCase();
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
-      if (ct.indexOf('json') === -1) throw new Error('non-JSON');
-      return r.json();
-    });
+    var apiRaw = function (url) {
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) {
+        var ct = (r.headers.get('Content-Type') || '').toLowerCase();
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        /* my_app 的 catch-all 会把未注册的 /api/* 也回成 SPA 的 index.html（200 + text/html） */
+        if (ct.indexOf('json') === -1) throw new Error('non-JSON');
+        return r.json();
+      });
+    };
+    if (window.OLBR_SESSION && typeof window.OLBR_SESSION.retryOn401 === 'function') {
+      return window.OLBR_SESSION.retryOn401(apiRaw)(u);
+    }
+    return apiRaw(u);
   }
   var qcFullBusy = false, qcAlarmBusy = false;
   function loadQc(force) {
@@ -10122,7 +10167,7 @@
           /* renderWho 必须一起调：login() 只把 state.user / authOk 写好，
              徽标、退出按钮、用户管理入口三处的可见性全在 renderWho 里判。
              少了这一行，在本页登录完顶栏仍是「没人登录」的样子，要刷新才恢复。 */
-          renderGate(); renderWho(); mainLocked(false); start(); renderEmailSection(); reloadAuthFrames();
+          renderGate(); renderWho(); mainLocked(false); envBadge(); start(); renderEmailSection(); reloadAuthFrames();
           /* 用户是点「用户管理」被带到这里的，登录完直接把面板打开，
              别让他再回头找一次入口。 */
           if (state.umAfterLogin) { state.umAfterLogin = false; openUserMgmt(); }
@@ -10304,9 +10349,15 @@
        放这里而不是 wireMap 里：地图会被重建（切页签 / 换主题），wireMap 也会重跑，
        定时器必须只有**一个**。 */
     startMapWheelLockTimer();
-    envBadge();
-    probe().then(function () {
+    /* 2026-12-14：先换 my_app 会话再取数。probe() 判的是门户登录态（olbr_token），
+       /api/* 认的是 myapp_session —— 两者不是同一个 Cookie。并行换会话与探测身份，
+       有有效门户用户后才探活（否则新 origin 上既没 myapp_session 又先发探活，
+       会把正常后端误标成红点，并让首屏统计卡全部 401）。 */
+    var SESSION = window.OLBR_SESSION || null;
+    var warm = SESSION ? SESSION.ensure() : Promise.resolve({ ok: false });
+    Promise.all([probe(), warm]).then(function () {
       if (!state.authOk) { renderGate(); return; }
+      envBadge();
       renderGate(); mainLocked(false); start();
     });
     render();

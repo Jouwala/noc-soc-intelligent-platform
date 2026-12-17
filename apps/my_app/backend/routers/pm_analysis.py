@@ -3,12 +3,15 @@
 
 对应页面：前端「运维监控 / PM 执行分析」（`frontend/src/pages/PmExecutionAnalysis.tsx`）。
 
-五个端点，全部只读：
+八个端点，全部只读：
   GET /api/pm-analysis/filters            筛选项（PM 计划 / 状态 / 站点 / 处理人 / 时间范围）
   GET /api/pm-analysis/overview           按 PM 计划 (pmp_no) 的聚合（KPI + 图表 + 表格）
   GET /api/pm-analysis/drilldown          明细下钻，卡片上的每个数字都能点进来
   GET /api/pm-analysis/workflow           里程碑到达量 / 滞留量 / 各环节停留耗时
   GET /api/pm-analysis/workflow-drilldown 里程碑下钻（走过 / 当前停在该节点）
+  GET /api/pm-analysis/site-progress     最新实际计划季度的县级进度与站点工单
+  GET /api/pm-analysis/site-snags        Punchlist 问题工单
+  GET /api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}  问题照片
 
 口径说明（字段语义陷阱、超期定义、下钻与概览如何保持一致）
 统一写在 `backend/services/pm/pm_caliber.py` 的模块 docstring —— 改口径只改那里。
@@ -19,11 +22,14 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from backend.services.pm import pm_analysis_service as svc
+from backend.services.pm import pm_snag_service as snags
+from backend.services.pm import pm_site_progress as progress
 from backend.services.pm import pm_workflow_service as wfs
 
 logger = logging.getLogger("pm_analysis")
@@ -150,3 +156,68 @@ def workflow_drilldown(
             "key": key, "kind": kind, "pmp_no": pmp_no,
             "total": 0, "truncated": False, "rows": [],
         }
+
+
+@router.get("/site-progress")
+def site_progress():
+    """最新实际计划季度的县级 PMT 进度及同口径站点工单投影，不受日历跨年影响。"""
+    try:
+        return progress.build_site_progress()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-progress] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Site PM Progress 读取失败，请稍后重试") from exc
+
+
+@router.get("/site-snags")
+def site_snags(
+    start: str = Query("", description="Punchlist 创建起始日期 YYYY-MM-DD，空则用默认窗口"),
+    end: str = Query("", description="Punchlist 创建结束日期 YYYY-MM-DD，空则用默认窗口"),
+    page: int = Query(1, ge=1, description="页码，从 1 开始"),
+    page_size: int = Query(20, ge=1, le=snags.MAX_PAGE_SIZE, description="每页 Punchlist 工单数"),
+    plans: str = Query("", max_length=1200, description="逗号分隔的 PM 计划号，用于筛父 PMT"),
+    q: str = Query("", max_length=200, description="模糊搜索：忽略大小写与重音，多词全部命中"),
+    col_filters: str = Query("", max_length=4000, description="列过滤 JSON：列键 → 包含文本"),
+):
+    """Site PM Snag Tracker 的真实问题与附件元数据（只读 eFlow Punchlist）。"""
+    plan_values = [item.strip() for item in plans.split(",") if item.strip()]
+    if len(plan_values) > 30:
+        raise HTTPException(status_code=422, detail="计划号筛选最多 30 个")
+    filters: dict[str, str] = {}
+    if col_filters.strip():
+        try:
+            parsed = json.loads(col_filters)
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误") from exc
+        if not isinstance(parsed, dict) or len(parsed) > len(snags.FILTER_FIELDS):
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误")
+        for key, value in parsed.items():
+            if key not in snags.FILTER_FIELDS:
+                raise HTTPException(status_code=422, detail="不支持的列过滤字段")
+            if not isinstance(value, str) or len(value) > 200:
+                raise HTTPException(status_code=422, detail="列过滤值格式错误")
+            if value.strip():
+                filters[key] = value.strip()
+    try:
+        return snags.list_site_snags(
+            start, end, page=page, page_size=page_size,
+            plans=plan_values, q=q, filters=filters,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-snags] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="eFlow Punchlist 读取失败，请稍后重试") from exc
+
+
+@router.get("/site-snags/{wo_id}/attachments/{attachment_id}")
+def site_snag_attachment(wo_id: int, attachment_id: str):
+    """代取 Punchlist 照片；仅返回经 magic bytes 验证的图片，不透传上游会话。"""
+    try:
+        content, mime = snags.get_attachment(wo_id, attachment_id)
+    except snags.SnagNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="附件不存在或不是可预览图片") from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-snags/attachment] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="eFlow 附件读取失败，请稍后重试") from exc
+    return Response(
+        content=content, media_type=mime,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
+    )

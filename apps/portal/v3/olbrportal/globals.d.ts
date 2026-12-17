@@ -38,6 +38,16 @@ declare interface Window {
    */
   OLBR_DATA: any;
   /**
+   * 共享资产 assets/team-session.js 注入的 my_app 会话预热 + 401 自愈。
+   * 2026-12-14 从团队门户专有提升为主门户与团队门户共用；两处 index.html
+   * 都在 olbr.js 之前加载它。取不到时调用方退回原始请求（旧缓存页降级）。
+   */
+  OLBR_SESSION?: {
+    ensure: (force?: boolean) => Promise<{ ok: boolean; reason?: string; status?: number }>;
+    retryOn401: (fn: (url: string) => Promise<any>) => (url: string) => Promise<any>;
+    isReady: () => boolean;
+  };
+  /**
    * 团队门户 assets/team-scope.js 注入的作用域查询引擎。
    * /v3/olbrportal/ 不引该脚本，运行时没有这个属性；olbr.js 的 wantCxortGroup()
    * 读 window.OLBR_SCOPE，缺了就 fail-closed（不取 CXO RealTime）。

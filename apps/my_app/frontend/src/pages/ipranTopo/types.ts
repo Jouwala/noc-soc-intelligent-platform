@@ -77,6 +77,8 @@ export interface TopoEdge {
 
 /** 一条物理链路某一端的光功率明细（由后端匹配与换算，前端不重算） */
 export interface OpticalPort {
+  /** 本行所属的 UME 物理链路名（`topo_optical.annotate` 写入；推断行沿用原链路） */
+  linkName?: string
   /** 本端端口名 */
   port: string
   /** 本端网元名 */
@@ -100,6 +102,12 @@ export interface OpticalPort {
   peerInDbm: number | null
   /** 本端→对端衰耗 = 本端发光 − 对端收光；两端有数据才算 */
   lossDb: number | null
+  /**
+   * 本行所属链路的设计值（dB，后端按 UME 链路名匹配 dwdm_design 配置后贴上来）。
+   * 只有 DWDM 有设计值的跨站链路才有；站内 self-loop 等没有设计值的行缺省，界面显示 N/A。
+   * 前端在旧响应缺该字段时按后端已判定的方向板卡对回查（见 designValue.ts）。
+   */
+  designDb?: number | null
 }
 
 /** 一条物理链路的流量利用率明细（由后端匹配，前端不重算） */

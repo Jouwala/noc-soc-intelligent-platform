@@ -620,8 +620,8 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 - **交互**（2026-11-10 V2，同日改为与微波实时页同一套分栏；2026-11-11 统计卡移入右栏）：画布占左 75%，并吃掉工具条之下、页底说明之上的高度。缺坐标、近似匹配、告警饱和这几条说明和收起的口径条放在页面最下面，不插在工具条和画布之间；取数失败或降级仍留在工具条下。右 25% 从上到下是六张统计卡（排成一行，数字在上且同一行对齐，标题在数字下面，卡高取这一行里最高的那张）、「紧急告警最多的网元」，两块同宽，加起来的高度与左侧地图一致；名单超出时在告警榜内部滚动。数字下的构成说明（如在线数/层内网元数）默认不显示，点数字才弹出。不随聚焦展开而挪位。滚轮缩放、拖空白平移、适应画布；搜索与层级/状态过滤只降低透明度，不删设备和链路。点节点或点右侧榜上的名字，从右侧滑出详情抽屉（概览 / 接口 / 告警 / 影响分析，宽度 `min(95vw, 45rem)`，与 GIS / 微波实时页一致）；点链路看物理链路、容量与端口流量（2026-12-05 起：第一次点开某层链路时按需取一次 `?traffic=1`，抽屉里先显示「正在加载端口流量…」，拿到后列出本层覆盖 `m/n` 条链路、采样时刻与每条物理链路的取数端/带宽/收发利用率；本层没有数据时说明是采集未覆盖而不是 0%）。再点、点空白、点遮罩或 Esc 关闭。平行链路三态：down=0 正常、0<down<n 部分故障（橙色虚线）、down=n 全部故障（红色虚线）。影响分析只给**根因候选**（`faultAnalysis.ts`），没有告警时间时不写成已确认根因；收发利用率缺数据时显示 N/A。地理布局额外复用 GIS 的 PMTiles 底图（`TopoGeoMap.tsx`），精确与近似坐标样式不同，缺坐标不落点。KPI 下钻仍是 `ipranTopo/TopoDrillModal.tsx`。
 - **流量负载（Weathermap 模式，2026-11-19 新增）**：着色第 4 档「按流量负载」把链路按 Weathermap 的 8 档色阶（`0-1%` 灰白 … `85-100%` 红，定义在 `ipranTopo/trafficScale.ts`，区间左闭右开）上色，并把链路**从中点拆成两段**：前半段 = 源→宿（`txUtil`），后半段 = 宿→源（`rxUtil`），两侧各标一个百分比；**没有采集到的链路画中性灰虚线且不标数字，绝不用 0% 冒充**。切到这一档才发 `?traffic=1`（多读全部端口 KPI 表，当前 8 张，实测 ~1.9s，服务端单独一个缓存槽），切走不重取。数据来自 `ipran_kpi_sync` 的端口性能表，取**每个网元各自最新**的采样时刻（不能取全表 MAX：个别网元时钟快 8 小时，会把覆盖率顶塌，见 `backend/services/ipran_topo/topo_traffic.py` 的 `read_snapshot`），按 `(网元名, 端口名)` 大小写不敏感精确匹配（链路名里的设备名带下划线、板卡名带减号，不能按分隔符切，见 `backend/services/ipran_topo/topo_traffic.py`）；**利用率优先用 UME 已算好的值**（交换机端口就是 UME 的 Interface 利用率，`ETH:` 这类解析不出速率的端口也有数），其余按 `Mbps ÷ (端口速率 × 1000) × 100` 现算，折叠边取组内**最大**、每条物理链路明细在悬停与详情里。**实测覆盖**：ipran 层 **138/144** 条边（2026-12-07 新增 `IPRAN_ALL_PORTS` 后从 50/144 提到 138/144）、metro 45/51；ipcore 自 2026-12-08 起接入 UME 的交换机 Interface 性能表（`IPCORE_SWITCHES`，18 种 ZXR10 型号、回看 2 小时、15 分钟粒度），实测 **115/126** 条边有数（改之前 6/126；剩下的 7 条是 M6000 路由器侧、4 条是当前没采到行的设备）。页面底部用常驻提示写清楚「只覆盖 m/n（pct%）」，不静默。该模式下不展开平行链路（一排同色线只会干扰），导出 Excel 的链路 sheet 多了接收/发送利用率两列。
 - **网管视图着色（2026-12-08 新增）**：`layout=nms` 不再把「着色」整块置灰，五档在网管画布上同样生效 —— 链路：按流量负载 = 从中点拆成收发两段上 8 档色（与 Weathermap 共用一份 `ipranTopo/trafficScale.ts`，缺数据灰虚线）、按收光功率 = 整条边按最差收光上 5 档色、其余档 = 网管导出的绿/黄/红三态；机框：按层级 / 按最高告警级 / 按在线状态直接把三维图标染色（用主题色 + 明暗两层叠加做出立体感，不另维护一套十六进制），流量 / 光功率档保留按型号分族的原色。**网管布局默认「按流量负载」**（DWDM 层默认「按收光功率」），这是唯一会随默认布局额外取一次 `?traffic=1` 的情况；用户手动换过档后不再跟随布局/层的默认值。画布上不标百分比（网管图密度高，标了会糊），悬停面板给收发利用率与采样时刻，图例与页底覆盖提示照旧。
-- **光功率叠加（2026-12-07 新增；同日改为 UME 自动采集）**：着色第 5 档「按收光功率」把链路按每条边**最差一端的收光**（`Input Optical Power(dBm)` 日均值，两端取最小）上 5 档色（`≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18` dBm，定义在 `ipranTopo/opticalScale.ts`，区间左闭右开；阈值是**运维初值不是厂商门限**，依据见该文件头注释）。切到这一档才发 `?optical=1`（服务端单独缓存槽，实测 ~0.1s），切走不重取。**IP RAN 的数据源两条，按优先级**：① 自动采集（首选）—— `ipran_kpi_sync` 按 `ipran_kpi_config.json` 的 `IPRAN_OPTICAL` 条目（1 天粒度、回看 48h、6 个光功率计数器 `C000500241/C000500050/C000500051/C000500052/C000500032/C000500033`）每小时写 `IPRAN_OPTICAL_me_1day`，配置由 `python -m backend.services.ipran_topo.optical_kpi_config --merge ...` 生成，`--check` 会向 UME 建一条探针查询后立即删除；`meta.optical.source = "ume"`。② 人工导入（兜底）—— OSS 报表经 `python -m backend.services.ipran_topo.optical_import <xlsx>` 写入 `ipran_optical_power`，只有自动采集表为空/不可用时才读，`source = "import"` 且页底常驻提示「当前用的是人工导入的光功率报表」。**DWDM 层走另一条链路**：`dwdm_optical_sync` 每 15 分钟从 UME 当前性能保存查询（DWDM-Power-KPI，`gr=900`，28 块板卡 / 32 个位置）采集 ZXONE 9700 的收/发光功率；保存查询只覆盖每个 span 的一个方向，采集端按「同 ME 同 shelf、slot±2」把伙伴板卡一起查（92 个位置 → 441 行），只留 `OTS_TTP` / `OMS_TTP` 线路端口（约 85 行）写 `DWDM_OPTICAL_me_15mins`；`meta.optical.source = "ume"`，**没有导入兜底**，表空/不可用就显示 N/A。**反向方向由读端推断**：UME 拓扑层每 span 只登记一条单向链路，`topo_optical` 按同 ME 同 shelf 的伙伴板卡把反向 `OTS_TTP_So → OTS_TTP_Si` 配出来，明细行标「反向（推断）」；同一站点对有多条并行 span 时配对可能不唯一。当前性能取的是本 15 分钟区间**进行中**的值（不是日均值），带 `(Incomplete)` 的值按无数据跳过，不当 -60 dBm。**UME 只返回「已完成的那一天」**，所以页面看到的是上一自然日的日均值；`meta.optical.sampledAt` 按每个网元各自最新一天取值，页底、详情与悬停都会标出来，不是实时值。读端按 ME 取各自最新 `Begin Time`（不能取全表 MAX，理由同流量：个别网元时钟超前）。匹配沿用流量那套链路名解析（`backend/services/ipran_topo/topo_traffic.py::parse_link_ports`），把链路两端的 `(网元名, 端口名)` 与 `ME` / `Measure Object` 做大小写不敏感精确匹配。**上色只用日均值**（IP RAN），Max/Min 只进详情（当日最差收光）—— 一天里瞬时跌到 -40 dBm 的抖动会把整张图染红；**没有收光计数器的端口画灰虚线 + N/A，不是 0 dBm**。折叠边取组内**最差**（与流量取最大同一取向），不展开平行链路。衰耗 = 本端发光 − 对端收光（两个方向各算一次、边取最大），负值说明两端端口不是同一条光路或计数器口径不同，照实显示不截断。**实测覆盖**：IP RAN 2026-12-06 数据 **138/144** 条边（287 个端口有收光 / 1474 个端口有发光）、metro 45/51；DWDM 2026-12-08 15:13 按 `OTS/OMS` 线路口径 **18/23** 条边，反向方向另计（Gbarnga↔Sanniqueline 这类单向 span 会从 2 行变 4 行，两方向都能看到）。详情表按物理链路列出两端的端口、发光、本端收光、对端收光、衰耗与当日最差；导出 Excel 的链路 sheet 多了「最差收光 / 最大衰耗」两列。
-- **DWDM 光衰设计值判定（2026-12-08 新增）**：DWDM 层右栏多一张「DWDM 链路光衰（设计值判定）」卡：大数字 = 有设计值的 **14 条跨站链路**，徽章/页脚分开写「超设计 / 无数据」。**判定规则**：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。**设计值**来自 OSS 的《Optical Attenuation Report》，由 `python -m backend.services.ipran_topo.dwdm_design <xlsx>` 固化成 `backend/services/ipran_topo/dwdm_design_values.json`（每条 Link Name 两个方向共用设计值；设计值冲突时生成器直接报错）。**范围**：只判这 14 条跨站链路，拓扑里站内 self-loop 没有设计值、不参与；**匹配**按 UME 链路名逐字对齐报表 Link Name（ODC↔Orange 这类同一站点对的并行链路不能合并），实测值取拓扑光功率明细，方向板卡对匹配不上时只有站点对唯一的链路才退到「站点对兜底」并标「推断方向」。点「查看明细」打开明细抽屉（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，右栏常驻同一张明细表）：14 条链路 × 方向，逐行标出板卡对/站点对匹配与实际/推断。门户「关键服务监控 · DWDM」卡读同一个接口 `/api/ipran-topo/dwdm-attenuation`（15 分钟缓存），两处数字同源。
+- **光功率叠加（2026-12-07 新增；同日改为 UME 自动采集）**：着色第 5 档「按收光功率」把链路按每条边**最差一端的收光**（`Input Optical Power(dBm)` 日均值，两端取最小）上 5 档色（`≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18` dBm，定义在 `ipranTopo/opticalScale.ts`，区间左闭右开；阈值是**运维初值不是厂商门限**，依据见该文件头注释）。切到这一档才发 `?optical=1`（服务端单独缓存槽，实测 ~0.1s），切走不重取。**IP RAN 的数据源两条，按优先级**：① 自动采集（首选）—— `ipran_kpi_sync` 按 `ipran_kpi_config.json` 的 `IPRAN_OPTICAL` 条目（1 天粒度、回看 48h、6 个光功率计数器 `C000500241/C000500050/C000500051/C000500052/C000500032/C000500033`）每小时写 `IPRAN_OPTICAL_me_1day`，配置由 `python -m backend.services.ipran_topo.optical_kpi_config --merge ...` 生成，`--check` 会向 UME 建一条探针查询后立即删除；`meta.optical.source = "ume"`。② 人工导入（兜底）—— OSS 报表经 `python -m backend.services.ipran_topo.optical_import <xlsx>` 写入 `ipran_optical_power`，只有自动采集表为空/不可用时才读，`source = "import"` 且页底常驻提示「当前用的是人工导入的光功率报表」。**DWDM 层走另一条链路**：`dwdm_optical_sync` 每 15 分钟从 UME 当前性能保存查询（DWDM-Power-KPI，`gr=900`，28 块板卡 / 32 个位置）采集 ZXONE 9700 的收/发光功率；保存查询只覆盖每个 span 的一个方向，采集端按「同 ME 同 shelf、slot±2」把伙伴板卡一起查（92 个位置 → 441 行），只留 `OTS_TTP` / `OMS_TTP` 线路端口（约 85 行）写 `DWDM_OPTICAL_me_15mins`；`meta.optical.source = "ume"`，**没有导入兜底**，表空/不可用就显示 N/A。**反向方向由读端推断**：UME 拓扑层每 span 只登记一条单向链路，`topo_optical` 按同 ME 同 shelf 的伙伴板卡把反向 `OTS_TTP_So → OTS_TTP_Si` 配出来，明细行标「反向（推断）」；同一站点对有多条并行 span 时配对可能不唯一。当前性能取的是本 15 分钟区间**进行中**的值（不是日均值），带 `(Incomplete)` 的值按无数据跳过，不当 -60 dBm。**UME 只返回「已完成的那一天」**，所以页面看到的是上一自然日的日均值；`meta.optical.sampledAt` 按每个网元各自最新一天取值，页底、详情与悬停都会标出来，不是实时值。读端按 ME 取各自最新 `Begin Time`（不能取全表 MAX，理由同流量：个别网元时钟超前）。匹配沿用流量那套链路名解析（`backend/services/ipran_topo/topo_traffic.py::parse_link_ports`），把链路两端的 `(网元名, 端口名)` 与 `ME` / `Measure Object` 做大小写不敏感精确匹配。**上色只用日均值**（IP RAN），Max/Min 只进详情（当日最差收光）—— 一天里瞬时跌到 -40 dBm 的抖动会把整张图染红；**没有收光计数器的端口画灰虚线 + N/A，不是 0 dBm**。折叠边取组内**最差**（与流量取最大同一取向），不展开平行链路。衰耗 = 本端发光 − 对端收光（两个方向各算一次、边取最大），负值说明两端端口不是同一条光路或计数器口径不同，照实显示不截断。**实测覆盖**：IP RAN 2026-12-06 数据 **138/144** 条边（287 个端口有收光 / 1474 个端口有发光）、metro 45/51；DWDM 2026-12-08 15:13 按 `OTS/OMS` 线路口径 **18/23** 条边，反向方向另计（Gbarnga↔Sanniqueline 这类单向 span 会从 2 行变 4 行，两方向都能看到）。详情表按物理链路列出两端的端口、发光、本端收光、对端收光、衰耗、设计值与当日最差（设计值列取后端按 UME 链路名贴到每行的 `designDb`，同一链路两个方向共用；没有设计值的行显示 N/A）；导出 Excel 的链路 sheet 多了「最差收光 / 最大衰耗」两列。
+- **DWDM 光衰设计值判定（2026-12-08 新增）**：DWDM 层右栏多一张「DWDM 链路光衰（设计值判定）」卡：大数字 = 有设计值的 **14 条跨站链路**，徽章/页脚分开写「超设计 / 无数据」。**判定规则**：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。**设计值**来自 OSS 的《Optical Attenuation Report》，由 `python -m backend.services.ipran_topo.dwdm_design <xlsx>` 固化成 `backend/services/ipran_topo/dwdm_design_values.json`（每条 Link Name 两个方向共用设计值；设计值冲突时生成器直接报错）。**范围**：只判这 14 条跨站链路，拓扑里站内 self-loop 没有设计值、不参与；**匹配**按 UME 链路名逐字对齐报表 Link Name（ODC↔Orange 这类同一站点对的并行链路不能合并），实测值取拓扑光功率明细，方向板卡对匹配不上时只有站点对唯一的链路才退到「站点对兜底」并标「推断方向」。点「查看明细」打开明细抽屉（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，右栏常驻同一张明细表）：14 条链路 × 方向，逐行标出板卡对/站点对匹配与实际/推断。**Link details 逐行设计值（2026-12-15 新增）**：Link details 抽屉的光功率明细表多一列「设计值 dB / Design dB」—— `topo_optical.annotate` 给每条 `opticalPorts` 行写 `linkName`（推断的反向行沿用原链路），`annotate_edges` 在 DWDM 算完 `meta.optical.design` 后调 `dwdm_design.attach_design_to_rows()`，按 `linkName` 把 `designDb` 贴到同一 Link Name 的所有行上（两个方向共用、并行链路互不串值）；没有设计值的链路（站内 self-loop 等）不写该字段，列中显示 N/A，不是 0 dB。前端 `ipranTopo/designValue.ts` 优先显示行上的 `designDb`；旧响应/旧图缓存没有该字段时按后端已判定的 `design.links[].directions` 板卡对回查（只查表，不重算状态，也不按站点对猜并行链路）。门户「关键服务监控 · DWDM」卡读同一个接口 `/api/ipran-topo/dwdm-attenuation`（15 分钟缓存），两处数字同源。
 - **整屏 Weathermap 视图（2026-11-19 新增）**：工具条右侧「Weathermap 视图」把页面切成整屏流量图，也可直链 `?page=ipranTopo&view=weathermap&layer=ipran`。设备画成 NMS 风格图标（层外用云），链路按 tx/rx 从 50% 处拆段上 8 档色、百分比标签压在线上（白底把线咬断）；图例与采样时刻叠在画布角上，工具条只留层 / 布局 / 全部标签 / 含接入层 / 重新取数 / 返回拓扑。**位置复用同一份 `layouts.ts` 结果**（`WeathermapCanvas.tsx` 只换版式语言，不另算布局，两个视图位置一致；为了让扁平的布局铺满画布，只对节点坐标做横竖独立拉伸、图标不变形）；节点名用站点名，默认画全量（含接入层，保持 Weathermap 的密度），关掉「含接入层」只看骨干 22 个点；默认只标核心与汇聚，接入点切「全部标签」后显示。点图标或链路开的是同一个详情抽屉（概览 / 接口 / 告警 / 影响分析），链路百分比数字可下钻；滚轮缩放、拖动平移、双击回到全图。**工具条「编辑布局」**进入拖拽态：拖动节点、松手按层保存（`PUT /api/ipran-topo/layout`，落 `backend/data/ipran_topo_layout.json`，仅本机 / 持 `X-API-Token` 可写），「重置布局」删除该层坐标回到自动布局；后端未重启或接口不可用时自动退回 localStorage，并在工具条提示「先存本机」。`GET /api/ipran-topo/graph?traffic=1` 与拓扑视图共用，服务端缓存 120 秒，两个视图来回切不会重复打 UME。**工具条最右侧 2026-12-08 新增独立的「更多选项」按钮**（`IpranTopo.tsx` 的 `Popover` + `showMore`）：拓扑工具条把「网管」之外的布局收起后，从这里展开并切换（着色五档已常显、不再收起），选择作用于拓扑视图，点「返回拓扑」即可看到；进入 Weathermap 只取流量、不再改写拓扑视图的着色（默认「按在线状态」保持不动）。
 - **链路趋势（点链路 → 下钻抽屉，2026-12-07 新增）**：点任意一条链路，右侧抽屉在「接收/发送利用率」下面多一张**面积图**，画这条链路近 24 小时的收发利用率曲线（上半 = 源→宿的发送，下半 = 宿→源的接收），形状与 `?page=prtg_links&view=key` 那张趋势图同一套（自绘 SVG、三条 X 刻度、五条 Y 网格、`N 个采样点` 脚注，深/浅两套配色）。数据走 `GET /api/ipran-topo/link-trend`（见 `backend/services/ipran_topo/topo_trend.py`），口径与图上的当前值**完全同源**：同一套端口解析、同一套速率换算、折叠边同一套「取组内最大」，所以曲线最右一个点就等于抽屉里那行「接收/发送利用率」；对不上就是端口或时间窗取错了。**没有采样就画「无数据」而不是一条 0 线**（与图上「无数据 ≠ 0%」一致）；端口速率解析不出（`ETH:` 之类）时直接说「没有可画的趋势」。一次请求只查这条边两端网元（最多 2 个 ME）在 24 小时内的行，实测 0.5s 上下。
 - **口径说明与数字悬浮**：页内「数据源与口径」用 `CalcChainNote` 默认收起，和缺坐标 / 近似匹配 / 告警饱和的说明一起放在页面底部；KPI 卡与列头的 ⓘ 走 `MetricExplain`，气泡内容取接口既有字段，不在前端重算。
@@ -638,18 +638,21 @@ IP RAN 光纤层的网元—链路关系图（React + 自绘 SVG 画布），数
 
 门户 `/v3/olbrportal/`「Key Services Monitoring · DWDM」卡的下钻落点（此前落在 `?page=ipranTopo&layer=dwdm&layout=nms&drill=attenuation` 的完整诊断页）。**不进侧栏**（`App.tsx` 的 `MENU_HIDDEN_PAGES`），所以不在上面的菜单表里，也不参与「按导航顺序」的编号；直开 `?page=dwdm` 即可。
 
-- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；**2026-12-09 用户要求去掉顶部工具条**（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 `layout` / `color`，非法值回落默认档）。左图与 `?page=ipcore` 同为 **3:1** 分栏（`flex: 3 1 640px` / `1 1 260px`），两页的网管布局都是 1880×1030 坐标系，所以站点的屏幕宽度与 IPCORE 页一致；右栏因此变窄，表格走 `DwdmAttenuationTable` 的 `compact` 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。实现见 `frontend/src/pages/DwdmPage.tsx`。
+- **页面只有两块**：左边是 DWDM 层的网管（NMS）拓扑画布，右边常驻「DWDM 链路光衰明细（设计值判定）」表。不画统计卡、告警榜、层页签、搜索/过滤/导出 —— 那些是 `?page=ipranTopo` 的完整诊断视图。层固定 `dwdm`；**2026-12-09 用户要求去掉顶部工具条**（原来那行放布局 / 着色 / 重新取数），页面上只留地图与明细，布局与着色不再有切换控件、固定「网管」+「按收光功率」（直链仍认 `layout` / `color`，非法值回落默认档）。**2026-12-14 分栏调整（用户要求）**：桌面端左图占 2/3、右栏占 1/3（`frontend/src/pages/ipranTopo/dwdmPage.css` 的 `.wh-dwdm-layout`，`display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr)`，扣掉 12px gap 后严格 2:1；与 `?page=ipcore` 共用的 `.wh-topo-split` 同款布局）；窄于 `xl` 断点（1200px）上下堆叠。右栏比地图窄，表格走 `DwdmAttenuationTable` 的 `compact` 列宽（每行只放站点对，方向明细在展开行里），五列都在可视区、不横向滚动。**2026-12-16 表头单行**：紧凑表头由 `index.css` 的 `.wh-dwdm-atten-compact` 强制 `white-space: nowrap`，统一 12px（`1200~1359px` 的窄桌面档 11px）；Design/Delta 列宽略增，实测列在紧凑表里简称「实测 dB / Loss dB」以留在 74px 列内，抽屉与信息气泡仍保留完整列名和口径。实现见 `frontend/src/pages/DwdmPage.tsx`。
 - **数据只取一次** `GET /api/ipran-topo/graph?layer=dwdm&optical=1`：`meta.optical` 同一份既给地图上色（按每条边最差一端收光上 5 档），也给右栏设计值判定；与 `?page=ipranTopo&layer=dwdm` 完全同源，本页不重算（判定规则见 `backend/services/ipran_topo/dwdm_design.py`）。
 - **右栏表格与下钻抽屉共用一份**：表格本体拆到 `frontend/src/pages/ipranTopo/DwdmAttenuationTable.tsx`，`DwdmAttenuationDrawer.tsx` 与 `DwdmPage.tsx` 都只是给它套壳，避免「抽屉 14 行、专页 13 行」这类分叉。列与口径说明沿用 8b 的「DWDM 链路光衰（设计值判定）」：14 条有设计值的跨站链路（站内 self-loop 不参与），实测衰耗 ≤ 设计值 = 正常，> 设计值 = 超设计，没有实测值 = 无数据（不当 0 dB）；点行展开方向明细。
 - **画布交互不变**：点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉另有这条边的设计值对照），缩放、平移、`Esc` 关闭与 `?page=ipranTopo` 一致。顶栏自动刷新对本页可用（建议 300 秒），已登记 `AR_INPLACE_REFRESH_PAGES`，开启后原地重取、画布不重建。
+- **两行五列固定拓扑（2026-12-15）**：首行 Orange → Kakata → Gbarnga → Sanniquellie → Danane；次行 ODC → RIA → Buchanan → Botota → Tokadeh。两行各自 Y 严格相同、五列 X 等距，宽高按容器在约 80% 横向 / 64% 纵向范围居中；UME 返回的 `Sanniqueline` 只做显示别名，不改 API 数据。图标 46×46px、站名 13px、普通链路 2.8px（收光极弱链路 3px），保留原收光色阶与 NA 虚线、型号/告警/焦点/影响标记。所有 API 节点和边原样保留；自环绘制成节点上方弧线并把 `+N` 放在弧顶，跨排链路绕开图标与站名；五列在窄屏维持固定顺序并允许画布内部横向滚动。ResizeObserver 随容器尺寸重排，Fit 从 SVG 实际节点/文字边界留白，全屏、缩放、平移、Refetch 和节点/链路抽屉沿用原交互。共享布局缓存、接口、光功率计算与业务数据均未改。实现见 `frontend/src/pages/ipranTopo/compactDwdmLayout.ts:8`、`frontend/src/pages/ipranTopo/dwdmLinkGeometry.ts:1`、`frontend/src/pages/ipranTopo/NmsTopoCanvas.tsx:153`、`frontend/src/pages/DwdmPage.tsx:67`。
 ## 8b3. IP Core 链路利用率（`?page=ipcore`，2026-12-09 新增）
 
 - **显示名变更（2026-12-09，用户要求）**：页面标题与左侧菜单由「IP Core Traffic Topology / IP Core 流量拓扑」改为「IP Core Links Utilization / IP Core 链路利用率」（`frontend/src/i18n.tsx` 的 `nav.ipcore`，中英两处；页面标题 `document.title` 与侧栏共用这一个键，站内帮助的页面名也取同一个键）。**仅改显示名**：路由仍是 `?page=ipcore`，页面功能、数据接口、固定默认档（IP CORE 层 / NMS 布局 / 按流量负载着色）全部不变；注意：**它和门户卡不是同一个名字**。门户 IPCORE 卡在同一天的九之四十里按用户要求把卡名改成了「IP Core 链路数」、大数字换成链路总数；本页名没有跟着改。两者指向同一块能力但口径不同，分别见 `apps/portal/docs/architecture.md` 九之三十七 / 九之四十。
 
 门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的**落地面**，不是第二个完整拓扑页。用户只要三块，所以页面上只有：**地图**（固定 IP CORE 层 + UME 网管布局 + 按流量负载着色）、**六张统计卡**、**紧急告警最多的网元（Top 10）**；层/布局/着色切换、Weathermap、地理视图、导出与口径面板一律留在完整页 `?page=ipranTopo`（8b）。
 
+- **分栏（2026-12-14，用户要求）**：桌面端左图占 2/3、右栏（六张统计卡 + Top 10）占 1/3；与 `?page=dwdm` 共用 `frontend/src/index.css` 的 `.wh-topo-split`（grid 2fr/1fr，扣掉 12px gap 后严格 2:1；窄于 `xl` 断点 1200px 上下堆叠）。右栏只在有数据时渲染，首屏取数中 / 空数据时加 `.wh-topo-split--single` 让地图占满整行。
 - **固定默认档**：层 `ipcore`、布局 `nms`、着色 `traffic` 都是页面常量，不走 URL 开关；首屏第一次 `GET /api/ipran-topo/graph?layer=ipcore&traffic=1` 就带流量，因此不会出现「先按在线状态画一次、再切流量重画」的闪跳。网管布局缺失时 `layoutNms` 自己退回力导向（`layouts.ts` 的 `layoutNms`）。
 - **组件复用，不建第二套口径**：画布 `NmsTopoCanvas`、统计卡 `TopologyMetrics`、告警榜 `TopAlarmList`、详情抽屉 `TopologyDetails`、下钻 `TopoDrillModal` 全部与 8b 同一份；`TopAlarmList` 是为这次第二个真实用例从 `IpranTopo.tsx` 抽出的（候选 = 层内 `crit>0 || major>0`，按 critical、major 降序取前 10）。
+- **详情抽屉宽度（2026-12-14）**：地图点击链路与点击网元统一使用 `min(95vw, 45rem)`，宽屏最大 45rem、窄屏不超过视口宽度的 95%（`frontend/src/pages/IpCore.tsx:234`）。
 - **流量覆盖不足是异常，常驻**：`meta.traffic.matchedEdges < totalEdges` 时页底常驻 `ipranTopo.warn.trafficPartial`（只覆盖 m/n、pct%），未覆盖的链路画灰虚线 + N/A。IP Core 自 2026-12-08 起接入 UME 交换机 Interface 性能表，实测 115/126 条边有数（见 8b 的流量口径）。
 - **刷新**：`AR_PAGE_DEFAULTS` 建议 300 秒，并登记 `AR_INPLACE_REFRESH_PAGES`；页面监听 `myapp-refresh` 静默重取（`frontend/src/pages/IpCore.tsx`），画布不重建、聚焦与抽屉不丢。
 - **门户侧**：`v3/olbrportal/assets/olbr-data.js` 的 `KEYBIZ` 里 IPCORE 卡从 `page=ipranTopo&layer=ipcore&layout=nms&color=traffic` 改为 `page=ipcore`；默认档由页面自身保证，链接不再重复携带。
@@ -1514,13 +1517,14 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
   - 浏览器定位（`navigator.geolocation`，需 https 或 localhost）；权限拒绝 / 超时分别给出不同提示。
   - 「问问答助手」：向 `POST /api/portal-qa/ask` 提问，再从**答案文字**里解析经纬度（`parseLatLon` 支持 `6.29, -10.78`、`lat: … lng: …`、`6.29 N, 10.78 W` 等写法）。答案原样显示在输入框下方；解析不到坐标时如实提示，**不猜点**。
 - **页面结构（2026-11-23 用户要求，11-25 调整，2026-12-01 定为左图右栏）**：地图在**左侧**并占满内容区高度（`index.css` 的 `.loc-page` / `.loc-split`：地图节点写在 `aside.loc-side` 前面，宽屏 `flex-direction: row` 时自然在左；不用 `order`。`flex: 1` + `min-height: 0`，与 GIS 页同一套理由，不写死 `100vh` 减法）。站点列表、链路、订阅者轨迹、口径说明在**右侧**自己滚，不把地图拉高。内容区窄于 56rem 时改为上下排：地图仍占满当前一屏，其余落到地图下面。「查询订阅者」是右侧栏**最上面的单独卡片**（`location/SubscriberSearchCard.tsx`）。经纬度 / 位置搜索（`LocationControls`：应用坐标、浏览器定位、问答助手，以及半径和站点数）紧挨在它下面，再往下才是「最近一圈站点」。右下角原有的「按经纬度定位」浮层 **2026-11-25 起不再显示**（组件 `location/CoordinateSearchOverlay.tsx` 保留）。**2026-12-09 修正一处布局缺陷**：`.loc-page` 此前只有 `min-height`（页高 auto），宽屏 flex 行会按右栏内容的 max-content 长高 —— 选中位置后右栏出现列表，地图卡被一起拉高到一屏以上，Leaflet 的「中心」落在超过可见画布的几何中心，随后选中的站点画在视口底边甚至视口外。现在 `.loc-page` 用 `max-block-size: var(--wh-page-min-height)` 封顶到正好一屏，右栏卡片固定 `flex: 0 0 auto`（否则默认 `flex-shrink: 1` 会把卡片压扁而不是溢出），由 `.loc-side` 自己的 `overflow: auto` 滚动。
-- **地图左上角的站点搜索框（2026-12-09 用户要求「简单一点，只要搜索框就行」，交互参考人员页地图搜索）**：完整页画布左上角、缩放控件右侧一个输入框（`location/LocationSearchBox.tsx`，位置与人员页 `personmap/MapSearch.tsx` 同一约定：`left: 56, top: 12`），按**站号 / 站名**搜全量站点（`GET /api/gis/sites/search`，与人员页同一个接口，防抖 250 ms、请求序号防陈旧响应）。选中后把该站点当作位置点 —— 与手输经纬度 / 问答助手走同一个 `applyLocation()`：写回 URL 的 `lat` / `lon`，右侧「最近一圈站点」与 MW / 光纤链路按新中心重算，地图由 `location/LocationCenterController.tsx` 取景。**刻意保持最小**：不另做结果列表面板、不搜人员、不打开站点抽屉（抽屉仍由点击站点 / 列表行触发），也不加时间窗。只挂完整页；`?maponly=1` / `?page=coverage` / `?locmap=1`（CCH 页签，已有「搜索电话」浮层）都不显示，判定在 `location/locationEmbed.ts::locationShowsSiteSearch()`，由 `location/__tests__/locationEmbed.test.ts` 守住。
+- **地图左上角的站点搜索框（2026-12-09 用户要求「简单一点，只要搜索框就行」，交互参考人员页地图搜索）**：完整页画布左上角、缩放控件右侧一个输入框（`location/LocationSearchBox.tsx`，位置与人员页 `personmap/MapSearch.tsx` 同一约定：`left: 56, top: 12`），按**站号 / 站名**搜全量站点（`GET /api/gis/sites/search`，与人员页同一个接口，防抖 250 ms、请求序号防陈旧响应）。选中后把该站点当作位置点 —— 与手输经纬度 / 问答助手走同一个 `applyLocation()`：写回 URL 的 `lat` / `lon`，右侧「最近一圈站点」与 MW / 光纤链路按新中心重算，地图由 `location/LocationCenterController.tsx` 取景。**刻意保持最小**：不另做结果列表面板、不搜人员、不打开站点抽屉（抽屉仍由点击站点 / 列表行触发），也不加时间窗。只挂完整页；`?maponly=1` / `?page=coverage` / `?locmap=1`（CCH 页签有自己的电话搜索框，见下）都不显示，判定在 `location/locationEmbed.ts::locationShowsSiteSearch()`，由 `location/__tests__/locationEmbed.test.ts` 守住。
 - **地图浮层：完整页不显示 LAYERS 与站点图例（2026-12-03 用户要求）**：`?page=location` 的画布上不再画左上角「图层」浮层与左下角站点图例，只保留右上角「工参」。`pages/LocationMap.tsx` 的 `renderMapCard` 不再逐处写 `hideChrome`，而是 `locationMapCardFlags(mode)`（`location/locationEmbed.ts`）一次算出 `bare` / `hideChrome` 再传给 `LocationMapCard` → `LocationMapView`：完整页 `bare=false, hideChrome=true`，`locmap=1`（CCH 页签）`bare=true, hideChrome=true`，`?maponly=1` / `?page=coverage` `bare=true, hideChrome=false`。图例的渲染条件因此是 `!isMobile && !bare && !hideChrome`，LAYERS 则靠 `LocationMapLayers` 的 `showLayers` 开关关掉第一块面板（`location/LocationMapLayers.tsx`）。覆盖 RSRP / 用户分布 / 人口密度 / 评估四类数据图层的开关因此只在 **Coverage&User**（`?page=coverage`）和 `?maponly=1` 门户页签上出现 —— 这两个入口本来就是位置页的「只留地图」形态，仍保留 LAYERS。恢复完整页两块浮层只需把 `locationMapCardFlags('full')` 的 `hideChrome` 改成 `false`。
 - **底图与 `?page=gis` 完全同源**：本机自托管 PMTiles 离线瓦片（nginx `/tiles/liberia.pmtiles`），不依赖公网。地名注记与道路**不进「图层」**，与 GIS 共用 `AUTO_BASEMAP_DETAIL`（`gismap/pmtilesPaint.ts`）：道路与村镇名 zoom ≥ 10，更小地名 zoom ≥ 12。全国视图（约 7–8 级）两者都不画。底图归档只到 z14：图层用 `maxNativeZoom` 继续放大同一批 z14 瓦片，不请求空瓦片。右下角 attribution 里的 `© OpenStreetMap contributors` 是**瓦片数据的署名要求**（数据本身由 OSM 衍生），不代表浏览器在请求在线 OSM。
 - **Find subscriber 的时间窗**：默认查**最近 3 小时**（与 VMAX 页同一默认）；右侧栏查询卡里有起止时间选择器，可改开始/结束时间，最多回看 **24 小时**（VMAX 上游保留期），点「查询」后生效。轨迹卡顶部显示的是**已执行**的那次窗口；当前选择器里的未执行时间不会冒充已查询窗口。
 - **Coverage&User 地图页（`?page=coverage`，2026-12-01）**：与本页同一套地图组件（`LocationMap` 传 `forceMapOnly`，`App.tsx` 的 `coverage` 分支），但页面本身只渲染铺满的 Leaflet 画布。左上角「图层」是覆盖 RSRP / 用户分布 / 人口密度 / 评估四项，**覆盖 RSRP 默认打开**（2026-12-03 用户要求；完整页 `hideChrome` 时仍默认关闭，因为那边不渲染 LAYERS 开关），右上角「工参」是 2G / 3G / LTE / 5G NR；不渲染右侧栏「查询订阅者」、也不渲染左下角站点图例（`LocationMapCard` / `LocationMapView` 的 `bare`，且不挂 `aside.loc-side`）。两块浮层共用 `PANEL_TOP`，右上「工参」与左上「图层」顶边齐平。评估图例（`Composite assessment · 200 m grid`）的说明默认收起，标题右侧「?」点击展开。不进侧栏（`MENU_HIDDEN_PAGES`），所以功能页计数不含它。`/v3/olbrportal/` GIS Map 的 **Coverage&User** 页签内嵌 `?page=coverage&embed=1`（`olbr-data.js` 的 `MAP_TABS`）。直开 `/myapp/?page=coverage` 也是这张地图。列表、控制条、轨迹与查询订阅者仍只在完整页 `/myapp/?page=location`（查询卡在右侧栏最上面）；该页的站点图例 2026-12-03 起也不再显示（见上一条「地图浮层」）。
 - **CCH（客户投诉处理）的 Location 页签**（2026-12-04 起）内嵌 `?page=location&locmap=1&embed=1`：只留完整位置页那张地图（无侧栏、无左上「图层」，覆盖 RSRP 默认关，保留右上「工参」、县界、站点、链路），不再用 `maponly=1`（那是 coverage 同款，带「图层」且默认打开 RSRP）。`locmap=1` 与 `maponly=1` 同时出现时 `maponly` 优先；`?page=coverage`、完整页 `?page=location` 与 `maponly=1` 的行为不变。点该面板的「打开」进的是完整位置页，不是 coverage。
   - **2026-12-06 用户要求的两处 locmap 专属改动**：① 初始取景在全国 fitBounds 之后再**放大一级**（`location/locationEmbed.ts::locationInitialZoomDelta('locmap') = 1`，等价于点一次 Leaflet 的 +；这块画布只有约 730×410，原来国家轮廓偏小）；② 地图**左上角、缩放控件右侧**加「搜索电话」浮层（`location/PhoneSearchOverlay.tsx`）—— locmap 不渲染右侧栏，完整页的 `SubscriberSearchCard` 不在，没有它就无法按号码查驻留小区。浮层只做受控展示，查询仍走页面持有的同一个 `useVmaxDiagnosis`（URL `?msisdn=` 仍会自动查询），查完地图自动缩放到驻留小区。两个行为均由 `locationInitialZoomDelta()` / `locationShowsPhoneSearch()` 纯函数限定，只在 `locmap` 生效，完整页 / Coverage&User / `maponly` 的取景与搜索入口不变（单测见 `location/__tests__/locationEmbed.test.ts`）。
+  - **2026-12-14 搜索简化**：参考 GIS Map 的 Person 地图，电话搜索直接显示为左上角的单行小搜索框（`location/PhoneSearchOverlay.tsx`，`left: 56, top: 12`）。按用户要求宽度减半为 `min(160px, calc(50% - 34px))`（原为 `min(320px, calc(100% - 68px))`）。输入号码后按回车或点放大镜查询，可直接清空；不再先点按钮展开，不显示面板标题、关闭按钮与初始提示。加载、失败、空结果和缺坐标反馈仍在查询时按需显示，号码查询与地图定位仍走原来的数据流。
 - **最近一圈站点**：`ringOf()`（`pages/location/geo.ts`）先按所选半径筛，再按 haversine 距离升序取前 N 个；半径内不足 3 个时自动扩到第 3 个最近站点，地图虚线圈与列表同步改用扩后半径，控制条下方用 `loc.warn.widened` 写明原因与数字。
 - **站点配色与下钻与 GIS 完全同源**：
   - 分区规则抽到 `pages/gismap/types.ts::siteLegendKey()`（GISMap 同一次改动改为调用它），颜色仍走 `colorFor()` / `LEGEND_COLORS`；
@@ -3306,13 +3310,9 @@ postMessage 的唯一用途。自愈循环上限 4 次（`MAX_AUTO_RELOGIN`）�
 页面包装 `SpReport.tsx` / `ComReport.tsx` → 共用 `SpReportBase.tsx`，
 后端 `backend/routers/sp_report.py` → `backend/services/sp/sp_report_service.py`。
 
-- **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：顶部八张卡（物料数 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 补库 / 紧急补库）
-  标题挂 `ExplainIcon`、数字挂 `ExplainPopover`（该页自带的页面级 `StatCard` 加了 `explain` / `tip` 两个入参）；
-  分表卡的记录数、数量合计、「未关闭单」标签也挂气泡；工具条上数量与行数两枚标签从 `Tooltip title=` 换统一气泡。
-  口径从 `sp_report_service.py` 逐条核实并写进界面：前 7 张卡 = 汇总工作簿 `Summary-Current` 的 **Total 行逐列原值**
-  （`tot():586-591`，**列缺失或非数值时后端返回 0.0** —— 所以「0」可能是真 0 也可能是那一列没值，气泡明说这一点）；
-  `material_count = len(sd.rows)` 是**行数不是去重物料数**（`:599`）；
-  `urgent` = Alert Level 列等于 `Urgent Replenish` 的**行数**，单位是「物料条数」，与旁边几张 Qty 卡**不能相减比较**（`:593-596`）。
+- **卡片与悬浮说明（2026-12-15 改版，`AGENTS.md` 三.3b / 三.3c）**：顶部八张概览卡只显示**标题 + 数字**，不再常驻小字或 ⓘ；整张卡片悬停才弹出 `ExplainPopover` 显示算法、构成、单位与数据源（`SpReportBase.tsx` 的 `StatCard` 把 `explain` + `tip` 合并成一个悬停气泡）。前七张卡仍为物料种类 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 建议补库，取汇总工作簿 `Summary-Current` 的 **Total 行逐列原值**（`tot()`；列缺失或非数值时后端按 0.0 返回，气泡写明）；`material_count = len(sd.rows)` 是**行数不是去重物料数**。
+- **备件页顶部第八张卡换成 `Unclosed SPMS`（2026-12-15）**：原顶部 `Urgent replenish` 卡改为 `overview.unclosed_spms`，值是实时库 `inband_details` + `outband_details` 的**未关闭单据总数**（按单据号去重、入库 + 出库），与统一门户`/v3/olbrportal/` Daily Operation 的 SPMS 大数字同源同口径（`_overlay_db_open_counts()` 复用 `sp_common.count_open_docs`）。DB 查询失败时该字段为 `null`，界面显示 `—`，**不退回 Excel 快照、也不显示成 0**。耗材页第八张仍保留 Excel 快照口径的 `urgent` 卡。补库告警区五张卡仍可点击筛选；它们与概览卡一样只显示标题 + 数字，口径说明收进悬停气泡（`spRep.alertTip`）。
+- **`Per-sheet statistics`（分表统计）整块隐藏（2026-12-15）**：共享组件 `SpReportBase` 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各分表的 `sheets` 元数据与 `open_count` 仍由接口返回，供下方「明细数据」页签、筛选与导出使用。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。
 - **⚠ 本批修掉一个把错数字显示出来的缺陷（用户 2026-11-04 批准）**：`_overlay_db_open_counts()` 的文档写明"只对备件生效，非备件直接跳过"，
   但**代码里从来没有 kind 判断**，于是 `?page=com_report`（耗材）的 Inbound/Outbound「未关闭单」被**备件库表** `inband_details` / `outband_details` 覆盖。
   实测修复前 `?kind=consumables` 返回 `Outbound open_count=15 / open_count_source="db"`（那 15 张全是备件的），
@@ -3357,12 +3357,12 @@ postMessage 的唯一用途。自愈循环上限 4 次（`MAX_AUTO_RELOGIN`）�
 > 门户里看到两个数字，只会认为其中一个错了。口径唯一来源见
 > `backend/services/sp/sp_common.py`，守卫见 `tests/test_sp_open_count_caliber.py`。
 >
-> 三处页面的取舍（**刻意不同，不要"顺手统一"**）：
+> 各页面的取舍（**刻意不同，不要"顺手统一"**）：
 >
 > | 页面 | 计数粒度 | 在途态 | 数据源 |
 > | --- | --- | --- | --- |
 > | MsPortal SPMS 大数字与下钻（`portal_qc`） | 按单号去重 | 剔除 | DB |
-> | `?page=sp_report` 的 Inbound/Outbound 卡片 | 按单号去重 | 剔除 | DB |
+> | `?page=sp_report` 顶部 `Unclosed SPMS` 卡（原分表卡） | 按单号去重 | 剔除 | DB（入库 + 出库合计） |
 > | `?page=sp_details` 卡片 | 按行 | 保留 | Excel 原始快照 |
 
 ### Summary 表的 Outbound 拆分（2026-09-24 新增）
@@ -3395,11 +3395,12 @@ Others / Inventory Lost / Repair 五种）或出现空白值，都会自动落�
 > 注意 `Outbound Qty` 与 `Outbound Repair Qty` 是一对（Site + Repair = Outbound），
 > 默认一并隐藏；`Outbound Site Qty` 保留显示。
 
-### 界面的三段结构
+### 界面的两段结构（2026-12-15 起）
 
-统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ 分表卡片（点即切表）→
-明细数据卡片（Segmented 切 5 张表）。`Summary-Changed` 渲染成「天 × 仓库」矩阵，
-不走 `/rows`，也就没有分页与列控制（`SpReportBase.tsx:784` 的分支）。
+统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ 明细数据卡片（Segmented 切 5 张表）。
+原「分表统计 Per-sheet statistics」卡片区已隐藏；分表切换仍走明细数据卡片顶部的 Segmented。
+`Summary-Changed` 渲染成「天 × 仓库」矩阵，不走 `/rows`，也就没有分页与列控制
+（`SpReportBase.tsx` 的 `matrixNode` / `activeSheet === 'Summary-Changed'` 分支）。
 
 ### 显示列可自定义（每个分表各记一套）
 
@@ -3724,6 +3725,23 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
   三个比率**分母各不相同**（完成率÷已排期、按时率÷已执行、关闭率÷总量），横向比这三个百分数没有意义；
   比率与 80/50 染色阈值都算在前端（`crTypes.ts:158-171`，注释自称业务约定），分母为 0 显示 `—` 不是 0%。
 
+> **2026-12-15 / 12-16 界面调整（用户要求）**：页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）
+> **默认隐藏**，刷新不渲染；`Export Excel` 右侧新增「显示汇总 / Show Summary」按钮，点击展开这两行，
+> 按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。状态由
+> `CrChangeAnalysis.tsx` 的 `showSummaryRows`（默认 `false`）控制，按钮带 `aria-expanded` / `aria-controls`。
+> 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
+> 11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
+
+**类别显示名修复（2026-12-16）**：CR 列表直查接口的 `changeCategory` / `subCategory` 返回的是 eFlow
+选项编码（如 `1022006` / `1022604`），旧异步导出给的才是显示名（`RAN` / `ZTE_BTS`）。同步现在在写库前
+按 eFlow CMDB 选项字典转换：场景配置 `/api/eflow-asset/v1/scene/ui/conf` 的 `modelName` 指向
+`ChangeCategory`、`ChangeSubCategory`，分别由 `POST /api/eflow-asset/v1/cmdb/data/search/{模型名}`
+读取（实测 8 + 57 项）。实现见 `backend/services/eflow/eflow_cr_options.py`：每次同步优先拉上游字典，
+失败回退内置快照；未知数字编码保留原值并只告警一次，已是显示名的历史值只清理空白、不二次转换。
+`_fetch_cr_via_list` 在写库前转换两列；存量 327 行已用 `eflow_cr_category_backfill --apply` 回填（两列
+各 327 行，回填后库内数字编码 0 条），并只重启 worker `n` 组加载新代码。页面、筛选、下钻和导出因此
+统一使用显示名，行数与映射前逐项一致（如 RAN 98 / CS Core 67 / MW 55）。
+
 数据源 `eflow_cr`（eFlow 同步的动态建表），回答一个问题：**各类变更计划排了多少、
 实际执行了多少、其中多少按时**。
 
@@ -3942,6 +3960,13 @@ detail 记录的是**已完成**的操作，语义上错开一格：
 数据源 `eflow_pm`（eFlow 同步的动态建表），回答一个问题：**各 PM 计划（预防性维护
 工单 PMT）执行到哪一步、多少超期、卡在谁那里**。
 
+- **统计卡片与分析明细一起默认收起（2026-12-15 更新）**：筛选条的 `Analysis details` / `分析明细` 按钮通过 `aria-expanded` 表示展开态（`PmExecutionAnalysis.tsx:108`、`PmExecutionAnalysis.tsx:377-384`）。默认不渲染第三行的 8 张计数卡与 3 张比率卡，以及后续图表、月度趋势、流程推进/超期站点图、PM 计划执行明细和底部超期站点明细（`PmExecutionAnalysis.tsx:425-625`、`PmExecutionAnalysis.tsx:629-643`、`pmAnalysis/PmKpiCards.tsx:47`、`pmAnalysis/PmKpiCards.tsx:130`）；默认首屏只显示筛选条、Workflow 里程碑条和两张站点 PM 表。点击按钮整体展开、再点收起，刷新恢复默认隐藏；所有数字展开后仍可下钻，导出仍按当前筛选结果导出全部计划行，不受视图开关影响（`PmExecutionAnalysis.tsx:331`）。
+- **站点 PM 两张表（2026-12-15，19:36 增补搜索/列过滤与标题图标）**：分析明细之外常驻 `Site PM Snag Tracker` 与 `Site PM Progress`（`frontend/src/pages/pmAnalysis/PmSiteTables.tsx:1`）。Snag Tracker 只读 eFlow Punchlist（`backend/services/pm/pm_snag_service.py:1`）：列表按 `createTime` 筛选当前页面日期范围，并可按 PM 计划号映射到父 PMT；**每张 Punchlist 工单是一行**，同一工单的多个 `relationEntities` 检查项合并到该行的 Snag 单元格（`remark` 换行拼接），总数、分页、序号与导出均按工单口径。`processRemark`、`handlingResult`、`processImplementationResult` 及 Process 操作备注仅在非空时作为 Action Taken。PM 日期取 `createTime`，计划日期取 `plannedStartTime`；备件值、审核人 API 未返回，保留 `—`，Status 展示 Punchlist 工作流状态，不从工单状态反推整改状态。指派/处理人参考由候选处理人与实际 Process 操作人解析，表格和导出优先显示实际处理人；只保留姓名或对象标识，不透传联系人电话。附件来自 `attachmentEntities`，先/后照片由 `/api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}` 后端代取，校验归属并按字节识别 JPEG/PNG/GIF/WebP；浏览器不接触 eFlow 会话。列表和明细有 30/300 秒内存缓存，服务端每页 10/20/50 张工单，导出仅含当前页；列表按上游原始分页拉取，只有收到短页才判定取完，超过 5000 条原始记录就显式截断，不因 `total` 缺失或低估提前停止。单条明细失败、站点目录不可用和截断常驻告警。**待补/占位文字不再占行**：Snag 表的标题右侧只显示 warning 色可点击图标，点开（或键盘激活）后才显示待补字段/数据和完整口径，支持点外/Esc 关闭；原说明行、`Some fields are pending` 与 `Data pending` 告警条已移除（`components/CalcChainNote.tsx` 的 `trigger="icon" tone="warning"`）。**搜索与列过滤**：Snag 表上方有模糊搜索框（忽略大小写/重音，多词全部命中，可跨列），站点/县/站点 ID/分类/PM 日期/Snag 描述/Status/计划日期/Punchlist 工单号共 9 个有可靠列表数据的列头有小漏斗，按列做包含过滤；条件由后端 `q` / `col_filters` 在分页前应用于全部命中工单，`total`/页码/`serial` 随筛选结果更新，改条件回第 1 页；搜索覆盖列表扩展字段给出的站点、县、站点 ID、分类、日期、检查项与 Snag 描述、工单号、Status、计划日期及列表中的动作备注；界面未展示的 severity 不进入索引。不把需明细才有的实际指派/处理人姓名、照片数量或 Process 操作员备注冒充为可搜索/可过滤字段，界面标题图标内说明明确列出排除范围。Snag 表当前页若某数据列整列为空（如 PM FME/Auditor、备件或本页无值的 Action Taken/照片列），该列不渲染且不计入横向宽度；结果为空时保留完整表头表示字段未丢失。前端逐行判定（`frontend/src/pages/pmAnalysis/pmTableSearch.ts` 的 `hasCellData`、`PmSiteTables.tsx:160-236`），所以某页/某次筛选确有值时会自动显示。两张表导出只含当前可见列/行：Snag 空列不导出，导出列跟随可见表头并随搜索/过滤变化。新增两个只读后端端点，无数据库写操作。搜索/列过滤硬要求已写入根 `AGENTS.md` 10c、`apps/my_app/AGENTS.md` 3.3e 与本手册 16 的 3.4f。
+- **Site PM Progress（2026-12-16 接入真实季度进度）**：`GET /api/pm-analysis/site-progress` 只读本机 PG 的 `eflow_pm`，`asset_id` / `site_name` 对应上游 `assetId` / `assetName`。先按 PMT 单号保留 `last_modified_time` 最新版本，再从全表实际计划选择最大季度：优先使用计划标题中的明确季度标签（如 `PM Task for Q4, 2026`），无标签时用 `PMPyyyymmddnnnn` 计划号日期或显式 `YYYYQn`；同一计划的标题季度冲突时显式报错，避免提前跨年建计划时误归季度。此表不受页面顶部日期/计划筛选影响；例如全表最新计划仍属 2026Q4，进入 2027 年也继续显示 2026Q4，直到同步到更晚季度的计划（`backend/services/pm/pm_site_progress.py:72`、`backend/services/pm/pm_site_progress.py:26`）。
+  县归属按 `eflow_pm.asset_id` 精确关联 `eflow_site.site_id` 后取 `province_county`，不用可能重名的站名联表，避免放大计数；无法唯一匹配到县的 PMT 保留在「未归属」行，并常驻 warning。`planned` 是该季度去重后的 PMT 单号数，`closed` 沿用去空白、不区分大小写的 Closed 状态口径；`progress = closed / planned × 100`，分母为 0 返回 null、界面显示 `—`。这是**工单关闭进度**，不表示每个检查项均已完成（`backend/services/pm/pm_site_progress.py:112`、`backend/services/pm/pm_site_progress.py:61`）。
+  周完成按已核实的实际关单时间归入带 ISO 周年的 `YYYY-Wnn` 动态周列：优先使用 Closed 工单的 `last_close_time`；该列为空时，仅当 `flm_leader_approve_detail` 的最后一次动作为 `FLM Leader Approve` / `Approve to Close` / `Closed`，且动作时间与 `last_flm_leader_approve_time` 一致，才采用该最终关单审批时间。先驳回后批准取最终动作（`backend/services/pm/pm_site_progress.py:55`）。不会用 `last_modified_time`、`last_process_time` 或其他流程时间代替。县内仍有任何 Closed 无法核实时间时，该县各周均返回 null、显示 `—`，并常驻时间缺失异常。没有 Closed 的县，各周为有效的 0。跨季度才关闭的工单仍归原计划季度，并追加实际关闭所在周（`backend/services/pm/pm_site_progress.py:176`）。
+  县表默认每页 15 行，周列表头只显示年周（如 `2026-W48`），默认取不晚于本周的最近 7 周并倒序、最新周在最前，可切换查看全部周；表格置顶显示后端全季度汇总行（`summary.weekly` 含每周合计），不随县过滤重算；浅色主题的可点击数字使用加深链接色 `--wh-link` 提升浅底可读性（`frontend/src/index.css`）。县级或汇总行数值可下钻对应 PMT，明细显示 PMT 单号、Site ID / Name、计划、状态和关闭时间；汇总与下钻来自同次接口返回的全量受控投影。汇总和明细均支持全局模糊搜索、逐列过滤；搜索与各列条件按 AND 组合，前端对全量结果先过滤再分页，改条件回第 1 页。汇总与下钻均只导出当前筛选后的当前页及可见列；整列为空的数据列隐藏，导出列跟随可见表头。口径说明默认收起，真实未归属/缺关闭时间等异常保持可见（`frontend/src/pages/pmAnalysis/PmSiteProgress.tsx:36`、`frontend/src/pages/pmAnalysis/PmSiteProgress.tsx:138`、`frontend/src/pages/pmAnalysis/pmSiteProgressData.ts:1`）。
+  接口读取失败或超过受控读取上限时显式返回 HTTP 502，前端显示错误，不能返回 0 冒充成功（`backend/routers/pm_analysis.py:161`、`backend/services/pm/pm_site_progress.py:190`）。
 - **数字悬浮说明（2026-11-04，`AGENTS.md` 三.3c）**：8 张计数卡与 3 张比率卡全部接入 ——
   卡标题挂 `ExplainLabel`（ⓘ 讲该字段的 SQL 判据，键 `pm.explain.*`），数字本身走 `StatCard.explainText`
   与 `ExplainPopover`（键 `pm.tip.count` / `pm.tip.rate`）。ⓘ 的键用**逐条字面量 switch** 映射，
@@ -3955,16 +3980,19 @@ detail 记录的是**已完成**的操作，语义上错开一格：
   **比率一律由后端 `_rate` 算，分母为 0 返回 null → 界面显示 —，不是 0%**，前端不重算（三.3c 硬线）。
   「总数」卡的气泡单独拆成 `pm.tip.countTotal`：原先 8 张卡共用一句「占总量 {total} 的比例你自己心算」，
   在总数卡上会读成「自己占自己」，现改为写明它同时是下方关闭率与超期率的分母。
-- 后端路由：`backend/routers/pm_analysis.py`（**5 个**只读端点：filters / overview /
-  drilldown / **workflow** / **workflow-drilldown**，后两个 2026-10-17 新增）
+- 后端路由：`backend/routers/pm_analysis.py`（**8 个**只读端点：filters / overview /
+  drilldown / **workflow** / **workflow-drilldown** / **site-progress** / **site-snags** / **site-snags/{wo_id}/attachments/{attachment_id}**；后两个 2026-12-15 接入 Punchlist）
 - **口径层（唯一真相源）**：`backend/services/pm/pm_caliber.py` —— 表名、时间字段、
   终态、超期判定、流程顺序、窗口规整、`bucket_expr()`、`base_where()` 全在这里
 - 服务层：`backend/services/pm/pm_analysis_service.py`（拼聚合与下钻 SQL）、
-  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）
+  `backend/services/pm/pm_workflow_service.py`（里程碑与环节停留耗时）、
+  `backend/services/pm/pm_snag_service.py`（Punchlist Snag 与照片代取）、
+  `backend/services/pm/pm_site_progress.py`（实际最新计划季度的县级关闭进度与同批 PMT 明细）
 - 前端页面：`frontend/src/pages/PmExecutionAnalysis.tsx`
 - 前端配套：`frontend/src/pages/pmAnalysis/` 下 `pmTypes.ts`、`pmCharts.ts`、
   `pmColumns.tsx`、`PmDrillModal.tsx`、`PmKpiCards.tsx`、
-  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**
+  **`PmMilestones.tsx`**、**`PmMilestoneDrillModal.tsx`**、**`PmSiteTables.tsx`**、
+  **`PmSiteProgress.tsx`**（季度进度/县级下钻）、`pmSiteProgressData.ts`（同批明细筛选）
 
 > 📁 **模块划分**：与第 27 节的 CR 页**同构**（口径层 / 取数层 / 页面 / 四件套），
 > 照搬已经过验证的结构，不另起一套。各文件 87~470 行，均在 500 行以内。

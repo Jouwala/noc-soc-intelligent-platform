@@ -101,6 +101,25 @@ Baileys 客户端（Node.js，扫码登录，作为「已关联的设备」）
 > 通道**只查实时活动告警**（刻意不做历史库兜底：`history_alarm` 只有 48h 滚动窗口，
 > 且多一次 Python 往返）。已恢复的告警不在活动列表里，所以回复固定附一句
 > 「若该告警已恢复，请到 eFlow 历史告警核对」，**不把「查不到」说成「不存在」**。
+>
+> **2026-12-15 起：站点类回答自动附带当前告警状态。** 当用户问的是某个明确站点
+> （`query_site_attribute`、`query_power`、`query_alarm_history`、`query_wo`、
+> `query_site_availability`）且主回答已答上时，
+> `runTool` 会**并发**执行同一套 eFlow 实时活动告警查询，把告警状态块附在回答末尾
+> （不重复 Basic Info；显式 `query_site_alarms` 不再重复追加）。正常只等较慢的那一路；
+> 告警按主回答**实际精确命中的正式站名**查询；若主回答只是模糊匹配到别的站名
+> （实测：问 Mamba Point 的供电只匹配到 Mamba point 2），则**跳过附加**，绝不张冠李戴；
+> 附加段使用桥接的 exact 模式（规范化后站名完全相等），不沿用默认的双向子串匹配，
+> 避免把 Mamba point 2 等相似站的告警混进来。`query_tickets` 按站统计底层是 LIKE
+> 模糊汇总，不能保证锁定单一站，暂不自动附加。只有当站点主数据存在一条与所问站名
+> 精确相等（忽略大小写/空白）的记录且 exact 匹配为 0 时才明确说「当前无活动告警」；
+> 查无此站或只有模糊近似记录时回复未确认；
+> 附加段等待上限由 `siteAlarmAppendixTimeoutMs` 控制（默认 45s）。告警查不到 / 超时 /
+> 查无此站时只写「当前告警状态未能确认，这不代表站点没有活动告警」，**不改写主回答的
+> `answered`**。因为 WhatsApp 会按 `maxReplyChars` 从尾部截断，附加后的结果会把上限
+> 抬到完整正文长度，避免刚加的告警段反而被切掉。需要单独关闭附加段时设
+> `siteAlarmAppendix=false`（环境变量 `SITE_ALARM_APPENDIX=0`）；回归测试见
+> `scripts/test-sitealarm-appendix.mjs`。
 
 > ③ 是 2026-10-07 新增的通道。此前「告警码含义 / 压缩结果 / 级别规则」走 RAG 生成，
 > 而规则表被 420 字切块后 AND/OR 与结论分离，模型总结必然失真。
@@ -524,6 +543,8 @@ echo 'AGNES_API_KEY=你的key' > .env
 | `ttLiveTimeoutMs` | 240000 | 实时查询超时（比本地宽松得多，见该节） |
 | `ttSiteAlarmFallback` | `true` | 「某站有没有告警 / up 没 up」这类**事实查询**是否走 eFlow 实时活动告警（工具 `query_site_alarms`）。置 `false` 则提问退回知识库通道。实现见 `scripts/eflow-live-alarms.py`：复用 my_app 的告警 pipeline，凭据只读 my_app 那一份；探测不到解释器/依赖时优雅降级为「查不了」，**绝不**误报成「没告警」。踩坑口径见 `docs/排障复盘-站点告警与answered0-degraded1-20261008.md`。环境变量 `TT_SITE_ALARM_FALLBACK=0` 可临时关 |
 | `ttSiteAlarmTimeoutMs` | 180000 | 按站点拉活动告警的超时（要探测解释器 + 登录 eFlow + 拉全量，比单票查询宽）。环境变量 `TT_SITE_ALARM_TIMEOUT_MS` |
+| `siteAlarmAppendix` | `true` | 站点类回答（属性 / 供电 / 历史告警 / WO / 可用率）末尾是否附带 eFlow 实时活动告警状态。附加查询与主回答并发、按实际精确命中的正式站名走 exact 匹配；模糊命中别站时不附加；显式告警问题不重复追加；告警查询失败、超时或无法确认站点存在时只标「未能确认」，绝不说成「没有告警」。环境变量 `SITE_ALARM_APPENDIX=0` 可单独关闭附加段 |
+| `siteAlarmAppendixTimeoutMs` | 45000 | 附加告警状态的等待上限（主查询并发进行，超时只标记告警段未确认，不拖住主回答太久）。环境变量 `SITE_ALARM_APPENDIX_TIMEOUT_MS` |
 | `vmaxCcaEnabled` | `true` | 是否启用 VMAX CCA 用户查询工具（`TEL 号码` 问法，`src/vmaxcca.js`）。置 `false` 后这类提问退回模型路由/知识库通道。环境变量 `VMAX_CCA_ENABLED=0` 可临时关 |
 | `vmaxCcaTimeoutMs` | 240000 | CCA 查询超时。上游要做门户登录 + 号码/终端/流量/小区/根因 5 个子查询，根因最慢（上游读超时 60s），故比统计通道（15s）宽。环境变量 `VMAX_CCA_TIMEOUT_MS` |
 | `toolsEnabled` | `true` | 工具路由总开关。置 `false` 回到改造前的纯知识库行为（所有问题都走向量检索），排查「是不是路由把问题带偏了」时很有用。环境变量 `TOOLS_ENABLED=0` 可临时关 |
@@ -2269,6 +2290,33 @@ npm run serve-http          # 手动前台起（调试用）
 > 历史（2026-10-27 的已知限制，2026-10-28 已解除）：当时 OWU 侧的 `OPENWEBUI_API_KEY`
 > 对 `/api/v1/models`、`/api/v1/chat/completions` 报 403 / 400，网页问答一直在走本地 Ollama 兜底。
 > 迁到 8443 后 `/health` 的 `channel` 恢复为 `openwebui`，`via` 是 `model`。
+
+## Open WebUI（`.27`）接入：KB Bot 已合并进 MS Assistent（2026-12-14）
+
+`.27:443` 的模型选择器只保留 **MS Assistent（deepseek-flash）** 一个入口，不再让用户在
+「MS Assistent」与独立 KB Bot 模型之间选择。合并方式是挂在 MS Assistent 上的
+**Function Filter `ops_kb_bot_inject`（inlet）**：
+
+```text
+MS Assistent（deepseek-flash）→ Filter ops_kb_bot_inject.inlet
+  → https://192.168.100.20/api/integrations/openwebui-bot/ask
+  → my_app 服务间网关（专用令牌，仅放行 .27）→ portal_qa_ctl.ensure_service()
+  → 127.0.0.1:9269 /ask → routeAnswer()（与群里、门户挂件同一套）
+      ├─ bot answered=true → 注入权威答案，要求外层原样输出（不改数字/结论/来源）
+      └─ bot 未命中/异常 → 原样放行 MS Assistent 的 eflow_tt_data/原知识库/模型回答
+```
+
+- **为什么不用 Tool 依赖外层调用**：实测 Open WebUI 0.12.0 下 `deepseek-flash` 的 native 工具调用会吐 DSML 文本（不是结构化 `tool_calls`），Legacy 也不选工具且很慢；inlet 由服务端确定性先调 bot，不依赖外层模型自愿调用。Pipe 独立模型会造成两个选择，已停用并撤销公开授权（管理员备用，源码见 git `c83b857b`）。MS Assistent 原 `meta.toolIds`（只 `eflow_tt_data`）、原 system prompt 保持不变，只新增 `meta.filterIds=['ops_kb_bot_inject']`；`ops_kb_bot_ask` Tool 未采用已删除。
+- **代码/导入 JSON/安装步骤**：[`integrations/openwebui/README.md`](integrations/openwebui/README.md)、
+  `integrations/openwebui/ops_kb_bot_filter.py`、`ops_kb_bot_inject_import.json`、单测 `test_ops_kb_bot_filter.py`。
+- **答案口径**：Filter 取 bot 的 `answer` 作为权威上下文注入，原样保留数字/级别/告警码/来源；未命中就回退原 MS Assistent。
+- **安全边界**：9269 仍只绑回环；网关要 `OWU_BOT_GATEWAY_TOKEN`（`.20` `backend/.env`，≥32 字符）+ 来源 `.27`，
+  且永远向 bot 传 `privileged:false`，号码查询仍按 `phoneAcl` 与 Open WebUI 的 `__user__` 判定。
+  `clientId` 用 `owu:ms:<user.id>:<chat_id>`，bot 留最近 5 轮。
+- **`.27` 注意**：Open WebUI 默认不信任 `.20` 内网 CA，Filter 的 `CA_PEM` Valve 要填
+  `certs/liberia-noc-ca.pem`（或把 CA 装进 `.27` 信任库），保持 `VERIFY_TLS=true`。
+- **源码位置**：网关 `apps/my_app/backend/routers/owu_bot_gateway.py`；运维说明见
+  `apps/my_app/docs/manual/13-operations.md`。
 
 ---
 

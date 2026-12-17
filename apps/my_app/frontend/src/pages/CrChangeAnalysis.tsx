@@ -22,7 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Col, DatePicker, Empty, Row, Space, Table, Tag, Typography } from 'antd'
-import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DownOutlined, DownloadOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import ReactECharts from '../components/ECharts'
 
@@ -73,6 +73,12 @@ export default function CrChangeAnalysis() {
 
   /* ---- 筛选条上的类别前端过滤（只影响展示，不影响下钻口径） ---- */
   const [activeCats, setActiveCats] = useState<string[]>([])
+
+  /**
+   * 第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认收起。
+   * 点击 Export Excel 旁的「显示汇总」按钮后展开，再点可收起；刷新页面恢复默认隐藏。
+   */
+  const [showSummaryRows, setShowSummaryRows] = useState(false)
 
   /* ---- 取数 ---- */
   const load = useCallback(async () => {
@@ -270,6 +276,14 @@ export default function CrChangeAnalysis() {
           <Button icon={<DownloadOutlined />} onClick={exportSummary} disabled={!rows.length}>
             {t('common.exportExcel')}
           </Button>
+          <Button
+            icon={showSummaryRows ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setShowSummaryRows(v => !v)}
+            aria-expanded={showSummaryRows}
+            aria-controls={showSummaryRows ? 'cr-summary-rows' : undefined}
+          >
+            {showSummaryRows ? t('cr.filter.hideSummary') : t('cr.filter.showSummary')}
+          </Button>
         </Space>
       </CardBase>
 
@@ -295,41 +309,46 @@ export default function CrChangeAnalysis() {
         }}
       />
 
-      {/* ③ KPI 行：每个数字可点下钻 */}
-      <Row gutter={[12, 12]}>
-        {kpis.map((k, i) => (
-          <Col key={k.metric} xs={12} sm={8} lg={6} xl={3}>
-            <StatCard
-              title={<ExplainLabel label={t(k.key)} text={t('cr.explain.cards')} />}
-              value={k.value} accentColor={k.color}
-              explainText={`${k.tip}\n${t('cr.tip.sumOverCats', { n: summary.categories })}`}
-              subText={i === 0 ? t('cr.kpi.categories', { n: summary.categories }) : undefined}
-              onClick={e => void openDrill(k.metric, '', '', '', { x: e.clientX, y: e.clientY })}
-            />
-          </Col>
-        ))}
-      </Row>
+      {/* ③④ KPI 行 + 三个核心比率：默认收起，由 Export Excel 旁按钮切换 */}
+      {showSummaryRows && (
+        <div id="cr-summary-rows" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
+          {/* ③ KPI 行：每个数字可点下钻 */}
+          <Row gutter={[12, 12]}>
+            {kpis.map((k, i) => (
+              <Col key={k.metric} xs={12} sm={8} lg={6} xl={3}>
+                <StatCard
+                  title={<ExplainLabel label={t(k.key)} text={t('cr.explain.cards')} />}
+                  value={k.value} accentColor={k.color}
+                  explainText={`${k.tip}\n${t('cr.tip.sumOverCats', { n: summary.categories })}`}
+                  subText={i === 0 ? t('cr.kpi.categories', { n: summary.categories }) : undefined}
+                  onClick={e => void openDrill(k.metric, '', '', '', { x: e.clientX, y: e.clientY })}
+                />
+              </Col>
+            ))}
+          </Row>
 
-      {/* ④ 三个核心比率：分母写在数字下方，避免「100%」在小样本下被误读 */}
-      <Row gutter={[12, 12]}>
-        {rateCards.map(c => (
-          <Col key={c.key} xs={24} md={8}>
-            <CardBase
-              level={rateLevel(c.rate)}
-              interactive
-              onClick={e => void openDrill(c.metric, '', '', '', { x: e.clientX, y: e.clientY })}
-            >
-              <div style={{ fontSize: 13, color: WH.textMuted }}>{t(c.key)}</div>
-              <ExplainPopover placement="bottom" text={`${c.tip}\n${t('cr.tip.rateFrontend')}`}>
-                <div style={{ fontSize: 28, fontWeight: 700, color: rateColor(c.rate), margin: '4px 0', cursor: 'help' }}>
-                  {fmtRate(c.rate)}
-                </div>
-              </ExplainPopover>
-              <ExplainIcon text={c.hint} placement="bottomLeft" icon="question" />
-            </CardBase>
-          </Col>
-        ))}
-      </Row>
+          {/* ④ 三个核心比率：分母写在数字下方，避免「100%」在小样本下被误读 */}
+          <Row gutter={[12, 12]}>
+            {rateCards.map(c => (
+              <Col key={c.key} xs={24} md={8}>
+                <CardBase
+                  level={rateLevel(c.rate)}
+                  interactive
+                  onClick={e => void openDrill(c.metric, '', '', '', { x: e.clientX, y: e.clientY })}
+                >
+                  <div style={{ fontSize: 13, color: WH.textMuted }}>{t(c.key)}</div>
+                  <ExplainPopover placement="bottom" text={`${c.tip}\n${t('cr.tip.rateFrontend')}`}>
+                    <div style={{ fontSize: 28, fontWeight: 700, color: rateColor(c.rate), margin: '4px 0', cursor: 'help' }}>
+                      {fmtRate(c.rate)}
+                    </div>
+                  </ExplainPopover>
+                  <ExplainIcon text={c.hint} placement="bottomLeft" icon="question" />
+                </CardBase>
+              </Col>
+            ))}
+          </Row>
+        </div>
+      )}
 
       {/* ⑤ 图表并排 */}
       <Row gutter={[12, 12]}>

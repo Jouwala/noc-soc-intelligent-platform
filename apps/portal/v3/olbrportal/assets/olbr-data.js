@@ -173,6 +173,9 @@ window.OLBR_DATA = (function () {
          这个键同时被 GIS Map 与 Auto Report Files 两处按钮使用（items 12/13），
          所以改这一处两处一起生效 —— 不要在调用点各写一遍字符串。 */
       'map.open': 'Open Link', 'map.reload': '重新加载', 'map.load': '加载中…',
+      'embed.load': '加载内容',
+      'embed.slow': '内容仍在加载，可继续等待或重试。',
+      'embed.error': '内容加载失败，请重试。',
       /* 地图工具栏「缩放锁」（2026-10-22 加）。
          按钮上的**文字恒定**是 'map.zoomlock'，两态靠**图标**（锁 / 锁开）区分 ——
          文案跟着状态变会让按钮在锁定/解锁之间跳字，用户以为换了一颗按钮。
@@ -327,6 +330,8 @@ window.OLBR_DATA = (function () {
            2026-12-09 按用户要求把 IP Core 卡的大数字从「利用率百分比」改为「链路数」，
            卡名随之改成 IP Core 链路数 / IP Core Links（名字与数字必须同一件事，
            利用率退到页脚「最高」，徽章仍是 ≥70% 的链路条数）。
+           2026-12-15 用户要求把卡名改回 IP Core Links Utilization（中文 IP Core 链路利用率）；
+           只改显示名，口径不变：大数字仍是本层链路总数，利用率仍在页脚「最高」。
            2026-12-07 按用户要求再改两张卡名：VIP 站点 → VIP 站点告警（VIP Sites Alarm）；
            VIP 链路 → VIP 链路流量状态（VIP Link Traffic Status）。
            VIP 卡大数字改为 VIP 站点数（与 5G 卡一致：大数字 = 站点数，徽章 / 页脚 = 告警数）。
@@ -351,7 +356,7 @@ window.OLBR_DATA = (function () {
       'keybiz.site5g': '5G 站点性能',
       'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
-      'keybiz.ipcore': 'IP Core 链路数',
+      'keybiz.ipcore': 'IP Core 链路利用率',
       'keybiz.unitAlarm': '条',
       'keybiz.unitLink': '条',
       'keybiz.vipAsOf': '站点台账 + 实时告警 · {t}',
@@ -1072,6 +1077,9 @@ window.OLBR_DATA = (function () {
       /* 2026-09-28：改为用户点名的 "Open Link"（原为 "Open in new tab"）。
          中文那份同值 —— 用户要的就是这一串英文。 */
       'map.open': 'Open Link', 'map.reload': 'Reload', 'map.load': 'Loading…',
+      'embed.load': 'Load content',
+      'embed.slow': 'Content is taking longer to load. You can keep waiting or retry.',
+      'embed.error': 'Could not load this content. Please retry.',
       /* Wheel-zoom lock (added 2026-10-22). The button label 'map.zoomlock' stays
          the same in both states — only the icon changes — so the button never
          appears to turn into a different one. State is spelled out in title. */
@@ -1206,6 +1214,10 @@ window.OLBR_DATA = (function () {
          user's request: VIP sites → VIP Sites Alarm; VIP link → VIP Link Traffic Status.
          On 2026-12-09 the IP Core big number changed from the utilization percentage to
          the link count (card renamed accordingly); utilization moved to the footer.
+         On 2026-12-15 the user asked to change the IP Core card title back to
+         IP Core Links Utilization (zh: IP Core 链路利用率); the metric is unchanged:
+         the big number is still the layer's total link count and utilization stays
+         in the footer.
          Definitions:
            · VIP sites: master_site_db rows with vip_site = Y (site count) plus
              rt_alarm_count summed over VIP sites in the real-time alarming-site feed;
@@ -1225,7 +1237,7 @@ window.OLBR_DATA = (function () {
       'keybiz.site5g': '5G Site Performance',
       'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
-      'keybiz.ipcore': 'IP Core Links',
+      'keybiz.ipcore': 'IP Core Links Utilization',
       'keybiz.unitAlarm': 'alarms',
       'keybiz.unitLink': 'links',
       'keybiz.vipAsOf': 'Site ledger + live alarms · {t}',
@@ -2172,14 +2184,49 @@ window.OLBR_DATA = (function () {
     'main#main-content > div > div:has(.leaflet-container) > .ant-card:has(.leaflet-container){width:100%!important;max-width:100%!important;height:100%!important;margin:0!important;flex:1 1 auto!important}'
   ].join('');
 
-  /* 2026-12-03：GIS Map 的 IP 页签固定显示 Geographic map，视图切换按钮不要出现。
-     olibTopo_v2 工具栏里唯一的 Segmented 就是 geo/physical/logical/core 切换；
-     .wh-seg 是页面自定义类、.ant-segmented 是 antd 实际渲染类，两者都写上更稳。
-     只藏这一段：同栏的统计信息 / 光纤开关 / Reset 不是视图切换，保留。
-     视图本身由 iframe src 的 &view=geo 锁定（见下方 MAP_TABS 的 qs）。 */
-  var OLIBV2_IP_ONLY_CSS = [
-    '.olibv2-toolbar .ant-segmented{display:none!important}',
-    '.olibv2-toolbar .wh-seg{display:none!important}'
+  /* ---------------------------------------------------------------------
+     olibTopo_v2（GIS Map 的「IP」页签）纯地图形态（2026-12-15 重写）
+     ---------------------------------------------------------------------
+     需求：用户要求「FIS MAP 的 IP 页签里面只显示地图组件，其他都不要显示」。
+     （线上栏标题即 GIS Map；此前 2026-12-03 只藏了视图切换，其余工具栏 /
+     右侧站点查询与图例 / 底部口径说明仍在，这次一并去掉，只留 Leaflet 画布。）
+
+     页面本身是完整业务页（工具栏 + 左右分栏 + 脚注），不能套 MAP_STRIP_CSS：
+     那一份是给 gis / person 等旧结构写的，含 Alarm 页专属的位移、浮层与固定
+     选择器，套到这里只会互相打架。故照 PL_MAP_ONLY_CSS 的先例写一份自包含的
+     剥离样式：不依赖 flex 高度链（窄 iframe 下页面自带 @media 会把高度改回
+     auto，只靠 display:none 会让地图停在 62vh），而是把地图卡逐层绝对定位
+     钉满 main#main-content。
+
+     隐藏：工具栏（统计数字 / PDF 链路与只看流量两个开关 / 重置视图按钮，以及
+     其中的四视图 Segmented）、右侧站点查询 + 站点详情 + 图例整列、底部口径说明。
+     保留：.olibv2-map-wrap 里的 Leaflet 画布本身（底图 / 县界 / 站点 / 链路 /
+     Leaflet 自带缩放控件与版权署名）；点站点、点链路仍走页面原有交互。
+     ⚠️ 只注入门户的 iframe document；直开 /myapp/?page=olibTopo_v2 仍是完整页。
+     ⚠️ 选择器全部基于本页稳定的语义 class（.olibv2-*）与 antd 卡片结构；
+     若 my_app 侧改了 NetworkTopologyV2 的 DOM 层级，需要同步复测本段。 */
+  var OLIBV2_MAP_ONLY_CSS = [
+    'html,body{margin:0!important;padding:0!important;height:100%!important;overflow:hidden!important}',
+    '#root,.ant-layout,.ant-layout-content{height:100%!important;min-height:0!important;margin:0!important;padding:0!important}',
+    /* main 必须是定位祖先：下面地图卡用 absolute 钉在它身上。 */
+    'main#main-content{height:100%!important;padding:0!important;margin:0!important;overflow:hidden!important;position:relative!important}',
+    /* 页面根（.olibv2-page）本来纵向 flex：改成 block 铺满、去掉 gap。 */
+    'main#main-content > .olibv2-page{display:block!important;height:100%!important;min-height:0!important;margin:0!important;padding:0!important;gap:0!important}',
+    /* 只留地图：工具栏 / 右侧栏 / 脚注全部不显示（含其中的文字与按钮）。 */
+    '.olibv2-page .olibv2-toolbar,.olibv2-page .olibv2-pane-side,.olibv2-page .olibv2-foot{display:none!important}',
+    /* 两栏容器与地图列：铺满整宽整高（窄屏下也别落回 height:auto）。 */
+    '.olibv2-page > .olibv2-split{display:block!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;padding:0!important;gap:0!important}',
+    '.olibv2-split > .olibv2-pane-map{display:block!important;position:static!important;width:100%!important;height:100%!important;min-height:0!important;flex:none!important;margin:0!important;padding:0!important}',
+    /* 地图卡：position:absolute; inset:0 直接钉满 main#main-content（同 PL 页签）。 */
+    '.olibv2-pane-map > .olibv2-card{display:block!important;position:absolute!important;inset:0!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important}',
+    '.olibv2-card > .ant-card-head{display:none!important}',
+    '.olibv2-card > .ant-card-body{display:block!important;position:absolute!important;inset:0!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important}',
+    '.olibv2-card .olibv2-map-wrap{display:block!important;position:absolute!important;inset:0!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important}',
+    /* LeafletMap 的 DOM 是两层：宿主 div.olibv2-map（门户里带内联 absolute inset:0）
+       里再由 L.map() 建 div.leaflet-container。两层都写，避免依赖内联样式；
+       .leaflet-container 自己要保持 Leaflet 的 position:relative，不能改成 absolute。 */
+    '.olibv2-map-wrap > .olibv2-map{display:block!important;position:absolute!important;inset:0!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important}',
+    '.olibv2-map-wrap .leaflet-container{display:block!important;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;margin:0!important;border-radius:0!important}'
   ].join('');
 
   /** page → 该页 iframe 应注入的完整 CSS。缺省（未登记）用 MAP_STRIP_CSS。 */
@@ -2193,9 +2240,9 @@ window.OLBR_DATA = (function () {
      /* 空串 = 不注入剥离样式。olibTopo 物理图是 SVG/IMG，没有 Leaflet；
         套默认 MAP_STRIP_CSS 会藏掉所有不含 .leaflet-container 的节点，iframe 变空白。 */
      'olibTopo': '',
-      /* 2026-12-03：IP 页签（olibTopo_v2 地理拓扑）只藏视图切换 Segmented，
-         其余布局与 Leaflet 画布原样保留 —— 不能套 MAP_STRIP_CSS（会剥成空白）。 */
-      'olibTopo_v2': OLIBV2_IP_ONLY_CSS,
+      /* 2026-12-15：IP 页签（olibTopo_v2 地理拓扑）收成纯地图画布，见上方
+         OLIBV2_MAP_ONLY_CSS 的完整说明；不能套 MAP_STRIP_CSS。 */
+      'olibTopo_v2': OLIBV2_MAP_ONLY_CSS,
      /* 2026-11-11：packet_loss 用自包含的那一份，见上方 PL_MAP_ONLY_CSS 说明。 */
      'packet_loss': PL_MAP_ONLY_CSS
   };

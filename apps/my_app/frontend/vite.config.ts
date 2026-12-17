@@ -39,7 +39,11 @@ export default defineConfig({
   base: '/myapp/',
   plugins: [react()],
   server: {
-    host: '0.0.0.0',
+    // 只监听回环：nginx 在同一台机上反代 /myapp/。不要把 dev/preview 暴露到局域网：
+    // 它们的 /api 代理会把客户端自带的 X-Forwarded-For 原样转给 127.0.0.1:7038，
+    // 而后端网关信任回环代理头，会据此误判来源 IP（见 backend/routers/owu_bot_gateway.py）。
+    // 如确需远程开发机直连，显式设置 MY_APP_FRONTEND_HOST，并自行确认来源校验策略。
+    host: process.env.MY_APP_FRONTEND_HOST || '127.0.0.1',
     port: 7090,
     proxy: {
       '/api': {
@@ -58,7 +62,7 @@ export default defineConfig({
   // 避免 vite dev server 直出未打包源码导致的浏览器标签页 Out of Memory 崩溃。
   // 注意：改前端源码后需先 `npm run build` 再 preview，否则页面停留在旧构建。
   preview: {
-    host: '0.0.0.0',
+    host: process.env.MY_APP_FRONTEND_HOST || '127.0.0.1',
     port: 7090,
     strictPort: true,
     proxy: {

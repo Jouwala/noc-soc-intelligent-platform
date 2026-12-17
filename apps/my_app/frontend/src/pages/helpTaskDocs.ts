@@ -1,5 +1,5 @@
 /* ==================== 任务清单详解数据（供 Help 页「任务管理详解」使用） ====================
- * 内容依据 backend/task_registry.py 的 TASK_SPECS（86 条声明）、
+ * 内容依据 backend/task_registry.py 的 TASK_SPECS（93 条声明）、
  * backend/worker_watchdog.py 的 GROUP_TASK_MAP（worker 分组 u/n/s/w/v/m/c/x/g/p）以及
  * docs/manual/04-task-system.md、14-integrations.md、03-data-layer.md 整理。
  * 改动后端任务注册表时请同步更新本文件（字段：cron / group / script / flow / maintain）。
@@ -2037,6 +2037,48 @@ export const TASK_DOCS: TaskDoc[] = [
         'Needs numpy / scipy / Pillow (already in requirements); the UTM conversion is self-implemented (no pyproj). A missing population file fails the run instead of drawing a map without population',
         'Manual run: cd apps/my_app && python -m backend.services.ngi_data.ngi_composite (reads PG, writes the same outputs); --selftest only does the UTM round-trip check, and --source files --input-dir X --out-dir Y reproduces a run offline',
         'Troubleshooting: check the exception in the task execution log first; if the browser still shows the old layer, check built_at in _fe_dist/layers/composite_200m.json and refresh the page (json and bin are cached by built_at)',
+      ],
+    },
+  },
+  {
+    id: 'transmission_link_daily_email', group: 'm', cron: '0 8 * * *',
+    script: 'services/transmission_link_report/task.py → run_transmission_link_daily_email',
+    zh: {
+      name: 'MW/IPRAN/DWDM 链路日利用率与流量日报',
+      desc: '每天早上 08:00（UTC）生成 MW / IPRAN / DWDM 指定 41 条链路最近 7 个完整自然日（截止昨天）的 UNIFIED_EXCEL_V1 报告，经统一 OWA 通道发送邮件；没有数据的链路保留整行、数值列留空（不是 0）。Excel 内所有可见文字（表名/标题/列头/状态/说明）全部为英文，不出现中文；邮件正文也是英文。',
+      flow: [
+        'MW：只读 app.mw_ume_bw_ultilazation（UME 日 KPI，当天最大值），按 ME/Neighbor ME 站名对匹配清单（含固定别名 Samay/Sammy、Nrokwia/Nwrokia、Gbanken/Gbaken、Gbarnga2/Gbarnga）；同一物理链路有 A→B/B→A 两条反向行，优先按 zte_mw_links 的 A→B 方向只取单向（无方向记录时取 7 天累计 TX 较大端为主发送方向）',
+        'IPRAN：只读 ipran_ume 的 15 分钟 KPI 表（IPRAN_ALL_me_15mins 为主，合并 Metro_ring 等重叠表），端口映射取当前 UME IPRAN 拓扑折叠边；每天 96 个采样点，峰值=当天最大、日均=当天 96 个采样算术平均；TX=源→宿，RX=宿→源；折叠边每时刻取组内最忙端口；R.I.A-Luwein 是按旧站点表 Luwein(Bokaytown) 推断的别名（待确认）',
+        'DWDM：当前只有收/发光功率(dBm)，没有流量/利用率 KPI；全部留空并逐条说明，不拿光功率冒充利用率',
+        '输出：41 条清单全部保留在工作簿的 Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes 六个英文 sheet（UNIFIED_EXCEL_V1 标题/副标题/表头/#2F5496 底纹/斑马纹/边框/冻结/筛选）；没有数据的数值列保持空白；**工作簿全部可见文字必须为英文，测试有 CJK 扫描守卫**',
+        '发信：附件落盘 data/transmission_link_report/<截止日>/，走 email_reports/owa_mail_report.py（EWS）；收件人在 Settings → 邮件收件人 → MW/IPRAN/DWDM 链路日利用率与流量日报维护，默认主送 dong.xinmin@zte.com.cn，改后最迟 30 秒生效，无需重启',
+      ],
+      maintain: [
+        '⚠ 清单与别名固定文件是 backend/services/transmission_link_report/catalog.py（41 条：MW 15/可从 UME KPI 出 13、IPRAN 15/可出 9（含 1 条别名待确认）、DWDM 11/全部只有光功率）；缺失项在 catalog 中 kind 以 _missing 结尾，表格自动保留空白行',
+        '⚠ MW 的 Gbarnga-Palala、Cocopa-Kpein2、Buchanan2-Zardun、Botota-Samay 在 MW 拓扑页因 zte_mw_links IP 清单与 KPI 行 IP 对不上会显示无 KPI；本任务直接按 UME KPI 站名对取数（原始行存在且 7 天完整），不要误删这 4 条；Nwrokia-Gbanken 不在当前物理链路清单但 KPI 有数',
+        '⚠ 数据为空保护：MW 可输出 0 条或 IPRAN 可输出 0 条时整轮失败、不发空表（业务偶发缺某几条时仍照常发送，缺失行留空）；pytest 中 _send_email 直接断言禁止真实发信（A0 副作用闸门）',
+        '⚠ 调度/分组：task_id=transmission_link_daily_email，默认 cron 0 8 * * *（服务器/UTC 08:00），归 m 组（只读库/拓扑 + EWS，不占上游采集会话）；上线后需重启后端让注册表重载，并在任务管理页确认生效 cron（task_schedule_config 可覆盖默认值）',
+        '手工核对：cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send（只生成 data/transmission_link_report/<end-date>/ 附件，不发信）；发信失败按任务系统重试 + email_recovery daily 策略补发（已登记 EWS_DEFERRABLE_IDS / _TASK_DISPATCH）',
+        '⚠ 2026-12-15 用户明确要求：**Excel 里全部英文、不要出现中文**。sheet 名/标题/副标题/列名/状态/匹配级别/备注/说明和邮件正文都写成英文；catalog 的中文只能留在源码注释/docstring；改动后跑 tests/test_transmission_link_report.py 的 CJK 扫描守卫',
+      ],
+    },
+    en: {
+      name: 'MW/IPRAN/DWDM Link Daily Utilization & Traffic Report',
+      desc: 'Every day at 08:00 UTC, build a UNIFIED_EXCEL_V1 workbook for the designated 41 MW/IPRAN/DWDM links over the last 7 complete UTC days (ending yesterday) and email it through the unified OWA channel; links without data keep their row with blank metric cells (not 0). All visible workbook text (sheet names, titles, headers, statuses, notes) is in English only; the email body is also in English.',
+      flow: [
+        'MW: read-only app.mw_ume_bw_ultilazation (UME daily KPI, already the daily maximum), matched by ME/Neighbor ME site names (fixed aliases Samay/Sammy, Nrokwia/Nwrokia, Gbanken/Gbaken, Gbarnga2/Gbarnga); each physical link has two reverse rows (A→B and B→A), use the single A→B direction from zte_mw_links (if no record, the endpoint with larger 7-day cumulative TX becomes the main sender)',
+        'IPRAN: read-only 15-minute KPI tables in ipran_ume (IPRAN_ALL_me_15mins primarily, plus overlapping Metro_ring etc.), port mapping from the current UME IPRAN topology folded edges; 96 samples/day, peak = max sample, daily average = arithmetic mean of the day’s samples; TX = source→sink, RX = sink→source; a folded edge takes the busiest member port at each timestamp; R.I.A-Luwein is an inferred alias from the old site table Luwein(Bokaytown), pending confirmation',
+        'DWDM: only input/output optical power (dBm) is collected — no traffic/utilization KPI; all cells blank with per-link notes; optical power is never presented as utilization',
+        'Output: all 41 rows stay in six English sheets (Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes) with UNIFIED_EXCEL_V1 title/subtitle/header/#2F5496 fill/zebra/borders/freeze/filter; metric cells stay blank when no data. **All visible workbook text must be English-only (CJK scan guard in tests)**',
+        'Email: attachment saved under data/transmission_link_report/<end-date>/, sent via email_reports/owa_mail_report.py (EWS); recipients = Settings → Email Recipients → MW/IPRAN/DWDM Link Daily Utilization & Traffic Report, default To dong.xinmin@zte.com.cn, effective within 30s without restart',
+      ],
+      maintain: [
+        'WARNING: the fixed catalog is backend/services/transmission_link_report/catalog.py (41 rows: MW 15 with 13 with UME KPI, IPRAN 15 with 9 usable incl. one alias pending, DWDM 11 optical power only); missing items have kind ending in _missing and automatically keep blank rows',
+        'WARNING: MW Gbarnga-Palala, Cocopa-Kpein2, Buchanan2-Zardun and Botota-Samay show no KPI on the MW topology page because the IP inventory in zte_mw_links does not match the KPI row IPs; this task reads the UME KPI site pairs directly (raw rows exist for the whole 7 days), so do not remove those four; Nwrokia-Gbanken is absent from the physical inventory but has KPI data',
+        'WARNING: guard: if MW available is 0 or IPRAN available is 0 the whole run fails rather than sending an empty workbook (partial missing links are fine and stay blank); under pytest _send_email raises to block real sends (external side-effect guard A0)',
+        'WARNING: schedule/group: task_id=transmission_link_daily_email, default cron 0 8 * * * (server/UTC 08:00), group m (read-only DB/topology + EWS, no upstream collection session). After deployment restart the backend to reload the registry and confirm the effective cron in Task Manager (task_schedule_config may override the default)',
+        'Manual check: cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send (only generates the attachment under data/transmission_link_report/<end-date>/); send failures are retried by the task system and recovered by email_recovery daily policy (registered in EWS_DEFERRABLE_IDS / _TASK_DISPATCH)',
+        'WARNING: user requirement 2026-12-15: **the Excel workbook must be English-only, no Chinese**. Keep sheet names, titles, subtitles, headers, status, match level, notes, Notes sheet and email body in English; Chinese is allowed only in source comments/docstrings; run the CJK scan guard in tests/test_transmission_link_report.py after any change',
       ],
     },
   },

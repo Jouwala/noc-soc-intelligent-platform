@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-14。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-16。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（92 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（93 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（92 个）
+### 3.3 全量任务清单（93 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -179,6 +179,7 @@
 | RAN KPI 15分钟同步 | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
 | NGI 工参与覆盖数据同步 | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | 综合评估（200 米）图层生成 | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
+| MW/IPRAN/DWDM 链路日利用率与流量日报 | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
 
 每个任务的工作流与维护要点：
 
@@ -1953,6 +1954,30 @@
 - 手动运行：cd apps/my_app && python -m backend.services.ngi_data.ngi_composite（读 PG，写同样的输出）；`--selftest` 只做 UTM 往返自检，`--source files --input-dir X --out-dir Y` 可离线复现
 - 排障：先看任务执行日志里的异常信息；浏览器里图层没更新时先确认 _fe_dist/layers/composite_200m.json 的 built_at，再刷新页面（json 与 bin 按 built_at 缓存）
 
+#### MW/IPRAN/DWDM 链路日利用率与流量日报（`transmission_link_daily_email`）
+
+- 默认 cron: `0 8 * * *`　|　worker 组: **m**
+- 工作流脚本: `services/transmission_link_report/task.py → run_transmission_link_daily_email`
+
+**功能**: 每天早上 08:00（UTC）生成 MW / IPRAN / DWDM 指定 41 条链路最近 7 个完整自然日（截止昨天）的 UNIFIED_EXCEL_V1 报告，经统一 OWA 通道发送邮件；没有数据的链路保留整行、数值列留空（不是 0）。Excel 内所有可见文字（表名/标题/列头/状态/说明）全部为英文，不出现中文；邮件正文也是英文。
+
+**工作流与数据流**:
+
+1. MW：只读 app.mw_ume_bw_ultilazation（UME 日 KPI，当天最大值），按 ME/Neighbor ME 站名对匹配清单（含固定别名 Samay/Sammy、Nrokwia/Nwrokia、Gbanken/Gbaken、Gbarnga2/Gbarnga）；同一物理链路有 A→B/B→A 两条反向行，优先按 zte_mw_links 的 A→B 方向只取单向（无方向记录时取 7 天累计 TX 较大端为主发送方向）
+1. IPRAN：只读 ipran_ume 的 15 分钟 KPI 表（IPRAN_ALL_me_15mins 为主，合并 Metro_ring 等重叠表），端口映射取当前 UME IPRAN 拓扑折叠边；每天 96 个采样点，峰值=当天最大、日均=当天 96 个采样算术平均；TX=源→宿，RX=宿→源；折叠边每时刻取组内最忙端口；R.I.A-Luwein 是按旧站点表 Luwein(Bokaytown) 推断的别名（待确认）
+1. DWDM：当前只有收/发光功率(dBm)，没有流量/利用率 KPI；全部留空并逐条说明，不拿光功率冒充利用率
+1. 输出：41 条清单全部保留在工作簿的 Utilization Overview / Traffic Overview / MW Daily Detail / IPRAN Daily Detail / Link List / Notes 六个英文 sheet（UNIFIED_EXCEL_V1 标题/副标题/表头/#2F5496 底纹/斑马纹/边框/冻结/筛选）；没有数据的数值列保持空白；**工作簿全部可见文字必须为英文，测试有 CJK 扫描守卫**
+1. 发信：附件落盘 data/transmission_link_report/<截止日>/，走 email_reports/owa_mail_report.py（EWS）；收件人在 Settings → 邮件收件人 → MW/IPRAN/DWDM 链路日利用率与流量日报维护，默认主送 dong.xinmin@zte.com.cn，改后最迟 30 秒生效，无需重启
+
+**维护要点**:
+
+- ⚠ 清单与别名固定文件是 backend/services/transmission_link_report/catalog.py（41 条：MW 15/可从 UME KPI 出 13、IPRAN 15/可出 9（含 1 条别名待确认）、DWDM 11/全部只有光功率）；缺失项在 catalog 中 kind 以 _missing 结尾，表格自动保留空白行
+- ⚠ MW 的 Gbarnga-Palala、Cocopa-Kpein2、Buchanan2-Zardun、Botota-Samay 在 MW 拓扑页因 zte_mw_links IP 清单与 KPI 行 IP 对不上会显示无 KPI；本任务直接按 UME KPI 站名对取数（原始行存在且 7 天完整），不要误删这 4 条；Nwrokia-Gbanken 不在当前物理链路清单但 KPI 有数
+- ⚠ 数据为空保护：MW 可输出 0 条或 IPRAN 可输出 0 条时整轮失败、不发空表（业务偶发缺某几条时仍照常发送，缺失行留空）；pytest 中 _send_email 直接断言禁止真实发信（A0 副作用闸门）
+- ⚠ 调度/分组：task_id=transmission_link_daily_email，默认 cron 0 8 * * *（服务器/UTC 08:00），归 m 组（只读库/拓扑 + EWS，不占上游采集会话）；上线后需重启后端让注册表重载，并在任务管理页确认生效 cron（task_schedule_config 可覆盖默认值）
+- 手工核对：cd apps/my_app && python -m backend.services.transmission_link_report.task --end-date YYYY-MM-DD --no-send（只生成 data/transmission_link_report/<end-date>/ 附件，不发信）；发信失败按任务系统重试 + email_recovery daily 策略补发（已登记 EWS_DEFERRABLE_IDS / _TASK_DISPATCH）
+- ⚠ 2026-12-15 用户明确要求：**Excel 里全部英文、不要出现中文**。sheet 名/标题/副标题/列名/状态/匹配级别/备注/说明和邮件正文都写成英文；catalog 的中文只能留在源码注释/docstring；改动后跑 tests/test_transmission_link_report.py 的 CJK 扫描守卫
+
 ### 3.4 可靠性机制（超时 / 重试 / 自愈）
 
 | 机制 | 说明 |
@@ -2235,7 +2260,7 @@ UME 四层拓扑（IP RAN 光纤 / IP Core / Metro Ring / DWDM）：四层共用
 - 五种着色：**五档常显在工具条上**。默认档跟着布局走：网管布局默认**按流量负载**（DWDM 层默认按收光功率，那层没有端口流量），其余布局默认按在线状态；网管视图里同样可以随时换档。**告警不着色是刻意的**：实测 74/93（80%）网元都有紧急告警，按告警级填色整张图会全红；告警只做节点右上角小红点
 - 第四种着色「按流量负载」把链路染成 Weathermap 的 8 档色阶（0-1% 灰白 … 85-100% 红）—— 网管视图同样生效 —— 并从中间拆成两段：前半段是源→宿、后半段是宿→源，各标一个百分比。切到这一档才去取端口流量（多读全部端口 KPI 表，当前 8 张），切走不会重新取数。利用率优先用 UME 已算好的值（交换机端口就是 UME 的 Interface 利用率），其余按「端口收发速率 ÷ 端口带宽」现算；**没有采集到的链路是灰虚线 + N/A，不是 0%** —— IP RAN 层已整层采集（94 网元，实测 138/144 条边有数），IP Core 自 2026-12-08 起也接了交换机性能表（实测 115/126 条边有数），页底会写明本层覆盖了多少条
 - 第五种着色「按收光功率」把链路按**最差一端的收光**（Input Optical Power 日均值，取两端最小）上 5 档色（≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18 dBm，红色=收光弱）。切到这一档才读光功率表（`?optical=1`，约 0.1 秒，单独缓存槽），切走不重取。**数据是自动更新的**：ipran_kpi_sync 按 `IPRAN_OPTICAL` 配置每小时从 UME 历史性能查询采集（1 天粒度、回看 48 小时），写 `IPRAN_OPTICAL_me_1day`；UME 只返回「已完成的那一天」，所以页面显示的是上一自然日的日均值，页底、详情与悬停都会标出采样时间。自动采集不可用时会退到人工导入的 OSS 报表（`ipran_optical_power`），页底常驻提示「当前用的是人工导入的光功率报表」。**DWDM 层是另一条链路**：dwdm_optical_sync 每 15 分钟从 UME 当前性能查询（保存查询 DWDM-Power-KPI，gr=900）采集 ZXONE 9700 的收/发光功率；保存查询只覆盖每个 span 的一个方向，采集端按「同 ME 同 shelf、slot±2」把伙伴板卡一起查，只留 OTS/OMS 线路端口，写 `DWDM_OPTICAL_me_15mins`；**反向方向由读端按同 shelf 伙伴板卡推断**，明细标「反向（推断）」，所以 Gbarnga↔Sanniqueline 这类单向 span 会显示 4 行（两方向各两端）。带 `(Incomplete)` 的值按无数据处理。**没有收光计数器的端口是灰虚线 + N/A，不是 0 dBm** —— 2026-12-06 数据实测覆盖 IP RAN 层 138/144 条边；点链路可看每条物理链路两端的发光 / 收光 / 衰耗（衰耗 = 本端发光 − 对端收光，负值说明端口配对或计数器口径异常，照实显示不截断）
-- DWDM 层右栏另有「DWDM 链路光衰（设计值判定）」卡（2026-12-08 新增）：大数字 = 有设计值的 14 条跨站链路，徽章/页脚分开写「超设计 / 无数据」。判定规则：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。设计值来自 OSS 的 Optical Attenuation Report（Design Value 列），固化为 backend/services/ipran_topo/dwdm_design_values.json；报表换版后用 python -m backend.services.ipran_topo.dwdm_design <xlsx> 重新生成。只判这 14 条跨站链路（站内 self-loop 没有设计值，不参与），按 UME 链路名逐字匹配报表 Link Name（同一站点对的并行链路不能合并）。点「查看明细」打开明细抽屉（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，右栏常驻同一张明细表）：14 条链路 × 方向，标出板卡对/站点对匹配与推断方向
+- DWDM 层右栏另有「DWDM 链路光衰（设计值判定）」卡（2026-12-08 新增）：大数字 = 有设计值的 14 条跨站链路，徽章/页脚分开写「超设计 / 无数据」。判定规则：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。设计值来自 OSS 的 Optical Attenuation Report（Design Value 列），固化为 backend/services/ipran_topo/dwdm_design_values.json；报表换版后用 python -m backend.services.ipran_topo.dwdm_design <xlsx> 重新生成。只判这 14 条跨站链路（站内 self-loop 没有设计值，不参与），按 UME 链路名逐字匹配报表 Link Name（同一站点对的并行链路不能合并）。点「查看明细」打开明细抽屉（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，右栏常驻同一张明细表）：14 条链路 × 方向，标出板卡对/站点对匹配与推断方向；Link details 的光功率明细表另有一列「设计值 dB」：按每行所属的 UME 链路名取设计值（同一链路两个方向共用），没有设计值的行显示 N/A，不是 0 dB
 - 点任意一条链路 → 右侧抽屉里多一张**链路趋势面积图**：这条链路近 24 小时的收发利用率曲线（源→宿的发送 / 宿→源的接收两条），格式与 `?page=prtg_links&view=key` 的趋势图同一套。口径与上面的当前值完全同源，所以曲线最右一点就等于抽屉里那行「接收/发送利用率」；**没有采样画「无数据」，不画一条 0 线**，端口速率解析不出（`ETH:` 之类）时直接说没有可画的趋势
 - 工具条右侧「Weathermap 视图」把整页切成一张流量气象图，也可直链 `?page=ipranTopo&view=weathermap&layer=ipran`：设备画成 NMS 风格图标，链路从中点拆成收发两段上 8 档色、百分比压在线上，图例与采样时刻叠在画布角上。位置复用同一份布局（两个视图位置一致），点图标或链路仍开详情抽屉；默认画全量（含接入层）保持密度，关掉「含接入层」只看骨干 22 个点；节点名默认只标核心与汇聚，接入点切「全部标签」再显示，滚轮缩放、拖动平移。工具条「编辑布局」可拖动节点、松手按层保存（仅本机或持令牌可写），「重置布局」恢复自动布局；后端未重启时先存本机并在工具条提示。工具条最右侧另有独立的「更多选项」按钮：拓扑工具条把「网管 / 按在线状态」之外的布局与着色收起后，点它即可展开切换（作用于拓扑视图，点「返回拓扑」查看）
 - 带宽只体现在**线宽**（100G / 25G / 10G / 其它四档），断链是红色虚线，有告警的链路转橙色；「折叠平行链路」开关可把 ×N 展开成扇面
@@ -2250,7 +2275,7 @@ UME 四层拓扑（IP RAN 光纤 / IP Core / Metro Ring / DWDM）：四层共用
 
 #### ipcore（`ipcore`）
 
-IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。
+IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitoring · IPCORE」卡片的落地面：只保留 IP CORE 层的 UME 网管拓扑（固定按流量负载着色）、六张统计卡与「紧急告警最多的网元（Top 10）」，不摆层/布局/着色切换、Weathermap、地理视图与导出。桌面端左图占页面宽度的 2/3，右栏（统计卡 + Top 10）占 1/3；窄屏上下堆叠。
 
 - 地图默认档是固定的：IP CORE 层 + 网管（NMS）布局 + 按流量负载；首屏就带 `traffic=1` 取端口性能，不存在「先按在线状态画一次再切流量」的闪跳
 - 六张统计卡与 Top 10 和 `?page=ipranTopo` 的 IP CORE 层同一份接口、同一套组件：点卡仍可下钻构成行，点榜上网元名仍可在地图上聚焦并滑出详情抽屉
@@ -2260,14 +2285,15 @@ IP Core 专用视图，也是门户「关键服务监控 / Key Services Monitori
 
 #### dwdm（`dwdm`）
 
-DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表 —— 没有顶部工具条、也没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率，左图与 IP Core 专页同宽。
+DWDM 光功率状态专页（门户「关键服务监控 · DWDM」卡的落点）：左边一张 DWDM 的网管（NMS）拓扑，右边常驻「DWDM 链路光衰明细（设计值判定）」表。层固定 DWDM、不能切层；页面上只有这张地图和这张表，没有布局/着色切换，固定为 DWDM — 网管 — 按收光功率。桌面端左图占 2/3、右栏占 1/3，窄屏上下堆叠。拓扑固定两行五列：上排 Orange → Kakata → Gbarnga → Sanniquellie → Danane，下排 ODC → RIA → Buchanan → Botota → Tokadeh；每排同 Y、五列等距，按容器居中。图标 46px、站名 13px、链路 2.5–3px，保留既有收光色阶和缺数据灰虚线；全部节点/连接（含可点击的自环与 +N）保留，跨行边绕开站名。窄屏可在图内横向滚动，不改站位或缩小字号。初始、窗口变化和 Fit 都按全部节点重新居中，Refetch / 放大 / 缩小 / 适应画布 / 全屏均可使用。不改写完整拓扑页共用的布局缓存。
 
 - 只取一次 /api/ipran-topo/graph?layer=dwdm&optical=1：同一份响应既给地图上色（按最差一端收光上 5 档色），也给右栏的设计值判定，和 ?page=ipranTopo&layer=dwdm 看到的是同一份数据，本页不重算
 - 布局 / 着色没有切换控件，固定「网管」+「按收光功率」，与门户 DWDM 卡同一口径；直链仍认 layout / color（非法值回落默认档）
-- 右栏宽度与 IP Core 页右栏一致，所以表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动
+- 右栏与 IP Core 页右栏同占页宽的 1/3，表格用紧凑列宽：每行只显示站点对，方向明细（板卡对 / 站点对匹配、反向是否推断）点开行看；五列都不需要横向滚动
 - 右栏是 14 条有设计值的跨站链路：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB
 - 站内 self-loop 没有设计值，不参与判定 —— 所以表是 14 行，不是拓扑折叠后的 23 条边。判定口径的唯一真相源是后端 backend/services/ipran_topo/dwdm_design.py，门户那张卡读的也是它
 - 点节点 / 链路仍打开右侧详情抽屉（概览 / 接口 / 告警 / 影响分析；链路抽屉里还有这条边的设计值对照）。顶栏自动刷新默认关闭，本页建议 300 秒，开启后原地重取、画布不重建
+- 地图标题栏的 Refetch 重新取数，+ / − 缩放，准星图标适应画布，四角图标进入全屏；全屏结束后自动回到原分栏并重新适应
 
 #### olibTopo（`olibTopo`）
 
@@ -2470,16 +2496,18 @@ NOC 操作人分析：基于 eflow_tt.last_processer 量化每位 NOC 的根因�
 CR 变更分析：既看「现在卡在哪」（状态分布、审批流程滞留），也看「过去做得怎样」（计划达成、按时、关闭率），回答「还有多少没走完、卡在哪一步、谁那边最慢」。
 
 - 数据来自 eflow_cr（eFlow 同步），默认区间取全表实际时间范围
+- 类别与子类别显示名由同步时按 eFlow CMDB 选项字典（ChangeCategory / ChangeSubCategory）转换，不再显示 1022xxx 数字编码；旧数据已回填，未知编码保留原值并告警
+- 第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认隐藏：刷新后不渲染，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。Export Excel 右侧的「显示汇总」按钮点击后展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径
 - 最上面是 **Workflow 里程碑条**，顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每个节点显示「已完成」与「等待中」两个数，「等待中」最大的那个节点会标红为**瓶颈**，并显示最久已等待多少天
 - 里程碑按流程节点归并：驳回到 BO/FO 的「Waiting for Update」并入 BO/FO 审批节点，不单独成环。若要看 7 个原始状态的精确分布，看下方「状态分布」环形图
 - 状态名是上游原值，不做翻译；「Waiting for Implement」表示审批已全部通过、正在等实施，不是「等待审批」
-- 四个核心计数：「已排期」= 有计划开始时间；「已执行」= 有实际开始时间；「未执行」= 排了期但没动；「按时/延期」= 实际开始早于 / 晚于计划开始
-- **每个数字都能悬浮看算法**（2026-11-04）：八个桶的判据都在后端 SQL（**「按时」是文本字典序比较**，依赖上游时间格式一致，代码注释自己承认这是假设）；⚠ **已排期 ≠ 已执行 + 未执行** —— 有实际开始却没计划开始的单只进「已执行」一侧
+- （展开后的 KPI 卡）四个核心计数：「已排期」= 有计划开始时间；「已执行」= 有实际开始时间；「未执行」= 排了期但没动；「按时/延期」= 实际开始早于 / 晚于计划开始
+- （展开后）**每个数字都能悬浮看算法**（2026-11-04）：八个桶的判据都在后端 SQL（**「按时」是文本字典序比较**，依赖上游时间格式一致，代码注释自己承认这是假设）；⚠ **已排期 ≠ 已执行 + 未执行** —— 有实际开始却没计划开始的单只进「已执行」一侧
 - 类别筛选已交给后端：勾了类别时页面把类别作为 `categories` 参数发给接口，由后端在**同一条 SQL** 里按类别收窄（值走占位符），概览、比率、类别表、状态分布、月度与子类别因此都出自**同一个集合**；前端不再自己相加、也不再复制比率公式（2026-11-04）。⚠ **三个比率分母各不相同**（÷已排期 / ÷已执行 / ÷总量），横向比这三个百分数没有意义；只有 80/50 的染色阈值在前端
-- 三个比率的分母写在数字下方：计划达成率 = 已执行 ÷ 已排期，按时执行率 = 按时 ÷ 已执行，关闭率 = 已关闭 ÷ 总量。分母为 0 时显示「—」而不是 0
+- （展开后的三张比率卡）分母写在数字下方：计划达成率 = 已执行 ÷ 已排期，按时执行率 = 按时 ÷ 已执行，关闭率 = 已关闭 ÷ 总量。分母为 0 时显示「—」而不是 0
 - 「审批流程与停留耗时」解析源表的步骤记录：到达数 = 走过该步的 CR 数；平均/最长停留 = 该步用了多久；当前滞留 = 还停在该步的 CR 数；最久已等待 = 其中等得最长的那张已等多少天。步骤按**实际流程顺序**（创建 → BO/FO 审批 → 域技术总监审批 → 变更经理审批 → 实施 → 结果反馈），不是源表列名字母序
 - 「当前滞留」的数字往往就是最该看的：某一步滞留多、等待久，说明该审批环节是瓶颈
-- 页面上每个数字都可点：状态卡、环形图扇区、KPI 卡、比率卡、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能下钻到明细，明细行数与卡片数字严格一致
+- 页面上的可点数字都可下钻：展开后的 KPI 卡与比率卡、状态卡、环形图扇区、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能落到明细，明细行数与卡片数字严格一致
 - 下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它
 
 #### pm_analysis（`pm_analysis`）
@@ -2490,6 +2518,7 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 四个核心计数：「已完成」= 状态为 Closed；「未完成」= 尚未 Closed；「已超期」= 源表 pmt_overdue 为 Yes（直接用上游判定，不自己按日期算）；「未开始」= 已完成条目数为 0
 - 两个细分口径：「完成但超期」= 事后补录/迟交；「未完成且超期」= 真正压着没做完的，优先看这个
 - 三个比率的分母写在数字下方：工单关闭率 = 已完成 ÷ 工单总量，超期率 = 已超期 ÷ 工单总量（越低越好），已启动率 = 条目完成数 > 0 的占比。分母为 0 时显示「—」而不是 0
+- 「导出 Excel」旁边的「分析明细」按钮控制全部统计与分析的显隐：默认隐藏第三行的 8 张计数卡、3 张比率卡及其后的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细、底部超期站点明细。默认只显示筛选条、Workflow 里程碑条和两张站点 PM 表；点击按钮展开分析，再点收起，刷新页面恢复默认隐藏；导出内容不受显隐影响
 - 页面顶部的「审批流程里程碑」严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每格显示「已完成」（走过该节点）与「当前滞留」（正卡在该节点等下一环节），滞留最多的节点会加「瓶颈」标记；点数字可看该节点的工单明细与已等待天数
 - ⚠️ 源表字段名有误导性：last_process_time 记录的是「进入处理」的时刻，早于 PM 经理审批时间，不要按字段名猜顺序
 - 在计划号筛选里只选 1 个计划号时，里程碑同步按该计划过滤；选多个时里程碑按全部计划统计（页面会给出提示），与下方表格小计可能不同
@@ -2497,6 +2526,11 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它
 - **每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**
 - 两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比
+- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出。API 未返回的备件、审核人和整改备注显示「—」。Snag 表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。Snag 表顶部的搜索框对**全量命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），9 个有可靠来源的列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。导出只包含当前可见/已加载行并受条件影响；当前页整列为空的数据列不渲染，导出列跟随可见表头；实际指派/处理人姓名（需从明细解析）、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤
+- **Site PM Progress** 只读本机 PG 的 eflow_pm，asset_id/site_name 对应上游 assetId/assetName。先按 PMT 单号保留 last_modified_time 最新版本，再从全表计划选择实际最大季度：标题明确季度优先（如 PM Task for Q4, 2026），无标签时用 PMPyyyymmddnnnn 计划号日期或显式 YYYYQn；同一计划标题季度冲突会报错。此表独立于页面顶部日期/计划筛选；2027 年无更晚季度计划时仍显示 2026Q4。实现出处：backend/services/pm/pm_site_progress.py 的 aggregate_progress / plan_quarter
+- 县归属只按 asset_id 精确关联 eflow_site.site_id 取 province_county，避免重名站点放大计数；无法唯一匹配的 PMT 保留「未归属」行并常驻 warning。planned = 该季度去重后的 PMT 单号数，closed = 归一化状态为 Closed 的单数，progress = Closed / PMT × 100；分母为 0 时返回 null、显示 —。这里表示**工单关闭进度**，不宣称所有检查项已完成
+- 周完成按已核实的实际关单时间归入带 ISO 周年的 YYYY-Wnn：优先用 last_close_time；为空时，仅当 flm_leader_approve_detail 的最后一次审批动作为 FLM Leader Approve / Approve to Close / Closed，且动作时间与 last_flm_leader_approve_time 一致，才采用该最终关单审批时间。先驳回后批准取最终关单动作；不使用 last_modified_time、last_process_time 或其他流程时间代替。仍无法核实时间的 Closed 会使该县各周显示 —（null）并常驻异常；没有 Closed 的县各周为有效的 0。跨季关闭仍归原计划季度，同时追加实际完成周
+- 县表默认每页 15 行；周列表头只显示年周（如 2026-W48），默认取不晚于本周的最近 7 周并倒序、最新周在最前，可切换「全部周」。表格置顶显示后端全季度汇总行（含每周合计），不随县过滤重算。点县级或汇总行数值可下钻对应 PMT，查看 PMT 单号、Site ID/Name、计划、状态与关闭时间；下钻与汇总来自同次接口的全量受控投影。搜索、逐列过滤按 AND 组合，前端全量过滤后分页，改条件回第 1 页；汇总与详情均只导出当前筛选后的当前页及可见列，空数据列隐藏且导出跟随可见列。口径说明默认收起，真实异常常驻；GET /api/pm-analysis/site-progress 读取失败返回 HTTP 502 并显示错误，不回 0。出处：frontend/src/pages/pmAnalysis/PmSiteProgress.tsx、pmSiteProgressData.ts；backend/routers/pm_analysis.py 的 site_progress
 
 #### bp_report（`bp_report`）
 
@@ -2848,11 +2882,11 @@ SP 备件明细报表：与邮件任务发出的合并工作簿是同一份文�
 
 备件 Inbound & Outbound & Inventory 汇总报表：与邮件/WhatsApp 发出去的是同一份工作簿（每天 05:15 由 sp_report_generate 产出），含 Summary-Current / Summary-Changed / Inbound / Outbound / Inventory 五张表。
 
-- 统计卡片看总量与补库告警，点告警卡即筛选
+- 顶部卡片只展示标题与数字，算法与构成收进悬停说明；点补库告警卡即可筛选
 - Summary-Changed 渲染成「天 × 仓库」矩阵
 - 「显示列」可按分表自定义并本地记住；行详情弹窗始终显示全列
-- **每个数字都能悬浮看算法**（2026-11-04）：顶部七张数量卡的气泡写明「该值 = 汇总工作簿 Summary-Current 的 Total 行 · 某列原值」，并提醒**列缺失或不是数值时后端按 0.0 返回**（所以 0 可能是真 0，也可能那一列压根没值）；「物料数」是**行数不是去重物料号**；「紧急补库」是 Alert Level 等于 Urgent Replenish 的**行数**，单位与旁边的 Qty 卡不同、不能相减
-- 「未关闭单」气泡写明它**取自实时数据库**（与 MsPortal 的 SPMS 大数字同口径），因为工作簿是 05:55 的快照、DB 是 07:00 落的；其余统计仍按 Excel 快照，保证与邮件附件逐行一致
+- **卡片悬浮看算法**（2026-12-15 改版）：顶部卡片只展示标题与数字，鼠标悬停整张卡片才显示口径与构成（不再常驻小字或 ⓘ）。顶部八卡依次为物料种类 / 入库总量 / 出库总量 / 库存总量 / 进出差异 / 安全库存 / 建议补库量 / **Unclosed SPMS**；前七张取自汇总工作簿 Summary-Current 的 Total 行（列缺失或非数值时后端按 0.0 返回），「物料种类」是**行数不是去重物料号**
+- **Unclosed SPMS 卡**（原顶部 Urgent replenish 卡）：取实时数据库 inband_details + outband_details 的未关闭单据总数（按单据号去重，入库 + 出库），与统一门户 Daily Operation 的 SPMS 大数字同源同口径；取不到时显示 —，不拿 Excel 快照或 0 冒充。其余统计仍按 Excel 快照。**Per-sheet statistics（分表统计）整块已隐藏**，各分表仍可在下方「明细数据」页签查看
 - **`Material Name` 取物料主数据 `sp_material` 的最新名**（2026-11-06 起）：上游明细里这一列是**单据导出那一刻**的快照名，物料在 eFlow 改名后历史单据不回写，同一物料会在 Summary-Current 里裂成两行、入库/出库/库存被拆开；生成端 Step 0 先从 eFlow 刷新主数据，Step 2.5 再按 `Material No.` 覆盖五份明细与五份原始快照（实现 `backend/services/sp/sp_material_name.py`）。代价：当天 05:15 之后发生的改名次日才进报表 —— 页面读的就是这份报表，所以同页不会出现两套名字
 
 #### com_report（`com_report`）

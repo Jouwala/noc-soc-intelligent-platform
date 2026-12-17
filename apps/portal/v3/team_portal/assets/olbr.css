@@ -1753,29 +1753,22 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
   color: var(--bf-mtn); background: var(--bf-mtn-tint);
 }
 
-/* 两个品牌各一行。两列：左「品牌 + 数值」，右「P50/P90 + 胜率」。
-   ⚠️ 2026-10-01 实测踩到：最初写成四列（品牌 / 数值 / P50-P90 / 胜率），
-   在 257px 的卡里（六列栅格下每张卡的实宽）**装不下** —— grid 会把
-   唯一的弹性列 minmax(0,1fr) 压到 12px，而大数字需要 35px，
-   于是 「93.0」被裁成「93.…」（scrollWidth 35 > clientWidth 12）。
-   四列各自的自然宽度加起来（46+35+90+69+3×6gap = 258px）本来就超过了 235px 的可用宽。
-   改成两列后每行只需 ~105px + ~125px，且数值不再是弹性列，不会再被压。
-   结论：卡片里的列数要按**最窄断点下的实宽**定，不能按设计稿的宽度定。 */
+/* 两个品牌各一行：左「品牌 + 数值」，右「P50/P90 + 胜率」。
+   2026-12-14：125% 缩放时，旧两列 grid 把右列压窄，但 nowrap 说明
+   仍按原宽向左溢出，盖住 138.8 / 100.0 等读数。用内容宽度决定折行：
+   两块放得下就并排，否则完整说明落到下一行；不缩小、裁切或隐藏数字。 */
 .bf-rows { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; width: 100%; }
 .bf-row {
-  display: grid; align-items: baseline;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 8px; width: 100%;
   font-size: var(--fs-2xs); line-height: var(--lh-base); color: var(--t3);
   font-variant-numeric: tabular-nums;
 }
 /* 左列：品牌名 + 数值同一行。品牌名给一个稳定的最小宽度，
    让「Orange」「MTN」两行的数字左边缘对齐（不靠空格凑）。 */
-/* 左列：品牌名 + 数值同一行。品牌名给一个稳定的最小宽度，
-   让「Orange」「MTN」两行的数字左边缘对齐（不靠空格凑）。 */
 .bf-brand {
   display: inline-flex; align-items: baseline; gap: 6px;
-  font-weight: 600; color: var(--t2);
+  flex: 0 0 auto; font-weight: 600; color: var(--t2);
 }
 .bf-brand > i {
   font-style: normal; flex: none; min-width: 30px;
@@ -1790,12 +1783,15 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    两家都上色就等于都没上色。字色用 ink：15px 的 #f97316 在浅色卡上同样不够。 */
 .bf-row.is-lead.is-o .bf-val { color: var(--bf-orange-ink); }
 .bf-row.is-lead.is-m .bf-val { color: var(--bf-mtn); }
-/* 右列：P50/P90 与胜率上下两行，统一右对齐，两行之间能对齐 */
+/* 右块按完整内容申请宽度，放不下时整体换行；极窄卡片内仍允许文字折行。 */
 .bf-meta {
   display: flex; flex-direction: column; align-items: flex-end;
-  min-width: 0; text-align: right;
+  flex: 1 1 max-content; min-width: 0; text-align: right;
 }
-.bf-pct, .bf-win { white-space: nowrap; font-size: var(--fs-2xs); }
+.bf-pct, .bf-win {
+  max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere;
+  font-size: var(--fs-2xs);
+}
 /* 无数据：整卡数字转灰，与 .qc-card--rich.is-na 同一处理 */
 .qc-card--bf.is-na .bf-val { color: var(--t3); }
 
@@ -2033,20 +2029,12 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    于是"图 + 图例"这一整块的高度六张卡相同。
    ⚠️ 只对 .qc-card--bf 生效：上面那排可用率卡的 .qc-spark 结构不同
    （它在 .qc-ext 内部），不应该被这条规则影响。 */
-/* ⚠️ 用户 2026-10-20 要求「保持品牌色不动，只对齐高度与线宽观感」。
-     原规则把 margin-top 设为 auto，让图吃掉"内容富余"沉到页脚正上方；
-     但实测 1582px 桌面视口下六张 bf 卡片的图顶分别落在
-     0.015625 / 33.5 / 12.75 / 0px —— 卡头/数据区微差让 auto 形同随机，
-     结果是图顶在同排内不齐，与"Network Status 那一排同水平线"的目标反着来。
-     改回固定 8px（与 .qc-spark-wrap 一致）：
-       · 同排内图顶统一（即便卡头折行导致卡本身长高也是整体往上走，不影响图顶）；
-       · 数据区末到图顶的可读间距维持 8px；
-       · 6 张卡的差异来源压回唯一：`.bf-rows` 的真实高度 —— 那是数字区的
-         排版意图，不该用 auto 掩盖。
-     窄断点（@media (max-width: 1200px)）下面那条 min-height: 74px 继续稳数据区，
-     折行后仍能让图落在「数据末 + 8px」处；这是 2026-10-01 留下的保险，
-     留着不动。 */
-  .qc-card--bf .bf-spark-wrap { margin-top: 8px; }
+/* 2026-12-14：说明按内容折行后，各卡数字区高度不再相同。
+   同排卡片已由 qc-group-b 拉齐高度，图例与页脚也已有统一高度；
+   让图吸收剩余空间，仍以页脚为锚，不能再从不同高的数字区往下排。
+   8px 放在内边距：即使 auto margin 没有富余，也保留读数到图的间隔。
+   仅作用于 Benchmark，不改变 Network Status 的走势图。 */
+.qc-card--bf .bf-spark-wrap { margin-top: auto; padding-top: 8px; }
 /* ⚠️ 卡头与数据行在窄断点会**自己长高**，上面那条 auto 就没有富余可吃，
    图仍会被顶下去。2026-10-01 实测 420px 档第 2 行最能说明问题：
    Latency 与 Speed **卡高完全相同（269.4）、页脚也完全对齐（1919.6 / 1951
@@ -2767,6 +2755,21 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
   background: var(--surface);
 }
 .canvas iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* 延迟或回收的内嵌页留明确入口；加载失败/过慢可重试，不再只剩白色 iframe。
+   状态层是 iframe 的兄弟节点，不移动已加载文档，不改变面板高度。 */
+.canvas .embed-state {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; overflow: auto;
+  background: var(--surface); color: var(--t2); text-align: center;
+}
+.canvas .embed-state[hidden], .embed-state progress[hidden] { display: none; }
+.embed-state-title, .embed-state-message { margin: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.embed-state-title { font-size: var(--fs-sm); font-weight: 600; }
+.embed-state-message { font-size: var(--fs-xs); color: var(--t3); }
+.embed-state progress { inline-size: min(160px, 100%); accent-color: var(--b); }
+.embed-state .gb { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+.embed-state .gb[aria-disabled="true"] { cursor: wait; opacity: .65; }
 .canvas-note {
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
   gap: var(--s3); padding: 5px 10px; font: 500 var(--fs-xs)/var(--lh-base) var(--mono); color: var(--t3);
@@ -4061,40 +4064,78 @@ html.dark .v6-sub[disabled]:hover,
 html.dark .v6-seg-h:hover { color: var(--t1); }
 
 /* ============================================================================
-   bo：Auto Report 高度减半、腾出的下半给 OSS（OSS 宽度减半），CCH 高度不变
-   （2026-11-11 用户要求；同日第一版理解错了，按用户澄清重做）
+   fo / bo：Auto Report 与 CCH 整块面板高度减半（2026-12-15 用户要求）
    ----------------------------------------------------------------------------
-   用户原话：「Auto Report 高度减少一半，剩下的高度给 OSS Portal Login 使用」
-   + 澄清：「剩下的高度给 OSS Portal Login 使用，OSS Portal Login 宽度减少一半。
-     Customer Complaint Query 的高度不变」。
+   用户原话：「fo_portal 的 Auto Report 和 Customer Complaint Handling 高度减少
+   一半。注意 Customer Complaint Handling 里面的 LOCATION 地图要适配好，不要过大。
+   bo_portal 页面的 location 地图存在相同的问题。」
 
-   x 第一版（已废弃）：Auto / CCH 一起降到 430、OSS 仍跨满整行钉 430。
-     错在把「剩下的高度」理解成独立第二行的一半，还把 CCH 一起改矮了。
-   ✔ 正确版面是**左列上下切开、右列不动**：
-            列 1              列 2
-     行 1   Auto Report       CCH（grid-row:1/3，跨两行 → 仍是 951px）
-     行 2   OSS Portal Login
-     Auto 原占左列整个 951px，现在只占上半 ≈467px（正好减半）；
-     腾出的下半给 OSS → OSS 从「跨满整行 1518px 宽 / 285px 高」变成
-     「半宽 751px / ≈467px 高」，内部 .oss-grid（flex:1）自动吃掉新空间。
+   实测（1600px 视口、2026-12-15 改前）：
+     · fo：Auto Report = 953px，CCH = 953px（.canvas 下限 --qarow-h = 860px）；
+       bo：Auto = 469px，CCH = 953px（11-11 的 bo 专用版：左列 Auto/OSS 各占一半，
+       CCH 跨两行仍是 953px → 里面的 Location 地图高 858px，明显过大）。
+     · CCH 的 Location 页签是整块 iframe 铺满 .canvas，地图又按 iframe 的 100vh 铺满，
+       所以它的大小完全跟着 CCH 面板走：CCH 多高，地图就多高。
 
-   实现：.qarow-col 仍是 11-08 的 display:contents，故 cch / oss 是 grid item；
-   用显式 grid-column / grid-row 重排，两行 1fr 等分。**行高不硬编码** ——
-   右列 CCH 的 .canvas 下限 var(--qarow-h)=860 撑起整个容器约 951px，
-   两行 fr 自动各分一半。Auto 的 .canvas 下限必须从 --qarow-h 撤到 0，
-   否则它会把第一行撑到 521px、把 OSS 挤矮（表体内容多时走自己的滚动）。
-   CCH 的 .canvas 下限保持 --qarow-h（11-08 规则原值），高度一像素不变。
+   本次口径：
+     · fo：Auto Report 与 CCH 一起从 953px 降到 477px（正好一半，视觉上整块面板减半）。
+     · bo：Location 地图过大的根因同样是 CCH 占满 953px；CCH 也收到 477px。
+       原来 11-11 的 bo 专用版面（CCH 跨两行、OSS 半宽）随之让位给与 fo 相同的
+       11-08 版面：第一行 Auto Report | CCH，第二行 OSS Portal Login 跨满整行。
+       **这是 2026-12-15 用户新要求对 11-11「CCH 高度不变」的覆盖**，不要再恢复旧版。
 
-   ⚠️ 只命中 bo：team-scope.js 写的 <html data-team="bo"> + 11-08 那条连续
-      :has() 三块判据（:has() 之间**不能换行**）。fo 是同形态，实测不受影响。
-   ⚠️ <1200px 上游把 .qarow 改成单列，grid-column:2 会指向不存在的列 ——
-      整组规则包在 min-width:1201px 里，窄屏自动退回 11-08 的既有版面。
+   实现要点（纯 CSS，DOM 与 index.html 一行未改）：
+     ① 用 HTML 上的 data-team 只命中 fo / bo，且必须与 11-08 同一条「三块都可见」
+        判据同时成立；flm / smc / cxo 以及隐藏任意一块时一像素不变。
+     ② 面板高度写死 477px（不是给 .canvas 设下限）：.canvas 的下限 860px 必须撤到 0，
+        由 flex:1 吃掉面板扣掉标题栏后的全部高度；否则内容或 860 下限会把面板顶回原高。
+     ③ Auto Report 的 10 条报告在半高容器里放不下 → .canvas 改为纵向滚动
+        （原上游 .canvas 是 overflow:hidden，不改会直接裁掉后面的行、也无法滚动）。
+        表头 sticky 固定在滚动区顶部。
+     ④ CCH 的 .canvas 仍是 flex:1，两个页签的 iframe 100% 铺满它；Location 页签的
+        地图会按 ~730×382 的 iframe 重建尺寸（my_app 侧有 ResizeObserver +
+        invalidateSize，height:100vh 在 iframe 内就是 iframe 高度），不再出现 858px 的
+        巨型地图，也不会溢出面板。
+     ⑤ <1201px 上游把 .qarow 改成单列，旧版 bo 的 grid-column:2 会指向不存在的列；
+        整组规则仍包在 min-width:1201px 里，窄屏沿用既有版面不变。
+   ⚠️ 连续 :has() 之间不能换行（换行空白会变成后代组合符，选择器静默不命中）。
    ========================================================================== */
 @media (min-width: 1201px) {
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot { grid-column: 1; grid-row: 1; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas { min-height: 0; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot { grid-column: 2; grid-row: 1 / 3; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas { min-height: var(--qarow-h); }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot { grid-column: 1; grid-row: 2; height: auto; min-height: 0; }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)),
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) {
+    grid-template-rows: auto auto;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot {
+    grid-column: 1; grid-row: 1;
+    height: 477px;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot {
+    grid-column: 2; grid-row: 1;
+    height: 477px;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot {
+    grid-column: 1 / -1; grid-row: 2;
+    height: auto; min-height: 0;
+  }
+  /* Auto Report 画布：撤销 860px 下限，固定高度内纵向滚动；表头随滚动固定在顶部。 */
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .tr-table thead th,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .tr-table thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--surface);
+  }
+  /* CCH 画布：撤销 860px 下限，iframe 随面板减半后的高度自适应。 */
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
 }

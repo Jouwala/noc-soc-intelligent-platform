@@ -28,10 +28,13 @@ interface Props {
   /** 设计值校验要等 `?optical=1` 的响应落地：先转圈，不要先报错 */
   loading?: boolean
   sampledAt: string | null
-  /** 窄栏紧凑模式（2026-12-09）：`?page=dwdm` 右栏宽约 1/4 页宽，
+  /** 窄栏紧凑模式（2026-12-09）：`?page=dwdm` 右栏约占 1/3 页宽（窄屏上下堆叠），
    *  完整列宽会把「Status」挤出可视区。紧凑模式下收窄四个定宽列，
    *  并把每行第二行的方向名放进展开行（展开后本来就有 src → dst），
-   *  五列在窄栏里都能看见，不靠横向滚动。抽屉里仍用完整列宽。 */
+   *  五列在窄栏里都能看见，不靠横向滚动。抽屉里仍用完整列宽。
+   *  表头单行见 index.css 的 `.wh-dwdm-atten-compact`：窄栏用 12px 表头
+   *  （1200~1359px 再降一档到 11px）和精简的「实测」文案，并给
+   *  Design/Delta 留足宽度，避免折成两行。 */
   compact?: boolean
 }
 
@@ -62,14 +65,21 @@ export default function DwdmAttenuationTable({
   const na = t('ipranTopo.detail.na')
   const at = sampledAt ? formatDateTime(sampledAt) : na
   const links = design?.links || []
-  /* 紧凑模式下的列宽：四个定宽列收窄，剩下的宽度留给 Link（站点对） */
+  /* 紧凑模式下的列宽（2026-12-16）：表头不折行后，Design/Delta 需各留
+   * 几像素给「Design dB / Delta dB + ⓘ」；展开列从 antd 默认 48 收到 32，
+   * 省下的宽度仍留给 Link（站点对），不挤压表格内容。 */
   const w = compact
-    ? { design: 68, loss: 74, delta: 68, status: 86 }
+    ? { design: 78, loss: 74, delta: 70, status: 86 }
     : { design: 108, loss: 112, delta: 100, status: 96 }
 
   const statusText = (s: string) => (s === 'high'
     ? t('ipranTopo.design.status.high')
     : s === 'noData' ? t('ipranTopo.design.status.noData') : t('ipranTopo.design.status.normal'))
+  /* 窄栏里「Measured loss dB」在 12px 表头中仍放不下（Design/Delta 放得下）；
+   * 紧凑表头只说 Loss dB，完整口径仍由旁边的 ⓘ 解释，抽屉继续用完整列名。 */
+  const lossTitle = compact
+    ? t('ipranTopo.design.col.lossCompact')
+    : t('ipranTopo.design.col.loss')
 
   const dirColumns: ColumnsType<OpticalDesignDirection> = [
     {
@@ -129,7 +139,7 @@ export default function DwdmAttenuationTable({
     },
     {
       title: (
-        <span>{t('ipranTopo.design.col.loss')}
+        <span>{lossTitle}
           <ExplainIcon text={t('ipranTopo.design.explainLoss')} />
         </span>
       ),
@@ -213,6 +223,7 @@ export default function DwdmAttenuationTable({
         columns={columns}
         className={compact ? 'wh-dwdm-atten-compact' : undefined}
         expandable={{
+          columnWidth: compact ? 32 : undefined,
           expandedRowRender: (r) => (
             <Table<OpticalDesignDirection>
               size="small"

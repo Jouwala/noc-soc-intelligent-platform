@@ -145,3 +145,79 @@ def test_build_config_merges_directions_and_rejects_conflicting_designs():
         assert "不一致" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("设计值冲突没有报错")
+
+
+def test_attach_design_to_rows_matches_by_link_name_not_site_pair():
+    """折叠边里的并行链路设计值不同：逐行按 linkName 取自己的基准，没有设计值的行不写字段。"""
+    link1 = "A-EA[0-1-1]-So_B-EB[0-1-1]-Si"
+    link2 = "A-EA[0-2-2]-So_B-EB[0-2-2]-Si"
+    cfg = _cfg([
+        {"link": link1, "designDb": 40.0,
+         "directions": [("A-EA[0-1-1]", "B-EB[0-1-1]")]},
+        {"link": link2, "designDb": 32.0,
+         "directions": [("A-EA[0-2-2]", "B-EB[0-2-2]")]},
+    ])
+    summary = dd.assess([], cfg)
+    rows = [
+        {**_row("A-EA[0-1-1]", "B-EB[0-1-1]", 17.0), "linkName": link1},
+        {**_row("A-EA[0-2-2]", "B-EB[0-2-2]", 12.0), "linkName": link2},
+        # 同一链路没有实测（loss=None）的行也显示设计值（两个方向/两端的行共用）
+        {**_row("B-EB[0-1-1]", "A-EA[0-1-1]", None, inferred=True), "linkName": link1},
+        # 大小写/多余空白不影响匹配
+        {**_row("A-EA[0-1-1]", "B-EB[0-1-1]", None), "linkName": "  " + link1.upper()},
+        # 站内 self-loop 等没有设计值的链路：不写字段（界面显示 N/A，不是 0）
+        {**_row("A-EA[9-9-9]", "B-EB[9-9-9]", 5.0), "linkName": "A-EA[9-9-9]-So_B-EB[9-9-9]-Si"},
+    ]
+    edge = _edge(rows)
+    assert dd.attach_design_to_rows([edge], summary) == 4
+    assert [r.get("designDb") for r in edge["opticalPorts"]] == [40.0, 32.0, 40.0, 40.0, None]
+
+    # 设计值摘要为空（配置缺失/错误）时不贴任何值，不冒充 0 dB
+    empty_edge = _edge([{**_row("A-EA[0-1-1]", "B-EB[0-1-1]", 17.0), "linkName": link1}])
+    assert dd.attach_design_to_rows([empty_edge], dd.empty_summary("config missing")) == 0
+    assert "designDb" not in empty_edge["opticalPorts"][0]
+
+
+def test_dwdm_annotate_edges_attaches_design_to_every_row_of_the_link(monkeypatch):
+    """端到端：拓扑光功率行带 linkName；推断的反向行也取原链路的设计值。"""
+    from backend.services.ipran_topo import layers, topo_optical as opt
+
+    link = "A-EA[0-1-1]-OTS_TTP_So:1(OUT)_B-EB[0-1-1]-OTS_TTP_Si:1(IN)"
+    cfg = _cfg([{
+        "link": link, "designDb": 10.0,
+        "directions": [("A-EA[0-1-1]", "B-EB[0-1-1]"),
+                       ("B-EA[0-1-2]", "A-EB[0-1-2]")],
+    }])
+    snap_rows = {
+        ("a", "ea[0-1-1]-ots_ttp_so:1(out)"):
+            {"out": 11.0, "in": None, "inMin": None, "port": "EA[0-1-1]-OTS_TTP_So:1(OUT)"},
+        ("b", "eb[0-1-1]-ots_ttp_si:1(in)"):
+            {"out": None, "in": -1.0, "inMin": None, "port": "EB[0-1-1]-OTS_TTP_Si:1(IN)"},
+        # 同 ME 同 shelf 的伙伴板卡：推断的反向方向
+        ("b", "ea[0-1-2]-ots_ttp_so:1(out)"):
+            {"out": 12.0, "in": None, "inMin": None, "port": "EA[0-1-2]-OTS_TTP_So:1(OUT)"},
+        ("a", "eb[0-1-2]-ots_ttp_si:1(in)"):
+            {"out": None, "in": -2.0, "inMin": None, "port": "EB[0-1-2]-OTS_TTP_Si:1(IN)"},
+    }
+    snap = {"source": "ume", "table": "T", "sampledAt": "2026-12-08 11:19:00",
+            "rowCount": 4, "meCount": 2, "error": None, "rows": snap_rows}
+    monkeypatch.setattr(opt, "read_snapshot", lambda layer="ipran": snap)
+    monkeypatch.setattr(dd, "load_config", lambda: cfg)
+
+    # 同样的一条边再加一条没有设计值的站内链路（有光功率值）：行不应拿到设计值
+    no_design = "A-EA[9-9-9]-OTS_TTP_So:1(OUT)_B-EB[9-9-9]-OTS_TTP_Si:1(IN)"
+    snap_rows[("a", "ea[9-9-9]-ots_ttp_so:1(out)")] = {
+        "out": 3.0, "in": None, "inMin": None, "port": "EA[9-9-9]-OTS_TTP_So:1(OUT)"}
+    snap_rows[("b", "eb[9-9-9]-ots_ttp_si:1(in)")] = {
+        "out": None, "in": -4.0, "inMin": None, "port": "EB[9-9-9]-OTS_TTP_Si:1(IN)"}
+    edge = {"s": "a", "t": "b", "ports": [link, no_design]}
+    nodes = [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]
+    meta = opt.annotate_edges([edge], nodes, layers.LAYERS["dwdm"])
+
+    assert meta["design"]["total"] == 1
+    rows = edge["opticalPorts"]
+    assert len([r for r in rows if r.get("linkName") == link]) == 4
+    assert len([r for r in rows if r.get("inferred") and r.get("linkName") == link]) == 2
+    assert all(r.get("designDb") == 10.0 for r in rows if r.get("linkName") == link)
+    other = [r for r in rows if r.get("linkName") == no_design]
+    assert other and all("designDb" not in r for r in other)

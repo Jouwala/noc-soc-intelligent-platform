@@ -42,6 +42,11 @@
      只读态零样式（选择器全挂在 html[data-team-layout="edit"] 下）；
      上游 /v3/olbrportal/ 不引本文件，行为一行不变。 -->
 <link rel="stylesheet" href="assets/team-layout.css">
+<!-- CXO 专有布局（2026-12-15 加）：Knowledge Q&A 换成 Customer Complaint Handling，
+     GIS MAP 与 CCH 同一行（地图左、CCH 右，接替原 Knowledge Q&A 的右栏位）。
+     只在 html[data-team="cxo"]、QA 已隐藏且 CCH 可见时生效，其它团队不受影响。
+     样式与原因见该文件头部注释。 -->
+<link rel="stylesheet" href="assets/cxo-support-row.css">
 <!-- 主题/语言在首帧前落到 <html>，避免闪白。
    键名刻意用 olbr.* 而不是复用 msportal.* —— 两个页面各自记忆各自的选择
    （历史注：检索轨还在时本页也刻意不持久化搜索与筛选；轨已于 2026-10-16 整块移除，
@@ -580,18 +585,17 @@
 <script src="assets/team-matrix.js"></script>
 <script src="assets/team-scope-map.js"></script>
 <script src="assets/team-scope.js"></script>
-<!-- my_app 会话预热 + 401 自愈（2026-10-30 加）。
+<!-- my_app 会话预热 + 401 自愈（2026-10-30 加；2026-12-14 起与主门户共用上游资产）。
      ⚠️ 加载顺序必须在 olbr.js **之前**：olbr.js 的 boot() 与 api() 启动时
      读 window.OLBR_SESSION，顺序反了拿到的就是 undefined ——
      那一版会退化成「不预热、不自愈」，症状回到「首屏红点、刷新才正常」。
-     为什么需要它：团队门户的数据全部来自 my_app 后端（QC 汇总、KPI 指标、
+     为什么需要它：门户的数据全部来自 my_app 后端（QC 汇总、KPI 指标、
      报告列表、看板目录），那些接口认的是 **myapp_session** Cookie；
-     而本页判「已登录」用的是**门户 token**，两者不是一回事。此前本页从不
-     换 myapp 会话，真正种下它的是页面里 my_app 内嵌 iframe 的 bootstrapAuth()
-     —— 那是副作用且必然慢一拍，故首屏必然 401，刷新才恢复。
-     这几个文件是 team_portal 独有的；上游 /v3/olbrportal/ 那份 index.html
-     一行未改（它不引这几个文件，SCOPE 为 null，行为与改动前完全一致）。 -->
+     而本页判「已登录」用的是**门户登录态**，两者不是一回事。现在
+     /v3/olbrportal/ 与团队门户都引同一份上游资产（sync_team_assets.py 复制），
+     换会话只靠 HttpOnly Cookie，不再依赖 localStorage 里的旧 token。 -->
 <script src="assets/team-session.js"></script>
+<script src="assets/embed-state.js"></script>
 <script src="assets/olbr.js"></script>
 <!-- 团队门户专属面板（2026-10-29 加）：Auto Report 按团队过滤的表 +
      Customer Complaint 入口。放在 olbr.js 之后 —— 它只提供

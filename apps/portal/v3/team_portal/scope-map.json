@@ -97,7 +97,7 @@
       "en": "GIS MAP",
       "excelDomain": "GIS MAP",
       "portalAnchor": "l0Map",
-      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。2026-12-01 加 coverage（Coverage&User，即位置页的只留地图形态）：用户要求团队门户也显示，五个团队全开。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这些行，excel 留空、不参与 --check-excel 对账；olibTopo/packet_loss 只勾 fo/bo/flm，smc/cxo 不开放。",
+      "_comment_new_tabs": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 IP/PL 页签）。2026-11-16：IP 页签的 page 从 ipranTopo 改为 olibTopo（物理图），子键必须跟着改，否则页签静默消失。packet_loss 仍是 PL。2026-12-01 加 coverage（Coverage&User，即位置页的只留地图形态）：用户要求团队门户也显示，五个团队全开。2026-12-15：用户要求 /v3/smc_portal/ 的 GIS Map 页签与 /v3/olbrportal/ 完全一致，smc 也勾上 olibTopo_v2 / packet_loss；olibTopo 同时放行 Knowledge Q&A 的 MW Topology / Fiber Topology。smc 的 GIS Map 共 7 个页签。⚠️ 子键必须与 MAP_TABS 的 page 值逐字一致。⚠️ Excel 里没有这些行，excel 留空、不参与 --check-excel 对账；olibTopo / olibTopo_v2 / packet_loss 原只勾 fo/bo/flm，2026-12-15 起加 smc；随后 CXO 最终口径又对 cxo 开放 packet_loss（gis / olibTopo / olibTopo_v2 仍不开放 cxo）。",
       "items": [
         { "key": "gis",        "zh": "告警地图", "en": "Alarm Map",   "excel": "Alarm MAP" },
         { "key": "coverage",   "zh": "覆盖与用户", "en": "Coverage&User", "excel": "" },
@@ -115,7 +115,7 @@
       "en": "Knowledge Q&A",
       "excelDomain": "Knowledge Q&A",
       "portalAnchor": "qaSlot",
-      "_comment_master_site": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 Master Site 页签）：上游 qaItems() 的第三页签 master_site 在此登记。⚠️ patch_team_portal.py 的 qa-filter 钩子一直按 qa/master_site 判据放行，故代码侧无需改动，勾上即生效。⚠️ Excel 里没有这一行，excel 留空、不参与对账；assistant 不是页签（右下角悬浮助手），只是同域的一个开关。",
+      "_comment_master_site": "2026-11-11 加（用户要求 fo/bo/flm 三个团队门户也要 Master Site 页签）：上游 qaItems() 的第三页签 master_site 在此登记。2026-12-15：用户要求 /v3/smc_portal/ 的 Knowledge Q&A 页签与 /v3/olbrportal/ 完全一致，smc 也勾上 qa/master_site；两个拓扑页签（MW Topology / Fiber Topology）随 map/olibTopo 一并放行，smc 的 Knowledge Q&A 共 5 个页签。⚠️ patch_team_portal.py 的 qa-filter 钩子一直按 qa/master_site 判据放行，故代码侧无需改动，勾上即生效。⚠️ Excel 里没有这一行，excel 留空、不参与对账；assistant 不是页签（右下角悬浮助手），只是同域的一个开关。",
       "items": [
         { "key": "eflow",     "zh": "TT/Alarm 分析", "en": "TT/Alarm Analysis", "excel": "TT/Alarm Analysis" },
         { "key": "rag",       "zh": "知识问答",       "en": "Knowledge O&A",     "excel": "Knowledge O&A" },
@@ -214,6 +214,8 @@
   "_comment_matrix": "当前生效的可见性矩阵：{ 域键: { 子键: [有勾的团队 id, ...] } }。矩阵缺项 = 不显示（没有「默认全显」兜底）。可用 `python scripts/gen_team_matrix.py --import-excel` 从 Excel 重新导入本段。",
   "_comment_matrix_flm": "2026-11-06（用户要求「flm 的 Auto Report 宽度减半，剩下空间放 OSS Portal Login」）：OSS 十个入口对 flm 全开，与 fo/bo/smc 一致。OSS 一旦可见，.qarow 右列就不再是「全空」——今天早上加的「右列全空 → Auto Report 满宽 + 高度随内容」CSS 判据自动不再匹配 flm，.qarow 回归两列栅格（左 Auto Report 半宽 / 右 OSS 独占整列高度），布局规则一行不用改。⚠️ 注释键只能放在 matrix 段**外**，放进去会被 validate_matrix 当成子键（字符串被逐字符遍历、报未知团队）。",
   "_comment_matrix_20261111": "2026-11-11：map.ipranTopo / map.packet_loss / qa.master_site 三个新子键只勾 fo/bo/flm（smc/cxo 不开放）。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准：teamScopeDb.load() 只会补「库里缺失的键」，而 getTemplate() 把本文件缓存一次、要重启 dev 才重读。故本次同时改写 .20 的 auth-data/portal-auth.db；发布到 .19 时那一份库要单独改（两份实例各自独立）。",
+  "_comment_matrix_20261215_smc": "2026-12-15：用户要求 /v3/smc_portal/ 的 GIS Map 与 Knowledge Q&A 页签「加全」，与 /v3/olbrportal/ 一致。matrix 给 smc 补勾 map.olibTopo / map.olibTopo_v2 / map.packet_loss / qa.master_site（olibTopo 同时放行 QA 的 MW Topology / Fiber Topology）。smc 的 eflow / rag / assistant 原本已勾，不重复改动；其它团队、其它域一律不动。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准，本次已同步把上述 4 个子键的 smc 追加写入 .20 的 auth-data/portal-auth.db（事务改，改前备份）；其它团队（含 cxo）的勾选原样不动。刷新门户页面即生效，无需重启 9267。",
+  "_comment_matrix_20261215_cxo": "2026-12-15 最终口径（用户点名页签）：/v3/cxo_portal/ 的 GIS MAP 只保留 3 个页签，依次为 Packet Loss、MW、Coverage&User（去掉 Alarm / Person / Power / IP，把 Alarm 换成 Packet Loss）；Knowledge Q&A 换成 Customer Complaint Handling，且 GIS MAP 与 CCH 同一行。只动 cxo：map 域只留 packet_loss / mwRealTime / coverage，不允许 gis / person / ipt_power / olibTopo / olibTopo_v2；cch.cch 含 cxo；qa 域全部子键不含 cxo（含 rag / assistant，运行时遗留 qa.vmax 也不含，否则 SCOPE.ok('qa') 仍为真）。页签顺序由 assets/cxo-support-row.css 对 html[data-team='cxo'] #l0Map .tab 的 flex order 固定为 Packet Loss → MW → Coverage&User；图文并排版式也由该文件接管（仅 QA 已隐藏、CCH 可见、.qarow 其余两块隐藏时生效：地图左列、CCH 右列同一行）。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准，已同步改 .20 的 auth-data/portal-auth.db（事务 + SQLite backup 备份），刷新页面即生效，无需重启 9267。其它团队、其它域原样不动。",
   "matrix": {
     "qc": {
       "alarm": ["fo", "bo", "flm", "smc"],
@@ -241,23 +243,23 @@
       "BO View":  ["bo"]
     },
     "map": {
-      "gis":        ["fo", "flm", "smc", "cxo"],
+      "gis":        ["fo", "flm", "smc"],
       "coverage":   ["fo", "bo", "flm", "smc", "cxo"],
-      "person":     ["fo", "flm", "smc", "cxo"],
+      "person":     ["fo", "flm", "smc"],
       "mwRealTime": ["fo", "bo", "flm", "smc", "cxo"],
-      "ipt_power":  ["fo", "flm", "smc", "cxo"],
-      "olibTopo":  ["fo", "bo", "flm"],
-      "olibTopo_v2": ["fo", "bo", "flm"],
-      "packet_loss": ["fo", "bo", "flm"]
+      "ipt_power":  ["fo", "flm", "smc"],
+      "olibTopo":  ["fo", "bo", "flm", "smc"],
+      "olibTopo_v2": ["fo", "bo", "flm", "smc"],
+      "packet_loss": ["fo", "bo", "flm", "smc", "cxo"]
     },
     "qa": {
       "eflow":     ["fo", "bo", "flm", "smc"],
-      "rag":       ["fo", "bo", "flm", "smc", "cxo"],
-      "assistant": ["fo", "bo", "flm", "smc", "cxo"],
-      "master_site": ["fo", "bo", "flm"]
+      "rag":       ["fo", "bo", "flm", "smc"],
+      "assistant": ["fo", "bo", "flm", "smc"],
+      "master_site": ["fo", "bo", "flm", "smc"]
     },
     "cch": {
-      "cch": ["fo", "bo", "smc"]
+      "cch": ["fo", "bo", "smc", "cxo"]
     },
     "report": {
       "liberia_8h":      ["fo", "flm"],

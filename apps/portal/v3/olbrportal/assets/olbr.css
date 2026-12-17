@@ -1753,29 +1753,22 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
   color: var(--bf-mtn); background: var(--bf-mtn-tint);
 }
 
-/* 两个品牌各一行。两列：左「品牌 + 数值」，右「P50/P90 + 胜率」。
-   ⚠️ 2026-10-01 实测踩到：最初写成四列（品牌 / 数值 / P50-P90 / 胜率），
-   在 257px 的卡里（六列栅格下每张卡的实宽）**装不下** —— grid 会把
-   唯一的弹性列 minmax(0,1fr) 压到 12px，而大数字需要 35px，
-   于是 「93.0」被裁成「93.…」（scrollWidth 35 > clientWidth 12）。
-   四列各自的自然宽度加起来（46+35+90+69+3×6gap = 258px）本来就超过了 235px 的可用宽。
-   改成两列后每行只需 ~105px + ~125px，且数值不再是弹性列，不会再被压。
-   结论：卡片里的列数要按**最窄断点下的实宽**定，不能按设计稿的宽度定。 */
+/* 两个品牌各一行：左「品牌 + 数值」，右「P50/P90 + 胜率」。
+   2026-12-14：125% 缩放时，旧两列 grid 把右列压窄，但 nowrap 说明
+   仍按原宽向左溢出，盖住 138.8 / 100.0 等读数。用内容宽度决定折行：
+   两块放得下就并排，否则完整说明落到下一行；不缩小、裁切或隐藏数字。 */
 .bf-rows { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; width: 100%; }
 .bf-row {
-  display: grid; align-items: baseline;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  gap: 2px 8px; width: 100%;
   font-size: var(--fs-2xs); line-height: var(--lh-base); color: var(--t3);
   font-variant-numeric: tabular-nums;
 }
 /* 左列：品牌名 + 数值同一行。品牌名给一个稳定的最小宽度，
    让「Orange」「MTN」两行的数字左边缘对齐（不靠空格凑）。 */
-/* 左列：品牌名 + 数值同一行。品牌名给一个稳定的最小宽度，
-   让「Orange」「MTN」两行的数字左边缘对齐（不靠空格凑）。 */
 .bf-brand {
   display: inline-flex; align-items: baseline; gap: 6px;
-  font-weight: 600; color: var(--t2);
+  flex: 0 0 auto; font-weight: 600; color: var(--t2);
 }
 .bf-brand > i {
   font-style: normal; flex: none; min-width: 30px;
@@ -1790,12 +1783,15 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    两家都上色就等于都没上色。字色用 ink：15px 的 #f97316 在浅色卡上同样不够。 */
 .bf-row.is-lead.is-o .bf-val { color: var(--bf-orange-ink); }
 .bf-row.is-lead.is-m .bf-val { color: var(--bf-mtn); }
-/* 右列：P50/P90 与胜率上下两行，统一右对齐，两行之间能对齐 */
+/* 右块按完整内容申请宽度，放不下时整体换行；极窄卡片内仍允许文字折行。 */
 .bf-meta {
   display: flex; flex-direction: column; align-items: flex-end;
-  min-width: 0; text-align: right;
+  flex: 1 1 max-content; min-width: 0; text-align: right;
 }
-.bf-pct, .bf-win { white-space: nowrap; font-size: var(--fs-2xs); }
+.bf-pct, .bf-win {
+  max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere;
+  font-size: var(--fs-2xs);
+}
 /* 无数据：整卡数字转灰，与 .qc-card--rich.is-na 同一处理 */
 .qc-card--bf.is-na .bf-val { color: var(--t3); }
 
@@ -2033,20 +2029,12 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
    于是"图 + 图例"这一整块的高度六张卡相同。
    ⚠️ 只对 .qc-card--bf 生效：上面那排可用率卡的 .qc-spark 结构不同
    （它在 .qc-ext 内部），不应该被这条规则影响。 */
-/* ⚠️ 用户 2026-10-20 要求「保持品牌色不动，只对齐高度与线宽观感」。
-     原规则把 margin-top 设为 auto，让图吃掉"内容富余"沉到页脚正上方；
-     但实测 1582px 桌面视口下六张 bf 卡片的图顶分别落在
-     0.015625 / 33.5 / 12.75 / 0px —— 卡头/数据区微差让 auto 形同随机，
-     结果是图顶在同排内不齐，与"Network Status 那一排同水平线"的目标反着来。
-     改回固定 8px（与 .qc-spark-wrap 一致）：
-       · 同排内图顶统一（即便卡头折行导致卡本身长高也是整体往上走，不影响图顶）；
-       · 数据区末到图顶的可读间距维持 8px；
-       · 6 张卡的差异来源压回唯一：`.bf-rows` 的真实高度 —— 那是数字区的
-         排版意图，不该用 auto 掩盖。
-     窄断点（@media (max-width: 1200px)）下面那条 min-height: 74px 继续稳数据区，
-     折行后仍能让图落在「数据末 + 8px」处；这是 2026-10-01 留下的保险，
-     留着不动。 */
-  .qc-card--bf .bf-spark-wrap { margin-top: 8px; }
+/* 2026-12-14：说明按内容折行后，各卡数字区高度不再相同。
+   同排卡片已由 qc-group-b 拉齐高度，图例与页脚也已有统一高度；
+   让图吸收剩余空间，仍以页脚为锚，不能再从不同高的数字区往下排。
+   8px 放在内边距：即使 auto margin 没有富余，也保留读数到图的间隔。
+   仅作用于 Benchmark，不改变 Network Status 的走势图。 */
+.qc-card--bf .bf-spark-wrap { margin-top: auto; padding-top: 8px; }
 /* ⚠️ 卡头与数据行在窄断点会**自己长高**，上面那条 auto 就没有富余可吃，
    图仍会被顶下去。2026-10-01 实测 420px 档第 2 行最能说明问题：
    Latency 与 Speed **卡高完全相同（269.4）、页脚也完全对齐（1919.6 / 1951
@@ -2767,6 +2755,21 @@ html:not(.dark) .qc-spark .sp-bar.sp-warn { stroke-width: 1; }
   background: var(--surface);
 }
 .canvas iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* 延迟或回收的内嵌页留明确入口；加载失败/过慢可重试，不再只剩白色 iframe。
+   状态层是 iframe 的兄弟节点，不移动已加载文档，不改变面板高度。 */
+.canvas .embed-state {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; overflow: auto;
+  background: var(--surface); color: var(--t2); text-align: center;
+}
+.canvas .embed-state[hidden], .embed-state progress[hidden] { display: none; }
+.embed-state-title, .embed-state-message { margin: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.embed-state-title { font-size: var(--fs-sm); font-weight: 600; }
+.embed-state-message { font-size: var(--fs-xs); color: var(--t3); }
+.embed-state progress { inline-size: min(160px, 100%); accent-color: var(--b); }
+.embed-state .gb { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+.embed-state .gb[aria-disabled="true"] { cursor: wait; opacity: .65; }
 .canvas-note {
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
   gap: var(--s3); padding: 5px 10px; font: 500 var(--fs-xs)/var(--lh-base) var(--mono); color: var(--t3);

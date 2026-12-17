@@ -76,6 +76,11 @@ def write(path: str, s: str) -> None:
 # --------------------------------------------------------------------------
 PLAIN_SHARED = [
     "olbr-data.js",
+    "embed-state.js",
+    # my_app 会话预热 + 401 自愈：2026-12-14 起成为主门户与团队门户共用资产。
+    # 主门户也必须在首屏取数前用 olbr_token Cookie 换 myapp_session，
+    # 否则「有门户会话、没有 my_app 会话」的 origin 上所有 /api/* 都是 401。
+    "team-session.js",
     "masthead.css",
     "qa-assistant.css",
     # _local-credentials.js 刻意不在列：它被门户 .gitignore 的 `_*` 规则覆盖、从未入库，
@@ -488,42 +493,80 @@ html.dark .v6-sub[disabled]:hover,
 html.dark .v6-seg-h:hover { color: var(--t1); }
 
 /* ============================================================================
-   bo：Auto Report 高度减半、腾出的下半给 OSS（OSS 宽度减半），CCH 高度不变
-   （2026-11-11 用户要求；同日第一版理解错了，按用户澄清重做）
+   fo / bo：Auto Report 与 CCH 整块面板高度减半（2026-12-15 用户要求）
    ----------------------------------------------------------------------------
-   用户原话：「Auto Report 高度减少一半，剩下的高度给 OSS Portal Login 使用」
-   + 澄清：「剩下的高度给 OSS Portal Login 使用，OSS Portal Login 宽度减少一半。
-     Customer Complaint Query 的高度不变」。
+   用户原话：「fo_portal 的 Auto Report 和 Customer Complaint Handling 高度减少
+   一半。注意 Customer Complaint Handling 里面的 LOCATION 地图要适配好，不要过大。
+   bo_portal 页面的 location 地图存在相同的问题。」
 
-   x 第一版（已废弃）：Auto / CCH 一起降到 430、OSS 仍跨满整行钉 430。
-     错在把「剩下的高度」理解成独立第二行的一半，还把 CCH 一起改矮了。
-   ✔ 正确版面是**左列上下切开、右列不动**：
-            列 1              列 2
-     行 1   Auto Report       CCH（grid-row:1/3，跨两行 → 仍是 951px）
-     行 2   OSS Portal Login
-     Auto 原占左列整个 951px，现在只占上半 ≈467px（正好减半）；
-     腾出的下半给 OSS → OSS 从「跨满整行 1518px 宽 / 285px 高」变成
-     「半宽 751px / ≈467px 高」，内部 .oss-grid（flex:1）自动吃掉新空间。
+   实测（1600px 视口、2026-12-15 改前）：
+     · fo：Auto Report = 953px，CCH = 953px（.canvas 下限 --qarow-h = 860px）；
+       bo：Auto = 469px，CCH = 953px（11-11 的 bo 专用版：左列 Auto/OSS 各占一半，
+       CCH 跨两行仍是 953px → 里面的 Location 地图高 858px，明显过大）。
+     · CCH 的 Location 页签是整块 iframe 铺满 .canvas，地图又按 iframe 的 100vh 铺满，
+       所以它的大小完全跟着 CCH 面板走：CCH 多高，地图就多高。
 
-   实现：.qarow-col 仍是 11-08 的 display:contents，故 cch / oss 是 grid item；
-   用显式 grid-column / grid-row 重排，两行 1fr 等分。**行高不硬编码** ——
-   右列 CCH 的 .canvas 下限 var(--qarow-h)=860 撑起整个容器约 951px，
-   两行 fr 自动各分一半。Auto 的 .canvas 下限必须从 --qarow-h 撤到 0，
-   否则它会把第一行撑到 521px、把 OSS 挤矮（表体内容多时走自己的滚动）。
-   CCH 的 .canvas 下限保持 --qarow-h（11-08 规则原值），高度一像素不变。
+   本次口径：
+     · fo：Auto Report 与 CCH 一起从 953px 降到 477px（正好一半，视觉上整块面板减半）。
+     · bo：Location 地图过大的根因同样是 CCH 占满 953px；CCH 也收到 477px。
+       原来 11-11 的 bo 专用版面（CCH 跨两行、OSS 半宽）随之让位给与 fo 相同的
+       11-08 版面：第一行 Auto Report | CCH，第二行 OSS Portal Login 跨满整行。
+       **这是 2026-12-15 用户新要求对 11-11「CCH 高度不变」的覆盖**，不要再恢复旧版。
 
-   ⚠️ 只命中 bo：team-scope.js 写的 <html data-team="bo"> + 11-08 那条连续
-      :has() 三块判据（:has() 之间**不能换行**）。fo 是同形态，实测不受影响。
-   ⚠️ <1200px 上游把 .qarow 改成单列，grid-column:2 会指向不存在的列 ——
-      整组规则包在 min-width:1201px 里，窄屏自动退回 11-08 的既有版面。
+   实现要点（纯 CSS，DOM 与 index.html 一行未改）：
+     ① 用 HTML 上的 data-team 只命中 fo / bo，且必须与 11-08 同一条「三块都可见」
+        判据同时成立；flm / smc / cxo 以及隐藏任意一块时一像素不变。
+     ② 面板高度写死 477px（不是给 .canvas 设下限）：.canvas 的下限 860px 必须撤到 0，
+        由 flex:1 吃掉面板扣掉标题栏后的全部高度；否则内容或 860 下限会把面板顶回原高。
+     ③ Auto Report 的 10 条报告在半高容器里放不下 → .canvas 改为纵向滚动
+        （原上游 .canvas 是 overflow:hidden，不改会直接裁掉后面的行、也无法滚动）。
+        表头 sticky 固定在滚动区顶部。
+     ④ CCH 的 .canvas 仍是 flex:1，两个页签的 iframe 100% 铺满它；Location 页签的
+        地图会按 ~730×382 的 iframe 重建尺寸（my_app 侧有 ResizeObserver +
+        invalidateSize，height:100vh 在 iframe 内就是 iframe 高度），不再出现 858px 的
+        巨型地图，也不会溢出面板。
+     ⑤ <1201px 上游把 .qarow 改成单列，旧版 bo 的 grid-column:2 会指向不存在的列；
+        整组规则仍包在 min-width:1201px 里，窄屏沿用既有版面不变。
+   ⚠️ 连续 :has() 之间不能换行（换行空白会变成后代组合符，选择器静默不命中）。
    ========================================================================== */
 @media (min-width: 1201px) {
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot { grid-column: 1; grid-row: 1; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas { min-height: 0; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot { grid-column: 2; grid-row: 1 / 3; }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas { min-height: var(--qarow-h); }
-html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot { grid-column: 1; grid-row: 2; height: auto; min-height: 0; }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)),
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) {
+    grid-template-rows: auto auto;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot {
+    grid-column: 1; grid-row: 1;
+    height: 477px;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot {
+    grid-column: 2; grid-row: 1;
+    height: 477px;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .oss-slot {
+    grid-column: 1 / -1; grid-row: 2;
+    height: auto; min-height: 0;
+  }
+  /* Auto Report 画布：撤销 860px 下限，固定高度内纵向滚动；表头随滚动固定在顶部。 */
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .canvas {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .tr-table thead th,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .email-slot .tr-table thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--surface);
+  }
+  /* CCH 画布：撤销 860px 下限，iframe 随面板减半后的高度自适应。 */
+  html[data-team="fo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas,
+  html[data-team="bo"] .qarow:has(> .email-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .cch-slot:not([hidden]):not([data-tl-off]):not(:empty)):has(> .qarow-col > .oss-slot:not([hidden]):not([data-tl-off]):not(:empty)) > .qarow-col > .cch-slot .canvas {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
 }
 """
 

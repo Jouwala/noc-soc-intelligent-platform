@@ -545,7 +545,10 @@ def _spawn_backend():
          "--host", "127.0.0.1", "--port", str(PORT),
          # nginx 直连本机 7038 时，靠 X-Forwarded-For 还原真实客户端地址；
          # 否则所有请求都显示为 127.0.0.1，会绕过 require_protected 的远程限制。
-         "--proxy-headers"],
+         # 同时显式固定可信代理只有本机回环：uvicorn 只对来自这里的连接采信
+         # X-Forwarded-For。不要用 FORWARDED_ALLOW_IPS=* 放大信任面，否则局域网主机
+         # 直连后端时也能伪造来源 IP（owu_bot_gateway 的来源校验依赖这一边界）。
+         "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1"],
         cwd=str(PROJECT_ROOT),
         env=env,
         # stdout/stderr 由父进程接管（不再是继承的文件句柄），日志写满

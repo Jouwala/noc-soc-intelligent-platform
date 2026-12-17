@@ -38,7 +38,7 @@
       "dom": "kpi",
       "sub": null,
       "probe": "s.ok('kpi')",
-      "title": "关键服务行（VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路）",
+      "title": "关键服务行（VIP 站点 / 5G 站点性能 / VIP 链路 / DWDM 光功率 / IP Core 链路利用率）",
       "note": "2026-11-23 加，位于 Network Status 之上。可见性跟 kpi 域整体（不是某个子项）：这一行是 Network Status 的前置摘要，矩阵里没有任何 kpi 子项时整行不显示。⚠️ 判据写成 s.ok('kpi') 而不是 SCOPE.ok('kpi', …)：上游 olbr.js 不引用 patch 注入的 SCOPE 变量，走 window.OLBR_SCOPE（与 wantCxortGroup 同一写法），团队生成物里这段原文就是 s.ok('kpi')。"
     },
     {
@@ -57,7 +57,7 @@
       "sub": null,
       "probe": "SCOPE.mapPages()",
       "title": "GIS MAP 地图",
-      "note": "按 MAP_TABS 的 page 过滤（2026-12-06 顺序：gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。olibTopo_v2 是 IP 页签（地理拓扑），与 packet_loss 只勾 fo / bo / flm；coverage（Coverage&User）2026-12-01 起五个团队全开，2026-12-06 移到页签条最后。"
+      "note": "按 MAP_TABS 的 page 过滤（2026-12-06 顺序：gis / person / ipt_power / mwRealTime / olibTopo_v2 / packet_loss / coverage）。olibTopo_v2 是 IP 页签（地理拓扑），与 packet_loss 均对 fo / bo / flm / smc 开放（packet_loss 另含 cxo）；coverage（Coverage&User）2026-12-01 起五个团队全开，2026-12-06 移到页签条最后。2026-12-15 最终：CXO 门户 GIS MAP 只要 3 个页签，依次为 Packet Loss / MW / Coverage&User —— 矩阵 map 域对 cxo 只留 packet_loss / mwRealTime / coverage（gis/Alarm 也不再勾），Person / Power / IP / Alarm 都不显示；视觉顺序由 assets/cxo-support-row.css 的 #l0Map .tab flex order 固定，其 GIS MAP 与 Customer Complaint Handling 同行的专有版式也在该文件。"
     },
     {
       "id": "qaSlot",
@@ -66,7 +66,7 @@
       "sub": null,
       "probe": "SCOPE.qaTabs()",
       "title": "Knowledge Q&A 页签区",
-      "note": "页签级过滤：eflow / rag / master_site / topology。⚠️ 2026-11-04 起第三页签 CCH 已拆成独立面板 #cchSlot（见 cch 域），这里不再有 vmax；右下角悬浮助手由 qa-assistant.js 按 assistant 判断。⚠️ 2026-11-17：第四页签 topology（Topology）＝ 原 GIS Map 的 IP 页签（olibTopo）搬来，qa-filter 钩子按 map 域 olibTopo 子键（fo / bo / flm）放行，不在 qa 域另立键。"
+      "note": "页签级过滤：eflow / rag / master_site / topology。⚠️ 2026-11-04 起第三页签 CCH 已拆成独立面板 #cchSlot（见 cch 域），这里不再有 vmax；右下角悬浮助手由 qa-assistant.js 按 assistant 判断。⚠️ 2026-11-17：第四页签 topology（Topology）＝ 原 GIS Map 的 IP 页签（olibTopo）搬来，qa-filter 钩子按 map 域 olibTopo 子键（fo / bo / flm / smc）放行，不在 qa 域另立键。"
     },
     {
       "id": "ossSlot",
@@ -101,7 +101,7 @@
       "sub": null,
       "probe": "SCOPE.hasCch()",
       "title": "客户投诉处理 / Customer Complaint Handling（独立面板，内部标识 cch）",
-      "note": "2026-11-04 加：从 Knowledge Q&A 第三页签拆出，占原 User Feedback 的槽位（.qarow 右列上半）。矩阵 cch 域勾了 fo / bo / smc；上游 olbr 主门户 SCOPE 为 null、恒显示。⚠️ User Feedback 已移到顶栏头像下拉（见 user-menu 块），不再占页面区块，故原 fbSlot 块删除。⚠️ 2026-11-08 显示名由 CCH 改为「客户投诉查询 / Customer Complaint Query」；2026-12-01 再改为「客户投诉处理 / Customer Complaint Handling」，页签为 CDR / Location。id / selector / dom / probe 等内部标识一律不变。"
+      "note": "2026-11-04 加：从 Knowledge Q&A 第三页签拆出，占原 User Feedback 的槽位（.qarow 右列上半）。矩阵 cch 域勾了 fo / bo / smc；上游 olbr 主门户 SCOPE 为 null、恒显示。⚠️ User Feedback 已移到顶栏头像下拉（见 user-menu 块），不再占页面区块，故原 fbSlot 块删除。⚠️ 2026-11-08 显示名由 CCH 改为「客户投诉查询 / Customer Complaint Query」；2026-12-01 再改为「客户投诉处理 / Customer Complaint Handling」，页签为 CDR / Location。id / selector / dom / probe 等内部标识一律不变。2026-12-15 最终：CXO 门户 Knowledge Q&A 整块隐藏（含右下角 Quick Q&A 助手），改用本面板（矩阵 cch.cch 为 fo / bo / smc / cxo）；本面板接替原 Knowledge Q&A 的右栏位、与 GIS MAP 同一行。CXO 专有版式见 assets/cxo-support-row.css。"
     },
     {
       "id": "complaintSlot",

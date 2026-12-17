@@ -151,7 +151,13 @@ export default function CrWorkflowMilestones({
                     )}
                     {!isLast && (
                       <ArrowRightOutlined
-                        style={{ marginLeft: 'auto', color: 'var(--wh-text-dim)', fontSize: 11 }}
+                        style={{
+                          marginLeft: 'auto',
+                          flex: '0 0 auto',
+                          color: C.total,
+                          fontSize: 24,
+                          filter: 'drop-shadow(0 0 3px color-mix(in srgb, currentColor 40%, transparent))',
+                        }}
                       />
                     )}
                   </div>

@@ -80,6 +80,10 @@
   --wh-ok: #0bc78c;
   --wh-danger: #ff5c6c;
   --wh-warn: #f6cf00;
+  /* 可点击数字链接与表格置顶汇总行：浅色档在下面换成更深蓝，保证浅底可读。 */
+  --wh-link: #7fd2ee;
+  --wh-link-hover: #a8e6f7;
+  --wh-table-summary-bg: rgba(37, 140, 255, 0.14);
   /* 任务分发时间线的三个语义点色（Task Manager 的 Task Distribution Timeline）。
      原来在 DataSync.tsx 里写死 antd 预设色（#8c8c8c / #b7eb8f / #ff4d4f），
      深色下与 vmax 的深空蓝+电光青体系脱节 —— 实测时间线上有 1300+ 个点，
@@ -274,6 +278,9 @@
   --wh-ok: #0f9d58;
   --wh-danger: #d93025;
   --wh-warn: #d97706;
+  --wh-link: #0b4f9c;
+  --wh-link-hover: #073b78;
+  --wh-table-summary-bg: rgba(11, 79, 156, 0.10);
   /* 时间线语义点色：浅色档保持换版前的原值不变 */
   --wh-tl-done: #8c8c8c;
   --wh-tl-fail: #ff4d4f;
@@ -2142,13 +2149,52 @@ button.gis-rank-more {
   overflow-wrap: anywhere;
 }
 
-/* DWDM 光衰专页（?page=dwdm）右栏只有 1/4 页宽：默认 8px 横向内边距下，
-   五个定宽列的首选宽度比可视区宽约 22px，Status 胶囊会顶到卡片边框外。
-   紧凑模式（DwdmAttenuationTable 的 compact）把横向内边距收到 5px，
-   表格回到可视区内、Link 列也多出约 30px。抽屉里的完整列宽不受影响。 */
-.wh-dwdm-atten-compact .ant-table-thead > tr > th,
+/* ?page=dwdm 与 ?page=ipcore 的「左图 + 右组件」分栏（2026-12-14 用户要求）：
+   左图占 2/3、右栏占 1/3。用 grid 的 2fr / 1fr 把 gap 之外的宽度严格按 2:1 分配
+   （旧的 flex-grow 3:1 + basis 640/260 实际约 73:27，还会随容器宽度漂移）。
+   窄于 xl 断点（1200px，见 theme.ts 的 BREAKPOINTS）时上下堆叠，两页一致。
+   `.wh-topo-split--single` 用于 IpCore 右栏暂无内容时，让地图占满整行。 */
+.wh-topo-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.wh-topo-split--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1199.98px) {
+  .wh-topo-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* DWDM 光衰专页（?page=dwdm）右栏占 1/3 页宽（窄屏仍会上下堆叠）：
+   表格用紧凑模式（DwdmAttenuationTable 的 compact）收窄横向内边距，
+   五列都能留在可视区内，Link 列也多出一些宽度。抽屉里的完整列宽不受影响。 */
 .wh-dwdm-atten-compact .ant-table-tbody > tr > td {
   padding-inline: 5px !important;
+}
+/* 紧凑表头禁止折成两行（2026-12-16）：1/3 页宽的右栏里，14px 的
+   「Design dB / Measured loss dB / Delta dB + ⓘ」必然被拆成两行。
+   表头收到 12px、横向内边距收到 4px，并强制 nowrap；实测/设计/偏差三列
+   的宽度由 DwdmAttenuationTable 的 compact 列宽配套留足。展开行的方向子表
+   同样在这个窄容器内，随同一规则保持单行表头。 */
+.wh-dwdm-atten-compact .ant-table-thead > tr > th {
+  padding-inline: 4px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+/* 1280~1359 CSS px 的窄桌面：右栏只有约 380~400px，12px 单行表头还会
+   比卡片宽十几像素。表头再降一档到 11px、内边距 2px，仍保持单行，
+   同时把横向滚动条挡在卡片之外（抽屉不套这个紧凑类，不受影响）。 */
+@media (min-width: 1200px) and (max-width: 1359.98px) {
+  .wh-dwdm-atten-compact .ant-table-thead > tr > th {
+    padding-inline: 2px !important;
+    font-size: 11px !important;
+  }
 }
 
 /* 分页器在小屏下允许横向滚动 */
@@ -3269,6 +3315,29 @@ button.gis-rank-more {
 .wh-pl-label {
   font-size: 0.75rem;
   color: var(--wh-text-dim);
+}
+
+/* Site PM Progress：可点击数字用统一链接令牌并加重字重，浅色主题下换深蓝提升对比度。 */
+.pm-progress-card .pm-progress-link.ant-btn-link {
+  color: var(--wh-link);
+  font-weight: 600;
+}
+
+.pm-progress-card .pm-progress-link.ant-btn-link:not(:disabled):hover,
+.pm-progress-card .pm-progress-link.ant-btn-link:not(:disabled):focus-visible {
+  color: var(--wh-link-hover);
+}
+
+/* 置顶汇总行需盖过 antd 的固定列与悬停底色，整行保持同一层浅蓝底。 */
+.pm-progress-card .pm-progress-summary-row > td,
+.pm-progress-card .pm-progress-summary-row:hover > td,
+.pm-progress-card .pm-progress-summary-row > td.ant-table-cell-fix-left {
+  background: var(--wh-table-summary-bg) !important;
+  font-weight: 600;
+}
+
+.pm-progress-card .pm-progress-summary-row > td {
+  border-bottom: 1px solid var(--wh-glass-border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {

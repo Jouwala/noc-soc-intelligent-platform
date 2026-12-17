@@ -1,0 +1,78 @@
+/* ============================================================================
+   CXO 门户专有布局：GIS MAP 与 Customer Complaint Handling 同一行
+   ----------------------------------------------------------------------------
+   背景（2026-12-15 用户最终确认）：/v3/cxo_portal/ 的 Knowledge Q&A 换成
+   Customer Complaint Handling，且 GIS MAP 与 Customer Complaint Handling 要放到一行。
+   即：QA 整块不显示，CCH 接替 QA 原来的位置 —— 地图右边的半栏、与地图同行；
+   GIS MAP 不再因 QA 隐藏而拉成整宽、CCH 也不再掉到地图下方独占一行。
+
+   为什么不能只改矩阵：矩阵只管「显不显示」，而 DOM 里 #qaSlot 在 .maprow 的
+   第二列（与地图同行）、#cchSlot 在 .qarow 的 .qarow-col 里（地图下一行）。
+   要让 #cchSlot 坐进地图右边的位置，必须调整版式。
+
+   做法（纯 CSS、只命中 CXO、不改任何渲染函数）：
+     1) 仅当 html[data-team="cxo"]，且 #qaSlot 已隐藏（[hidden] 或布局编辑器
+        [data-tl-off]）、#cchSlot 可见（非 hidden、非 data-tl-off），并且本团队
+        .qarow 里另外两块 #emailSlot / #ossSlot 都没有显示时，才接管布局；
+        其它团队、其它矩阵组合一律退回原有 flex/grid 规则，一像素不动。
+     2) 把 main 临时改为两列 grid；给 .maprow / .qarow / .qarow-col 设
+        display:contents，让 DOM 里被包在行容器里的面板成为 main 的网格项
+        （DOM 不移动，olbr.js / team-layout.js 的节点引用与事件绑定不受影响）。
+     3) 地图槽位与其余直属区块各占满整行；#l0Map 所在的 .map-slot 固定左列，
+        #cchSlot 固定右列，由同一套 grid 行高自动拉成等高（地图在上、CCH 在其右）。
+     4) 窄屏（≤1200px，与 .maprow / .qarow 原有断点一致）两列退回上下叠放。
+   ⚠️ 连续 :has() 之间绝不能换行（空白会变成后代组合符，整条规则静默失效）；
+      下面的长选择器必须保持在同一行。
+   ========================================================================== */
+
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+}
+
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > .maprow,
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > .qarow,
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > .qarow > .qarow-col {
+  display: contents;
+}
+
+/* 其余直属区块（QC / KPI / 视图 / 升级矩阵等）占满两列。 */
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > :not(.maprow):not(.qarow) {
+  grid-column: 1 / -1;
+}
+
+/* 左列：GIS MAP（.map-slot 是 #l0Map 的槽位）；右列：Customer Complaint Handling。 */
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > .maprow > .map-slot {
+  grid-column: 1;
+  min-width: 0;
+}
+
+html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) #cchSlot {
+  grid-column: 2;
+  min-width: 0;
+}
+
+@media (max-width: 1200px) {
+  html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) > .maprow > .map-slot,
+  html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):has(> .qarow > .qarow-col > #cchSlot:not([hidden]):not([data-tl-off])):has(> .qarow > #emailSlot:is([hidden], [data-tl-off], :empty)):has(> .qarow > .qarow-col > #ossSlot:is([hidden], [data-tl-off], :empty)) #cchSlot {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ============================================================================
+   CXO GIS MAP 页签固定顺序（2026-12-15 用户点名）：Packet Loss → MW → Coverage&User
+   ----------------------------------------------------------------------------
+   MAP_TABS 的全局顺序是 Alarm / Person / Power / MW / IP / Packet Loss / Coverage。
+   CXO 矩阵只留 packet_loss / mwRealTime / coverage 后，按全局数组默认会显示成
+   MW → Packet Loss → Coverage&User，与用户点名的顺序相反。
+   仅对 html[data-team="cxo"] 的 #l0Map 页签按钮设 flex order（只改视觉顺序，
+   不移动 DOM、不改其它团队；其它页签即使将来被误勾也排在 9 之后，不会插队）。
+   ========================================================================== */
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab { order: 9; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="packet_loss"] { order: 1; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="mwRealTime"] { order: 2; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="coverage"] { order: 3; }
