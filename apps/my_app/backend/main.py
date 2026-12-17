@@ -663,11 +663,10 @@ def _acquire_scheduler_lock():
     只有拿到独占锁的实例才启动 APScheduler，其余实例仅提供 HTTP，
     避免同一任务被多个实例同时调度、dedup 后互相误判失败（08-13 main_kpi_sync 事故根因）。
 
-    锁实现：msvcrt.LK_NBLCK 非阻塞独占 db/instance.lock；
-    Windows 进程退出时锁自动释放，无需手动清理；
+    锁实现：Windows 用 msvcrt.LK_NBLCK、非 Windows 用 fcntl.flock(LOCK_EX|LOCK_NB)，
+    非阻塞独占 db/instance.lock；进程退出时锁自动释放，无需手动清理；
     句柄必须保持存活（存入 app.state），否则 GC 关闭文件会导致锁提前释放。
     """
-    import msvcrt
     lock_path = DB_PATH.with_name("instance.lock")
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -676,7 +675,14 @@ def _acquire_scheduler_lock():
         print(f"[startup] 无法创建锁文件 {lock_path}: {e}，按无锁模式启动调度器")
         return None, True
     try:
-        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         f.seek(0, 2)
         f.write(f"{os.getpid()} {datetime.now().isoformat()}\n")
         f.flush()
