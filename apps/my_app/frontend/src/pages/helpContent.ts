@@ -983,7 +983,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         '数据来自 eflow_cr（eFlow 同步），默认区间取全表实际时间范围',
         '类别与子类别显示名由同步时按 eFlow CMDB 选项字典（ChangeCategory / ChangeSubCategory）转换，不再显示 1022xxx 数字编码；旧数据已回填，未知编码保留原值并告警',
-        '第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认隐藏：刷新后不渲染，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。Export Excel 右侧的「显示汇总」按钮点击后展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径',
+        '第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认收起：刷新后仍收起，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。浏览器页内查找命中收起内容时会自动展开；Export Excel 右侧的「显示汇总」按钮点击后也可展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径',
         '最上面是 **Workflow 里程碑条**，顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每个节点显示「已完成」与「等待中」两个数，「等待中」最大的那个节点会标红为**瓶颈**，并显示最久已等待多少天',
         '里程碑按流程节点归并：驳回到 BO/FO 的「Waiting for Update」并入 BO/FO 审批节点，不单独成环。若要看 7 个原始状态的精确分布，看下方「状态分布」环形图',
         '状态名是上游原值，不做翻译；「Waiting for Implement」表示审批已全部通过、正在等实施，不是「等待审批」',
@@ -1916,7 +1916,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         'Data comes from eflow_cr (synced from eFlow); the default range covers the full data span',
         'Change Category and Sub Category display names are converted during sync using the eFlow CMDB option dictionaries (ChangeCategory / ChangeSubCategory), so 1022xxx numeric codes are no longer shown; existing rows were backfilled and unknown codes are kept as-is with a warning',
-        'Rows 3 and 4 (the eight KPI count cards and the three core rate cards) are hidden by default: they are not rendered after a refresh, while the charts, workflow panel, monthly trend, category and sub-category tables below stay visible. The Show Summary button to the right of Export Excel expands these two rows; Hide Summary collapses them again. Once expanded, the cards keep their drill-downs and hover explanations',
+        'Rows 3 and 4 (the eight KPI count cards and the three core rate cards) are collapsed by default and remain collapsed after a refresh, while the charts, workflow panel, monthly trend, category and sub-category tables below stay visible. Browser Find also reveals a matching collapsed section; the Show Summary button to the right of Export Excel expands these two rows, and Hide Summary collapses them again. Once expanded, the cards keep their drill-downs and hover explanations',
         'The top bar is the **Workflow milestones**, in exactly the order of eFlow\'s Workflow History: Create → BO/FO Head Approval → Domain TD Approval → CM Head Approval → Start to Implement → Result Feedback → Closed. Each node shows "Done" and "Waiting"; the node with the most CRs waiting is marked **Bottleneck** and shows how many days the slowest one has waited',
         'Milestones group by workflow node: a CR sent back with "Waiting for Update" counts under BO/FO Head Approval rather than forming its own loop. For the exact spread over the 7 raw statuses, see the "Status Distribution" pie below',
         'Status names are upstream values and are not translated; "Waiting for Implement" means all approvals are done and implementation is pending — not "waiting for approval"',

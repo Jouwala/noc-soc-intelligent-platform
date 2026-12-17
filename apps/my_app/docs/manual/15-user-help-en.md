@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-16.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-17.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -2496,7 +2496,7 @@ CR Change Analysis: shows both where changes are stuck right now (status mix, wo
 
 - Data comes from eflow_cr (synced from eFlow); the default range covers the full data span
 - Change Category and Sub Category display names are converted during sync using the eFlow CMDB option dictionaries (ChangeCategory / ChangeSubCategory), so 1022xxx numeric codes are no longer shown; existing rows were backfilled and unknown codes are kept as-is with a warning
-- Rows 3 and 4 (the eight KPI count cards and the three core rate cards) are hidden by default: they are not rendered after a refresh, while the charts, workflow panel, monthly trend, category and sub-category tables below stay visible. The Show Summary button to the right of Export Excel expands these two rows; Hide Summary collapses them again. Once expanded, the cards keep their drill-downs and hover explanations
+- Rows 3 and 4 (the eight KPI count cards and the three core rate cards) are collapsed by default and remain collapsed after a refresh, while the charts, workflow panel, monthly trend, category and sub-category tables below stay visible. Browser Find also reveals a matching collapsed section; the Show Summary button to the right of Export Excel expands these two rows, and Hide Summary collapses them again. Once expanded, the cards keep their drill-downs and hover explanations
 - The top bar is the **Workflow milestones**, in exactly the order of eFlow's Workflow History: Create → BO/FO Head Approval → Domain TD Approval → CM Head Approval → Start to Implement → Result Feedback → Closed. Each node shows "Done" and "Waiting"; the node with the most CRs waiting is marked **Bottleneck** and shows how many days the slowest one has waited
 - Milestones group by workflow node: a CR sent back with "Waiting for Update" counts under BO/FO Head Approval rather than forming its own loop. For the exact spread over the 7 raw statuses, see the "Status Distribution" pie below
 - Status names are upstream values and are not translated; "Waiting for Implement" means all approvals are done and implementation is pending — not "waiting for approval"
