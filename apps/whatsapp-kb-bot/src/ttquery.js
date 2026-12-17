@@ -482,6 +482,7 @@ export function renderStats(
       list: '单号',
       more: (n) => `（还有 ${n} 单未列出）`,
       stale: '（本地副本口径，可能有同步延迟）',
+      liveCache: (sec) => `（实时接口暂忙，这是约 ${sec} 秒前最近一次成功查询的结果；稍后再问会自动刷新）`,
       noDetail: '（这次没能取到单号明细，可以到看板上按级别下钻查看。）',
       guessed: '（提问里没给日期，按今天算的；要别的区间请说清楚日期）',
       // 标点必须按语言取：英文回复里出现「：」「（」「、」是实打实的漏翻
@@ -504,6 +505,7 @@ export function renderStats(
       list: 'Ticket IDs',
       more: (n) => ` (+${n} more not listed)`,
       stale: '(from the local replica — may lag behind live data)',
+      liveCache: (sec) => `(live service is busy — this is the last successful result from about ${sec}s ago; ask again shortly to refresh)`,
       noDetail: '(Ticket IDs unavailable for this query — the detail view returned none.)',
       guessed: '(no date in the question — assumed today; give a date for another range)',
       colon: ': ',
@@ -515,6 +517,10 @@ export function renderStats(
 
   const range = data.start ? T.range(data.start, data.end || data.start) : '';
   const lines = [];
+  const staleAgeMs = Number(data.cache_stale_age_ms);
+  const staleLive = Number.isFinite(staleAgeMs) && staleAgeMs > 0
+    ? T.liveCache(Math.max(1, Math.round(staleAgeMs / 1000)))
+    : '';
 
   if (data.total === 0) {
     // 「今天有 P1 吗」的正确答案是「P1：0 个」，不是一句「查不到工单」——
@@ -524,7 +530,7 @@ export function renderStats(
     // 其实这里 0 说的是**匹配到的工单数**，与告警状态是两回事。
     // 所以站点非空时用专门的措辞把边界讲清楚（见 T.siteZero）。
     if (data.site && !data.severity) {
-      return [range, T.siteZero(data.site)].filter(Boolean).join('\n');
+      return [range, T.siteZero(data.site), staleLive].filter(Boolean).join('\n');
     }
     const cond = [data.status === 'open' ? T.openLabel : '', data.site || ''].filter(Boolean);
     let body;
@@ -537,7 +543,7 @@ export function renderStats(
         ? `「${data.keyword}」相关工单${T.colon}0 个`
         : data.severity ? `${data.severity}${T.colon}0 个` : `工单${T.colon}0 个`;
     }
-    return [range, cond.length ? `${body}${T.paren(cond.join(T.sep))}` : body].filter(Boolean).join('\n');
+    return [range, cond.length ? `${body}${T.paren(cond.join(T.sep))}` : body, staleLive].filter(Boolean).join('\n');
   }
 
   lines.push(`${range} ${T.found(data.total, data.severity, data.keyword)}`.trim());
@@ -593,6 +599,7 @@ export function renderStats(
   }
   if (degraded) lines.push(T.stale);
   if (dateGuessed) lines.push(T.guessed);
+  if (staleLive) lines.push(staleLive);
   return lines.join('\n');
 }
 

@@ -31,6 +31,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CONFIG, ROOT } from './config.js';
 import { resolvePython } from './pythonPath.js';
+import { StatsTtlCache } from './ttstatscache.js';
 
 const FALLBACK_SCRIPT = resolve(ROOT, 'scripts', 'tt-query.py');
 
@@ -42,6 +43,24 @@ const HTTP_TIMEOUT_MS = Number(process.env.TT_STATS_TIMEOUT_MS || CONFIG.ttStats
 
 /** SQLite 降级超时。副本在部分部署里位于网络盘，首次全表扫描实测可达数十秒。 */
 const FALLBACK_TIMEOUT_MS = Number(process.env.TT_STATS_FALLBACK_TIMEOUT_MS || 60000);
+
+function envMs(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+/**
+ * overview 的短 TTL 缓存（2026-12-16）：秒级统计可接受几秒缓存；后端预热/镜像
+ * 抖动时优先给「最近一次成功结果」，不再让用户等 HTTP 15s 超时 + SQLite 回退。
+ * 阈值可用环境变量覆盖；把 TTL 与 STALE 都设 0 可关闭缓存。
+ */
+const OVERVIEW_CACHE = new StatsTtlCache({
+  ttlMs: envMs('TT_STATS_CACHE_TTL_MS', 5000),
+  staleMs: envMs('TT_STATS_CACHE_STALE_MS', 120000),
+  waitMs: envMs('TT_STATS_CACHE_WAIT_MS', 800),
+});
 
 /** 带超时地 fetch 一个 JSON 接口；失败一律抛，由调用方决定是否降级。 */
 export async function fetchJson(url) {
@@ -108,7 +127,7 @@ function sampleCap() {
  * 失败（服务没起 / 超时 / 非 2xx / 返回结构不合预期）**一律抛出**，
  * 由 queryTickets 捕获后降级 —— 这里不做降级决策，职责单一。
  */
-async function fetchOverview({ start, end, severity, status }) {
+async function fetchOverviewLive({ start, end, severity, status }) {
   const url = new URL('/api/tt-wo-dashboard/overview', apiBase());
   if (start) url.searchParams.set('time_start', start);
   if (end) url.searchParams.set('time_end', end);
@@ -151,6 +170,15 @@ async function fetchOverview({ start, end, severity, status }) {
     samples: [],
     latest: null, // HTTP 走实时库，不需要「数据截止时间」这个降级提示
   };
+}
+
+async function fetchOverview(params) {
+  const { start, end, severity, status } = params;
+  const key = JSON.stringify([start || '', end || '', severity || '', status || 'all']);
+  const hit = await OVERVIEW_CACHE.get(key, () => fetchOverviewLive(params));
+  if (!hit.stale) return hit.data;
+  // 陈旧兜底要如实告诉渲染层「这是 N 秒前的成功结果」，不能冒充刚刚的实时值。
+  return { ...hit.data, cache_stale_age_ms: Math.round(hit.ageMs) };
 }
 
 /**
