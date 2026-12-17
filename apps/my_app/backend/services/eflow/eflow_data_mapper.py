@@ -73,6 +73,9 @@ from backend.services.eflow.eflow_api_client import (  # Phase 4 拆分：共享
     ensure_login,
     logger,
 )
+from backend.services.eflow.eflow_cr_options import (
+    cr_option_display, load_cr_option_maps,
+)
 
 
 def _export_username() -> str:
@@ -733,6 +736,7 @@ def _fetch_cr_via_list(start_ms=None, end_ms=None):
         # 不要静默返回 0 行 —— 那正是 2026-09-14 静默停更 7 周的成因。
         raise RuntimeError("CR 列表接口返回 0 行（上游异常或账号可见范围失权）")
 
+    option_maps = load_cr_option_maps(CR_REFERER)
     rows, seen = [], set()
     for item in raw_rows:
         if not isinstance(item, dict):
@@ -749,6 +753,8 @@ def _fetch_cr_via_list(start_ms=None, end_ms=None):
                 val = _cr_ms_to_text(val)
             elif api_field == "status":
                 val = _cr_status_display(val)
+            elif api_field in ("changeCategory", "subCategory"):
+                val = cr_option_display(api_field, val, option_maps)
             row[header] = val
         rows.append(row)
 
