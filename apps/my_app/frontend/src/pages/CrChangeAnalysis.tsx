@@ -20,7 +20,7 @@
  * 且下钻维度必须与点击来源的卡片严格一致，否则行数对不上。
  * ========================================================================== */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Col, DatePicker, Empty, Row, Space, Table, Tag, Typography } from 'antd'
 import { DownOutlined, DownloadOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
@@ -79,6 +79,24 @@ export default function CrChangeAnalysis() {
    * 点击 Export Excel 旁的「显示汇总」按钮后展开，再点可收起；刷新页面恢复默认隐藏。
    */
   const [showSummaryRows, setShowSummaryRows] = useState(false)
+  const summaryRowsRef = useRef<HTMLDivElement>(null)
+
+  // 保留收起内容供浏览器“在页面中查找”定位；beforematch 时同步按钮状态。
+  // 不支持 until-found 的浏览器仍使用普通 hidden，保持用户要求的默认收起行为。
+  useEffect(() => {
+    const panel = summaryRowsRef.current
+    if (!panel) return
+    const supportsFindReveal = typeof HTMLElement !== 'undefined'
+      && 'onbeforematch' in HTMLElement.prototype
+    const syncVisibility = () => {
+      if (showSummaryRows) panel.removeAttribute('hidden')
+      else panel.setAttribute('hidden', supportsFindReveal ? 'until-found' : '')
+    }
+    const revealForFind = () => setShowSummaryRows(true)
+    panel.addEventListener('beforematch', revealForFind)
+    syncVisibility()
+    return () => panel.removeEventListener('beforematch', revealForFind)
+  }, [showSummaryRows])
 
   /* ---- 取数 ---- */
   const load = useCallback(async () => {
@@ -280,7 +298,7 @@ export default function CrChangeAnalysis() {
             icon={showSummaryRows ? <UpOutlined /> : <DownOutlined />}
             onClick={() => setShowSummaryRows(v => !v)}
             aria-expanded={showSummaryRows}
-            aria-controls={showSummaryRows ? 'cr-summary-rows' : undefined}
+            aria-controls="cr-summary-rows"
           >
             {showSummaryRows ? t('cr.filter.hideSummary') : t('cr.filter.showSummary')}
           </Button>
@@ -310,8 +328,8 @@ export default function CrChangeAnalysis() {
       />
 
       {/* ③④ KPI 行 + 三个核心比率：默认收起，由 Export Excel 旁按钮切换 */}
-      {showSummaryRows && (
-        <div id="cr-summary-rows" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
+      <div id="cr-summary-rows" ref={summaryRowsRef} hidden={!showSummaryRows}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
           {/* ③ KPI 行：每个数字可点下钻 */}
           <Row gutter={[12, 12]}>
             {kpis.map((k, i) => (
@@ -348,7 +366,7 @@ export default function CrChangeAnalysis() {
             ))}
           </Row>
         </div>
-      )}
+      </div>
 
       {/* ⑤ 图表并排 */}
       <Row gutter={[12, 12]}>
