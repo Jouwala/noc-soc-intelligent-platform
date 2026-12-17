@@ -3726,9 +3726,11 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
   比率与 80/50 染色阈值都算在前端（`crTypes.ts:158-171`，注释自称业务约定），分母为 0 显示 `—` 不是 0%。
 
 > **2026-12-15 / 12-16 界面调整（用户要求）**：页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）
-> **默认隐藏**，刷新不渲染；`Export Excel` 右侧新增「显示汇总 / Show Summary」按钮，点击展开这两行，
-> 按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。状态由
-> `CrChangeAnalysis.tsx` 的 `showSummaryRows`（默认 `false`）控制，按钮带 `aria-expanded` / `aria-controls`。
+> **默认收起**，刷新后仍收起；浏览器页内查找命中收起内容时会自动展开（`hidden="until-found"` /
+> `beforematch`，不支持时退回普通 `hidden`）。`Export Excel` 右侧的「显示汇总 / Show Summary」按钮
+> 也可展开这两行，按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。
+> 状态由 `CrChangeAnalysis.tsx` 的 `showSummaryRows`（默认 `false`）控制，按钮带 `aria-expanded` /
+> `aria-controls`。
 > 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
 > 11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
 

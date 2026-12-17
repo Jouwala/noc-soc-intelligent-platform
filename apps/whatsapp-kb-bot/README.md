@@ -550,6 +550,9 @@ echo 'AGNES_API_KEY=你的key' > .env
 | `toolsEnabled` | `true` | 工具路由总开关。置 `false` 回到改造前的纯知识库行为（所有问题都走向量检索），排查「是不是路由把问题带偏了」时很有用。环境变量 `TOOLS_ENABLED=0` 可临时关 |
 | `myAppApiBase` | `http://127.0.0.1:7038` | my_app 后端地址。工单**聚合统计**与**单号分析**都优先走它的 HTTP 接口（PG 实时）；留空或连不上则降级到本地 SQLite 副本。环境变量 `MY_APP_API_BASE` 可覆盖 |
 | `ttStatsTimeoutMs` | 15000 | 聚合查询的 HTTP 超时。`overview` 要出全量统计，比单票查询慢；超时即降级，不重试（用户在群里等着，重试等于双倍等待） |
+| `TT_STATS_CACHE_TTL_MS` | 5000 | 工单统计 `overview` 成功结果的短缓存（毫秒，2026-12-16 新增）。TTL 内直接复用；`0` 关闭新鲜缓存但保留下面的旧值兜底 |
+| `TT_STATS_CACHE_STALE_MS` | 120000 | 陈旧兜底上限（毫秒）：实时查询慢/失败时，最多可返回多久以内的「最近一次成功结果」；超过就如实报错，不再拿旧 SQLite 副本冒充实时值。与上一项同时设 `0` 可整体关闭缓存 |
+| `TT_STATS_CACHE_WAIT_MS` | 800 | TTL 过期后等待实时查询的最长时间（毫秒）。超过且旧值未超 `TT_STATS_CACHE_STALE_MS` 时先返回旧值（回复中标注约 N 秒前），后台请求继续更新缓存；同一 key 并发只发一次请求 |
 | `ttStatsHttp` | `true` | 是否启用 HTTP 聚合通道。置 `false` 只用本地 SQLite 副本（口径一致、零外部依赖，但有同步延迟） |
 | `ttAnalysisHttp` | `true` | 单号分析的**取数顺序**开关。`true`（默认）= **PG 优先 → eFlow 实时 → 本地 SQLite 副本**（副本只作最后兜底，命中打「可能滞后」标记）；`false` = 老顺序（副本优先 → eFlow 实时，不打标记）。为什么要它：SQLite 副本每 12 小时才刷一次，PG 每小时从 eFlow 同步、eFlow 才是源头 —— 让 12 小时前的副本挡在实时源前面等于用旧答案覆盖新答案。环境变量 `TT_ANALYSIS_HTTP=0` 可临时关 |
 | `ttStatsSampleLimit` | 3 | 统计回复里附的样例单号条数。给单号是为了让用户能复查，多了会挤爆聊天窗口 |
@@ -769,6 +772,13 @@ TT202609150073 · Gee City
 
 为什么必须有降级：`src/tt.js:9` 写过「之所以不用 HTTP 接口，那要求 my_app 服务在跑」。
 机器人要保持独立可用，my_app 挂了也得能答，只是答得旧一点。
+
+> **2026-12-16 起：成功结果有短缓存（`src/ttstatscache.js`）**。`how many TT today?`
+> 曾因 my_app 后端周期预热期间统计接口卡住，等满 15s HTTP 超时后又落到又慢又旧的本地
+> SQLite 副本（38s、36 单 vs 实时 48 单）。现在 HTTP `overview` 成功结果默认缓存 5s、同 key
+> 并发单飞；TTL 过期后最多再等 800ms，仍没回来且上次成功结果在 120s 内就先返回它（回复明确
+> 标注「实时接口暂忙，这是约 N 秒前最近一次成功查询的结果」），后台继续更新。实时失败时同样
+> 优先用未过期的上次成功结果，不再直接落旧 SQLite 副本；只有没有可用缓存时才走原降级链。
 
 > **站点过滤只有降级通道支持**：`overview` 接口要 JOIN 站点表才能按站名过滤，
 > 参数走的是 `adv` JSON（白名单见 `tt_wo_dashboard.py:69`），

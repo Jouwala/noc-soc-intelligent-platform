@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-16<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-17<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -954,7 +954,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tr>
 <td><code>PG_MIRROR_DAEMON</code></td>
 <td><code>1</code></td>
-<td>关闭后端内常驻守护（仍可手工跑 CLI）</td>
+<td>关闭后端内常驻守护（仍可手工跑 CLI）。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起）</td>
 </tr>
 <tr>
 <td><code>PG_READ_ENABLED</code></td>
@@ -11403,9 +11403,11 @@ TT 侧在 <code>tt_wo_dashboard.py</code>，WO 侧镜像在 <code>wo_dashboard_s
 </ul>
 <blockquote>
 <p><strong>2026-12-15 / 12-16 界面调整（用户要求）</strong>：页面第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）
-<strong>默认隐藏</strong>，刷新不渲染；<code>Export Excel</code> 右侧新增「显示汇总 / Show Summary」按钮，点击展开这两行，
-按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。状态由
-<code>CrChangeAnalysis.tsx</code> 的 <code>showSummaryRows</code>（默认 <code>false</code>）控制，按钮带 <code>aria-expanded</code> / <code>aria-controls</code>。
+<strong>默认收起</strong>，刷新后仍收起；浏览器页内查找命中收起内容时会自动展开（<code>hidden=&quot;until-found&quot;</code> /
+<code>beforematch</code>，不支持时退回普通 <code>hidden</code>）。<code>Export Excel</code> 右侧的「显示汇总 / Show Summary」按钮
+也可展开这两行，按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。
+状态由 <code>CrChangeAnalysis.tsx</code> 的 <code>showSummaryRows</code>（默认 <code>false</code>）控制，按钮带 <code>aria-expanded</code> /
+<code>aria-controls</code>。
 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
 11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（<code>CrWorkflowMilestones.tsx</code>）。</p>
 </blockquote>
@@ -16194,9 +16196,17 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 下拉里的 <strong>5 个键</strong>（ALL / ERA / COOL / NORMAL / 未匹配）各预热一次，并在后台按下面的
 间隔重算 —— 预热绕开缓存重算、算完再整体替换，否则 <code>pl_overview</code> 会命中 600s TTL 直接返回、
 等于空转（也不能先清缓存：重算那几秒所有请求都会落空）。
-用户打开页面直接命中缓存（实测重复请求 1.5ms）。一轮约 15–25s，摊到 480s 约 3–5% 的
-单线程占用；该接口实测约 4 次/天，这笔账是「用后台空转换用户 5–9s 的等待」（11-19~11-23
-有 31% 的请求以 499 收场），嫌重可调大或设 0 关闭。</p>
+用户打开页面直接命中缓存（实测重复请求 1.5ms）。一轮约 15–25s；该接口实测约 4 次/天，
+这笔账是「用后台空转换用户 5–9s 的等待」（11-19~11-23 有 31% 的请求以 499 收场），
+嫌重可调大或设 0 关闭。</p>
+<blockquote>
+<p><strong>2026-12-16 起：预热计算移出 API 进程</strong>。定时线程仍在后端里，但每一轮起独立 Python
+子进程 <code>python -m backend.routers.packet_loss_dashboard --warm-json</code> 做 SQLite 扫描与
+Python 聚合，父进程只收 JSON 并整体替换内存缓存。原因是实测 5 档串行预热会抢占 API
+进程的 GIL/事件循环，期间轻量接口也慢到 1~3s，问答助手 <code>how many TT today?</code> 撞上后
+15s HTTP 超时再退旧 SQLite 副本，用户等到 38s。拆进程后预热期间统计接口仍为百毫秒级；
+子进程失败/超时只保留旧缓存并在下一轮重试，不影响服务。</p>
+</blockquote>
 <table>
 <thead>
 <tr>
@@ -16210,6 +16220,16 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <td><code>PL_WARMUP_REFRESH_SEC</code></td>
 <td><code>480</code></td>
 <td>丢包总览预热周期（秒）。必须小于看板缓存的 600s，否则缓存到期与下一轮预热之间会漏给用户冷算；允许区间 <code>[60, 570]</code>，越界会 warning 后夹到边界。<code>0</code>（或负数）= 只做一次启动预热、不周期刷新（回退开关）</td>
+</tr>
+<tr>
+<td><code>PL_WARMUP_ISOLATED</code></td>
+<td><code>1</code></td>
+<td>默认在独立子进程预热（不占 API 进程 GIL）。仅排障时可设 <code>0</code> 回退进程内预热（会重新拖慢同进程的轻量接口）</td>
+</tr>
+<tr>
+<td><code>PL_WARMUP_CHILD_TIMEOUT</code></td>
+<td><code>180</code></td>
+<td>单轮预热子进程超时（秒）；超时本轮放弃并保留旧缓存，下一轮再试</td>
 </tr>
 </tbody>
 </table>
@@ -16613,6 +16633,12 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 # ③ 后端启动日志里应有一行：
 #    [startup] 本机 PG 镜像守护已启动（每 5 分钟）
 </code></pre>
+<blockquote>
+<p>2026-12-16 起：守护线程只负责定时与汇总日志，每一轮实际镜像在独立 Python 子进程
+<code>python -m backend.services.db.pg_mirror</code> 里执行；成功日志形如
+<code>[PG-MIRROR] 完成（独立子进程）：64 表 / ... / 14.1s</code>。单轮子进程超时 240 秒；
+子进程退出异常/超时只记 <code>[PG-MIRROR] ...</code>，下一轮重试，不再拖慢同进程 API 与问答助手。</p>
+</blockquote>
 <p>判断顺序：</p>
 <table>
 <thead>
@@ -19719,7 +19745,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-16。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-17。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -22886,7 +22912,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <ul>
 <li>数据来自 eflow_cr（eFlow 同步），默认区间取全表实际时间范围</li>
 <li>类别与子类别显示名由同步时按 eFlow CMDB 选项字典（ChangeCategory / ChangeSubCategory）转换，不再显示 1022xxx 数字编码；旧数据已回填，未知编码保留原值并告警</li>
-<li>第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认隐藏：刷新后不渲染，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。Export Excel 右侧的「显示汇总」按钮点击后展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径</li>
+<li>第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认收起：刷新后仍收起，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。浏览器页内查找命中收起内容时会自动展开；Export Excel 右侧的「显示汇总」按钮点击后也可展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径</li>
 <li>最上面是 <strong>Workflow 里程碑条</strong>，顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每个节点显示「已完成」与「等待中」两个数，「等待中」最大的那个节点会标红为<strong>瓶颈</strong>，并显示最久已等待多少天</li>
 <li>里程碑按流程节点归并：驳回到 BO/FO 的「Waiting for Update」并入 BO/FO 审批节点，不单独成环。若要看 7 个原始状态的精确分布，看下方「状态分布」环形图</li>
 <li>状态名是上游原值，不做翻译；「Waiting for Implement」表示审批已全部通过、正在等实施，不是「等待审批」</li>
@@ -23973,7 +23999,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-16 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-17 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

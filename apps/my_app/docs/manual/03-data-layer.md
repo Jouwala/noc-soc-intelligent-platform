@@ -262,7 +262,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 | 环境变量 | 默认 | 作用 |
 | --- | --- | --- |
 | `PG_MIRROR_ENABLED` | `1` | 关闭镜像（守护与手工任务都跳过） |
-| `PG_MIRROR_DAEMON` | `1` | 关闭后端内常驻守护（仍可手工跑 CLI） |
+| `PG_MIRROR_DAEMON` | `1` | 关闭后端内常驻守护（仍可手工跑 CLI）。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起） |
 | `PG_READ_ENABLED` | `1` | 关闭 PG 读通道，全部回远端（零改码回退） |
 | `NATIVE_BOARD_PG` | `1` | 原生看板 93 个组件读 PG；`0` 恢复读本机 SQLite 镜像 |
 | `PG_MIRROR_OVERLAP_HOURS` | `24` | 增量重叠窗口 |
