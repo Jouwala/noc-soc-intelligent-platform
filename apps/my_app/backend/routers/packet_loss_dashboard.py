@@ -7,6 +7,8 @@
 import time
 import re
 import os
+import json
+import sys
 import sqlite3
 import logging
 import threading
@@ -16,6 +18,7 @@ from pathlib import Path
 from fastapi import APIRouter, Query
 from backend.database import DB_PATH as APP_DB_PATH, get_raw_connection
 from backend.dialect_helpers import list_table_names
+from backend.services.child_runner import run_module
 
 logger = logging.getLogger("packet_loss_dashboard")
 
@@ -504,7 +507,7 @@ def _warmup_site_types() -> list:
     return types
 
 
-def _warm_once() -> None:
+def _warm_local() -> None:
     """把每个档位的 overview 各重算一遍。
 
     ⚠ **必须绕开缓存**（2026-11-24 审核发现的空转 bug）：`pl_overview` 一进来就查
@@ -523,6 +526,91 @@ def _warm_once() -> None:
             continue
         _cache_set(f"overview:{_site_type_want(st) or 'ALL'}", payload)
         logger.info("[丢包看板] 预热 %s 完成 %.0fms", st or "ALL", (time.time() - t0) * 1000)
+
+
+def _warmup_isolated() -> bool:
+    """默认在独立子进程里预热；``PL_WARMUP_ISOLATED=0`` 可回退旧的进程内方式（排障用）。"""
+    return (os.environ.get("PL_WARMUP_ISOLATED") or "1").strip().lower() not in (
+        "0", "false", "no", "off",
+    )
+
+
+def _warmup_child_timeout() -> float:
+    try:
+        value = float(os.environ.get("PL_WARMUP_CHILD_TIMEOUT") or 180)
+        return value if value > 0 else 180.0
+    except (TypeError, ValueError):
+        return 180.0
+
+
+def _compute_warm_entries() -> dict:
+    """独立子进程的纯计算入口：算出全部档位 payload（不写本进程缓存、不输出日志到 stdout）。
+
+    ⚠ **必须绕开缓存**（2026-11-24 审核发现的空转 bug）：`pl_overview` 一进来就查
+    `_OVERVIEW_TTL`（600s）缓存，命中即 return —— 预热间隔 480s 时每轮都命中，既不重算
+    也不推进缓存时间戳，等于什么都没做；真正的刷新周期被拖到 960s，中间还有约 360s
+    缓存已过期。所以预热直接调纯计算入口 `_compute_overview()`，算完再由父进程**整体替换缓存**：
+    既绕开 TTL 判定，也不会在重算的那几秒把用户的缓存打空（先 pop 再算是惊群做法）。
+    """
+    entries, failures = [], []
+    for st in _warmup_site_types():
+        t0 = time.time()
+        try:
+            payload = _compute_overview(st)
+        except Exception as e:  # noqa: BLE001  单个档位失败不能拖垮整轮
+            logger.warning("[丢包看板] 预热 %s 失败（继续下一档）", st or "ALL", exc_info=True)
+            failures.append(f"{st or 'ALL'}: {e}")
+            continue
+        entries.append({
+            "site_type": st,
+            "payload": payload,
+            "elapsed_ms": (time.time() - t0) * 1000,
+        })
+    return {"entries": entries, "failures": failures}
+
+
+def _apply_warm_entries(entries: list) -> None:
+    """把子进程/本进程算好的整体 payload 替换进缓存，并打印每档耗时。"""
+    for item in entries or []:
+        st = str(item.get("site_type") or "")
+        payload = item.get("payload")
+        if payload is None:
+            continue
+        _cache_set(f"overview:{_site_type_want(st) or 'ALL'}", payload)
+        logger.info("[丢包看板] 预热 %s 完成 %.0fms（独立子进程）",
+                    st or "ALL", float(item.get("elapsed_ms") or 0))
+
+
+def _warm_once_isolated() -> None:
+    """起独立 Python 子进程重算整轮，父进程只做 JSON 解析与缓存替换。
+
+    丢包看板 5 个档位约 15~25 秒的 SQLite 扫描与 Python 聚合全部在子进程，
+    不再占用 API 进程的 GIL/事件循环（2026-12-16 问答助手延迟事件）。
+    子进程失败时保留旧缓存，下一轮再试。
+    """
+    cp = run_module("backend.routers.packet_loss_dashboard", ["--warm-json"], timeout=_warmup_child_timeout())
+    lines = [ln.strip() for ln in (cp.stdout or "").splitlines() if ln.strip()]
+    if cp.returncode != 0 or not lines:
+        tail = (cp.stderr or "").strip()[-500:]
+        raise RuntimeError(f"预热子进程退出码 {cp.returncode}：{tail}")
+    try:
+        result = json.loads(lines[-1])
+    except ValueError as e:
+        raise RuntimeError(f"预热子进程输出不是 JSON：{e}") from e
+    for msg in result.get("failures") or []:
+        logger.warning("[丢包看板] 预热子进程单档失败：%s", str(msg)[:200])
+    _apply_warm_entries(result.get("entries") or [])
+
+
+def _warm_once() -> None:
+    """刷新所有档位的 overview 缓存；默认在独立子进程算，不阻塞 API 主进程。"""
+    if not _warmup_isolated():
+        _warm_local()
+        return
+    try:
+        _warm_once_isolated()
+    except Exception as e:  # noqa: BLE001 - 隔离预热失败保留旧缓存，不影响服务
+        logger.warning("[丢包看板] 独立子进程预热失败（保留旧缓存，下一轮重试）：%s", e)
 
 
 def warmup(*, periodic: bool = True) -> None:
@@ -719,3 +807,16 @@ def pl_site_detail(site_code: str = Query(""), site_name: str = Query("")):
     }
     return _cache_set(key, {"site": site, "daily": daily, "hourly": hourly,
                             "hourly_day": hourly_day, "total": len(hourly)})
+
+
+def _warm_json_main() -> int:
+    """独立子进程入口：只把本轮各档位 payload 以 JSON 打到 stdout。"""
+    result = _compute_warm_entries()
+    sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    if "--warm-json" in sys.argv:
+        raise SystemExit(_warm_json_main())

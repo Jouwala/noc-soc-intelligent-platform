@@ -11,12 +11,23 @@
 3. 预热间隔必须短于看板缓存的 600 秒，否则「刚过期」会撞上「还没预热」；
 4. `warmup()` 被调两次只起一个后台线程。
 """
+import json
 import threading
 import time
+import types
 
 import pytest
 
 from backend.routers import packet_loss_dashboard as pl
+
+
+@pytest.fixture(autouse=True)
+def _legacy_not_compute_tests(monkeypatch):
+    """这组旧用例验证的是「算哪些档、怎么写缓存」；算的部分强制走本进程便于打桩。
+
+    生产默认 PL_WARMUP_ISOLATED=1 走独立子进程，由文件末尾的新用例单独覆盖。
+    """
+    monkeypatch.setenv("PL_WARMUP_ISOLATED", "0")
 
 
 def test_warmup_site_types_covers_every_dropdown_entry(monkeypatch):
@@ -185,3 +196,53 @@ def test_warmup_retries_after_thread_start_failure(monkeypatch):
                         __import__("types").SimpleNamespace(Thread=_BoomThread, Lock=threading.Lock))
     pl.warmup()
     assert pl._warmup_started is False, "线程失败后占位没有复位，后续永远不再预热"
+
+
+def test_warm_once_isolated_does_not_compute_in_api_process(monkeypatch):
+    """默认隔离路径：计算只在子进程，父进程只解析 JSON 并替换缓存。"""
+    monkeypatch.setenv("PL_WARMUP_ISOLATED", "1")
+    def must_not_compute(*args, **kwargs):
+        raise AssertionError("不应在 API 进程里算")
+
+    monkeypatch.setattr(pl, "_compute_overview", must_not_compute)
+    payload = {"entries": [{"site_type": "NORMAL", "payload": {"fresh": 1}, "elapsed_ms": 12}], "failures": []}
+    cp = types.SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr="")
+    seen = []
+
+    def fake_run_module(module, args=None, timeout=0):
+        seen.append((module, list(args or []), timeout))
+        return cp
+
+    monkeypatch.setattr(pl, "run_module", fake_run_module)
+    pl._cache["overview:NORMAL"] = (time.time() - 999, {"old": 1})
+    pl._warm_once()
+
+    assert seen and seen[0][0] == "backend.routers.packet_loss_dashboard"
+    assert seen[0][1] == ["--warm-json"]
+    assert pl._cache["overview:NORMAL"][1] == {"fresh": 1}
+
+
+def test_warm_once_isolated_failure_keeps_old_cache(monkeypatch):
+    monkeypatch.setenv("PL_WARMUP_ISOLATED", "1")
+    old_ts = time.time() - 100
+    pl._cache["overview:NORMAL"] = (old_ts, {"old": 1})
+    cp = types.SimpleNamespace(returncode=1, stdout="", stderr="child crashed")
+    monkeypatch.setattr(pl, "run_module", lambda *a, **k: cp)
+    pl._warm_once()  # 不抛异常
+    assert pl._cache["overview:NORMAL"] == (old_ts, {"old": 1})
+
+
+def test_compute_warm_entries_survives_single_tier_failure(monkeypatch):
+    monkeypatch.setattr(pl, "_warmup_site_types", lambda: ["", "ERA", "NORMAL"])
+
+    def fake_compute(st):
+        if st == "ERA":
+            raise RuntimeError("单档失败")
+        return {"st": st}
+
+    monkeypatch.setattr(pl, "_compute_overview", fake_compute)
+    result = pl._compute_warm_entries()
+    assert [e["site_type"] for e in result["entries"]] == ["", "NORMAL"]
+    assert len(result["failures"]) == 1
+    # 子进程通过 stdout 回传，必须可 JSON 序列化。
+    json.dumps(result)
