@@ -1,6 +1,6 @@
 {
  "version": 1,
- "built_at": "2026-12-06T04:08:39+00:00",
+ "built_at": "2026-12-18T11:10:14+00:00",
  "bounds": [
   [
    4.365777810785843,
@@ -130,7 +130,7 @@
    "sites": 643
   },
   "4G": {
-   "cells": 8434,
+   "cells": 8443,
    "lon_fixed": 0,
    "outside_bbox": 0,
    "sites": 1003
@@ -143,8 +143,8 @@
   }
  },
  "source": {
-  "run_id": 19,
-  "synced_at": "2026-12-06T02:03:49.509015+00:00",
+  "run_id": 23,
+  "synced_at": "2026-12-18T11:08:18.064988+00:00",
   "task_log_name": "Network Visualized Evaluation 2026-10-22 05:59:58_20261022060018"
  },
  "cells_file": "composite_200m_cells.bin",
