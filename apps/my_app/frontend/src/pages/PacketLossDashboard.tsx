@@ -780,11 +780,12 @@ export default function PacketLossDashboard() {
        PL_MAP_ONLY_CSS 用 !important 把高度改回 100%，不受本行影响。 */
     <div style={{ ...pageWrap, display: 'flex', flexDirection: 'column', gap: '0.75rem', flexShrink: 0 }}>
       {/* 1. 头部横幅（全宽） */}
+      {/* 区块间距由根节点的 gap 统一给出；这里不再给横幅额外加 marginBottom，
+          否则筛选条到 KPI 行会比其余区块多出 4.5px。 */}
       <Card size="small" style={{
         ...cardStyle,
         background: isDark ? 'linear-gradient(135deg, #101a2e 0%, #050d22 100%)' : 'linear-gradient(135deg, #eef4fa 0%, #e0edf7 100%)',
         borderLeft: isDark ? '4px solid #ff5c6c' : '4px solid #d92d20',
-        marginBottom: 'var(--wh-space-xs)',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--wh-space-sm)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--wh-space-sm)', flexWrap: 'wrap' }}>
