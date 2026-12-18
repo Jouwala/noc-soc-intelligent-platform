@@ -58,9 +58,9 @@ def test_umts_dl_frequency():
 G2_HEADER = ["SiteID", "SiteName", "CellID", "CellName", "DirectionID", "BSIC", "LAC",
              "BCCH", "Frequency Band", "longitude", "Latitude", "Dirlongitude",
              "DirLatitude", "Antenna Azimuth", "Antenna Height", "Antenna Downtilt",
-             "Cellula Type", "Equipment Vender"]
+             "Cellula Type", "TrxNumber", "Equipment Vender"]
 G2_ROW = [1003, "Sigma", 1, "Sigma-S1", 1, 42, 20, 45, "P-GSM900",
-          -10.79494, 6.33509, -10.79494, 6.33509, 55, 27.5, 3, "Macro Cell", ""]
+          -10.79494, 6.33509, -10.79494, 6.33509, 55, 27.5, 3, "Macro Cell", 4, ""]
 
 G3_HEADER = ["NodeBID", "NodeBNAME", "CellID", "CellName", "SectorID", "PSC", "LAC",
              "NodeBLAT", "NodeBLON", "CellLAT", "CellLON", "Azimuth", "DUARFCN",
@@ -173,7 +173,27 @@ def test_field_sets_use_common_columns():
     for rat in ("2G", "3G"):
         cols = {c for c, _h, _k in ngi_store._FIELD_SETS[rat][1]}
         cols.discard("rat")  # rat 是入库附加列，不在前端 COLUMNS 里
-        assert cols == common, (rat, sorted(common - cols), sorted(cols - common))
+        # 前端合同必须被完整覆盖；2G 额外保留一个只供资产台账容量列使用的 trxnumber。
+        assert common <= cols, (rat, sorted(common - cols))
+        extra = cols - common
+        assert extra <= {"trxnumber"} and (rat != "3G" or not extra), (rat, sorted(extra))
+
+
+def test_normalize_2g_records_keep_trxnumber_for_capacity():
+    """2G Capacity 依赖 TrxNumber；它必须作为专用列入库，不能只在 raw_json 里找。"""
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "ngi_2g_cells.xlsx"
+        _write_xlsx(p, "Project Parameters", G2_HEADER, [G2_ROW])
+        rows, _ = legacy.read_workbook(p, "2G")
+    rows = legacy.normalize_rows("2G", rows)
+    recs = ngi_store.normalize_param_records(
+        "2G", rows, date(2026, 12, 2), datetime(2026, 12, 2, tzinfo=timezone.utc))
+    assert recs[0]["trxnumber"] == 4.0
+
+
+def test_g2_ddl_has_trxnumber_upgrade_column():
+    """已存在的归一化 2G 表也要有升级路径，否则老表仍无 trxnumber。"""
+    assert "ADD COLUMN IF NOT EXISTS trxnumber" in ngi_store.DDL
 
 
 CHECKS = [
@@ -185,6 +205,8 @@ CHECKS = [
     test_normalize_param_records_maps_common_columns,
     test_ddl_covers_2g_3g_fields,
     test_field_sets_use_common_columns,
+    test_normalize_2g_records_keep_trxnumber_for_capacity,
+    test_g2_ddl_has_trxnumber_upgrade_column,
 ]
 
 

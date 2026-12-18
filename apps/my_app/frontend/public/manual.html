@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-17<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-18<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -1038,6 +1038,18 @@ Excel 人工导入（不在每周同步任务里）。
 它们的幂等靠主键：前者 <code>ne_id</code> / <code>(snapshot_date, ne_id)</code>，后者 <code>cell_uid</code> /
 <code>(kpi, earthid, offsetx, offsety)</code>。改字段映射时 DDL 与映射必须同步改，
 <code>tests/test_ngi_param.py</code> 会比对两边。</p>
+<blockquote>
+<p>⚠ <strong>2G/3G 旧原始表升级（2026-12-18）</strong>：库里这两张表曾由一次性脚本按 Excel 原始表头
+建表（<code>siteid</code> / <code>nodebid</code> / <code>latitude</code> / <code>azimuth</code> …），而读表代码用归一化列名
+（<code>enodeb_id</code> / <code>site_lat</code> / <code>cell_uid</code> …）。<code>CREATE TABLE IF NOT EXISTS</code> 不会给已存在
+的表补列，会导致 <code>ngi_param_coverage_sync</code> 报 <code>enodeb_id</code> 不存在、<code>ngi_composite_build</code>
+报 <code>site_lat</code> 不存在。<code>ngi_store.ensure_schema()</code> 现在先调用
+<code>services/ngi_data/ngi_schema_repair.py::migrate_legacy_tables()</code>：单事务把旧表改名
+<code>*_legacy_raw</code> 留作快照，按当前字段映射重建新表并用 <code>ngi_legacy_import</code> 的同一套
+逻辑搬运数据（行数不变）；<code>pg_advisory_xact_lock</code> 串行化，失败整体回滚。
+<code>ngi_2g_cells.trxnumber</code>（源列 <code>TrxNumber</code>）是 2G 容量列专用、<strong>不在前端 <code>COLUMNS</code> 合同里</strong>，
+DDL 另有 <code>ADD COLUMN IF NOT EXISTS trxnumber</code> 给已归一化的老表补列。</p>
+</blockquote>
 <p><a id="ch-03-s21"></a></p>
 <h4>⚠️ 动态表的唯一约束从哪来（upsert 的隐含前提）</h4>
 <p><code>dialect_helpers.upsert</code> 的 PG 分支生成 <code>INSERT ... ON CONFLICT (cols) DO UPDATE</code>，
@@ -3526,6 +3538,11 @@ WhatsApp WebSocket 协议，凭据独立于问答 bot）轮询消费，<code>sen
 的 3 行模板不同）；本任务只刷新 LTE / NR / 覆盖网格。
 覆盖阶段的 <code>sync_log.detail.kpis[*]</code> 现在一并记下 NGI 的 <code>legend</code>（档位区间原始定义），
 图层 meta 接口会带出来作参考；前端配色以库内每档实测 RSRP 均值为准。</p>
+<p>⚠ <strong>2G/3G 旧表自动升级（2026-12-18）</strong>：这两张表若仍是早期一次性脚本按 Excel 原始表头
+建的形状，<code>ngi_store.ensure_schema()</code> 会先经 <code>ngi_schema_repair.migrate_legacy_tables()</code>
+在单事务里改名为 <code>*_legacy_raw</code> 并重建/搬运成归一化表（<code>cell_uid</code> / <code>enodeb_id</code> /
+<code>site_lat</code> …），之后本任务的建索引和 <code>ngi_composite_build</code> 的读表才不会再报列不存在。
+迁移幂等、失败回滚；细节与 <code>trxnumber</code> 列见 <code>03-data-layer.md</code>「迁移与建表」。</p>
 </blockquote>
 <blockquote>
 <p>⚠ <strong>cron 的星期必须写字面量 <code>sun</code>，不能写 <code>0</code>。</strong> APScheduler 的 <code>day_of_week</code>
@@ -23999,7 +24016,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-17 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-18 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

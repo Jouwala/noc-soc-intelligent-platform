@@ -305,6 +305,17 @@ Excel 人工导入（不在每周同步任务里）。
 `(kpi, earthid, offsetx, offsety)`。改字段映射时 DDL 与映射必须同步改，
 `tests/test_ngi_param.py` 会比对两边。
 
+> ⚠ **2G/3G 旧原始表升级（2026-12-18）**：库里这两张表曾由一次性脚本按 Excel 原始表头
+> 建表（`siteid` / `nodebid` / `latitude` / `azimuth` …），而读表代码用归一化列名
+> （`enodeb_id` / `site_lat` / `cell_uid` …）。`CREATE TABLE IF NOT EXISTS` 不会给已存在
+> 的表补列，会导致 `ngi_param_coverage_sync` 报 `enodeb_id` 不存在、`ngi_composite_build`
+> 报 `site_lat` 不存在。`ngi_store.ensure_schema()` 现在先调用
+> `services/ngi_data/ngi_schema_repair.py::migrate_legacy_tables()`：单事务把旧表改名
+> `*_legacy_raw` 留作快照，按当前字段映射重建新表并用 `ngi_legacy_import` 的同一套
+> 逻辑搬运数据（行数不变）；`pg_advisory_xact_lock` 串行化，失败整体回滚。
+> `ngi_2g_cells.trxnumber`（源列 `TrxNumber`）是 2G 容量列专用、**不在前端 `COLUMNS` 合同里**，
+> DDL 另有 `ADD COLUMN IF NOT EXISTS trxnumber` 给已归一化的老表补列。
+
 ### ⚠️ 动态表的唯一约束从哪来（upsert 的隐含前提）
 
 `dialect_helpers.upsert` 的 PG 分支生成 `INSERT ... ON CONFLICT (cols) DO UPDATE`，

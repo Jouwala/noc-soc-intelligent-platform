@@ -183,6 +183,8 @@ G2_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("cover_type", "Cellula Type", "s"),
     ("active", "_active", "s"),
     ("vendor", "Equipment Vender", "s"),
+    # 资产台账「2G Capacity」按它求每扇区 TRX 数（只存库，不在前端 COLUMNS 合同里）
+    ("trxnumber", "TrxNumber", "f"),
 )
 
 G3_FIELDS: tuple[tuple[str, str, str], ...] = (
@@ -311,6 +313,8 @@ CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_pci ON {NR_TABLE} (pci);
 CREATE INDEX IF NOT EXISTS ix_ngi_nr_param_sector ON {NR_TABLE} (gnb_id, sector_id);
 
 {_param_ddl(G2_TABLE, G2_FIELDS)}
+-- 2026-12-18：归一化表后加的导出列，老归一化表可能没有；先补列再建索引。
+ALTER TABLE {G2_TABLE} ADD COLUMN IF NOT EXISTS trxnumber DOUBLE PRECISION;
 CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_site ON {G2_TABLE} (enodeb_id);
 CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_name ON {G2_TABLE} (cell_name);
 CREATE INDEX IF NOT EXISTS ix_ngi_2g_cell_freq ON {G2_TABLE} (dl_center_freq);
@@ -371,8 +375,14 @@ class NotPgError(RuntimeError):
 
 
 def ensure_schema() -> None:
-    """幂等建表/建索引（DDL 走 autocommit，不进业务写事务）。"""
+    """幂等建表/建索引（DDL 走 autocommit，不进业务写事务）。
+
+    执行 DDL 之前先让 `ngi_schema_repair` 把 2G/3G 旧原始表升级成归一化表：
+    `CREATE TABLE IF NOT EXISTS` 不会给已存在的表补列，旧表卡在建索引这一步
+    （`enodeb_id` / `site_lat` 不存在）。没有旧表时它是零开销的空操作。
+    """
     from backend.database import DB_MODE, get_raw_connection
+    from backend.services.ngi_data.ngi_schema_repair import migrate_legacy_tables
 
     if DB_MODE != "pg":
         raise NotPgError(
@@ -380,6 +390,7 @@ def ensure_schema() -> None:
             "请检查 backend/.env 的 MY_APP_DB_MODE / DATABASE_URL"
         )
     with get_raw_connection() as conn:
+        migrate_legacy_tables(conn)
         conn.executescript(DDL)
 
 
