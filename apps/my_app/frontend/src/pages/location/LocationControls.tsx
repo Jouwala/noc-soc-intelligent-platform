@@ -56,7 +56,7 @@ export default function LocationControls({
   const { t } = useI18n()
 
   return (
-    <CardBase style={{ marginBottom: 'var(--wh-space-md)' }}>
+    <CardBase>
       <Space direction="vertical" size={10} style={{ width: '100%' }}>
         <Space wrap size={8} align="center">
           <span style={{ fontSize: 12 }}>{t('loc.ctrl.lat')}</span>

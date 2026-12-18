@@ -1765,7 +1765,9 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
   return (
     <div style={{ ...pageWrap, display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-sm)' }}>
       {/* 筛选栏 */}
-      <Card size="small" style={{ ...controlCardStyle, background: WH.cardBg }}>
+      {/* 根节点已经用 gap 排版本页各区块；controlCardStyle 自带的下边距会叠到
+          SectionTitle 的上边距上，导致筛选条到首个分区的距离明显大于其他分区。 */}
+      <Card size="small" style={{ ...controlCardStyle, marginBottom: 0, background: WH.cardBg }}>
         <Space wrap align="center" size="middle">
           {/* 2026-10-18 统一 Segmented 观感：原先每个 label 自己套一层 span 按选中态
               把文字染成青色，再叠加 .wh-seg 的实心青选中底后，会出现「青底青字」看不清。

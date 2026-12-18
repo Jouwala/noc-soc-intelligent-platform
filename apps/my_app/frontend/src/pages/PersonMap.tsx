@@ -538,7 +538,9 @@ export default function PersonMap() {
   return (
     <div style={{ ...pageWrap, display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-sm)' }}>
       {/* ① 筛选条 */}
-      <div style={{ ...controlCardStyle, display: 'flex', flexWrap: 'wrap', gap: 'var(--wh-space-sm)', alignItems: 'center' }}>
+      {/* 间距由根节点的 gap 统一给出；controlCardStyle 自带的 marginBottom 会再叠一层，
+          使筛选条到地图行变成 27px、而后续区块只有 9px。 */}
+      <div style={{ ...controlCardStyle, marginBottom: 0, display: 'flex', flexWrap: 'wrap', gap: 'var(--wh-space-sm)', alignItems: 'center' }}>
         <Tag color="cyan">{t('person.windowFixed', { days: WINDOW_DAYS })}</Tag>
         <Input
           prefix={<SearchOutlined />}
