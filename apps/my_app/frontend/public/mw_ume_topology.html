@@ -120,6 +120,16 @@
     display:flex; flex-direction:column; min-height:0; position:relative}
   #topo-head{display:flex; align-items:center; gap:0.625rem; padding:0.375rem 0.75rem; border-bottom:1px solid var(--line-soft); flex:0 0 auto; position:relative; z-index:2}
   #topo-head h3{font-size:0.812rem; font-weight:600}
+  /* 拓扑操作说明只留 ? 图标；悬浮 / 键盘聚焦时再展开完整提示，避免常驻文字挤占地图标题行。 */
+  .topo-help{position:relative; display:inline-flex; align-items:center}
+  #btn-topo-help{width:1.5rem; height:1.5rem; padding:0; border-radius:50%; font-size:0.75rem; font-weight:700; line-height:1}
+  #btn-topo-help:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .topo-help-tip{position:absolute; right:0; top:calc(100% + .375rem); z-index:60; width:max-content; max-width:min(20rem,70vw);
+    padding:.5rem .75rem; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text);
+    box-shadow:0 4px 14px rgba(0,0,0,.4); font-size:.688rem; line-height:1.5; white-space:normal; text-align:left;
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .12s}
+  .topo-help-tip::before{content:''; position:absolute; left:0; right:0; bottom:100%; height:.375rem}
+  .topo-help.is-open .topo-help-tip{opacity:1; visibility:visible; pointer-events:auto}
   #topo{flex:1; min-height:0}
   #topo-hint{position:absolute; right:10px; bottom:8px; font-size:0.688rem; color:var(--muted); pointer-events:none}
   #right{width:320px; flex:0 0 auto; display:flex; flex-direction:column; gap:0.625rem; min-height:0}
@@ -444,7 +454,11 @@ img, svg, canvas, iframe { max-width: 100%; }
           <h3 data-i18n="topo.title">网络拓扑</h3>
           <span class="status-pill" id="topo-count">—</span>
           <span class="spacer"></span>
-          <span class="lbl" style="font-size:0.688rem" data-i18n="topo.hint">滚轮缩放 · 拖拽平移 · 悬停查看 · 点击链路看详情</span>
+          <span class="topo-help" id="topo-help">
+            <button type="button" id="btn-topo-help" class="btn icon" aria-label="拓扑操作说明"
+              data-i18n-aria="topo.hintLabel" aria-describedby="topo-help-tip" aria-expanded="false">?</button>
+            <span class="topo-help-tip" id="topo-help-tip" role="tooltip" data-i18n="topo.hint">滚轮缩放 · 拖拽平移 · 悬停查看 · 点击链路看详情</span>
+          </span>
           <button id="btn-topo-max" class="btn icon" title="最大化" data-i18n-title="fs.max">⛶</button>
         </div>
         <div id="topo"></div>
@@ -552,7 +566,7 @@ const I18N = {
     'topo.lvlOk':'Healthy <60%',
     'topo.lvlUnknown':'Unknown (no KPI)',
     'topo.label':'TX/RX 标签', 'topo.search':'搜索站点 / IP…', 'topo.refresh':'刷新',
-    'topo.title':'网络拓扑', 'topo.hint':'滚轮缩放 · 拖拽平移 · 悬停查看 · 点击链路看详情',
+    'topo.title':'网络拓扑', 'topo.hint':'滚轮缩放 · 拖拽平移 · 悬停查看 · 点击链路看详情', 'topo.hintLabel':'拓扑操作说明',
     'topo.cNodes':'节点', 'topo.cLinks':'链路',
     'topo.geoLabel':'站点名', 'topo.access':'ACCESS 层', 'topo.ip10':'骨干网',
     'topo.overview':'概览', 'topo.focusRisk':'风险聚焦', 'topo.aggSuffix':'等 {n} 个节点',
@@ -606,7 +620,7 @@ const I18N = {
     'topo.lvlOk':'Healthy <60%',
     'topo.lvlUnknown':'Unknown (no KPI)',
     'topo.label':'TX/RX Label', 'topo.search':'Search site / IP…', 'topo.refresh':'Refresh',
-    'topo.title':'Network Topology', 'topo.hint':'Scroll to zoom · Drag to pan · Hover to inspect · Click a link for details',
+    'topo.title':'Network Topology', 'topo.hint':'Scroll to zoom · Drag to pan · Hover to inspect · Click a link for details', 'topo.hintLabel':'Topology interaction help',
     'topo.cNodes':'nodes', 'topo.cLinks':'links',
     'topo.geoLabel':'Site labels', 'topo.access':'ACCESS tier', 'topo.ip10':'Backbone',
     'topo.overview':'Overview', 'topo.focusRisk':'Risk Focus', 'topo.aggSuffix':'+ {n} nodes',
@@ -671,6 +685,7 @@ function applyLocale(locale){
   document.querySelectorAll('[data-i18n]').forEach(function(n){ n.textContent = t(n.getAttribute('data-i18n')); });
   document.querySelectorAll('[data-i18n-ph]').forEach(function(n){ n.setAttribute('placeholder', t(n.getAttribute('data-i18n-ph'))); });
   document.querySelectorAll('[data-i18n-title]').forEach(function(n){ n.setAttribute('title', t(n.getAttribute('data-i18n-title'))); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(function(n){ n.setAttribute('aria-label', t(n.getAttribute('data-i18n-aria'))); });
   updateStatus();
   if(DATA){ renderRisks(); renderTopo(); renderTrend(); renderDist(); }
   if(el('drawer').classList.contains('open') && selEdge) openDrawerFor(selEdge);
@@ -884,6 +899,36 @@ applyLocale(LOCALE);
 window.addEventListener('message', function(e){
   if(e.data && e.data.__type === 'myapp-locale') applyLocale(e.data.locale);
 });
+
+/* 拓扑操作说明：只显示 ? 图标，悬浮 / 键盘聚焦才展开。Esc 关闭后，
+   指针需离开或焦点重新进入才再次出现，避免提示刚关就立刻弹回来。 */
+(function initTopoHelp(){
+  var wrap = document.getElementById('topo-help');
+  var btn = document.getElementById('btn-topo-help');
+  if(!wrap || !btn) return;
+  var dismissed = false;
+  function sync(){
+    btn.setAttribute('aria-expanded', wrap.classList.contains('is-open') ? 'true' : 'false');
+  }
+  function open(){
+    if(dismissed) return;
+    wrap.classList.add('is-open');
+    sync();
+  }
+  function close(){
+    wrap.classList.remove('is-open');
+    sync();
+  }
+  wrap.addEventListener('mouseenter', open);
+  wrap.addEventListener('mouseleave', function(){ dismissed = false; close(); });
+  wrap.addEventListener('focusin', function(){ dismissed = false; open(); });
+  wrap.addEventListener('focusout', function(e){
+    if(!wrap.contains(e.relatedTarget)){ dismissed = false; close(); }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && wrap.classList.contains('is-open')){ dismissed = true; close(); }
+  });
+})();
 
 /* ============ level colors ============ */
 /* 健康度 4 级色阶取自 CSS 令牌 --vmax-lvl-*（唯一真相源，见 legacy-vmax-theme.css）：

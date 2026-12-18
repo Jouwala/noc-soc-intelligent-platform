@@ -5290,6 +5290,7 @@ const translations: Record<Locale, Record<string, string>> = {
     // 地图
     'person.mapTitle': '人员与站点分布',
     'person.mapHint': '点击人员查看其负责站点；鼠标悬浮人员针显示姓名/电话；地图搜索人员后只显示该人员，搜索站点则自动居中、其他站点照常显示；站点显色与实时告警页同一套（深红=告警超时、青=该人有未关闭 WO、蓝=该站有告警 TT、橙=告警未超时、紫=VIP、灰=无状态），详见左下角图例；点击地图空白处取消',
+    'person.mapHintLabel': '地图操作说明',
     'person.clearSelection': '取消选中',
     'person.badgeLabel': '未清除',
     'person.badgeHint': '{name}（{phone}）· 负责站点 {sites} 个 · 未关闭 WO {open} 单 · 未关闭 PMT {pmt} 张 · 未清除告警 {uncleared} 单',
@@ -13931,6 +13932,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'person.kpiSitesHint': 'Click a person on the map to see their sites',
     'person.mapTitle': 'Personnel and site distribution',
     'person.mapHint': 'Click a person to see their sites; hover a person pin to show name/phone; searching a person shows only that person on the map, while searching a site centres on it and keeps other sites visible; site colours follow the same scheme as the realtime alarm page (dark red = alarm overdue, teal = this person has an open WO, blue = site has an alarm TT, orange = alarm on time, purple = VIP, grey = no status) — see the legend at the bottom left. Click empty map to clear.',
+    'person.mapHintLabel': 'Map interaction help',
     'person.clearSelection': 'Clear selection',
     'person.badgeLabel': 'Uncleared',
     'person.badgeHint': '{name} ({phone}) · {sites} sites · {open} open WO · {pmt} open PMT · {uncleared} uncleared alarms',

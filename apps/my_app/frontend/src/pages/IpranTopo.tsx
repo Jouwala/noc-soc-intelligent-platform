@@ -743,7 +743,9 @@ export default function IpranTopo() {
                         : t('ipranTopo.wm.editHint')}
             </span>
           )}
-          <span style={{ marginLeft: 'auto', color: WH.textDim, fontSize: 12 }}>{t('ipranTopo.wm.hint')}</span>
+          <span style={{ marginLeft: 'auto', display: 'inline-flex' }}>
+            <ExplainIcon text={t('ipranTopo.wm.hint')} placement="bottomRight" />
+          </span>
           {/* 右侧独立按钮（2026-12-08）：拓扑工具条把「网管 / 按在线状态」之外的布局与
               着色档位收起后，这里是 Weathermap 视图里展开它们的入口。选完作用于拓扑
               视图，点左侧「返回拓扑」即可看到；两处共用同一个 showMore 状态。 */}
@@ -1085,7 +1087,6 @@ export default function IpranTopo() {
     </div>
   )
 }
-
 
 
 

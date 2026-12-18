@@ -879,7 +879,9 @@ export default function PacketLossDashboard() {
           styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } }}
           title={
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.map')} ({t('pl.mapAffected', { n: data?.affected_sites ?? 0 })})
-              <span style={{ marginLeft: 8, fontWeight: 400, fontSize: '0.6875rem', color: WH.textDim }}>{t('pl.site.clickHint')}</span>
+              <span style={{ marginLeft: 8, display: 'inline-flex', verticalAlign: 'text-bottom' }}>
+                <ExplainIcon text={t('pl.site.clickHint')} placement="bottom" />
+              </span>
             </span>
           }>
           {/* 2026-09-29：滚轮即缩放，不再区分是否内嵌（与 GISMap.tsx 同步改动）。
