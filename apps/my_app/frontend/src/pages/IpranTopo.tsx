@@ -30,8 +30,8 @@
  * 自动刷新：已登记 AR_INPLACE_REFRESH_PAGES，监听 myapp-refresh 只静默重取当前层。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
-import { Alert, Button, Drawer, Empty, Popconfirm, Popover, Segmented, Space, Spin, Switch } from 'antd'
-import { ArrowLeftOutlined, EditOutlined, EyeOutlined, HeatMapOutlined, ReloadOutlined, UndoOutlined } from '@ant-design/icons'
+import { Alert, Button, Drawer, Empty, Popconfirm, Popover, Segmented, Space, Spin, Switch, Tooltip } from 'antd'
+import { ArrowLeftOutlined, EditOutlined, EyeOutlined, HeatMapOutlined, ReloadOutlined, UndoOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 
 import { useI18n } from '../i18n'
@@ -743,7 +743,12 @@ export default function IpranTopo() {
                         : t('ipranTopo.wm.editHint')}
             </span>
           )}
-          <span style={{ marginLeft: 'auto', color: WH.textDim, fontSize: 12 }}>{t('ipranTopo.wm.hint')}</span>
+          <span style={{ marginLeft: 'auto', display: 'inline-flex' }}>
+            <Tooltip trigger={['hover', 'focus']} title={t('ipranTopo.wm.hint')} placement="bottomRight">
+              <Button type="text" size="small" icon={<InfoCircleOutlined />}
+                aria-label={t('ipranTopo.wm.hintLabel')} />
+            </Tooltip>
+          </span>
           {/* 右侧独立按钮（2026-12-08）：拓扑工具条把「网管 / 按在线状态」之外的布局与
               着色档位收起后，这里是 Weathermap 视图里展开它们的入口。选完作用于拓扑
               视图，点左侧「返回拓扑」即可看到；两处共用同一个 showMore 状态。 */}
@@ -1085,8 +1090,6 @@ export default function IpranTopo() {
     </div>
   )
 }
-
-
 
 
 

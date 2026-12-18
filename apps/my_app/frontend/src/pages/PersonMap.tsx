@@ -24,7 +24,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Col, Empty, Input, Row, Table, Tag, Tooltip } from 'antd'
 import {
   DownloadOutlined, EnvironmentOutlined, ReloadOutlined, SearchOutlined,
-  TeamOutlined, WarningOutlined, CloseCircleOutlined, FileDoneOutlined,
+  TeamOutlined, WarningOutlined, CloseCircleOutlined, FileDoneOutlined, InfoCircleOutlined,
 } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
 import dayjs from 'dayjs'
@@ -36,7 +36,7 @@ import {
   WH, useTheme, pageWrap, controlCardStyle,
   axisLabel, axisLine, splitLine, darkTooltip, WH_COLORS, LIGHT_COLORS,
 } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { CardBase, CardTitle, StatCard } from '../components/cards'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { peopleCardExplain, personCellExplain, siteCardExplain, sumCardExplain } from './personmap/personExplain'
 import { exportAoaReport } from '../utils/excelReport'
@@ -563,6 +563,7 @@ export default function PersonMap() {
                26/136 人有坐标，人员↔WO 按姓名匹配 —— 这些不说明就会被当成实时定位
                （见 backend/routers/personnel.py 头注释）。 */}
         <Tooltip
+          trigger={['hover', 'focus']}
           title={
             <div style={{ maxWidth: 420, whiteSpace: 'normal', lineHeight: 1.5 }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>{t('person.notRealtimeTitle')}</div>
@@ -616,12 +617,30 @@ export default function PersonMap() {
         {/* 左列：地图 */}
         <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
           <CardBase
-            title={t('person.mapTitle')}
+            title={(
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--wh-space-xs)' }}>
+                <CardTitle>{t('person.mapTitle')}</CardTitle>
+                {/* 地图操作备注只保留标题旁的 ⓘ：完整说明放到悬浮 / 键盘聚焦气泡里，
+                    避免整段文字常驻地图上方把卡头撑成多行。 */}
+                <Tooltip
+                  trigger={['hover', 'focus']}
+                  title={
+                    <div style={{ maxWidth: 420, whiteSpace: 'normal', lineHeight: 1.5 }}>
+                      {t('person.mapHint')}
+                    </div>
+                  }
+                  placement="bottomLeft"
+                >
+                  <Button type="text" size="small" icon={<InfoCircleOutlined />}
+                    aria-label={t('person.mapHintLabel')} />
+                </Tooltip>
+              </span>
+            )}
             extra={selectedKey
               ? <Button size="small" icon={<CloseCircleOutlined />} onClick={() => selectPerson(null)}>
                   {t('person.clearSelection')}
                 </Button>
-              : <span style={{ fontSize: '0.75rem', color: WH.textDim }}>{t('person.mapHint')}</span>}
+              : undefined}
             bodyStyle={{ padding: 0, display: 'flex', flex: 1, minHeight: 0 }}
             style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}
           >

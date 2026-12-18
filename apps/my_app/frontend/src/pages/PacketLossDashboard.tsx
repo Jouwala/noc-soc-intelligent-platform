@@ -4,13 +4,13 @@
 //   STATUS = 0~23 标志块（最近 3 天同整点丢包均 >0.5% 记 1）全 0 -> OK，否则 NOK
 //   FINAL_STATUS = STATUS=OK 强制 No Packet loss[<0.1]，否则按 Last 1 day Max PL 五级分类
 import { useEffect, useState, useMemo, useCallback } from 'react'
-import { Card, Row, Col, Tag, Spin, Alert, Empty, Table, Input, Button, Switch, Select } from 'antd'
+import { Card, Row, Col, Tag, Spin, Alert, Empty, Table, Input, Button, Switch, Select, Tooltip } from 'antd'
 import {
   AlertOutlined, WarningOutlined, EnvironmentOutlined,
   PieChartOutlined, DashboardOutlined,
   DownloadOutlined, SearchOutlined, RightOutlined,
   ClockCircleOutlined, CheckCircleOutlined, DisconnectOutlined,
-  ApartmentOutlined, PlusOutlined, MinusOutlined, UndoOutlined,
+  ApartmentOutlined, PlusOutlined, MinusOutlined, UndoOutlined, InfoCircleOutlined,
 } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
 // 用自研的 LeafletMap（原生 leaflet）取代 react-leaflet —— 后者是 Hippocratic-2.1
@@ -880,7 +880,12 @@ export default function PacketLossDashboard() {
           styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } }}
           title={
             <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.map')} ({t('pl.mapAffected', { n: data?.affected_sites ?? 0 })})
-              <span style={{ marginLeft: 8, fontWeight: 400, fontSize: '0.6875rem', color: WH.textDim }}>{t('pl.site.clickHint')}</span>
+              <span style={{ marginLeft: 8, display: 'inline-flex', verticalAlign: 'text-bottom' }}>
+                <Tooltip trigger={['hover', 'focus']} title={t('pl.site.clickHint')} placement="bottom">
+                  <Button type="text" size="small" icon={<InfoCircleOutlined />}
+                    aria-label={t('pl.site.clickHintLabel')} />
+                </Tooltip>
+              </span>
             </span>
           }>
           {/* 2026-09-29：滚轮即缩放，不再区分是否内嵌（与 GISMap.tsx 同步改动）。
