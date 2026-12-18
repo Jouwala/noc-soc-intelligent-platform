@@ -2017,12 +2017,15 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
     /* row-reverse：DOM 仍是统计列在前、地图在后，画面上地图在左、统计在右。 */
     flexDirection: 'row-reverse',
     alignItems: 'stretch',
-    gap: '0.75rem',
+    /* 实时告警页的卡片间距统一走同一条间距令牌：工具栏→内容行、地图↔统计列、
+       右列内各卡片都取 --wh-space-md，避免原来 1rem + 0.75rem 叠成双倍空隙。 */
+    gap: 'var(--wh-space-md)',
     flex: 1,
     minHeight: 0,
     /* 与上方工具栏卡片之间的间距。放在**行**上而不是某一列上 —— 放列上只会让
-       那一列下沉，两列顶部就不齐了（这是本轮修完层级后量到的 13px 错位）。 */
-    marginTop: '0.75rem',
+       那一列下沉，两列顶部就不齐了。工具栏在实时模式下已去掉自带的
+       controlCardStyle.marginBottom，这里只保留这一份间距，不再叠成 28px/31.5px。 */
+    marginTop: 'var(--wh-space-md)',
   }
 
   const statsColStyle: React.CSSProperties = {
@@ -2035,6 +2038,8 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
     overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
+    /* 右列各卡片之间的间距由父级 gap 统一给出，子卡片不再各自写 marginTop。 */
+    gap: 'var(--wh-space-md)',
     /* 顶部间距由上方的 rowStyle 统一给（见那里的注释）—— 本列**不能**自己带
        marginTop，否则只有统计卡下沉、地图卡片仍贴顶，两列顶部错位。 */
   }
@@ -2217,7 +2222,13 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
       {/* 控件卡片（统计 Tag / 图层 / 取景 / 时间窗 / 高级筛选 / 导出）：
           VIP 专页整块不渲染（2026-12-03 用户要求「过滤等全部隐藏，只保留一个地图」）。 */}
       {!isVipScoped && (
-      <Card style={controlCardStyle} styles={{ body: { padding: 'var(--wh-space-md)' } }}>
+      <Card
+        /* 实时页的纵向间距统一交给 rowStyle/统计列 gap；这里清掉 controlCardStyle
+           自带的 marginBottom，避免与 rowStyle.marginTop 叠加成不规则的大空档。
+           非实时页（?page=gis）仍沿用 controlCardStyle 的默认下边距，布局不变。 */
+        style={{ ...controlCardStyle, marginBottom: isRealtime ? 0 : controlCardStyle.marginBottom }}
+        styles={{ body: { padding: 'var(--wh-space-md)' } }}
+      >
         <Row gutter={[16, 12]} align="middle">
           <Col>
             <Space wrap style={{ gap: 'var(--wh-space-md)' }}>
@@ -2576,7 +2587,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
 
           每条可点击（同 OSS 卡）：点 P1 → 打开该优先级下的告警明细弹窗。 */}
       {mode === 'realtime' && scopedPriorityStats.length > 0 && (
-        <Card size="small" style={{ ...cardStyle, marginTop: '0.75rem', marginBottom: 0, flexShrink: 0 }}>
+        <Card size="small" style={{ ...cardStyle, marginBottom: 0, flexShrink: 0 }}>
           <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text, marginBottom: 'var(--wh-space-sm)' }}>
             {t('gis.priorityStatsTitle')} ({scopedPriorityTotal})
           </div>
@@ -2639,7 +2650,7 @@ export default function GISMap({ mode = 'all', vipOnly = false }: { mode?: 'all'
           每条可点开成员明细；「范围外」Tag 表示根因站在当前筛选范围外（用户决策：
           完整展示并标注）。置信度是后端确定性公式的启发式分值，非 AI 输出。 */}
       {mode === 'realtime' && (rcaClusters.length > 0 || rcaError) && (
-        <Card size="small" style={{ ...cardStyle, marginTop: '0.75rem', marginBottom: 0, flexShrink: 0 }}>
+        <Card size="small" style={{ ...cardStyle, marginBottom: 0, flexShrink: 0 }}>
           <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text, marginBottom: 'var(--wh-space-sm)', display: 'flex', alignItems: 'center', gap: 'var(--wh-space-xs)', flexWrap: 'wrap' }}>
             {/* 计数用**站数**（已归因/总）而不是簇数 —— 簇数与旁边 Site Stats 的
                 站数不是同一单位，曾被当成"两边对不上"（2026-10-21 用户反馈）。
