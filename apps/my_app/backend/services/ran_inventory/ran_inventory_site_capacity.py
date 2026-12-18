@@ -3,18 +3,18 @@
 
 五个新列（都在站点 ID 右侧）：
   · Site Type     ← PG `app.eflow_site.site_information`（REGULAR / ERA …）
-  · 2G Capacity   ← `app.ngi_2g_cells`：按 antenna_azimuth 从小到大列出每个扇区的
-                    trxnumber，900/P-GSM900 记 P、1800/DCS1800 记 D，如 `P4/4/4;D3/3/3`
-  · 3G Capacity   ← `app.ngi_3g_cells`：按 antenna_azimuth 顺序列出每扇区 cellname 个数，
-                    band 记 U900 / U2100，如 `U2100 3/3/3`
-  · 4G Capacity   ← `app.ngi_lte_cell_param`：按 antenna_azimuth 顺序列出每扇区 cellname 个数，
+  · 2G Capacity   ← `app.ngi_2g_cells`：按 azimuth 从小到大列出每个扇区的
+                    trxnumber，band_indicator 为 P-GSM900 记 P、DCS1800 记 D，如 `P4/4/4;D3/3/3`
+  · 3G Capacity   ← `app.ngi_3g_cells`：按 azimuth 顺序列出每扇区 cell_name 个数，
+                    band_indicator 记 U900 / U2100，如 `U2100 3/3/3`
+  · 4G Capacity   ← `app.ngi_lte_cell_param`：按 azimuth 顺序列出每扇区 cell_name 个数，
                     组标签是 dl_center_freq 频点，如 `1815.1 1/1/1;2310 1/1/1`
   · 5G Capacity   ← `app.ngi_nr_cell_param`：同上，如 `3450 1/1/1`
 
 口径细节：
   · 站点关联用**站点名归一化**（大写、只留字母数字），因为 NE 表、eflow_site 与
     四张 NGI 表的主键体系不同（NE nbiId ≠ eflow site_id ≠ NGI siteid）。
-  · 同一方位角的多条小区合并成一个数（2G 求和 trxnumber，3G/4G/5G 数 cellname 个数），
+  · 同一方位角的多条小区合并成一个数（2G 求和 trxnumber，3G/4G/5G 数 cell_name 个数），
     方位角按数值升序；多个 band / 频点之间用 `;` 连接，扇区之间用 `/`。
   · 取不到数据（无该站、该制式无小区、或 eflow 无 site_information）一律写 `-`，
     不写 0 —— 0 会被读成「有这个扇区但容量为 0」。
@@ -70,7 +70,7 @@ def _freq_label(value) -> str:
 
 
 def format_2g(rows) -> str:
-    """rows: (frequency_band, antenna_azimuth, trxnumber)。"""
+    """rows: (band_indicator, azimuth, trxnumber) —— 四张表已统一为归一化列名。"""
     groups: dict[str, list] = defaultdict(list)
     for band, az, trx in rows:
         prefix = _2G_PREFIX.get(str(band or "").strip())
@@ -84,7 +84,7 @@ def format_2g(rows) -> str:
 
 
 def format_3g(rows) -> str:
-    """rows: (band, antenna_azimuth) —— 数 cellname 个数。"""
+    """rows: (band_indicator, azimuth) —— 数 cell_name 个数。"""
     groups: dict[str, list] = defaultdict(list)
     for band, az, *_ in rows:
         b = str(band or "").strip()
@@ -98,7 +98,7 @@ def format_3g(rows) -> str:
 
 
 def format_freq(rows) -> str:
-    """rows: (dl_center_freq, antenna_azimuth) —— 按频点分组、数 cellname 个数。"""
+    """rows: (dl_center_freq, azimuth) —— 按频点分组、数 cell_name 个数。"""
     groups: dict[str, list] = defaultdict(list)
     for freq, az, *_ in rows:
         label = _freq_label(freq)
@@ -145,9 +145,11 @@ def load_capacities() -> dict[str, dict[str, str]]:
     with get_raw_connection() as conn:
         cur = conn.cursor()
 
+        # 2G/3G 表由 ngi_legacy_import 归一化（2026-12-18 起旧形状会在 ensure_schema 前自动升级），
+        # 列名与 LTE/NR 共用：enodeb_name / band_indicator / azimuth / cell_name。
         cur.execute(
-            "SELECT sitename, frequency_band, antenna_azimuth, trxnumber "
-            "FROM app.ngi_2g_cells WHERE frequency_band IN ('P-GSM900','DCS1800')"
+            "SELECT enodeb_name, band_indicator, azimuth, trxnumber "
+            "FROM app.ngi_2g_cells WHERE band_indicator IN ('P-GSM900','DCS1800')"
         )
         rows_2g: dict[str, list] = defaultdict(list)
         for site, band, az, trx in cur.fetchall():
@@ -155,7 +157,7 @@ def load_capacities() -> dict[str, dict[str, str]]:
         for key, rows in rows_2g.items():
             _put(key, "cap2g", format_2g(rows))
 
-        cur.execute("SELECT nodebname, band, azimuth FROM app.ngi_3g_cells")
+        cur.execute("SELECT enodeb_name, band_indicator, azimuth FROM app.ngi_3g_cells")
         rows_3g: dict[str, list] = defaultdict(list)
         for site, band, az in cur.fetchall():
             rows_3g[norm_site(site)].append((band, az))

@@ -1173,6 +1173,12 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 > 的 3 行模板不同）；本任务只刷新 LTE / NR / 覆盖网格。
 > 覆盖阶段的 `sync_log.detail.kpis[*]` 现在一并记下 NGI 的 `legend`（档位区间原始定义），
 > 图层 meta 接口会带出来作参考；前端配色以库内每档实测 RSRP 均值为准。
+>
+> ⚠ **2G/3G 旧表自动升级（2026-12-18）**：这两张表若仍是早期一次性脚本按 Excel 原始表头
+> 建的形状，`ngi_store.ensure_schema()` 会先经 `ngi_schema_repair.migrate_legacy_tables()`
+> 在单事务里改名为 `*_legacy_raw` 并重建/搬运成归一化表（`cell_uid` / `enodeb_id` /
+> `site_lat` …），之后本任务的建索引和 `ngi_composite_build` 的读表才不会再报列不存在。
+> 迁移幂等、失败回滚；细节与 `trxnumber` 列见 `03-data-layer.md`「迁移与建表」。
 
 > ⚠ **cron 的星期必须写字面量 `sun`，不能写 `0`。** APScheduler 的 `day_of_week`
 > 是 **0=周一**（与 crontab 的 0=周日相反）：`0 2 * * 0` 实测排到的是「周一 02:00」。
