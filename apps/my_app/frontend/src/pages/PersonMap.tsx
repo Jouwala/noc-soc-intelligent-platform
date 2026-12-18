@@ -36,7 +36,7 @@ import {
   WH, useTheme, pageWrap, controlCardStyle,
   axisLabel, axisLine, splitLine, darkTooltip, WH_COLORS, LIGHT_COLORS,
 } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { CardBase, CardTitle, StatCard } from '../components/cards'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { peopleCardExplain, personCellExplain, siteCardExplain, sumCardExplain } from './personmap/personExplain'
 import { exportAoaReport } from '../utils/excelReport'
@@ -617,7 +617,7 @@ export default function PersonMap() {
           <CardBase
             title={(
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--wh-space-xs)' }}>
-                {t('person.mapTitle')}
+                <CardTitle>{t('person.mapTitle')}</CardTitle>
                 {/* 地图操作备注只保留标题旁的 ⓘ：完整说明放到悬浮 / 键盘聚焦气泡里，
                     避免整段文字常驻地图上方把卡头撑成多行。 */}
                 <Tooltip
