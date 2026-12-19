@@ -3,9 +3,10 @@
 三条规则都**不与 WO 共用**，且都是改一行就会静默坏掉、界面数字错了也没人发现的：
 
 1. **PMT 终态用精确 `Closed`**，WO 才用前缀 `closed*`。
-   `eflow_wo` 实测有 `Closed_Confirmed` 这类衍生值所以要前缀；`eflow_pm` 的 6 个
-   状态（`Wait Accept` / `Closed` / `Wait FLM Leader Approve` / `Wait Process` /
-   `Transfer` / `Wait PM Manager Approve`）里只有精确 `Closed` 是终态。
+   `eflow_wo` 实测有 `Closed_Confirmed` 这类衍生值所以要前缀；`eflow_pm` 的
+   状态（`Waiting for Accept` / `Closed` / `Waiting for FLM Leader Approve` /
+   `Waiting for Process` / `Transfer` / `Waiting for PM Manager Approve` /
+   `Waiting for ReProcess`）里只有精确 `Closed` 是终态。
    两边共用前缀匹配，将来 eFlow 给 PMT 加一个衍生终态就会**静默扩大**已关闭集合。
 2. **`G:` 组池不计入任何个人** —— 挂到个人头上会把整个组的单算给一个人。
    实测 1715 张未关闭 PMT 里 821 张只挂在组池上，它们谁都不算，
@@ -58,9 +59,10 @@ def test_pmt_closed_is_exact_match_not_prefix():
     assert _is_closed("Closed_Confirmed") is True
     assert _is_pmt_closed("Closed_Confirmed") is False
     assert _is_pmt_closed("Closed-Reject") is False
-    # 实测的 5 个非终态
-    for s in ("Wait Accept", "Wait Process", "Wait FLM Leader Approve",
-              "Wait PM Manager Approve", "Transfer"):
+    # 当前 eFlow 导出的非终态（2026-12-18 状态词切换后）
+    for s in ("Waiting for Accept", "Waiting for Process",
+              "Waiting for FLM Leader Approve", "Waiting for PM Manager Approve",
+              "Waiting for ReProcess", "Transfer"):
         assert _is_pmt_closed(s) is False, s
 
 

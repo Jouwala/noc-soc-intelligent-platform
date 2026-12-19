@@ -295,9 +295,10 @@ def _is_pmt_closed(status) -> bool:
     （`pm_caliber.CLOSED_STATUS` / `CLOSED_SQL`）。
 
     ⚠ **刻意不复用 `_is_closed`（WO 的前缀匹配）**：eflow_wo 实测存在
-    `Closed_Confirmed` 这类衍生值才需要前缀；eflow_pm 的 6 个状态里
-    （`Wait Accept` / `Closed` / `Wait FLM Leader Approve` / `Wait Process` /
-    `Transfer` / `Wait PM Manager Approve`）只有精确的 `Closed` 是终态。
+    `Closed_Confirmed` 这类衍生值才需要前缀；eflow_pm 的状态里
+    （`Waiting for Accept` / `Closed` / `Waiting for FLM Leader Approve` /
+    `Waiting for Process` / `Transfer` / `Waiting for PM Manager Approve` /
+    `Waiting for ReProcess`）只有精确的 `Closed` 是终态。
     两边共用前缀匹配，将来 eFlow 给 PMT 加一个衍生终态就会**静默改口径**。
     """
     return str(status or "").strip().lower() == pm_caliber.CLOSED_STATUS.lower()
