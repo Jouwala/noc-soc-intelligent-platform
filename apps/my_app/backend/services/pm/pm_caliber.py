@@ -109,8 +109,9 @@ def blank(col: str) -> str:
 
 # 已完成 = 走到终态 Closed
 CLOSED_SQL = "UPPER(TRIM(COALESCE(status,''))) = 'CLOSED'"
-# 未完成 = 尚未 Closed（含 Wait Accept / Wait Process / Wait FLM Leader Approve /
-# Wait PM Manager Approve / Transfer）
+# 未完成 = 尚未 Closed（含 Waiting for Accept / Waiting for Process /
+# Waiting for FLM Leader Approve / Waiting for PM Manager Approve /
+# Waiting for ReProcess / Transfer）
 OPEN_SQL = "UPPER(TRIM(COALESCE(status,''))) <> 'CLOSED'"
 
 # 超期：直接用源表的 `pmt_overdue` 标记，**不自己算**。

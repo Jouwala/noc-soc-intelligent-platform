@@ -4123,8 +4123,8 @@ created_time → last_create_time → last_schedule_time → last_accept_time
   故未把 `template` 做成主维度；`site_name` 有 775 个，站点下拉取超期最多的前 60 个；
 - 条目完成度合计 172496 / 215607 = 80.0%，但分布两极：134/134（1176 条）与
   0/134（288 条），故「未开始」是比"平均完成度"更有信息量的口径；
-- 超期率按状态差异极大：Wait Process 96.7%、Wait Accept 90.2%、Closed 31.2%、
-  Wait FLM Leader Approve 26.4% —— **等待中的工单比已完成的超期率更高**，
+- 超期率按状态差异极大：Waiting for Process 96.7%、Waiting for Accept 90.2%、Closed 31.2%、
+  Waiting for FLM Leader Approve 26.4% —— **等待中的工单比已完成的超期率更高**，
   说明卡点在审批环节，这正是「流程推进情况」漏斗存在的意义。
 
 ### 审批流程里程碑（2026-10-17 新增）
@@ -4154,9 +4154,16 @@ created_time → last_create_time → last_schedule_time → last_accept_time
    ⚠️ 概览与下钻必须调**同一个函数**，写成两处内联生成器就会分叉
    （2026-10-17 踩过：生成器版本只在单元素输入时正确）。
 2. **滞留归属按状态判定**，不按时间线倒推：
-   `Wait Accept → 已排期`、`Wait Process → 已受理`、`Wait PM Manager Approve →
-   已处理`、`Wait FLM Leader Approve → PM 经理已批`；`Transfer`（转派）不是流程节点，
-   不计滞留；`Closed` 是终态。
+   `Waiting for Accept → 已排期`、`Waiting for Process → 已受理`、
+   `Waiting for PM Manager Approve → 已处理`、`Waiting for FLM Leader Approve →
+   PM 经理已批`；`Transfer`（转派）不是流程节点，不计滞留；`Closed` 是终态。
+   `Waiting for ReProcess` 目前未映射（2026-12-19 有 40 张），走 `unknown_status`
+   告警、不计入任何节点的 `waiting`，待业务确认归属。
+   ⚠️ 2026-12-18 eFlow 每日全量同步后，上游状态词已从 `Wait ...` 改成
+   `Waiting for ...`；`_STATUS_TO_MILESTONE` 的键必须与 `eflow_pm.status`
+   实时词逐字一致（`.upper()` 后比较），同时保留旧词供历史库使用。只认旧词会让
+   所有 `waiting` 静默变成 0 —— 2026-12-19 实测 v3 门户 PMT 卡的 `pmt_wait`
+   曾因此从 94 掉到 0。
 3. **PM 经理审批的停留时长不单独算**：源表里它与 Process 边界重叠
    （95% 的单只差 1 秒），分开算会产出「40 天」的假象。它的到达量与滞留量仍然准确，
    且二者相等（流程上必经、无并行分支）。

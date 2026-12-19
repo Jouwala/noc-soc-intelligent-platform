@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-18<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-19<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -11909,8 +11909,8 @@ drilldown / <strong>workflow</strong> / <strong>workflow-drilldown</strong> / <s
 故未把 <code>template</code> 做成主维度；<code>site_name</code> 有 775 个，站点下拉取超期最多的前 60 个；</li>
 <li>条目完成度合计 172496 / 215607 = 80.0%，但分布两极：134/134（1176 条）与
 0/134（288 条），故「未开始」是比&quot;平均完成度&quot;更有信息量的口径；</li>
-<li>超期率按状态差异极大：Wait Process 96.7%、Wait Accept 90.2%、Closed 31.2%、
-Wait FLM Leader Approve 26.4% —— <strong>等待中的工单比已完成的超期率更高</strong>，
+<li>超期率按状态差异极大：Waiting for Process 96.7%、Waiting for Accept 90.2%、Closed 31.2%、
+Waiting for FLM Leader Approve 26.4% —— <strong>等待中的工单比已完成的超期率更高</strong>，
 说明卡点在审批环节，这正是「流程推进情况」漏斗存在的意义。</li>
 </ul>
 <p><a id="ch-11-s151"></a></p>
@@ -11939,8 +11939,15 @@ Wait FLM Leader Approve 26.4% —— <strong>等待中的工单比已完成的�
 ⚠️ 概览与下钻必须调<strong>同一个函数</strong>，写成两处内联生成器就会分叉
 （2026-10-17 踩过：生成器版本只在单元素输入时正确）。</li>
 <li><strong>滞留归属按状态判定</strong>，不按时间线倒推：
-<code>Wait Accept → 已排期</code>、<code>Wait Process → 已受理</code>、<code>Wait PM Manager Approve → 已处理</code>、<code>Wait FLM Leader Approve → PM 经理已批</code>；<code>Transfer</code>（转派）不是流程节点，
-不计滞留；<code>Closed</code> 是终态。</li>
+<code>Waiting for Accept → 已排期</code>、<code>Waiting for Process → 已受理</code>、
+<code>Waiting for PM Manager Approve → 已处理</code>、<code>Waiting for FLM Leader Approve → PM 经理已批</code>；<code>Transfer</code>（转派）不是流程节点，不计滞留；<code>Closed</code> 是终态。
+<code>Waiting for ReProcess</code> 目前未映射（2026-12-19 有 40 张），走 <code>unknown_status</code>
+告警、不计入任何节点的 <code>waiting</code>，待业务确认归属。
+⚠️ 2026-12-18 eFlow 每日全量同步后，上游状态词已从 <code>Wait ...</code> 改成
+<code>Waiting for ...</code>；<code>_STATUS_TO_MILESTONE</code> 的键必须与 <code>eflow_pm.status</code>
+实时词逐字一致（<code>.upper()</code> 后比较），同时保留旧词供历史库使用。只认旧词会让
+所有 <code>waiting</code> 静默变成 0 —— 2026-12-19 实测 v3 门户 PMT 卡的 <code>pmt_wait</code>
+曾因此从 94 掉到 0。</li>
 <li><strong>PM 经理审批的停留时长不单独算</strong>：源表里它与 Process 边界重叠
 （95% 的单只差 1 秒），分开算会产出「40 天」的假象。它的到达量与滞留量仍然准确，
 且二者相等（流程上必经、无并行分支）。</li>
@@ -24016,7 +24023,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-18 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-19 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

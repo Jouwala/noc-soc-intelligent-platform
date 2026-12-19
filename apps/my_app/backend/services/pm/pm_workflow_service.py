@@ -31,7 +31,7 @@
     start_implementing 同义），`last_pm_manager_approve_time` 晚于它 ——
     1424 行 `last_process_time > last_pm_manager_approve_time`，
     455 行已关闭单的 `last_pm_manager_approve_time <> last_process_time`。
-  - `last_accept_time` 在 907 张 `Wait Accept` 单上**已填**（早于 Process），
+  - `last_accept_time` 在 907 张 `Waiting for Accept` 单上**已填**（早于 Process），
     说明它是整个 Accept **环节**的时间戳（受理 + 到场 + 离站），而不是「受理」
     这一步本身。因此 Accept 里程碑的等待时长为负时按 0 计（见 `_milestones`），
     负值数计入 warnings，不静默吞掉。
@@ -77,11 +77,25 @@ CLOSED_MILESTONE_KEY = "closed"
 # 状态（大写）→ 当前停留在哪个里程碑的**环节内**。
 # 语义：状态说的是「正在等哪一个环节来干活」，而该环节的进入时间就是
 # 对应 `enter` 字段 —— 与 cr_workflow_service 的 `_STATUS_TO_STEP` 同一个思路。
+#
+# ⚠️ 键必须与 `eflow_pm.status` 经 UPPER(TRIM()) 后的值逐字匹配。
+# 2026-12-18 eFlow 每日全量同步后，上游状态词从 `Wait Accept` / `Wait Process` /
+# `Wait PM Manager Approve` / `Wait FLM Leader Approve` 变为下面这套
+# `Waiting for ...`；只认旧词会让 `_current_milestone()` 全部落空、所有
+# waiting 静默变成 0（2026-12-19 实测：v3 PMT 卡 pmt_wait 曾是 94，随后掉到 0）。
+# 旧词仍保留：历史归档 / 未做全量同步的库还可能是 `Wait ...` 写法。
+# 上游再改状态词时，必须同步这里并跑 tests/test_pm_workflow_status_map.py。
+# `Waiting for ReProcess`（当前 40 张）尚未映射：它从 FLM 驳回回到 Process，
+# 应归到哪个里程碑需业务确认；先让它留在 unknown_status 警告里，不在这里猜。
 _STATUS_TO_MILESTONE = {
-    "WAIT ACCEPT": "scheduled",          # 已排期、等受理
-    "WAIT PROCESS": "accepted",          # 已受理、等处理
-    "WAIT PM MANAGER APPROVE": "processed",   # 已处理、等 PM 经理批
-    "WAIT FLM LEADER APPROVE": "pm_approved",  # PM 经理已批、等 FLM 领导批
+    "WAIT ACCEPT": "scheduled",          # 旧词（2026-12-18 前）
+    "WAIT PROCESS": "accepted",
+    "WAIT PM MANAGER APPROVE": "processed",
+    "WAIT FLM LEADER APPROVE": "pm_approved",
+    "WAITING FOR ACCEPT": "scheduled",          # 已排期、等受理
+    "WAITING FOR PROCESS": "accepted",          # 已受理、等处理
+    "WAITING FOR PM MANAGER APPROVE": "processed",   # 已处理、等 PM 经理批
+    "WAITING FOR FLM LEADER APPROVE": "pm_approved",  # PM 经理已批、等 FLM 领导批
 }
 
 # 终态 / 不参与滞留的阶段
@@ -436,7 +450,7 @@ def _row_out(row: dict, key: str, kind: str, entered: datetime | None,
 #
 # 门户 `/v3/olbrportal/` 的 PMT 卡改成显示「等待 PM Manager Approve」的工单数，
 # 而这个数字在 PM 执行分析页上就是里程碑条 `pm_approved` 节点的 `Waiting`。
-# 口径一旦各写一份就必然漂移（门户写 `status='Wait FLM Leader Approve'`、
+# 口径一旦各写一份就必然漂移（门户写 `status='Waiting for FLM Leader Approve'`、
 # 页面写 `_STATUS_TO_MILESTONE`，今天相等、改一处就错位），所以两边都走本模块。
 #
 # 返回的 `total` **严格等于** `_milestones()` 里该节点的 `waiting`：两者用的是
@@ -449,7 +463,8 @@ def _row_out(row: dict, key: str, kind: str, entered: datetime | None,
 # 剔出明细；而 `_milestones()` 的 `waiting` **不剔**（见该函数的注释）。
 # 本函数按 `waiting` 的定义出数，所以明细行数与里程碑数字严格一致。
 # 实测 2026-11-16：822 == 822，且「状态=Wait FLM Leader Approve 但
-# last_pm_manager_approve_time 为空」为 0 行 —— 两者今天完全重合。
+# last_pm_manager_approve_time 为空」为 0 行 —— 当时两者完全重合；
+# 2026-12-18 上游状态词改为 `Waiting for ...`，映射键以当前表里的值为准。
 def waiting_snapshot(milestone_key: str, start: str = "", end: str = "",
                      limit: int = cal.MAX_DETAIL_ROWS,
                      *, with_window: bool = True) -> dict:
