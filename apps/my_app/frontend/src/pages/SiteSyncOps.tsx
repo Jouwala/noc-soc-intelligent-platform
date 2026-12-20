@@ -190,9 +190,10 @@ export default function SiteSyncOps() {
                  </Space>}
                  description={t('siteOps.sourceSelectHint')} />
 
+          {/* 两步卡片同排等高：Step 1 的统计标签/表格/说明行更多，不能让它单独把整排撑高。 */}
           <Row gutter={[16, 16]}>
             <Col xs={24} lg={12}>
-              <Card size="small" title={t('siteOps.step1')} extra={
+              <Card size="small" style={{ ...cardStyle, height: '100%' }} title={t('siteOps.step1')} extra={
                 <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()} />
               }>
                 <Space wrap style={{ marginBottom: 12 }}>
@@ -224,7 +225,7 @@ export default function SiteSyncOps() {
             </Col>
 
             <Col xs={24} lg={12}>
-              <Card size="small" title={t('siteOps.step2')}>
+              <Card size="small" style={{ ...cardStyle, height: '100%' }} title={t('siteOps.step2')}>
                 <Paragraph type="secondary" style={{ fontSize: 12 }}>
                   {t('siteOps.previewHint')}
                 </Paragraph>

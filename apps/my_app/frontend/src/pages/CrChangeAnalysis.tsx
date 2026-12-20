@@ -368,10 +368,11 @@ export default function CrChangeAnalysis() {
         </div>
       </div>
 
-      {/* ⑤ 图表并排 */}
+      {/* ⑤ 图表并排：三张卡同一 Row；Empty 说明和卡头 extra 会让内容高度不同，卡片要填满 Col 才能齐底 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
           <CardBase
+            style={{ height: '100%' }}
             title={t('cr.chart.plan.title')}
             extra={<ExplainIcon text={t('cr.chart.plan.hint')} placement="bottomLeft" icon="question" />}
           >
@@ -394,7 +395,7 @@ export default function CrChangeAnalysis() {
           </CardBase>
         </Col>
         <Col xs={24} sm={12} xl={5}>
-          <CardBase title={t('cr.chart.onTime.title')}>
+          <CardBase style={{ height: '100%' }} title={t('cr.chart.onTime.title')}>
             {summary.executed
               ? <ReactECharts option={onTimeOption} style={{ height: 340 }} notMerge
                 onEvents={{
@@ -406,6 +407,7 @@ export default function CrChangeAnalysis() {
         </Col>
         <Col xs={24} sm={12} xl={5}>
           <CardBase
+            style={{ height: '100%' }}
             title={t('cr.chart.status.title')}
             extra={<ExplainIcon text={t('cr.chart.status.hint')} placement="bottomLeft" icon="question" />}
           >

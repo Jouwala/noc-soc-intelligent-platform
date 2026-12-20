@@ -78,8 +78,12 @@ function StatusKpiCard({
   hasOverview: boolean
 }) {
   const { t } = useI18n()
+  // 这一排另外三张是 StatCard；状态卡走 CardBase 自绘，不填满 Col 就会比同排矮。
   return (
-    <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}>
+    <CardBase
+      bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}
+      style={{ height: '100%' }}
+    >
       <div style={{ fontSize: '0.8125rem', color: WH.textMuted, marginBottom: 4 }}>
         {title}
         <span style={{ marginLeft: 4 }}><ExplainIcon text={explain} /></span>

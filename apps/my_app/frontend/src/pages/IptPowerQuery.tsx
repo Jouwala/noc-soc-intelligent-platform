@@ -607,12 +607,13 @@ export default function IptPowerQuery() {
       </Row>
 
       {/* ⑤ 左 3/5 站点地图（点击圆点开右侧详情抽屉） + 右 2/5 站点清单表
-          铺满形态下这一行吃满剩余高度，两张卡等高（2026-11-16，见上方 fill*Style 注释）。 */}
+          铺满形态下这一行吃满剩余高度，两张卡等高（2026-11-16，见上方 fill*Style 注释）；
+          非铺满形态下 mapCardHeight 是定高、表格按内容算高，也让 Card 填满 Col 才能齐底。 */}
       <Row gutter={[12, 12]} align="stretch" wrap={fillLayout ? false : undefined} style={fillRowStyle}>
         <Col xs={24} xl={14} style={{ minWidth: 0, ...fillColStyle }}>
           <CardBase
             title={t('ipt.map.title')}
-            style={fillCardStyle}
+            style={fillLayout ? fillCardStyle : { height: '100%' }}
             bodyStyle={mapBodyStyle}
             extra={
               <Space size={10} wrap style={{ fontSize: 12 }}>
@@ -724,7 +725,7 @@ export default function IptPowerQuery() {
           <CardBase
             title={t('ipt.table.title')}
             interactive={false}
-            style={fillCardStyle}
+            style={fillLayout ? fillCardStyle : { height: '100%' }}
             bodyStyle={tableBodyStyle}
           >
             {/* 量可视区的那层：铺满形态下它 flex 吃满卡片体、内部不溢出，
