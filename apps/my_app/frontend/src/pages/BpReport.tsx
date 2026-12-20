@@ -798,7 +798,7 @@ export default function BpReport() {
               end: grain === 'day' ? '' : latest.period, scope: 'bp',
               title: `${t('bp.drill.bp')} · ${latest.period}`, clicked: latest.bp_cells },
             { x: e.clientX, y: e.clientY })}
-            style={{ cursor: latest ? 'pointer' : 'default' }}>
+            style={{ cursor: latest ? 'pointer' : 'default', height: '100%' }}>
             <StatCard
               title={<ExplainLabel label={t('bp.kpi.latestBp')} text={t('bp.explain.latestBp')} />}
               value={latestUndecided ? '—' : (latest?.bp_cells ?? '—')}
@@ -806,16 +806,12 @@ export default function BpReport() {
                 period: latest.period, bp: fmt(latest.bp_cells), total: fmt(latest.total_cells),
                 pct: fmtPct(latest.bp_ratio as number),
               }) : ''}
+              subText={latestUndecided
+                ? t('bp.kpi.pendingPeriod', { n: fmt(latest?.detail_cells) })
+                : latest
+                  ? t('bp.kpi.latestBpRatio', { p: fmtPct(latest.bp_ratio as number) })
+                  : undefined}
             />
-            {latestUndecided ? (
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {t('bp.kpi.pendingPeriod', { n: fmt(latest?.detail_cells) })}
-              </Text>
-            ) : latest && (
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {t('bp.kpi.latestBpRatio', { p: fmtPct(latest.bp_ratio as number) })}
-              </Text>
-            )}
           </div>
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -825,7 +821,7 @@ export default function BpReport() {
           <div onClick={() => {
             const el = document.getElementById('bp-trend-table')
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-          }} style={{ cursor: 'pointer' }}>
+          }} style={{ cursor: 'pointer', height: '100%' }}>
             <StatCard
               title={<ExplainLabel label={t('bp.kpi.periods')} text={t('bp.explain.periods')} />}
               value={summary.periods ?? 0}
@@ -845,7 +841,7 @@ export default function BpReport() {
               title: `${t('bp.drill.bpRange')} · ${summary.periods ?? 0}`,
               clicked: summary.bp_cells ?? null },
             { x: e.clientX, y: e.clientY })}
-            style={{ cursor: 'pointer' }}>
+            style={{ cursor: 'pointer', height: '100%' }}>
             <StatCard
               title={<ExplainLabel label={t('bp.kpi.avgRatio')} text={t('bp.explain.avgRatio')} />}
               value={fmtPct(summary.avg_ratio as number)}
@@ -865,9 +861,9 @@ export default function BpReport() {
               日粒度且全部判得出来时 `verdictValue` 为空串，此时**整行大标题不渲染**，
               卡片保持「标题 + BP x / 评估 y 个小区」两行（2026-09-30 按用户要求）。 */}
           <div onClick={openVerdictDrill}
-            style={{ cursor: latest ? 'pointer' : 'default' }}>
+            style={{ cursor: latest ? 'pointer' : 'default', height: '100%' }}>
             <CardBase level={verdictLevel}
-              title={t('bp.kpi.latestState')} as="div">
+              title={t('bp.kpi.latestState')} as="div" style={{ height: '100%' }}>
               {verdictValue !== '' && (
                 <Text strong style={{ fontSize: 20 }}>{verdictValue}</Text>
               )}

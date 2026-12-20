@@ -67,6 +67,9 @@ const FRESH_COLORS: Record<string, string> = {
 }
 
 const CHART_H = 260
+/* 同一 Row 里 Col 会被 flex 拉到一样高；Card 自己也要填满 Col，
+   否则健康度卡底部那行说明会把同排的站点分类图顶得高低不齐。 */
+const chartCardStyle = { ...cardStyle, height: '100%' }
 
 const SectionTitle = ({ icon, title, sub }: { icon: React.ReactNode; title: string; sub?: string }) => (
   <div style={{
@@ -707,28 +710,28 @@ export default function BatteryDashboard() {
       <SectionTitle icon={<DashboardOutlined />} title={t('batt.distribution')} sub={t('batt.distributionSub')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={cardStyle}
+          <Card size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.socDist')} <ExplainIcon text={t('batt.explain.socDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{freshOnly ? t('batt.freshSubset') : t('batt.allData')}</span>}>
             <ReactECharts option={pieOption(view.socDist, SOC_COLORS)} style={{ height: CHART_H }} notMerge />
           </Card>
         </Col>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={cardStyle}
+          <Card size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.statusDist')} <ExplainIcon text={t('batt.explain.statusDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{t('batt.statusHint')}</span>}>
             <ReactECharts option={pieOption(view.statusDist, STATUS_COLORS)} style={{ height: CHART_H }} notMerge />
           </Card>
         </Col>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={cardStyle}
+          <Card size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.freshnessDist')} <ExplainIcon text={t('batt.explain.freshDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{t('batt.freshnessHint')}</span>}>
             <ReactECharts option={pieOption(view.freshDist, FRESH_COLORS)} style={{ height: CHART_H }} notMerge />
           </Card>
         </Col>
         <Col xs={24} xl={12}>
-          <Card size="small" style={cardStyle}
+          <Card size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.healthDist')} <ExplainIcon text={t('batt.explain.healthDist')} size={13} /></span>}
             extra={
               <Segmented className="wh-seg" size="small" value={healthMode} onChange={v => setHealthMode(v as any)}
@@ -739,7 +742,7 @@ export default function BatteryDashboard() {
           </Card>
         </Col>
         <Col xs={24} xl={12}>
-          <Card size="small" style={cardStyle}
+          <Card size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}><ApartmentOutlined style={{ marginRight: '0.375rem', color: WH.teal }} />{t('batt.byCategory')}</span>}>
             <ReactECharts option={categoryOption} style={{ height: CHART_H }} notMerge />
           </Card>

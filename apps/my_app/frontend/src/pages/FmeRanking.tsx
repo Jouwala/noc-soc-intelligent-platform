@@ -830,14 +830,15 @@ export default function FmeRanking() {
         </>
       )}
 
+      {/* 同排 KPI 卡等高：SLA 达成率多一行“pass / total”，不填满 Col 时会把整排拉成高低错落。 */}
       <Row gutter={[12, 12]}>
-        <Col xs={12} sm={8} lg={4}><Card style={cardStyle}><ExplainPopover placement="top" text={t('fme.tip.fmeCount')}><Statistic title={<ExplainLabel label={t('fme.stat.fme')} text={t('fme.tip.fmeCount')} />} value={dash(data?.summary.fme_count)} /></ExplainPopover></Card></Col>
-        <Col xs={12} sm={8} lg={4}><Card style={cardStyle}><ExplainPopover placement="top" text={t('fme.tip.siteCount')}><Statistic title={<ExplainLabel label={t('fme.stat.sites')} text={t('fme.tip.siteCount')} />} value={dash(data?.summary.site_count)} /></ExplainPopover></Card></Col>
-        <Col xs={12} sm={8} lg={4}><Card style={cardStyle}><ExplainPopover placement="top" text={t('fme.tip.woTotal')}><Statistic title={<ExplainLabel label={t('fme.stat.wo')} text={t('fme.tip.woTotal')} />} value={dash(data?.summary.wo_total)} valueStyle={{ color: palette.blue }} /></ExplainPopover></Card></Col>
-        <Col xs={12} sm={8} lg={4}><Card style={cardStyle}><ExplainPopover placement="top" text={t('fme.tip.woOpen')}><Statistic title={<ExplainLabel label={t('fme.stat.open')} text={t('fme.tip.woOpen')} />} value={dash(data?.summary.wo_open)} valueStyle={{ color: data?.summary.wo_open ? WH.danger : WH.ok }} /></ExplainPopover></Card></Col>
+        <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.fmeCount')}><Statistic title={<ExplainLabel label={t('fme.stat.fme')} text={t('fme.tip.fmeCount')} />} value={dash(data?.summary.fme_count)} /></ExplainPopover></Card></Col>
+        <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.siteCount')}><Statistic title={<ExplainLabel label={t('fme.stat.sites')} text={t('fme.tip.siteCount')} />} value={dash(data?.summary.site_count)} /></ExplainPopover></Card></Col>
+        <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.woTotal')}><Statistic title={<ExplainLabel label={t('fme.stat.wo')} text={t('fme.tip.woTotal')} />} value={dash(data?.summary.wo_total)} valueStyle={{ color: palette.blue }} /></ExplainPopover></Card></Col>
+        <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.woOpen')}><Statistic title={<ExplainLabel label={t('fme.stat.open')} text={t('fme.tip.woOpen')} />} value={dash(data?.summary.wo_open)} valueStyle={{ color: data?.summary.wo_open ? WH.danger : WH.ok }} /></ExplainPopover></Card></Col>
         {/* SLA 达成率总览：分子/分母放在 suffix 里说明口径 */}
         <Col xs={12} sm={8} lg={4}>
-          <Card style={cardStyle}>
+          <Card style={{ ...cardStyle, height: '100%' }}>
             <ExplainPopover placement="top" text={t('fme.tip.slaRate')}>
               <Statistic
                 title={<ExplainLabel label={t('fme.stat.sla')} text={t('fme.tip.slaRate')} />}
@@ -853,7 +854,7 @@ export default function FmeRanking() {
             )}
           </Card>
         </Col>
-        <Col xs={12} sm={8} lg={4}><Card style={cardStyle}><ExplainPopover placement="top" text={t('fme.tip.slaFail')}><Statistic title={<ExplainLabel label={t('fme.stat.slaFail')} text={t('fme.tip.slaFail')} />} value={dash(data?.summary.sla_fail)} valueStyle={{ color: data?.summary.sla_fail ? WH.danger : WH.ok }} /></ExplainPopover></Card></Col>
+        <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.slaFail')}><Statistic title={<ExplainLabel label={t('fme.stat.slaFail')} text={t('fme.tip.slaFail')} />} value={dash(data?.summary.sla_fail)} valueStyle={{ color: data?.summary.sla_fail ? WH.danger : WH.ok }} /></ExplainPopover></Card></Col>
       </Row>
 
       {/* ====== 可用率条形图：Top5 与尾部 5 个 ======

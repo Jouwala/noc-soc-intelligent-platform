@@ -2424,6 +2424,10 @@ button.gis-rank-more {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* Row 的 flex 会把同一行的 Col 拉到一样高，但 StatCard 自己不填满 Col 时，
+     卡片仍按内容高度收缩；英文 subText 换行的那张就会比同排其他卡更高。
+     height:100% 在父级高度不确定时按 auto 解析，不影响非网格里的独立卡片。 */
+  height: 100%;
   padding: 1.125rem 1.25rem;
   border-radius: var(--wh-radius-lg);
   background: var(--wh-card-bg);
