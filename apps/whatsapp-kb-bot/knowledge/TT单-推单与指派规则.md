@@ -8,7 +8,7 @@
 3. **环节可处理组名单（ttGroupConfigRule）** —— 某环节「谁有资格」接手。
 4. **环节默认组（ttGroupDefaultRule）** —— 该环节没人被推单时默认给谁。
 
-规则来源：eFlow 配置中心，导出文件 `eflow_push_rules.xlsx`（共 40 条 TT 相关规则）。
+规则来源：eFlow 配置中心，导出文件 `eflow_push_rules.xlsx`（共 41 条 TT 相关规则）。
 状态为 STOP 的规则仍然列出（配置中心的状态列可能滞后于实际生效情况），使用时请留意状态。
 
 ## 直接派发规则（ttDispatchRule）
@@ -240,6 +240,17 @@
   - eflow_ticket_ticket_asset.siteSubType = 'ERA' (string)
   - eflow_ticket_ticket_wo.alarmCode in '9970, 9980, 9990, 9910, 9920, 9995, 99933' (string)
 
+### 规则 204：小区故障派ZTE WO
+
+- 规则：204 小区故障派ZTE WO
+- 状态：ACTIVE；优先级：2
+- 触发步骤：FOAccept
+- 推送路径：FOAccept,2>FOProcess,8>FOProcess
+- 目标处理组：ZTE_NOC_FO
+- 匹配条件：
+  - eflow_ticket_ticket_wo.alarmCode in '9971, 9981, 9991, 199087342, 199083022, 198094419, 198094832' (string)
+  - eflow_ticket_ticket_wo.reasonType != 'POWER' (string)
+
 ### 规则 253：P1_CSD_AUTO_WO
 
 - 规则：253 P1_CSD_AUTO_WO
@@ -251,6 +262,17 @@
   - eflow_ticket_ticket_wo.alarmCode = '9920' (string)
   - eflow_ticket_ticket_wo.ticketSeverity = 'P1' (enums)
 
+### 规则 279：小区故障 to IPT
+
+- 规则：279 小区故障 to IPT
+- 状态：ACTIVE；优先级：2
+- 触发步骤：FOAccept
+- 推送路径：FOAccept,2>FOProcess,5>ThirdAccept
+- 目标处理组：3rd_Power
+- 匹配条件：
+  - eflow_ticket_ticket_wo.alarmCode in '9971, 9981, 9991, 199087342, 199083022, 198094419, 198094832' (string)
+  - eflow_ticket_ticket_wo.reasonType = 'POWER' (string)
+
 ### 规则 160：微波告警推单给WO
 
 - 规则：160 微波告警推单给WO
@@ -260,16 +282,6 @@
 - 目标处理组：ZTE_FE_MG、ZTE_FE_FE、ZTE_FE_FL、ZTE_NOC_FO
 - 匹配条件：
   - eflow_ticket_ticket_wo.alarmCode = '761761' ()
-
-### 规则 204：小区故障派ZTE WO
-
-- 规则：204 小区故障派ZTE WO
-- 状态：ACTIVE；优先级：2
-- 触发步骤：FOAccept
-- 推送路径：FOAccept,2>FOProcess,8>FOProcess
-- 目标处理组：ZTE_NOC_FO
-- 匹配条件：
-  - eflow_ticket_ticket_wo.alarmCode in '9971, 9981, 9991, 199087342, 199083022, 198094419, 198094832' (string)
 
 ### 规则 240：Vmax-TT-order-push-rule
 

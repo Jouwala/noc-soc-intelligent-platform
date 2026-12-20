@@ -1,6 +1,6 @@
 {
  "version": 1,
- "built_at": "2026-12-18T11:10:14+00:00",
+ "built_at": "2026-12-20T04:10:52+00:00",
  "bounds": [
   [
    4.365777810785843,
@@ -143,8 +143,8 @@
   }
  },
  "source": {
-  "run_id": 23,
-  "synced_at": "2026-12-18T11:08:18.064988+00:00",
+  "run_id": 25,
+  "synced_at": "2026-12-20T02:07:55.813249+00:00",
   "task_log_name": "Network Visualized Evaluation 2026-10-22 05:59:58_20261022060018"
  },
  "cells_file": "composite_200m_cells.bin",
