@@ -318,6 +318,81 @@ head + 审核记录），Agent 自身不得手动合并。
 
 如果当前会话无法继续运行，必须将 PR 编号/URL、分支、最新 commit、CI 状态、待处理 Review、阻塞原因和下一步写入 `.agent-work/tasks/active/<任务>.md`。会话结束后 Agent 不会凭空持续运行；跨会话自动跟踪须依靠明确配置的 GitHub Actions/自动化任务，不能谎称后台仍在监控。
 
+### 1d. 全流程清单：改完 → 冒烟 → PR → 审核 → 合入 → 生产（2026-12-21，用户定）
+
+> **为什么写这一节**：MSNOC1 本机 agent（DSH/lead）多次改完代码不上传，
+> 改动留在本地工作区，随后被其他修改覆盖丢失；也多次自审合入绕过独立审核。
+> **任何 agent（DSH、lead、Muse 1–5、其他工具）改本项目，一律按下面清单走完，
+> 一步不许跳。改完不上传 = 没改。**
+
+**第 0 步 · 开工前**
+- 按 1a 同步门禁 fetch 最新 `main`；根目录（生产主 worktree）禁止编辑，
+  用 `node ops\deploy\new-worktree.mjs <slug>` 建 `.agent-worktrees\<slug>`
+  （分支 `agent/<slug>`）在里面改。禁止直接在 `D:\02_olbr_portal` 根目录改文件——
+  那里是生产，改动既不上主线、也会被下一次拉取/构建覆盖。
+
+**第 1 步 · 改完先自检，再立刻提交推送**
+- 跑 `node ops\deploy\agent-done-check.mjs`（改前端/后端加 `--full`），贴出结果。
+- 改了帮助内容源（`helpContent.ts`/`helpTaskDocs.ts`）必须 `npm run docs`
+  重生成 `manual.html` 并一起提交。
+- **当场 commit + push 分支**，不要攒着、不要等「全部改完再说」。
+  提交信息带前缀标影响面，trailer 加 `Agent: <自己的名字>`。
+  本地未推送的改动随时会被覆盖，丢了不算任何人的成果。
+
+**第 2 步 · 开 PR**
+- PR 目标 `main`，正文写：目的、变更范围、测试证据、风险、回滚方式、
+  「执行者标识：<自己的名字>」。打 `needs-review` 标签；
+  `risk:high`（生产库/数仓/nginx/重启/发布/迁移/凭据/改门禁）另打 `risk:high`，
+  合入前必须用户逐次确认。
+
+**第 3 步 · 等 CI + 冒烟（自动，不要手动冒充）**
+- CI（quality）必须全绿；红了自己修、推新 head，不要重跑掩盖真实失败。
+- 冒烟由 MSNOC1 的 smoke-watcher 自动跑（约每分钟轮询）：CI 绿后它 checkout
+  PR head 跑 `smoke-local.ps1`，通过后贴 `smoke-result` 标记并打 `smoke-passed`
+  标签，**标记绑定的 sha 必须等于当前 head**。推了新提交，旧冒烟作废，等新一轮。
+- 冒烟失败：看 PR 上的冒烟报告修；环境性失败（生产进程消失、端口占用）
+  在 PR 评论说明后等 watcher 重跑，不要自己贴假冒烟标记。
+- `do-not-merge` 在的 PR watcher 不冒烟；审核退回后先修、推新 head，
+  复审通过前不要摘 `do-not-merge`。
+
+**第 4 步 · 独立审核（禁止自审）**
+- 合入必须有**另一个 agent** 的审核记录：PR 普通评论里贴
+  `<!-- review-result: pr-<号> sha-<40位head> reviewer-<审核者> verdict=passed -->`
+  （或 `changes-requested` / `blocked`）。不要用 GitHub 正式 Review。
+- **作者不许给自己的 PR 贴 passed**，换个 reviewer 名字也不行
+  （`reviewer-lead-*`、`reviewer-vmax-review` 这类自审标记一律视为绕过门禁）。
+  Muse 1 的 PR 由 Muse 2 审；lead/DSH 的 PR 由 Muse 1 审；
+  审核者必须看 diff 本身，CI 绿 + 标签不等于审核通过。
+- 退回（changes-requested）后：按意见修、推新 head、等 CI+冒烟重新绑定、
+  审核者复审贴新标记。旧 head 的标记不算数。
+
+**第 5 步 · 合入（只走 auto-merge）**
+- 三条件齐了 auto-merge 自动合：CI 全绿 + `smoke-passed` 绑定当前 head +
+  passed 审核标记绑定当前 head（且无 `do-not-merge`、非 draft、基线 main）。
+- 禁止手动合并、禁止直推 main、禁止绕过/放宽门禁。没合就报告阻塞原因，
+  不要声称完成；只有 GitHub 显示 `merged=true` 且合并 commit 进了 `main`
+  才算合入完成。
+
+**第 6 步 · 合入 ≠ 上线：生产部署（在 MSNOC1 根目录做）**
+- 合入后代码还没进生产。部署顺序固定：
+  1. 根目录 `git switch main` → `git fetch platform --prune` →
+     `git merge --ff-only platform/main`（根目录必须干净，有本地改动先处理归属，
+     不许覆盖丢弃）。
+  2. 改了前端源码 → 重建前端（构建产物 `apps\_fe_dist`）；改了后端 →
+     重启对应常驻进程（my_app 后端 7038、前端 7090、门户 9267，
+     启停走 `ops\deploy\portal-ctl.ps1`，生产树禁用 `start_all.ps1`/`stop_all.ps1`）。
+  3. 只改源码、只重建、只重启一个进程都不算部署完成（见第二节 split-brain 事故）。
+  4. 部署后实测：读 live 接口/OpenAPI 对照源码、打开页面确认新功能/新文案真的出现，
+     结果贴回 PR 或任务记录。
+- **生产重启时机由用户定**：脚本和 agent 不自动重启生产；需要重启时先报告
+  「已合入、待重启生效」并给出重启+自检命令，用户确认后再执行。
+  在用户确认前，状态只能报「已合入未部署」，不许报「已上线」。
+
+**第 7 步 · 收尾报告**
+- 报告：PR 号、合并 commit、CI/冒烟/审核证据、部署状态（已部署实测结果 /
+  待用户确认重启）、回滚方式。会话要结束而流程没走完时，
+  把 PR 号/分支/head/阻塞原因/下一步写进 `.agent-work/tasks/active/<任务>.md`。
+
 ### 2. 收尾标准（缺一不可）
 
 收尾前必须**实际跑过**下面与改动相关的项，并在最终回复里**贴出命令与结果**：
