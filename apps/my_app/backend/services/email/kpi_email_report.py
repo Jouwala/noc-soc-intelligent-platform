@@ -1879,42 +1879,40 @@ def _capture_packet_loss_screenshot() -> Path:
         # protomaps-leaflet 将 PMTiles 矢量瓦片绘制到 canvas.leaflet-tile；
         # Leaflet 仅在 renderTile 完成后添加 leaflet-tile-loaded。检查可视地图区域
         # 的采样点都被已完成绘制的 canvas 覆盖；超时即失败，不发送缺底图截图。
-        page.wait_for_function(
-            """() => {
-                const map = document.querySelector('.leaflet-container');
-                if (!map) return false;
-                const bounds = map.getBoundingClientRect();
-                if (bounds.width < 200 || bounds.height < 200) return false;
-                const visibleTiles = [...map.querySelectorAll(
-                    '.leaflet-tile-pane canvas.leaflet-tile'
-                )].filter(tile => {
-                    const rect = tile.getBoundingClientRect();
-                    return rect.width > 0 && rect.height > 0 &&
-                        rect.right > bounds.left && rect.left < bounds.right &&
-                        rect.bottom > bounds.top && rect.top < bounds.bottom;
-                });
-                if (!visibleTiles.length || visibleTiles.some(
-                    tile => !tile.classList.contains('leaflet-tile-loaded')
-                )) return false;
-                const tiles = visibleTiles.map(tile => tile.getBoundingClientRect());
-                if (!tiles.length) return false;
-                const xs = [], ys = [];
-                for (let x = bounds.left + 1; x < bounds.right; x += 64) xs.push(x);
-                for (let y = bounds.top + 1; y < bounds.bottom; y += 64) ys.push(y);
-                xs.push(bounds.right - 1);
-                ys.push(bounds.bottom - 1);
-                for (const y of ys) {
-                    for (const x of xs) {
-                        if (!tiles.some(rect =>
-                            rect.left <= x && rect.right >= x &&
-                            rect.top <= y && rect.bottom >= y
-                        )) return false;
-                    }
+        wait_tiles_ready_js = """() => {
+            const map = document.querySelector('.leaflet-container');
+            if (!map) return false;
+            const bounds = map.getBoundingClientRect();
+            if (bounds.width < 200 || bounds.height < 200) return false;
+            const visibleTiles = [...map.querySelectorAll(
+                '.leaflet-tile-pane canvas.leaflet-tile'
+            )].filter(tile => {
+                const rect = tile.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0 &&
+                    rect.right > bounds.left && rect.left < bounds.right &&
+                    rect.bottom > bounds.top && rect.top < bounds.bottom;
+            });
+            if (!visibleTiles.length || visibleTiles.some(
+                tile => !tile.classList.contains('leaflet-tile-loaded')
+            )) return false;
+            const tiles = visibleTiles.map(tile => tile.getBoundingClientRect());
+            if (!tiles.length) return false;
+            const xs = [], ys = [];
+            for (let x = bounds.left + 1; x < bounds.right; x += 64) xs.push(x);
+            for (let y = bounds.top + 1; y < bounds.bottom; y += 64) ys.push(y);
+            xs.push(bounds.right - 1);
+            ys.push(bounds.bottom - 1);
+            for (const y of ys) {
+                for (const x of xs) {
+                    if (!tiles.some(rect =>
+                        rect.left <= x && rect.right >= x &&
+                        rect.top <= y && rect.bottom >= y
+                    )) return false;
                 }
-                return true;
-            }""",
-            timeout=30000,
-        )
+            }
+            return true;
+        }"""
+        page.wait_for_function(wait_tiles_ready_js, timeout=30000)
         page.wait_for_timeout(1500)  # 等图表完成最后一帧绘制
         map_layout = page.evaluate("""() => {
             const lf = document.querySelector('.leaflet-container');
@@ -1930,8 +1928,20 @@ def _capture_packet_loss_screenshot() -> Path:
         }""")
         logging.getLogger(__name__).info("[PL-SHOT] rendered PMTiles map layout=%s", map_layout)
 
-        # 4) 全页截图只扩展捕获范围，不改 DOM / viewport 布局，避免 Leaflet 画布半高。
-        page.screenshot(path=str(out), full_page=True)
+        # 4) 不用 full_page：Chromium 的 captureBeyondViewport 会瞬态把视口缩到 1x1
+        #    再恢复；页面的 useMapZoom() 在慢机上一次 resize 回调就读取到 innerWidth=1，
+        #    把地图从 z8 切成 z6，正式邮件便得到“中心小地图 + 大片灰底”的截图。
+        #    改为把视口高度扩到文档实际高度（宽保持 1920），等 Leaflet 重新布局并再次
+        #    确认瓦片就绪后截当前视口；不再触发瞬态 1x1，也不再使用全页捕获。
+        full_height = page.evaluate("""() => Math.max(
+            document.body.scrollHeight, document.documentElement.scrollHeight,
+            document.body.offsetHeight, document.documentElement.offsetHeight
+        )""")
+        page.set_viewport_size({"width": 1920, "height": full_height})
+        page.wait_for_timeout(500)
+        page.wait_for_function(wait_tiles_ready_js, timeout=30000)
+        page.wait_for_timeout(1500)
+        page.screenshot(path=str(out), full_page=False)
 
     # 像素级校验：纯白/近白页面视为渲染失败，抛错以便上层跳过该图（避免白图入邮件）。
     # 取代原先的 `st_size > 10000` 字节断言——空白 PNG 也能轻松超过 10KB，导致白图被发出。
