@@ -10,10 +10,12 @@ import {
   YoutubeFilled,
 } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
+import CalcChainNote from '../components/CalcChainNote'
 import { CardBase } from '../components/cards'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { axisLabel, axisLine, darkTooltip, useTheme } from '../theme'
+import { formatSharePercent, TOP_APPS_BY_SHARE, TOP_APP_SHARE_TOTAL_PERCENT } from './vmaxTopAppShare'
 
 type TrendSeries = { name?: string; data?: unknown[] }
 type SummaryResponse = {
@@ -21,8 +23,6 @@ type SummaryResponse = {
   updated_at?: string | null
   summary?: { trends?: Record<string, { xData?: unknown[]; option?: { xAxis?: { data?: unknown[] }; series?: TrendSeries[] } }> }
 }
-type AppSpec = { name: string; share: number }
-
 // @ant-design/icons 未提供这两个品牌图标，路径取自 simple-icons@16.41.0（CC0-1.0）。
 const NETFLIX_PATH = 'm5.398 0 8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0H5.398zm8.489 0v9.172l4.715 13.33V0h-4.715zM5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83L5.398 1.5z'
 const GOOGLE_PLAY_PATH = 'M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z'
@@ -61,18 +61,6 @@ function appBrandIcon(name: string) {
   return null
 }
 
-// 与 public/vmax_cxo_dashboard.html 的 #topApps data-share 保持一致。
-const TOP_APPS: AppSpec[] = [
-  { name: 'Facebook', share: 0.7085 },
-  { name: 'TikTok', share: 0.0968 },
-  { name: 'YouTube', share: 0.0528 },
-  { name: 'WhatsApp', share: 0.0342 },
-  { name: 'Instagram', share: 0.1382 },
-  { name: 'Netflix', share: 0.035 },
-  { name: 'Google Play', share: 0.018 },
-  { name: 'Facebook Social', share: 0.042 },
-  { name: 'YouTube Social', share: 0.025 },
-]
 const DAY_NAMES: Record<string, string> = {
   'day-0': 'D0', 'day-1': 'D1', 'day-7': 'D7', D0: 'D0', D1: 'D1', D7: 'D7',
 }
@@ -138,7 +126,7 @@ export default function VmaxTopApp() {
   const trend = useMemo(() => readTrend(payload), [payload])
   const options = useMemo(() => {
     const colors = isDark ? DAY_COLORS_DARK : DAY_COLORS_LIGHT
-    return TOP_APPS.map((app) => ({
+    return TOP_APPS_BY_SHARE.map((app) => ({
       ...app,
       option: {
         animation: false,
@@ -188,6 +176,15 @@ export default function VmaxTopApp() {
         </Row>
       </CardBase>
 
+      <CalcChainNote
+        title={t('vmaxTopApp.shareNote.title', { total: TOP_APP_SHARE_TOTAL_PERCENT })}
+        sections={[{
+          lines: [
+            t('vmaxTopApp.shareNote.detail', { total: TOP_APP_SHARE_TOTAL_PERCENT }),
+            t('vmaxTopApp.shareNote.notTotal'),
+          ],
+        }]}
+      />
       {error && <Alert type="error" showIcon message={t('vmaxTopApp.loadFailed')} description={error} style={{ marginBottom: 12 }} />}
       {loading && !loaded.current ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
@@ -205,7 +202,7 @@ export default function VmaxTopApp() {
                     <span>{t('vmaxTopApp.traffic', { app: app.name })}</span>
                   </Space>
                 )}
-                extra={<Tag>{t('vmaxTopApp.share', { percent: (app.share * 100).toFixed(2) })}</Tag>}
+                extra={<Tag>{t('vmaxTopApp.share', { percent: formatSharePercent(app.share) })}</Tag>}
                 style={{ height: 340 }}
                 bodyStyle={{ height: 288, padding: 8 }}
               >
