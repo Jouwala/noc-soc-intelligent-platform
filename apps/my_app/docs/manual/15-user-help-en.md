@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-17.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-21.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -2215,6 +2215,14 @@ VMAX CXO original board (15-minute granularity executive screen): a fully indepe
 - A faithful visual replica of public/vmax_cxo_dashboard.html (an iframe shell), not a React component
 - Data comes from the VMAX CXO portal session (credential group vmax_cxo) via the sync task vmax_multi_data_sync
 - Renaming the display title requires editing 4 places at once: the i18n entries here (zh/en) plus the HTML <title> / #appTitle / inline I18N
+
+#### vmax_topapp（`vmax_topapp`）
+
+VMAX Top APP traffic comparison: display D0, D1 and D7 traffic curves for each APP using the APP shares from VMAX CXO Summary.
+
+- Shows the 9 APPs in the Summary Top APP list, with one APP-Traffic (GB) line chart per APP.
+- Reads trend_91 from /api/vmax-cxo-dashboard/summary and reuses the Summary chart and APP-share definition in public/vmax_cxo_dashboard.html.
+- D0 / D1 / D7 map to Summary day-0 / day-1 / day-7. The page refreshes in place when per-page auto-refresh is enabled.
 
 #### vmaxCxoDashboard_Daily（`vmaxCxoDashboard_Daily`, iframe page）
 

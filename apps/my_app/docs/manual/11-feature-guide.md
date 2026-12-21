@@ -51,6 +51,7 @@
 | 28 | 客户业务 KPI | `ume_in_kpi` | React |
 | 29 | CXO 经营看板 | `cxoDashboard` | **iframe** |
 | 30 | VMAX CXO 原版看板 | `vmaxCxoDashboard` | **iframe** |
+| 30a | VMAX Top APP 流量 | `vmax_topapp` | React |
 | 31 | VMAX CXO 日粒度明细 | `vmaxCxoDashboard_Daily` | **iframe** |
 | 32 | CXO Daily Dashboard（90 天经营视角） | `vmaxCxoDashboard_90Days` | **iframe** |
 | 33 | SOC 多维趋势看板 | `socTrendDashboard` | **iframe** |
