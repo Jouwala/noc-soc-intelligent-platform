@@ -26,6 +26,7 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'ms_contract_kpi' },
   { key: 'cxoDashboard', iframe: true },
   { key: 'vmaxCxoDashboard', iframe: true },
+  { key: 'vmax_topapp' },
   { key: 'vmaxCxoDashboard_Daily', iframe: true },
   { key: 'vmaxCxoDashboard_90Days', iframe: true },
   { key: 'socTrendDashboard', iframe: true },
@@ -119,6 +120,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   ms_contract_kpi: 'nav.msContractKpi',
   cxoDashboard: 'nav.cxoDashboard',
   vmaxCxoDashboard: 'nav.vmaxCxoDashboard',
+  vmax_topapp: 'nav.vmaxTopApp',
   vmaxCxoDashboard_Daily: 'nav.vmaxCxoDashboardDaily',
   vmaxCxoDashboard_90Days: 'nav.vmaxCxoDashboard90Days',
   socTrendDashboard: 'nav.socTrendDashboard',
@@ -190,7 +192,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmax_topapp', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -394,6 +396,14 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '页面是 public/vmax_cxo_dashboard.html 的原版视觉复刻（iframe 壳），不是 React 组件',
         '数据来自 VMAX CXO 门户会话（凭据分组 vmax_cxo），同步任务 vmax_multi_data_sync',
         '改显示名要同时改 4 处：本页 i18n（zh/en）+ 该 HTML 的 <title> / #appTitle / 内联 I18N',
+      ],
+    },
+    vmax_topapp: {
+      desc: 'VMAX Top APP 流量对比：按 VMAX CXO Summary 的 APP 分配比例，把 D0、D1、D7 流量曲线并排展示。',
+      usage: [
+        '显示 Summary Top APP 列表中的 9 个 APP，每个 APP 一张 APP-Traffic (GB) 折线图。',
+        '数据直接读取 /api/vmax-cxo-dashboard/summary 的 trend_91；曲线和 APP 比例沿用 public/vmax_cxo_dashboard.html 的 Summary 实现。',
+        'D0 / D1 / D7 分别对应 Summary 的 day-0 / day-1 / day-7；页面会随顶栏按页刷新设置原地更新。',
       ],
     },
     vmaxCxoDashboard_Daily: {
@@ -1332,6 +1342,14 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'A faithful visual replica of public/vmax_cxo_dashboard.html (an iframe shell), not a React component',
         'Data comes from the VMAX CXO portal session (credential group vmax_cxo) via the sync task vmax_multi_data_sync',
         'Renaming the display title requires editing 4 places at once: the i18n entries here (zh/en) plus the HTML <title> / #appTitle / inline I18N',
+      ],
+    },
+    vmax_topapp: {
+      desc: 'VMAX Top APP traffic comparison: display D0, D1 and D7 traffic curves for each APP using the APP shares from VMAX CXO Summary.',
+      usage: [
+        'Shows the 9 APPs in the Summary Top APP list, with one APP-Traffic (GB) line chart per APP.',
+        'Reads trend_91 from /api/vmax-cxo-dashboard/summary and reuses the Summary chart and APP-share definition in public/vmax_cxo_dashboard.html.',
+        'D0 / D1 / D7 map to Summary day-0 / day-1 / day-7. The page refreshes in place when per-page auto-refresh is enabled.',
       ],
     },
     vmaxCxoDashboard_Daily: {

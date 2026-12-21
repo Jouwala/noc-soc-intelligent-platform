@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-17。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-21。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -2216,6 +2216,14 @@ VMAX CXO 原版看板（15 分钟粒度经营大屏）：与 page=cxoDashboard �
 - 页面是 public/vmax_cxo_dashboard.html 的原版视觉复刻（iframe 壳），不是 React 组件
 - 数据来自 VMAX CXO 门户会话（凭据分组 vmax_cxo），同步任务 vmax_multi_data_sync
 - 改显示名要同时改 4 处：本页 i18n（zh/en）+ 该 HTML 的 <title> / #appTitle / 内联 I18N
+
+#### vmax_topapp（`vmax_topapp`）
+
+VMAX Top APP 流量对比：按 VMAX CXO Summary 的 APP 分配比例，把 D0、D1、D7 流量曲线并排展示。
+
+- 显示 Summary Top APP 列表中的 9 个 APP，每个 APP 一张 APP-Traffic (GB) 折线图。
+- 数据直接读取 /api/vmax-cxo-dashboard/summary 的 trend_91；曲线和 APP 比例沿用 public/vmax_cxo_dashboard.html 的 Summary 实现。
+- D0 / D1 / D7 分别对应 Summary 的 day-0 / day-1 / day-7；页面会随顶栏按页刷新设置原地更新。
 
 #### vmaxCxoDashboard_Daily（`vmaxCxoDashboard_Daily`，iframe 页）
 
