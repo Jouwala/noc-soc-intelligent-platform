@@ -27,4 +27,12 @@ describe('vmaxTopAppShare', () => {
     expect(TOP_APP_SHARE_TOTAL_PERCENT).toBe('115.05')
     expect(formatSharePercent(0.1382)).toBe('13.82')
   })
+
+  it('Video 与 Social Traffic 页签分组数量固定且覆盖全部 APP', () => {
+    const video = TOP_APPS.filter(({ category }) => category === 'video')
+    const social = TOP_APPS.filter(({ category }) => category === 'social')
+    expect(video).toHaveLength(7)
+    expect(social.map(({ name }) => name)).toEqual(['Facebook Social', 'YouTube Social'])
+    expect(video.length + social.length).toBe(TOP_APPS.length)
+  })
 })
