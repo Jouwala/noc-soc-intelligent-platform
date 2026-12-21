@@ -205,10 +205,11 @@
        与 kpi 分开存 —— VIP 告警 / 5G 站点 / VIP 链路各有自己的数据源，
        混进 state.kpi 会让任一路的失败或 loading 把另一块也拖成空。
        vip / s5g / link 是按来源分的三份快照。 */
-    keybiz: { vipLoading: true, s5gLoading: true, linkLoading: true, dwdmLoading: true,
+    /* Top APP 与低频趋势摘要分开存，避免它的接口异常影响同一行的实时告警/链路卡。 */
+    keybiz: { vipLoading: true, s5gLoading: true, linkLoading: true, topAppLoading: true, dwdmLoading: true,
       ipcoreLoading: true,
-      vip: null, s5g: null, link: null, dwdm: null, ipcore: null,
-      vipErr: '', s5gErr: '', linkErr: '', dwdmErr: '', ipcoreErr: '' },
+      vip: null, s5g: null, link: null, topApp: null, dwdm: null, ipcore: null,
+      vipErr: '', s5gErr: '', linkErr: '', topAppErr: '', dwdmErr: '', ipcoreErr: '' },
     /* v1 新增：六个视图入口卡里「展开其余 N 项」的开合态。
        与 auxOpen 同一套语义（键 = 视图分组 id），但**分开存** ——
        上面的 L2 辅助区与这里的入口卡是两处独立的 UI，
@@ -2771,7 +2772,8 @@
           ⑤ IP Core 取 /api/ipran-topo/link-utilization（利用率摘要）。
           两张卡都点进 my_app 的专用页（?page=dwdm / ?page=ipcore）。
 
-     刷新节奏：五张卡都跟 QC 告警那一档（5 分钟，见 startQcLoops / startHeavy）。
+      刷新节奏：VIP / 5G / VIP Link / DWDM / IP Core 跟 QC 告警一档（5 分钟）；
+      Top APP 的 91 天序列较大，首屏与切回标签页时加载，定时刷新跟低频的全量档。
      ⚠️ 2026-12-09 修：IP Core 卡此前**首屏与 5 分钟档都漏了加载**，只有
         visibilitychange 那一发会取数，新开标签页时停在骨架屏。已把
         loadKeybizIpcore 补进 startHeavy 与 qcLoopAlarm。
@@ -3141,6 +3143,47 @@
       tip: tipBase + (busiest ? '\n' + busiest : '') + '\n' + openTip
     });
   }
+  /* Top APP 概览：只读 summary.trends['91'] 里的原始 D0 / D1 / D7 总流量。
+     my_app 的详情页会把每条序列分别乘以 APP 占比；这些占比不是互斥分桶，
+     不能在门户相加成总量。这里保留总量原值，APP 拆分留给下钻页。 */
+  function kbLatestTrendValue(series, day) {
+    var target = String(day || '').toUpperCase();
+    var item = (series || []).find(function (row) {
+      return String(row && row.name || '').toUpperCase().replace(/^DAY-/, 'D') === target;
+    });
+    var values = item && Array.isArray(item.data) ? item.data : [];
+    for (var i = values.length - 1; i >= 0; i--) {
+      if (values[i] == null || values[i] === '' || values[i] === '-') continue;
+      var n = Number(values[i]);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  }
+  function kbTopAppCard(spec) {
+    var v = state.keybiz.topApp;
+    var drill = kbFootCell(t('keybiz.drill'), 'APP', t('keybiz.open'), 'kb-drill');
+    if (!v) {
+      if (state.keybiz.topAppLoading) return kbSkFrame();
+      return kbFrame(spec, {
+        href: kbPageHref(spec),
+        na: true, value: '—', asof: t('keybiz.noData'),
+        chip: kbChip(t('keybiz.err'), 'is-hot'),
+        foot: kbFootCell(t('keybiz.topAppD1'), '—', t('keybiz.unitGb'), 'kb-sites') +
+              kbFootCell(t('keybiz.topAppD7'), '—', t('keybiz.unitGb'), 'kb-swing') + drill,
+        tip: t('keybiz.topAppTip')
+      });
+    }
+    return kbFrame(spec, {
+      href: kbPageHref(spec),
+      value: kbNumText(v.d0, 2),
+      na: v.d0 == null,
+      asof: v.at ? tf('keybiz.topAppAsOf', { t: v.at }) : t('keybiz.topAppNoStamp'),
+      chip: kbChip(t('keybiz.topAppD0'), 'neu'),
+      foot: kbFootCell(t('keybiz.topAppD1'), kbNumText(v.d1, 2), t('keybiz.unitGb'), 'kb-sites') +
+            kbFootCell(t('keybiz.topAppD7'), kbNumText(v.d7, 2), t('keybiz.unitGb'), 'kb-swing') + drill,
+      tip: t('keybiz.topAppTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.topApp') })
+    });
+  }
   function kbPlaceholderCard(spec) {
     return kbFrame(spec, {
       static: true, na: true, value: '—',
@@ -3156,6 +3199,7 @@
     if (spec.kind === 'vip') return kbVipCard(spec);
     if (spec.kind === '5g') return kb5gCard(spec);
     if (spec.kind === 'link') return kbLinkCard(spec);
+    if (spec.kind === 'topApp') return kbTopAppCard(spec);
     if (spec.kind === 'topo') return kbTopoCard(spec);
     if (spec.kind === 'dwdm') return kbDwdmCard(spec);
     if (spec.kind === 'ipcore') return kbIpcoreCard(spec);
@@ -3176,7 +3220,7 @@
     /* 取数失败常驻可见（AGENTS.md 第四节第 10 条：说「这次算错了 / 算不全」
        的是异常，不能收进 tooltip）。卡片上保留的是上一次的值与它的时间戳，
        这行红字说明「这次没取到」——两者同时存在才不会被误读成数据正常。 */
-    var errMsg = state.keybiz.s5gErr || state.keybiz.vipErr || state.keybiz.linkErr ||
+    var errMsg = state.keybiz.s5gErr || state.keybiz.vipErr || state.keybiz.linkErr || state.keybiz.topAppErr ||
       state.keybiz.dwdmErr || state.keybiz.ipcoreErr;
     /* 标题节点只建一次。每次数据回来都 innerHTML 整段的话，
        div.band-k 会被换成新元素，LCP 的计时被重置到这次绘制
@@ -8379,8 +8423,34 @@
       renderKeybiz();
     });
   }
+  /* Top APP 91 天序列：首屏 / 回到前台时补取，并随每小时全量档刷新，
+     避免为了单张概览卡每 5 分钟重复传输整段历史趋势。 */
+  var kbTopAppBusy = false;
+  function loadKeybizTopApp() {
+    if (kbTopAppBusy || !kbWantRow()) return;
+    kbTopAppBusy = true;
+    state.keybiz.topAppLoading = true;
+    api('/api/vmax-cxo-dashboard/summary').then(function (d) {
+      var trend = d && d.summary && d.summary.trends && d.summary.trends['91'];
+      var series = trend && trend.option && trend.option.series;
+      if (!Array.isArray(series) || !series.length) throw new Error('VMAX Top APP trend missing');
+      state.keybiz.topApp = {
+        d0: kbLatestTrendValue(series, 'D0'),
+        d1: kbLatestTrendValue(series, 'D1'),
+        d7: kbLatestTrendValue(series, 'D7'),
+        at: d.updated_at || null
+      };
+      state.keybiz.topAppErr = '';
+    }).catch(function (e) {
+      state.keybiz.topAppErr = (e && e.message) || String(e);
+    }).then(function () {
+      kbTopAppBusy = false;
+      state.keybiz.topAppLoading = false;
+      renderKeybiz();
+    });
+  }
   function loadKeybiz() {
-    loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizDwdm(); loadKeybizIpcore();
+    loadKeybizVip(); loadKeybiz5g(); loadKeybizLink(); loadKeybizTopApp(); loadKeybizDwdm(); loadKeybizIpcore();
   }
 
   /* Benchmark 行的取数：先探两个源的 data_max_date，据此定窗口，再各取一次 overview。
@@ -10556,7 +10626,7 @@
          一小时刷一次已经远快于上游变化，不值得为它单开一个定时器。 */
       /* 2026-11-11：Escalation Matrix 的组织名单搭这一档便车，每小时跟一次库。
          它变化频率远低于 KPI，不值得单开定时器；页面刷新时 start() 也会立刻拉一次。 */
-      window.setTimeout(function () { loadQc(); loadKpi(); loadEscOrg(); qcLoopFull(); },
+      window.setTimeout(function () { loadQc(); loadKpi(); loadKeybizTopApp(); loadEscOrg(); qcLoopFull(); },
         qcNextDelay(DATA.QC_FULL_MIN, DATA.QC_FULL_OFFSET));
     })();
     (function qcLoopAlarm() {
@@ -10597,6 +10667,7 @@
     loadKeybizLink();
     loadKeybizDwdm();
     loadKeybizIpcore();
+    loadKeybizTopApp();
     loadEscOrg();
     queueEmbedSync();
   }

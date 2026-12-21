@@ -3652,12 +3652,11 @@ html.dark {
   box-shadow: inset 0 0 14px color-mix(in srgb, var(--qc-accent) 12%, transparent);
 }
 
-/* 关键服务行 2026-12-03 起是五张卡（VIP 站点 / 5G 站点性能 / 链路 /
-   DWDM 光功率 / IP Core 链路）。
-   .qc-grid 的出厂六列会让最右边空一格，故在本行单独收到五列；
+/* 关键服务行目前六张卡（VIP 站点 / 5G 站点性能 / Top APP 流量 /
+   VIP 链路 / DWDM 光功率 / IP Core 链路）。桌面保持六列；
    断点仍跟视口走，且必须用 #keybiz 提高特异性，否则会被 .qc-grid 的媒体
    规则（同文件 1272-1273 行）覆盖成 3 / 2 列。 */
-#keybiz .qc-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#keybiz .qc-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 1200px) { #keybiz .qc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px)  { #keybiz .qc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
