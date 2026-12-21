@@ -3945,6 +3945,28 @@ JS、上游 `/v3/olbrportal/` 一行未改）：
 CSS，不涉及数据库、nginx 配置或进程重启。
 
 
+## 九之四十八、2026-12-21 Key Services Monitoring 增加 Top APP 流量卡
+
+**需求。** 在 `/v3/olbrportal/` 的 Key Services Monitoring 区域、VIP Link 卡片前
+加入基于 my_app `?page=vmax_topapp` 的数据概览。
+
+**展示与数据边界。** 新卡名为 Top APP Traffic（中文「Top APP 流量」）：大数字显示
+`/api/vmax-cxo-dashboard/summary` 的 `summary.trends['91']` 中最新 D0 总流量，页脚显示
+D1 与 D7，单位均为 GB；点击整卡进入 `?page=vmax_topapp` 查看各 APP 趋势。源页面把
+D0 / D1 / D7 序列分别乘以各 APP 的占比，而占比是独立分摊系数、不是互斥分桶；门户
+因此只展示未分摊的总量，不复制占比表，也不把 APP 值相加。某个序列取不到时显示 `—`，
+不以 0 代替。接口失败保留行内错误状态。
+
+**刷新与布局。** 首屏 heavy 阶段加载，切回标签页时随关键服务行补取，之后跟随每小时
+全量刷新档；避免为这张概览卡每 5 分钟重复拉取 91 天序列。桌面六卡单行；1200px 与
+760px 断点继续为三列与两列。
+
+**改动文件。** `v3/olbrportal/assets/olbr-data.js`（中英文案与顺序）、
+`v3/olbrportal/assets/olbr.js`（趋势取数、渲染、错误状态与刷新）、
+`v3/olbrportal/assets/olbr.css`（六列桌面布局）和本记录。
+
+**风险与回滚。** 只读 my_app 现有摘要接口；不改 API、VMAX 数仓、nginx 配置或生产进程。2026-12-21 按用户要求将三个主门户静态资源同步到生产 alias，直接请求 JS / 字典 / CSS 均为 HTTP 200，无需重启服务。回滚时还原三个静态门户文件；PR 合入后可 revert 合并提交。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |

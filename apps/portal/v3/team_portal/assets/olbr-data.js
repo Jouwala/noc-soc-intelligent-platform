@@ -350,15 +350,17 @@ window.OLBR_DATA = (function () {
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键服务监控',
-      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示本层链路总数与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；Top APP 卡显示 VMAX 趋势中的 D0 最新总流量及 D1 / D7 对照，APP 占比分摊在详情页查看；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示本层链路总数与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
       /* 2026-12-07 按用户要求改名：VIP 站点 → VIP 站点告警；VIP 链路状态 → VIP 链路流量状态。 */
       'keybiz.vip': 'VIP 站点告警',
       'keybiz.site5g': '5G 站点性能',
+      'keybiz.topApp': 'Top APP 流量',
       'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
       'keybiz.ipcore': 'IP Core 链路利用率',
       'keybiz.unitAlarm': '条',
       'keybiz.unitLink': '条',
+      'keybiz.unitGb': 'GB',
       'keybiz.vipAsOf': '站点台账 + 实时告警 · {t}',
       'keybiz.site5gAsOf': '站点台账 + 实时告警 · {t}',
       /* 2026-12-02 用户要求：没有告警时卡片徽章只写「无告警」，
@@ -369,6 +371,12 @@ window.OLBR_DATA = (function () {
       'keybiz.alarmsNow': '当前告警',
       'keybiz.alarmCount': '{n} 条告警',
       'keybiz.site5gFoot': '5G 站点',
+      'keybiz.topAppD0': 'D0 最新流量',
+      'keybiz.topAppD1': 'D1',
+      'keybiz.topAppD7': 'D7',
+      'keybiz.topAppTip': '来源：my_app 的 /api/vmax-cxo-dashboard/summary 中 91 天趋势序列。主数字为 D0 最新值，页脚显示 D1 与 D7；数值为未按 APP 占比分摊的总流量。点击打开 Top APP 趋势详情。',
+      'keybiz.topAppAsOf': '最新样本 · {t}',
+      'keybiz.topAppNoStamp': '暂无样本时间',
       'keybiz.drill': '下钻',
       'keybiz.vipMap': 'VIP 站点地图',
       'keybiz.map': '地图',
@@ -1230,16 +1238,18 @@ window.OLBR_DATA = (function () {
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Services Monitoring',
-      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows how many links the layer has and how many are at or above 70%, and opens the NMS topology already coloured by traffic load',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the Top APP card shows the latest D0 total traffic from the VMAX trend with D1 / D7 comparisons; per-app shares remain on the detail page; VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows how many links the layer has and how many are at or above 70%, and opens the NMS topology already coloured by traffic load',
       /* 2026-12-07 renamed at the user's request: VIP Sites → VIP Sites Alarm;
          VIP Link Status → VIP Link Traffic Status. */
       'keybiz.vip': 'VIP Sites Alarm',
       'keybiz.site5g': '5G Site Performance',
+      'keybiz.topApp': 'Top APP Traffic',
       'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
       'keybiz.ipcore': 'IP Core Links Utilization',
       'keybiz.unitAlarm': 'alarms',
       'keybiz.unitLink': 'links',
+      'keybiz.unitGb': 'GB',
       'keybiz.vipAsOf': 'Site ledger + live alarms · {t}',
       'keybiz.site5gAsOf': 'Site ledger + live alarms · {t}',
       'keybiz.vipClear': 'No Alarm',
@@ -1247,6 +1257,12 @@ window.OLBR_DATA = (function () {
       'keybiz.alarmsNow': 'Active alarms',
       'keybiz.alarmCount': '{n} alarm(s)',
       'keybiz.site5gFoot': '5G sites',
+      'keybiz.topAppD0': 'Latest D0 traffic',
+      'keybiz.topAppD1': 'D1',
+      'keybiz.topAppD7': 'D7',
+      'keybiz.topAppTip': 'Source: the 91-day trend series in my_app /api/vmax-cxo-dashboard/summary. The main value is the latest D0 sample; the footer shows D1 and D7. Values are total traffic before the per-app shares are applied. Click to open the Top APP trend details.',
+      'keybiz.topAppAsOf': 'Latest sample · {t}',
+      'keybiz.topAppNoStamp': 'Sample time unavailable',
       'keybiz.drill': 'Drilldown',
       'keybiz.vipMap': 'VIP site map',
       'keybiz.map': 'map',
@@ -2468,7 +2484,10 @@ window.OLBR_DATA = (function () {
     { id: 'site5g', kind: '5g',   name: 'keybiz.site5g', unit: 'keybiz.siteUnit',  page: 'site5g' },
     /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
        数字只读 /api/prtg/key-link 的 count 与 p90；阈值与基线都在后端算，前端不重算。 */
-    { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
+     /* Top APP 概览只显示 91 天趋势里的 D0 / D1 / D7 总流量；页面上的 APP 占比
+        是各自独立的分摊系数，不能相加回总量，所以门户不复制占比表。 */
+     { id: 'topApp', kind: 'topApp', name: 'keybiz.topApp', unit: 'keybiz.unitGb', page: 'vmax_topapp' },
+     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
       page: 'prtg_links', view: 'key' },
     /* 2026-12-06 用户要求：DWDM 也改开 NMS 拓扑视图（与 IP Core 一致），
        不再走 Weathermap 流量视图。链接因此去掉 view/source，只保留
