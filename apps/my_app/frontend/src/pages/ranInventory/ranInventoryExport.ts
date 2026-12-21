@@ -11,12 +11,14 @@
 import { exportReport, type HeaderCell } from '../../utils/excelReport'
 import { MODEL_CAT_LABEL, catCount, catTotal, modelsFullText, type CatColumns, type ModelMaps } from './ranInventoryModels'
 import { deviceCount, deviceSummaryText, type DeviceGroup } from './ranInventoryDevices'
-import type { Detail, DeviceDef, ModelDef, NeRow } from './ranInventoryTypes'
+import type { Detail, DeviceDef, ModelDef, NeRow, NeState } from './ranInventoryTypes'
 import { otherCount } from './ranInventoryColumns'
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
 const day = (iso: string) => (iso || '').slice(0, 10)
+const stateText = (t: T, state: NeState) =>
+  t(state === 'online' ? 'ranInv.state.online' : 'ranInv.state.disconnect')
 
 /** 站点汇总台账：一行一个网元，型号列写成「VBP 4 · VFC 3」这样的文本便于在 Excel 里读 */
 export async function exportLedger(p: {
@@ -29,7 +31,8 @@ export async function exportLedger(p: {
   const { t, rows, modelIndex, defs, generatedAt } = p
   if (!rows.length) return
   const header = [
-    t('ranInv.col.site'), t('ranInv.col.siteName'), t('ranInv.col.neId'), t('ranInv.col.moc'),
+    t('ranInv.col.site'), t('ranInv.col.state'), t('ranInv.col.siteName'),
+    t('ranInv.col.neId'), t('ranInv.col.moc'),
     t('ranInv.col.subType'), t('ranInv.col.ip'), t('ranInv.col.hw'), t('ranInv.col.pack'),
     t('ranInv.col.rru'), t('ranInv.col.ant'), t('ranInv.col.subrack'), t('ranInv.col.shelf'),
     t('ranInv.col.rack'), t('ranInv.col.accessory'), t('ranInv.col.modelPack'),
@@ -40,7 +43,7 @@ export async function exportLedger(p: {
   const body = rows.map(r => {
     const m = modelIndex.get(r.id)
     return [
-      r.site, r.display, r.nbi, r.moc, r.sub, r.ip,
+      r.site, stateText(t, r.state), r.display, r.nbi, r.moc, r.sub, r.ip,
       r.hw, r.u.pack || 0, r.u.RRU || 0, r.u.antenna || 0,
       r.u.subrack || 0, r.u.shelf || 0, r.u.rack || 0, r.u.accessory || 0,
       modelsFullText(m, defs, 'pack'), modelsFullText(m, defs, 'RRU'), modelsFullText(m, defs, 'antenna'),
@@ -48,8 +51,8 @@ export async function exportLedger(p: {
     ]
   })
   // 数量列可合计；型号列是文本；「机龄」是逐网元指标，求和没有意义，留空
-  const sumCols = [6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 19]
-  const numeric = [...sumCols, 23]
+  const sumCols = [7, 8, 9, 10, 11, 12, 13, 14, 18, 19, 20]
+  const numeric = [...sumCols, 24]
   const total: (string | number)[] = new Array(header.length).fill('')
   total[0] = t('ranInv.export.total')
   for (const i of sumCols) {
@@ -79,10 +82,11 @@ export async function exportPivot(p: {
   if (!rows.length) return
 
   const head1: HeaderCell[] = [
-    { text: t('ranInv.col.site') }, { text: t('ranInv.col.moc') },
+    { text: t('ranInv.col.site') }, { text: t('ranInv.col.state') },
+    { text: t('ranInv.col.moc') },
     { text: t('ranInv.col.neId') }, { text: t('ranInv.col.ip') },
   ]
-  const head2: HeaderCell[] = ['', '', '', ''].map(text => ({ text }))
+  const head2: HeaderCell[] = ['', '', '', '', ''].map(text => ({ text }))
   const numericCols: number[] = []
 
   for (const c of cats) {
@@ -104,7 +108,9 @@ export async function exportPivot(p: {
 
   const body = rows.map(r => {
     const m = modelIndex.get(r.id)
-    const cells: (string | number)[] = [r.site, r.moc, r.nbi, r.ip]
+    const cells: (string | number)[] = [
+      r.site, stateText(t, r.state), r.moc, r.nbi, r.ip,
+    ]
     for (const c of cats) {
       cells.push(catTotal(m, c.cat))
       for (const col of c.cols) cells.push(catCount(m, c.cat, col.idx))
@@ -165,7 +171,8 @@ export async function exportDevice(p: {
   const { t, rows, groups, deviceIndex, deviceDefs, generatedAt } = p
   if (!rows.length) return
   const base = [
-    t('ranInv.col.site'), t('ranInv.col.siteId'), t('ranInv.col.siteType'),
+    t('ranInv.col.site'), t('ranInv.col.state'), t('ranInv.col.siteId'),
+    t('ranInv.col.siteType'),
     t('ranInv.col.cap2g'), t('ranInv.col.cap3g'), t('ranInv.col.cap4g'), t('ranInv.col.cap5g'),
     t('ranInv.col.moc'), t('ranInv.col.ip'),
     t('ranInv.col.hw'),
@@ -176,7 +183,7 @@ export async function exportDevice(p: {
   const head1: HeaderCell[] = base.map(text => ({ text, rowSpan: 2 }))
   const head2: HeaderCell[] = []
   // 硬件 / 板卡 / 射频 / 天馈 / 光模块（站点 ID、Site Type、四列容量与三列摘要是文本）
-  const numericCols = [9, 10, 11, 12, 16]
+  const numericCols = [10, 11, 12, 13, 17]
   for (const g of groups) {
     const color = DEVICE_CAT_COLOR[g.cat] || DEVICE_CAT_COLOR.pack
     head1.push({
@@ -193,7 +200,7 @@ export async function exportDevice(p: {
   const body = rows.map(r => {
     const dm = deviceIndex.get(r.id)
     const cells: (string | number)[] = [
-      r.site, r.nbi, r.site_type || '-',
+      r.site, stateText(t, r.state), r.nbi, r.site_type || '-',
       r.cap2g || '-', r.cap3g || '-', r.cap4g || '-', r.cap5g || '-',
       r.moc, r.ip, r.hw,
       r.u.pack || 0, r.u.RRU || 0, r.u.antenna || 0,
@@ -219,7 +226,7 @@ export async function exportDevice(p: {
     header: head2.length ? [head1, head2] : head1.map(h => h.text),
     rows: body,
     totalRow: total,
-    numericCols: [...numericCols, 19],
+    numericCols: [...numericCols, 20],
     tabColor: 'FF843C0C',
   }], `RAN_Asset_By_Device_${day(generatedAt)}.xlsx`)
 }

@@ -178,7 +178,7 @@ const CrChangeAnalysis = lazy(() => import('./pages/CrChangeAnalysis'))
 // PM 执行分析：按 PM 计划 (pmp_no) 看预防性维护工单的完成与超期（数据源 eflow_pm）
 const PmExecutionAnalysis = lazy(() => import('./pages/PmExecutionAnalysis'))
 const RanCellsKpi = lazy(() => import('./pages/RanCellsKpi'))
-// RAN 资产台账（?page=ran_inventory）：RAN UME 三类资产 + 网元在线状态，只统计在线网元
+// RAN 资产台账（?page=ran_inventory）：RAN UME 三类资产 + 网元状态，工具栏可选全部 / Online / Disconnect
 const RanInventory = lazy(() => import('./pages/RanInventory'))
 /** Speedtest 竞对分析（ORANGE vs MTN）—— 数据源 speedtest_data */
 const BmSpeedtest = lazy(() => import('./pages/BmSpeedtest'))

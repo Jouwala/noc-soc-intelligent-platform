@@ -250,8 +250,8 @@ Workflow & maintenance notes per task:
 
 **Workflow & data flow**:
 
-1. Fetch online-NE ledger from RAN UME (same source and caliber as ?page=ran_inventory)
-1. Build the Excel (same columns as the page export RAN_Asset_By_Device) and a PNG cropped at the RRU column
+1. Fetch the ledger from RAN UME and keep Online NEs only (same source as ?page=ran_inventory; the page status filter can switch Online / Disconnect but this email always sends Online)
+1. Build the Excel (same columns as the page export RAN_Asset_By_Device, without the page ledger Status column) and a PNG cropped at the RRU column
 1. Send via OWA to Settings → Email recipients → RAN Asset Ledger by Device Email
 
 **Maintenance**:
@@ -2577,21 +2577,23 @@ RAN Cells KPI: per-technology (2G/3G/4G) daily availability matrices for cells, 
 
 #### ran_inventory（`ran_inventory`）
 
-RAN asset ledger: turns the three asset families on RAN UME — hardware units, software packages and optical modules — into one searchable, exportable register per network element (added 2026-11-18). The ledger lists **online NEs only** (connectionState = 1); offline NEs only affect the denominator of the "online NEs" card and none of their assets are counted anywhere.
+RAN asset ledger: turns the three asset families on RAN UME — hardware units, software packages and optical modules — into one searchable, exportable register per network element (added 2026-11-18; since 2026-12-21 it no longer hard-codes online only). The API returns **all NEs**; the first-row site-status control offers All / Online / Disconnect (default All, no filter).
 
-- The "how it is calculated" note at the top is **collapsed by default**; open it for the online scope, the asset-to-NE join keys, hardware grouping, the age algorithm, the enumerations that have no published dictionary, and the data source
-- Six cards: online NEs / sites on record / hardware assets / software packages / optical modules / average equipment age. The ⓘ in each title explains that card; hovering the number shows the composition of that figure (how many offline NEs were excluded, how many records are not inventorystatus 1)
-- Five charts: NE type mix (by online NE), hardware asset mix (by unit count), manufacturing year (by hardware unit), optical vendor share, and the top 10 board models
-- The table searches by site / IP / NE ID, filters by NE type, or keeps only NEs aged 8 years or more; click a header to sort; click a row to open that NE's hardware / optical / software detail
-- **Model statistics** (added 2026-11-18): switch to "Model pivot" for one column per model, grouped under boards / radio / antennas with the group total in the header and a "Total" first column inside each group. Narrow it to a single category or change the number of columns per group (6/8/10/12) — model columns only show the most frequent models in the current filter and merge the rest into "Other", so filtering to SDR does not leave a row of zero-filled board columns
+- The "how it is calculated" note at the top is **collapsed by default**; open it for the site-status scope, the asset-to-NE join keys, hardware grouping, the age algorithm, the enumerations that have no published dictionary, and the data source
+- **The site-status filter sits first in the toolbar**: All (default, no filter) / Online (connectionState = 1) / Disconnect (everything else; upstream currently returns only 0/1). Cards and the five charts follow the selected status; the ledger table, by-device table and exports also apply the search, type and age filters
+- Six cards: network elements / sites on record / hardware assets / software packages / optical modules / average equipment age. The ⓘ in each title explains that card; hovering the number shows the composition of that figure (NEs in the current scope, the whole-network online / offline split, and how many records are not inventorystatus 1)
+- Five charts: NE type mix (by selected status), hardware asset mix (by unit count), manufacturing year (by hardware unit), optical vendor share, and the top 10 board models
+- The table searches by site / IP / NE ID, filters by NE type, or keeps only NEs aged 8 years or more; a **Status** column tags each row Online / Disconnect; click a header to sort; click a row to open that NE's hardware / optical / software detail
+- **Model statistics** (added 2026-11-18): switch to "Model pivot" for one column per model, grouped under boards / radio / antennas with the group total in the header and a "Total" first column inside each group. Narrow it to a single category or change the number of columns per group (6/8/10/12) — model columns only show the most frequent models in the current filter (status filter included) and merge the rest into "Other", so filtering to SDR does not leave a row of zero-filled board columns
 - The site-summary view also carries three model columns (board / radio / antenna models), shown as "VBP 2 · VSW 1 · VFC 1" with a +N for the rest; hovering gives every model of that type on the NE with its count
 - Model keys: boards and radio units use packfunction (the orderable model such as VBP / VFC / R9242E); antennas use vendorunittypename, because packfunction on antenna records is always RETC (the RET controller class) and would not distinguish anything
 - **By device** (a second table, "Asset ledger detail by device", sits under the ledger): after the same columns as the site summary there is a **Site ID** column (the NE nbiId, the number in parentheses on the display name), followed by **Site Type** (`eflow_site.site_information`) and **2G / 3G / 4G / 5G Capacity**. Capacity joins the four NGI cell tables by site name and collapses each sector to one number in ascending `antenna_azimuth` order (2G sums `trxnumber`, P=900 / D=1800; 3G/4G/5G count `cellname`), bands joined with `;`, `-` when there is no data. The Board models / Radio models / Antenna models columns are each split one column per vendorunittypename, named down to VBPe3p / R9242E M8090. There is no packfunction grouping and nothing is folded into Other. Every variant present in the current filter gets its own column, and a cell holds only the count for that model on the NE, with · meaning none. **BP** keeps only pack units whose model name contains BP (for example `1*VBPe1p+1*VBPe3p`); the other boards (fans, power, main control) go to **BBU Other**, and radio units stay in **RRU**. All three are `count*model+…` so a row can be copied as one string. The table has its own export; a 0 in Excel is the · on screen
-- The Excel export covers **the current view and filter**: the summary view exports one ledger sheet (including the three model-composition columns), the model pivot exports a two-level-header model sheet grouped by boards / radio / antennas. Both use the site-wide UNIFIED_EXCEL_V1 format. The detail modal has its own export with three sheets: hardware, optical, software
+- The Excel export covers **the current view and the current status / search / type / age filter**: the summary view exports one ledger sheet (including the Status column and the three model-composition columns), the model pivot exports a two-level-header model sheet grouped by boards / radio / antennas. Both use the site-wide UNIFIED_EXCEL_V1 format. The detail modal has its own export with three sheets: hardware, optical, software
 - The asset tables are refreshed by the network manager around 04:00 daily and the backend caches them for 600 seconds; "Reload" bypasses the cache and pulls again (about 8 seconds) — do not click it repeatedly
 - ⚠ Upstream publishes no dictionary for inventorystatus / swstatus / maintainStatus. The page keeps the raw values and does **not** infer meanings such as "1 is in service, 2 is decommissioned"; the detail panel only reports how many records are not inventorystatus 1
 - ⚠ Age is measured from the **oldest single unit** of the NE, so "average equipment age" is an equipment age, not the site service life; the "over 8 years" count follows the same rule
-- ⚠ "Sites on record" de-duplicates by NE userlabel. It is lower than the online NE count because a few sites carry two NEs (for example 2G/3G and 4G); that is not missing data
+- ⚠ "Sites on record" de-duplicates by NE userlabel. It is lower than the NE count because a few sites carry two NEs (for example 2G/3G and 4G); that is not missing data
+- ℹ The 04:30 "RAN Asset Ledger by Device Email" still sends Online NEs only (same source, not affected by the page status filter)
 
 #### Packet Loss（`packet_loss`）
 

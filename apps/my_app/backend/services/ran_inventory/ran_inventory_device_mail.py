@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """RAN 资产台账「按设备」：导出 Excel + 截图 + 邮件。
 
-与页面 `?page=ran_inventory` 下方「资产台账明细（按设备）」同一口径：
+与页面 `?page=ran_inventory` 下方「资产台账明细（按设备）」同一口径，
+但**邮件固定只发 Online 网元**（页面工具栏的状态筛选可切到全部 / Disconnect）：
   · 只统计在线网元（connectionState = 1）；
   · 板卡 / 射频 / 天馈各按 vendorunittypename 一列一个细型号；
   · 站点 ID = 网元 nbiId（显示名括号里的数字）；
@@ -118,6 +119,14 @@ def _summary(dm: dict[int, int], defs: list, cat: str, pick: str = "all") -> str
         items.append((name, n))
     items.sort(key=lambda x: (-x[1], x[0]))
     return "+".join(f"{n}*{name}" for name, n in items)
+
+
+def _online_payload(payload: dict) -> dict:
+    """邮件固定只发 Online：台账接口已返回全部状态，这里先按 state 收窄再生成附件。"""
+    return {
+        **payload,
+        "ne": [r for r in (payload.get("ne") or []) if r.get("state") == "online"],
+    }
 
 
 def _collect(payload: dict) -> tuple[list[dict], list[dict]]:
@@ -463,7 +472,7 @@ def run_ran_inventory_device_email(to_override: str | None = None,
     if not to_list:
         return {"success": False, "error": "收件人为空（Settings → 邮件收件人）"}
 
-    payload = svc.ledger_payload(force=True)
+    payload = _online_payload(svc.ledger_payload(force=True))
     if payload.get("error"):
         return {"success": False, "error": f"台账取数失败: {payload['error']}"}
     rows = payload.get("ne") or []

@@ -15890,7 +15890,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 </ul>
 <p><a id="ch-11-s281"></a></p>
 <h3>42. RAN 资产台账（<code>?page=ran_inventory</code>，2026-11-18 新增）</h3>
-<p><strong>一句话</strong>：把 RAN UME 的硬件单元、软件包、光模块三类资产，按网元整理成一本可查、可下钻、可导出的资产登记册；<strong>只统计在线网元</strong>。</p>
+<p><strong>一句话</strong>：把 RAN UME 的硬件单元、软件包、光模块三类资产，按网元整理成一本可查、可下钻、可导出的资产登记册；<strong>默认展示全部网元（不过滤）</strong>，工具栏第一行可选 全部 / Online / Disconnect，卡片、图表、表格与导出都跟随所选状态。</p>
 <p><a id="ch-11-s282"></a></p>
 <h4>42.1 数据源与链路</h4>
 <table>
@@ -15922,13 +15922,13 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <p>上游接口：</p>
 <ul>
 <li><code>POST /api/ranim/v1/inventorys/conditionQuery/{hw,sw,opt}</code> —— 分页取全量（<code>pageInfo.pageSize</code>，实测 1000/页 16 页）</li>
-<li><code>GET /api/res/v1/ranmes?queryDn=model:subnetwork&amp;...</code> —— 网元表，取 <code>connectionState</code> 判在线</li>
+<li><code>GET /api/res/v1/ranmes?queryDn=model:subnetwork&amp;...</code> —— 网元表，<code>connectionState = 1</code> 判 Online，其余判 Disconnect（实测只有 0/1）</li>
 </ul>
 <p>鉴权复用 <code>auth_manager.get_auth(probe=...)</code> + <code>credential_store</code> 的 <code>zte_ume</code> 组，与 <code>RANElementManagement</code> / <code>ran_ume_service</code> 共享跨进程会话缓存；探活打本服务自己的资产端点（<strong>不是</strong>登录首页，首页会返回误导性的 200）。抓包里的 <code>-b</code> 会话 Cookie <strong>不入库、不写进代码</strong>。</p>
 <p><a id="ch-11-s283"></a></p>
 <h4>42.2 口径（页面「数据口径说明」逐条对应）</h4>
 <ol>
-<li><strong>在线口径</strong>：<code>connectionState = 1</code> 才进台账。离线网元只作为「在线网元」卡的分母，其名下资产不计入任何数字。</li>
+<li><strong>站点状态口径</strong>（2026-12-21 改）：后端返回全部网元并附 <code>state</code>（<code>connectionState = 1</code> → <code>online</code>，其余 → <code>disconnect</code>），<code>scopes.all / online / disconnect</code> 各带一套卡片 / 图表汇总；前端工具栏第一行默认选「全部」，不再由后端写死只统计在线。<code>ran_inventory_device_email</code> 仍固定只发 Online。</li>
 <li><strong>关联键</strong>：资产表 <code>neuuid</code> ↔ 网元表 <code>id</code>（实测 hw 15,874/15,874、sw 3,160/3,161、opt 9,412/9,412）；缺 <code>neuuid</code> 用 <code>neid</code> ↔ <code>nbiId</code> 兜底；都命不中的行不进台账。</li>
 <li><strong>硬件分组</strong>：按 <code>inventoryunittype</code> —— <code>pack</code> 板卡 / <code>RRU</code> 射频单元 / <code>antenna</code> 天馈 / <code>subrack</code> 机箱 / <code>shelf</code> 机架层 / <code>rack</code> 机柜 / <code>accessory</code> 配件。</li>
 <li><strong>机龄</strong>：该网元最早一台设备的 <code>dateofmanufacture</code> 至今，<code>365.25</code> 天/年折算；<strong>投产</strong>取最早 <code>networkaccesstime</code>。两者都以「一台设备」为单位，不代表整站上线日期。</li>
@@ -15943,9 +15943,10 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <p><a id="ch-11-s284"></a></p>
 <h4>42.3 页面构成</h4>
 <ul>
-<li><strong>六张卡</strong>：在线网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄。标题的 ⓘ 讲这一张怎么算，数字本身悬浮给出这一格的构成（<code>ExplainIcon</code> / <code>ExplainPopover</code>）。</li>
-<li><strong>五张图</strong>：网元类型构成（按在线网元）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10。</li>
-<li><strong>台账表</strong>：搜索站点 / IP / NE ID，按类型筛选，「仅机龄 ≥ 8 年」开关，列头排序；点任意一行开 <code>DraggableClickModal</code>，取 <code>/api/ran-inventory/ne/{id}</code> 展示该网元的硬件 / 光模块 / 软件包明细。</li>
+<li><strong>状态筛选</strong>：工具条第一行是 <code>Segmented</code>（<code>wh-seg</code>）「站点状态」：全部（默认，不过滤）/ Online / Disconnect。卡片与五张图按所选状态切换；台账表、按设备表与导出还叠加搜索 / 类型 / 机龄筛选（<code>RanInventory.tsx</code> 的 <code>status</code> 与 <code>rows</code>）。</li>
+<li><strong>六张卡</strong>：网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄（按所选状态统计；网元卡副标题给出全网在线 / 离线对照）。标题的 ⓘ 讲这一张怎么算，数字本身悬浮给出这一格的构成（<code>ExplainIcon</code> / <code>ExplainPopover</code>）。</li>
+<li><strong>五张图</strong>：网元类型构成（按所选状态）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10。</li>
+<li><strong>台账表</strong>：状态列用标签显示 Online / Disconnect；搜索站点 / IP / NE ID，按类型筛选，「仅机龄 ≥ 8 年」开关，列头排序；点任意一行开 <code>DraggableClickModal</code>，取 <code>/api/ran-inventory/ne/{id}</code> 展示该网元的硬件 / 光模块 / 软件包明细（disconnect 网元同样可下钻）。</li>
 <li><strong>两个视图</strong>（同一张表，工具条的「站点汇总 / 型号透视」切换）：
 <ul>
 <li><strong>站点汇总</strong>：数量列 + 三列型号构成（<code>板卡型号</code> / <code>射频型号</code> / <code>天馈型号</code>），单元格形如 <code>VBP 2 · VSW 1 · VFC 1</code>，只列前 3 个型号，其余用 <code>+N</code> 标出；悬停气泡给出该网元该类的<strong>全部</strong>型号与台数。</li>
@@ -15953,8 +15954,8 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <li>两种视图的列都可点列头排序（型号列按该型号台数排）。</li>
 </ul>
 </li>
-<li><strong>资产台账明细（按设备）</strong>（台账表下面的第二张表，英文名 <code>Asset ledger detail by device</code>）：站点汇总的同一批列之后加一列「站点 ID」（<code>nbiId</code>，与 <code>displayName</code> 括号里的数字相同，如 <code>Beever(4480)</code> 的 <code>4480</code>；<code>ranInventoryColumns.tsx</code> 的 <code>siteId</code> 列），其右是 <strong>Site Type</strong> 与 <strong>2G / 3G / 4G / 5G Capacity</strong>：Site Type 取 <code>app.eflow_site.site_information</code>；容量按站点名关联网 NGI 四张小区表（<code>ngi_2g_cells</code> / <code>ngi_3g_cells</code> / <code>ngi_lte_cell_param</code> / <code>ngi_nr_cell_param</code>），按 <code>antenna_azimuth</code> 升序把每个扇区压成一个数 —— 2G 累加 <code>trxnumber</code>（P=900、D=1800，如 <code>P4/4/4;D3/3/3</code>），3G 数 <code>cellname</code>（<code>U900</code> / <code>U2100</code>），4G/5G 先按 <code>dl_center_freq</code> 分频点再数每扇区 <code>cellname</code>；多个频段用 <code>;</code> 连接，取不到写 <code>-</code>。实现：<code>backend/services/ran_inventory/ran_inventory_site_capacity.py</code>。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 <code>VBPe3p</code> / <code>R9242E M8090</code> 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，<code>·</code> 表示没有这台设备（不是缺失）。<strong>BP</strong> 只收细型号名含 <code>BP</code> 的板卡（<code>VBPe3p</code> / <code>BPK_d</code> / <code>UBPG3</code>，不区分大小写），其余板卡进 <strong>BBU Other</strong>（<code>VSWd1</code> / <code>VFC1</code> / <code>VPDc1</code> 等），射频仍在 <strong>RRU</strong>。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 <code>ranInventoryDevices.ts</code> 的 <code>isBpDeviceName()</code>，邮件导出同一函数口径在 <code>ran_inventory_device_mail.py</code> 的 <code>name_is_bp()</code>。点行同样下钻。这张表自带导出 <code>RAN_Asset_By_Device</code>（屏幕上的 <code>·</code> 在 Excel 里写成 0，便于合计），列序与 04:30 邮件附件一致。</li>
-<li><strong>导出</strong>：页面级按<strong>当前视图 + 当前筛选结果</strong>导出 —— 汇总视图出 <code>RAN_Asset_Ledger</code>（含三列型号构成文本），型号透视图出 <code>RAN_Model_Pivot</code>（两层表头，<code>板卡/射频/天馈</code> 分组 + 组内合计，与屏幕列一一对应）。两者都是 <code>utils/excelReport</code> 的 UNIFIED_EXCEL_V1：标题行 + 自动列宽 + 冻结表头 + 数值千分位 + 合计行；明细弹窗里另有导出，三个 sheet（Hardware / Optical / Software）。</li>
+<li><strong>资产台账明细（按设备）</strong>（台账表下面的第二张表，英文名 <code>Asset ledger detail by device</code>）：与台账共用同一批状态过滤后的网元和同样的「状态」列，之后加一列「站点 ID」（<code>nbiId</code>，与 <code>displayName</code> 括号里的数字相同，如 <code>Beever(4480)</code> 的 <code>4480</code>；<code>ranInventoryColumns.tsx</code> 的 <code>siteId</code> 列），其右是 <strong>Site Type</strong> 与 <strong>2G / 3G / 4G / 5G Capacity</strong>：Site Type 取 <code>app.eflow_site.site_information</code>；容量按站点名关联网 NGI 四张小区表（<code>ngi_2g_cells</code> / <code>ngi_3g_cells</code> / <code>ngi_lte_cell_param</code> / <code>ngi_nr_cell_param</code>），按 <code>antenna_azimuth</code> 升序把每个扇区压成一个数 —— 2G 累加 <code>trxnumber</code>（P=900、D=1800，如 <code>P4/4/4;D3/3/3</code>），3G 数 <code>cellname</code>（<code>U900</code> / <code>U2100</code>），4G/5G 先按 <code>dl_center_freq</code> 分频点再数每扇区 <code>cellname</code>；多个频段用 <code>;</code> 连接，取不到写 <code>-</code>。实现：<code>backend/services/ran_inventory/ran_inventory_site_capacity.py</code>。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 <code>VBPe3p</code> / <code>R9242E M8090</code> 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，<code>·</code> 表示没有这台设备（不是缺失）。<strong>BP</strong> 只收细型号名含 <code>BP</code> 的板卡（<code>VBPe3p</code> / <code>BPK_d</code> / <code>UBPG3</code>，不区分大小写），其余板卡进 <strong>BBU Other</strong>（<code>VSWd1</code> / <code>VFC1</code> / <code>VPDc1</code> 等），射频仍在 <strong>RRU</strong>。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 <code>ranInventoryDevices.ts</code> 的 <code>isBpDeviceName()</code>，邮件导出同一函数口径在 <code>ran_inventory_device_mail.py</code> 的 <code>name_is_bp()</code>。点行同样下钻。这张表自带导出 <code>RAN_Asset_By_Device</code>（屏幕上的 <code>·</code> 在 Excel 里写成 0，便于合计）；除新增的「状态」列外列序与 04:30 邮件附件一致（邮件固定只发 Online，不含状态列）。</li>
+<li><strong>导出</strong>：页面级按<strong>当前视图 + 当前状态 / 搜索 / 类型 / 机龄筛选结果</strong>导出 —— 汇总视图出 <code>RAN_Asset_Ledger</code>（含「状态」列与三列型号构成文本），型号透视图出 <code>RAN_Model_Pivot</code>（两层表头，<code>板卡/射频/天馈</code> 分组 + 组内合计，与屏幕列一一对应）。两者都是 <code>utils/excelReport</code> 的 UNIFIED_EXCEL_V1：标题行 + 自动列宽 + 冻结表头 + 数值千分位 + 合计行；明细弹窗里另有导出，三个 sheet（Hardware / Optical / Software）。</li>
 </ul>
 <p><a id="ch-11-s285"></a></p>
 <h4>42.4 缓存与刷新</h4>
@@ -15969,7 +15970,8 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <ul>
 <li>台账是<strong>快照</strong>，不落库：历史对比（某台上次换板、某站上季度机龄分布）本页不提供。需要趋势时另立任务按日落 PG，而不是在这里加隐式写入。</li>
 <li>只有 <code>hw/sw/opt</code> 三类；上游的 <code>/api/rncmoaction/v1/rnc/&lt;uuid&gt;</code> 详情接口含 <code>OMM FTP</code> 明文口令，<strong>刻意不采集</strong>（见 <code>RANElementManagement/ran_element_management_service.py</code> 顶部说明）。</li>
-<li>882 个网元的明细一次性下发约 450 KB（含逐网元的型号矩阵），页面一次取回；不按网元分页拉取，是因为台账表本身就要全量排序与筛选。</li>
+<li>全部网元的明细一次下发（含逐网元的型号矩阵），页面一次取回；不按网元分页拉取，是因为台账表本身就要全量排序与筛选。</li>
+<li>状态对应的卡片 / 图表汇总由后端按 <code>all / online / disconnect</code> 各算一份（<code>scopes</code>），前端只选择展示哪一份，不在浏览器重算口径；<code>ran_inventory_device_email</code> 固定只用 <code>state=online</code> 的行，保持原邮件口径。</li>
 </ul>
 <p><a id="ch-11-s287"></a></p>
 <h3>42c. 站点 KPI 实时查询（<code>?page=site_kpi_rt</code>，2026-11-24 新增）</h3>
@@ -20646,8 +20648,8 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>功能</strong>: 导出「资产台账明细（按设备）」Excel + 只到 RRU 列的截图，经 OWA 账户发送</p>
 <p><strong>工作流与数据流</strong>:</p>
 <ol>
-<li>从 RAN UME 取在线网元台账（与页面 ?page=ran_inventory 同源、同口径）</li>
-<li>生成 Excel（同页面导出 RAN_Asset_By_Device 的列）与只到 RRU 列的 PNG</li>
+<li>从 RAN UME 取台账后固定只筛 Online 网元（与页面 ?page=ran_inventory 同源；页面的状态筛选可切 Online / Disconnect，邮件不随它变）</li>
+<li>生成 Excel（同页面导出 RAN_Asset_By_Device 的列，不含页面台账的「状态」列）与只到 RRU 列的 PNG</li>
 <li>经 OWA 发送到 Settings → 邮件收件人 → RAN 资产台账按设备邮件</li>
 </ol>
 <p><strong>维护要点</strong>:</p>
@@ -23023,21 +23025,23 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 </ul>
 <p><a id="ch-15-s151"></a></p>
 <h5>ran_inventory（<code>ran_inventory</code>）</h5>
-<p>RAN 资产台账：把 RAN UME 的硬件单元、软件包、光模块三类资产按网元整理成一本可查、可导出的登记册（2026-11-18 新增）。台账<strong>只收录在线网元</strong>（connectionState = 1），离线网元只进「在线网元」卡的分母，其名下资产不计入任何数字。</p>
+<p>RAN 资产台账：把 RAN UME 的硬件单元、软件包、光模块三类资产按网元整理成一本可查、可导出的登记册（2026-11-18 新增；2026-12-21 起不再写死只统计在线）。后端返回<strong>全部网元</strong>，工具栏第一行的站点状态可选 全部 / Online / Disconnect（默认全部，不过滤）。</p>
 <ul>
-<li>顶部「数据口径说明」<strong>默认收起</strong>，点开可看到在线口径、资产与网元的关联键、硬件分组、机龄算法、没有字典的枚举字段与数据源</li>
-<li>六张卡：在线网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄。标题的 ⓘ 讲这一张怎么算，鼠标停在数字上给出这一格的构成（排除多少离线网元、其中多少条库存状态非 1）</li>
-<li>五张图：网元类型构成（按在线网元）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10</li>
-<li>台账表可搜索站点 / IP / NE ID，按网元类型筛选，或只留机龄 ≥ 8 年的网元；点列头排序；点任意一行打开该网元的硬件 / 光模块 / 软件包明细</li>
-<li><strong>型号统计</strong>（2026-11-18 补充）：切到「型号透视」，每个型号一列，列头按 板卡 / 射频 / 天馈 分组，组头带该组总量，组内首列是「合计」；可按类别收窄、可调每组列数（6/8/10/12）—— 型号列只取当前筛选结果里最多的前 N 个，其余并入「其他」，所以筛到 SDR 不会留一排全 0 的板卡列</li>
+<li>顶部「数据口径说明」<strong>默认收起</strong>，点开可看到站点状态口径、资产与网元的关联键、硬件分组、机龄算法、没有字典的枚举字段与数据源</li>
+<li><strong>站点状态筛选在工具栏第一行</strong>：全部（默认，不过滤）/ Online（connectionState = 1）/ Disconnect（其余，上游实测只有 0/1）。卡片与五张图按所选状态切换；台账表、按设备表与导出还会叠加搜索、类型、机龄条件</li>
+<li>六张卡：网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄。标题的 ⓘ 讲这一张怎么算，鼠标停在数字上给出这一格的构成（当前范围多少个网元、全网在线 / 离线各多少、其中多少条库存状态非 1）</li>
+<li>五张图：网元类型构成（按所选状态）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10</li>
+<li>台账表可搜索站点 / IP / NE ID，按网元类型筛选，或只留机龄 ≥ 8 年的网元；<strong>状态列</strong>用标签显示 Online / Disconnect；点列头排序；点任意一行打开该网元的硬件 / 光模块 / 软件包明细</li>
+<li><strong>型号统计</strong>（2026-11-18 补充）：切到「型号透视」，每个型号一列，列头按 板卡 / 射频 / 天馈 分组，组头带该组总量，组内首列是「合计」；可按类别收窄、可调每组列数（6/8/10/12）—— 型号列只取当前筛选结果（含状态筛选）里最多的前 N 个，其余并入「其他」，所以筛到 SDR 不会留一排全 0 的板卡列</li>
 <li>汇总视图里也带三列型号构成（板卡型号 / 射频型号 / 天馈型号），单元格形如「VBP 2 · VSW 1 · VFC 1」，其余用 +N，悬停气泡给出该网元该类的全部型号与台数</li>
 <li>型号口径：板卡与射频取 packfunction（VBP / VFC / R9242E 这类可采购型号），天馈取 vendorunittypename —— 天线记录的 packfunction 全是 RETC（电调控制器类），拿它做型号列没有区分度</li>
 <li><strong>按设备</strong>（台账表下面另有一张「资产台账明细（按设备）」）：在站点汇总的同一批列之后加一列「站点 ID」（网元 nbiId，与显示名括号里的数字相同），再往右是 <strong>Site Type</strong>（<code>eflow_site.site_information</code>）与 <strong>2G / 3G / 4G / 5G Capacity</strong> 五列 —— 容量按站点名关联 NGI 四张小区表，按 <code>antenna_azimuth</code> 升序把每个扇区压成一个数（2G 累加 <code>trxnumber</code>，P=900、D=1800；3G/4G/5G 数 <code>cellname</code> 个数），多个频段用 <code>;</code> 连接，无数据写 <code>-</code>。「板卡型号 / 射频型号 / 天馈型号」三列各按 vendorunittypename 拆成一列一个细型号，列名到 VBPe3p / R9242E M8090 这一级；不按采购族分组，也不并入「其他」。当前筛选里出现过的型号全部单列，单元格只放该网元这一型号的台数，· 表示没有这台设备。<strong>BP</strong> 只收细型号名含 BP 的板卡（如 <code>1*VBPe1p+1*VBPe3p</code>），其余板卡（风扇、电源、主控等）在 <strong>BBU Other</strong>，射频仍在 <strong>RRU</strong>，三列都是「数量*型号+…」，方便整行复制。这张表自己有导出，Excel 里的 0 对应屏幕上的 ·</li>
-<li>「导出 Excel」导出<strong>当前视图 + 当前筛选结果</strong>：汇总视图出一张台账（含三列型号构成文本），型号透视出两层表头的型号表（板卡/射频/天馈 分组 + 组内合计），都是全站统一的 UNIFIED_EXCEL_V1 格式；明细弹窗里另有导出，按硬件 / 光模块 / 软件包三个 sheet 输出该网元</li>
+<li>「导出 Excel」导出<strong>当前视图 + 当前状态 / 搜索 / 类型 / 机龄筛选结果</strong>：汇总视图出一张台账（含「状态」列与三列型号构成文本），型号透视出两层表头的型号表（板卡/射频/天馈 分组 + 组内合计），都是全站统一的 UNIFIED_EXCEL_V1 格式；明细弹窗里另有导出，按硬件 / 光模块 / 软件包三个 sheet 输出该网元</li>
 <li>资产表每天约 04:00 由网管刷新一次，服务端缓存 600 秒；点「重新取数」跳过缓存立刻重抓（约 8 秒），不要连点</li>
 <li>⚠ 上游没有给出 inventorystatus / swstatus / maintainStatus 的取值字典，页面只原样保留、不推断「1 是在网、2 是退网」这类语义；网元明细里只提示「库存状态非 1」的记录条数</li>
 <li>⚠ 机龄取该网元<strong>最早一台设备</strong>的制造日期，所以「平均设备机龄」说的是设备账龄，不是站点服役年限；「8 年以上」同理按各自最早设备算</li>
-<li>⚠ 「在册站点」按网元 userlabel 去重，少于在线网元数是因为个别站点有 2 个网元（如 2G/3G 与 4G 分设），不是漏数</li>
+<li>⚠ 「在册站点」按网元 userlabel 去重，少于网元数是因为个别站点有 2 个网元（如 2G/3G 与 4G 分设），不是漏数</li>
+<li>ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）</li>
 </ul>
 <p><a id="ch-15-s152"></a></p>
 <h5>丢包看板（<code>packet_loss</code>）</h5>

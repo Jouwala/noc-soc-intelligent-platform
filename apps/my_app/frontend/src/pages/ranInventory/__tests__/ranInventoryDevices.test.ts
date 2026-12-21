@@ -15,7 +15,7 @@ const defs: DeviceDef[] = [
 
 function row(id: string, dc: [number, number][]): NeRow {
   return {
-    id, site: id, display: id, nbi: id, moc: 'ITBBU', sub: '',
+    id, state: 'online', site: id, display: id, nbi: id, moc: 'ITBBU', sub: '',
     ip: '', proto: '', ver: '', maint: '',
     hw: 1, u: { pack: 1 }, mc: {}, dc,
     opt: 0, sw: 0, patch: 0, launch: '', oldest: '', age: null,

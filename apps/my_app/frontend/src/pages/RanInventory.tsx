@@ -5,8 +5,9 @@
  *   经 `backend/services/ran_inventory/` 聚合，由 `backend/routers/ran_inventory.py` 下发。
  *
  * 口径（页面只展示、不重算）：
- *   · **只统计在线网元** —— `connectionState = 1`。离线网元只进抬头的在线率分母，
- *     其名下资产不进任何卡片、图表与台账行。
+ *   · 后端返回全部网元（`connectionState = 1` → state=online，其余 → disconnect），
+ *     并给出 scopes.all / online / disconnect 三套卡片与图表汇总；工具栏第一行的
+ *     状态筛选决定展示哪一套（默认 all，不过滤）。
  *   · 硬件按 `inventoryunittype` 分组；机龄取该网元最早一台设备的制造日期。
  *   · 型号：板卡/射频取 `packfunction`，天馈取 `vendorunittypename`（见后端注释）。
  *
@@ -42,7 +43,9 @@ import buildCharts from './ranInventory/ranInventoryCharts'
 import { buildSummaryColumns, buildPivotColumns } from './ranInventory/ranInventoryColumns'
 import { exportDetail, exportLedger, exportPivot } from './ranInventory/ranInventoryExport'
 import { buildCatColumns, buildModelIndex, MODEL_CAT_LABEL, MODEL_CATS, type ModelCat } from './ranInventory/ranInventoryModels'
-import { type Detail, type Ledger, type NeRow } from './ranInventory/ranInventoryTypes'
+import {
+  type Detail, type Ledger, type NeRow, type ScopeKey, type ScopeStats,
+} from './ranInventory/ranInventoryTypes'
 
 const { Text } = Typography
 
@@ -56,6 +59,7 @@ export default function RanInventory() {
   const [data, setData] = useState<Ledger | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [status, setStatus] = useState<ScopeKey>('all')
   const [q, setQ] = useState('')
   const [moc, setMoc] = useState('')
   const [oldOnly, setOldOnly] = useState(false)
@@ -87,25 +91,27 @@ export default function RanInventory() {
 
   useEffect(() => { void load() }, [load])
 
-  /* ---- 前端筛选（与卡片、型号列、导出共用同一份 rows） ---- */
+  /* ---- 前端筛选（表格 / 型号列 / 导出共用这份 rows；卡片与图表用后端 scopes） ---- */
   const rows = useMemo(() => {
     const kw = q.trim().toLowerCase()
     return (data?.ne || []).filter(r => {
+      if (status !== 'all' && r.state !== status) return false
       if (moc && r.moc !== moc) return false
       if (oldOnly && !(r.age != null && r.age >= 8)) return false
       if (!kw) return true
       return `${r.site} ${r.display} ${r.ip} ${r.nbi} ${r.ver} ${r.sub}`.toLowerCase().includes(kw)
     })
-  }, [data, q, moc, oldOnly])
+  }, [data, status, q, moc, oldOnly])
 
   const sum = useMemo(() => ({
     hw: rows.reduce((s, r) => s + r.hw, 0),
     opt: rows.reduce((s, r) => s + r.opt, 0),
   }), [rows])
 
+  const scope: ScopeStats | undefined = data?.scopes?.[status]
   const unitN = useCallback(
-    (key: string) => data?.unit_totals?.find(u => u.key === key)?.n ?? 0,
-    [data],
+    (key: string) => scope?.unit_totals?.find(u => u.key === key)?.n ?? 0,
+    [scope],
   )
 
   /* ---- 型号索引与列（筛选变化时重算，筛到 SDR 就不留一排 0 的板卡列） ---- */
@@ -128,16 +134,16 @@ export default function RanInventory() {
   )
 
   const scrollX = useMemo(() => {
-    if (view === 'summary') return 1800
+    if (view === 'summary') return 1904
     const groups = visibleCats.reduce(
       (s, c) => s + 80 + c.cols.length * 96 + (c.other > 0 ? 84 : 0), 0)
-    return 410 + groups + 120
+    return 514 + groups + 120
   }, [view, visibleCats])
 
   /* ---- 图表（配置见 ranInventory/ranInventoryCharts.ts） ---- */
   const charts = useMemo(
-    () => buildCharts(data, isDark, colors, t),
-    [data, isDark, colors, t],
+    () => buildCharts(scope ?? null, isDark, colors, t),
+    [scope, isDark, colors, t],
   )
 
   /* ---- 导出（三套实现见 ranInventoryExport.ts，均走 UNIFIED_EXCEL_V1） ---- */
@@ -168,9 +174,10 @@ export default function RanInventory() {
     }
   }, [])
 
-  const c = data?.counts
+  const c = scope?.counts
+  const g = data?.counts
   const drillNe = drill?.ne
-  const topVendor = data?.opt_vendors?.[0]
+  const topVendor = scope?.opt_vendors?.[0]
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-md)' }}>
@@ -178,6 +185,20 @@ export default function RanInventory() {
       {/* 工具条 */}
       <CardBase bodyStyle={{ padding: 'var(--wh-space-sm) var(--wh-space-md)' }}>
         <Space wrap>
+          <Space size={6}>
+            <Text style={{ fontSize: 12 }}>{t('ranInv.state.label')}</Text>
+            <Segmented
+              className="wh-seg"
+              aria-label={t('ranInv.state.label')}
+              value={status}
+              onChange={v => setStatus(v as ScopeKey)}
+              options={[
+                { label: t('ranInv.state.all'), value: 'all' },
+                { label: t('ranInv.state.online'), value: 'online' },
+                { label: t('ranInv.state.disconnect'), value: 'disconnect' },
+              ]}
+            />
+          </Space>
           <Input
             allowClear
             placeholder={t('ranInv.search')}
@@ -190,7 +211,7 @@ export default function RanInventory() {
             placeholder={t('ranInv.typeAll')}
             value={moc || undefined}
             onChange={v => setMoc(v || '')}
-            options={(data?.by_type || []).map(b => ({ value: b.moc, label: `${b.moc} (${b.ne})` }))}
+            options={(scope?.by_type || []).map(b => ({ value: b.moc, label: `${b.moc} (${b.ne})` }))}
             style={{ width: 150 }}
           />
           <Space size={6}>
@@ -273,58 +294,60 @@ export default function RanInventory() {
       <Row gutter={[12, 12]}>
         <Col xs={24} sm={12} lg={8} xxl={4}>
           <StatCard
-            title={<>{t('ranInv.kpi.onlineNe')}<ExplainIcon text={t('ranInv.explain.onlineNe')} /></>}
-            value={c?.ne_online ?? '—'}
+            title={<>{t('ranInv.kpi.ne')}<ExplainIcon text={t('ranInv.explain.ne')} /></>}
+            value={c?.ne ?? '—'}
             suffix={t('ranInv.unit.ne')}
-            subText={t('ranInv.kpi.neSub', { total: c?.ne_total ?? 0, off: c?.ne_offline ?? 0 })}
-            explainText={t('ranInv.tip.onlineNe', {
-              on: c?.ne_online ?? 0, total: c?.ne_total ?? 0, off: c?.ne_offline ?? 0,
+            subText={t('ranInv.kpi.neSub', {
+              on: g?.ne_online ?? 0, off: g?.ne_offline ?? 0,
+            })}
+            explainText={t('ranInv.tip.ne', {
+              n: c?.ne ?? 0, on: g?.ne_online ?? 0, off: g?.ne_offline ?? 0,
             })}
           />
         </Col>
         <Col xs={24} sm={12} lg={8} xxl={4}>
           <StatCard
             title={<>{t('ranInv.kpi.sites')}<ExplainIcon text={t('ranInv.explain.sites')} /></>}
-            value={c?.ne_sites ?? '—'}
+            value={c?.sites ?? '—'}
             suffix={t('ranInv.unit.site')}
-            subText={t('ranInv.kpi.siteSub', { n: (c?.ne_online ?? 0) - (c?.ne_sites ?? 0) })}
-            explainText={t('ranInv.tip.sites', { n: c?.ne_sites ?? 0 })}
+            subText={t('ranInv.kpi.siteSub', { n: (c?.ne ?? 0) - (c?.sites ?? 0) })}
+            explainText={t('ranInv.tip.sites', { n: c?.sites ?? 0, ne: c?.ne ?? 0 })}
             accentColor={WH.blue}
           />
         </Col>
         <Col xs={24} sm={12} lg={8} xxl={4}>
           <StatCard
             title={<>{t('ranInv.kpi.hw')}<ExplainIcon text={t('ranInv.explain.hw')} /></>}
-            value={c?.hw_online ?? '—'}
+            value={c?.hw ?? '—'}
             suffix={t('ranInv.unit.unit')}
             subText={t('ranInv.kpi.hwSub', {
               pack: unitN('pack'), rru: unitN('RRU'), ant: unitN('antenna'),
             })}
-            explainText={t('ranInv.tip.hwCard', { n: c?.hw_online ?? 0, bad: c?.hw_bad ?? 0 })}
+            explainText={t('ranInv.tip.hwCard', { n: c?.hw ?? 0, bad: c?.hw_bad ?? 0 })}
             accentColor={WH.teal}
           />
         </Col>
         <Col xs={24} sm={12} lg={8} xxl={4}>
           <StatCard
             title={<>{t('ranInv.kpi.sw')}<ExplainIcon text={t('ranInv.explain.sw')} /></>}
-            value={c?.sw_online ?? '—'}
+            value={c?.sw ?? '—'}
             suffix={t('ranInv.unit.pkg')}
             subText={t('ranInv.kpi.swSub', { p: c?.patch_total ?? 0, n: c?.patch_ne ?? 0 })}
-            explainText={t('ranInv.tip.sw', { n: c?.sw_online ?? 0, p: c?.patch_total ?? 0 })}
+            explainText={t('ranInv.tip.sw', { n: c?.sw ?? 0, p: c?.patch_total ?? 0 })}
             accentColor={WH.warn}
           />
         </Col>
         <Col xs={24} sm={12} lg={8} xxl={4}>
           <StatCard
             title={<>{t('ranInv.kpi.opt')}<ExplainIcon text={t('ranInv.explain.opt')} /></>}
-            value={c?.opt_online ?? '—'}
+            value={c?.opt ?? '—'}
             suffix={t('ranInv.unit.piece')}
             subText={t('ranInv.kpi.optSub', {
               vendor: topVendor?.name === '其他' ? t('ranInv.other') : (topVendor?.name ?? '—'),
               n: topVendor?.n ?? 0,
-              pct: c?.opt_online ? (((topVendor?.n ?? 0) * 100) / c.opt_online).toFixed(1) : '0.0',
+              pct: c?.opt ? (((topVendor?.n ?? 0) * 100) / c.opt).toFixed(1) : '0.0',
             })}
-            explainText={t('ranInv.tip.opt', { n: c?.opt_online ?? 0, bad: c?.opt_bad ?? 0 })}
+            explainText={t('ranInv.tip.opt', { n: c?.opt ?? 0, bad: c?.opt_bad ?? 0 })}
             accentColor={WH.indigo}
           />
         </Col>
@@ -426,7 +449,7 @@ export default function RanInventory() {
             ne={drillNe}
             detail={detail}
             loading={detailLoading}
-            unitTotals={data?.unit_totals || []}
+            unitTotals={scope?.unit_totals || []}
           />
         )}
       </DraggableClickModal>
