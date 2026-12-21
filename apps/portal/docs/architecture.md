@@ -3963,9 +3963,11 @@ D0 / D1 / D7 序列分别乘以各 APP 的占比，而占比是独立分摊系�
 
 **改动文件。** `v3/olbrportal/assets/olbr-data.js`（中英文案与顺序）、
 `v3/olbrportal/assets/olbr.js`（趋势取数、渲染、错误状态与刷新）、
-`v3/olbrportal/assets/olbr.css`（六列桌面布局）和本记录。
+`v3/olbrportal/assets/olbr.css`（六列桌面布局），以及团队门户脚本同步生成的
+`v3/team_portal/assets/olbr-data.js`、`v3/team_portal/assets/olbr.js`、
+`v3/team_portal/assets/olbr.css`，和本记录。
 
-**风险与回滚。** 只读 my_app 现有摘要接口；不改 API、VMAX 数仓、nginx 配置或生产进程。2026-12-21 按用户要求将三个主门户静态资源同步到生产 alias，直接请求 JS / 字典 / CSS 均为 HTTP 200，无需重启服务。回滚时还原三个静态门户文件；PR 合入后可 revert 合并提交。
+**风险与回滚。** 只读 my_app 现有摘要接口；不改 API、VMAX 数仓、nginx 配置或生产进程。2026-12-21 按用户要求将三个主门户静态资源同步到生产 alias，直接请求 JS / 字典 / CSS 均为 HTTP 200，无需重启服务。回滚时还原主门户与团队门户的六个静态资源文件，或 revert 合并提交。
 
 ## 十、相关文档
 
