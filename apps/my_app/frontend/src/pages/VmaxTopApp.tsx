@@ -1,7 +1,7 @@
 /* VMAX Top APP 流量对比：复用 CXO Summary 的 trend_91 与 APP 比例。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Col, Empty, Row, Space, Spin, Tag } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { FacebookFilled, ReloadOutlined } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
 import { CardBase } from '../components/cards'
 import api from '../api'
@@ -150,11 +150,18 @@ export default function VmaxTopApp() {
         <Empty description={t('vmaxTopApp.empty')} />
       ) : (
         <Row gutter={[12, 12]}>
-          {options.map((app, index) => (
+          {options.map((app) => (
             <Col key={app.name} xs={24} md={12} xl={8}>
               <CardBase
                 size="small"
-                title={<Space size={8}><span>{t('vmaxTopApp.traffic')}</span><Tag color="blue">{index + 1}. {app.name}</Tag></Space>}
+                title={(
+                  <Space size={8}>
+                    {app.name === 'Facebook' && (
+                      <FacebookFilled aria-hidden="true" style={{ color: 'var(--wh-blue)' }} />
+                    )}
+                    <span>{t('vmaxTopApp.traffic', { app: app.name })}</span>
+                  </Space>
+                )}
                 extra={<Tag>{t('vmaxTopApp.share', { percent: (app.share * 100).toFixed(2) })}</Tag>}
                 style={{ height: 340 }}
                 bodyStyle={{ height: 288, padding: 8 }}

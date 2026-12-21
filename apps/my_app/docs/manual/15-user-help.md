@@ -2221,7 +2221,7 @@ VMAX CXO 原版看板（15 分钟粒度经营大屏）：与 page=cxoDashboard �
 
 VMAX Top APP 流量对比：按 VMAX CXO Summary 的 APP 分配比例，把 D0、D1、D7 流量曲线并排展示。
 
-- 显示 Summary Top APP 列表中的 9 个 APP，每个 APP 一张 APP-Traffic (GB) 折线图。
+- 显示 Summary Top APP 列表中的 9 个 APP，每个 APP 一张以 APP 名称为标题的 Traffic (GB) 折线图；Facebook 标题前有 Facebook 图标。
 - 数据直接读取 /api/vmax-cxo-dashboard/summary 的 trend_91；曲线和 APP 比例沿用 public/vmax_cxo_dashboard.html 的 Summary 实现。
 - D0 / D1 / D7 分别对应 Summary 的 day-0 / day-1 / day-7；页面会随顶栏按页刷新设置原地更新。
 
