@@ -1,7 +1,14 @@
 /* VMAX Top APP 流量对比：复用 CXO Summary 的 trend_91 与 APP 比例。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Col, Empty, Row, Space, Spin, Tag } from 'antd'
-import { FacebookFilled, ReloadOutlined } from '@ant-design/icons'
+import {
+  FacebookFilled,
+  InstagramFilled,
+  ReloadOutlined,
+  TikTokFilled,
+  WhatsAppOutlined,
+  YoutubeFilled,
+} from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
 import { CardBase } from '../components/cards'
 import api from '../api'
@@ -15,6 +22,44 @@ type SummaryResponse = {
   summary?: { trends?: Record<string, { xData?: unknown[]; option?: { xAxis?: { data?: unknown[] }; series?: TrendSeries[] } }> }
 }
 type AppSpec = { name: string; share: number }
+
+// @ant-design/icons 未提供这两个品牌图标，路径取自 simple-icons@16.41.0（CC0-1.0）。
+const NETFLIX_PATH = 'm5.398 0 8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0H5.398zm8.489 0v9.172l4.715 13.33V0h-4.715zM5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83L5.398 1.5z'
+const GOOGLE_PLAY_PATH = 'M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z'
+
+function appBrandIcon(name: string) {
+  const iconStyle = { 'aria-hidden': true, style: { fontSize: 16 } } as const
+  if (name === 'Facebook' || name === 'Facebook Social') {
+    return <FacebookFilled {...iconStyle} style={{ ...iconStyle.style, color: 'var(--wh-blue)' }} />
+  }
+  if (name === 'TikTok') {
+    return <TikTokFilled {...iconStyle} style={{ ...iconStyle.style, color: 'var(--wh-text)' }} />
+  }
+  if (name === 'YouTube' || name === 'YouTube Social') {
+    return <YoutubeFilled {...iconStyle} style={{ ...iconStyle.style, color: 'var(--wh-danger)' }} />
+  }
+  if (name === 'WhatsApp') {
+    return <WhatsAppOutlined {...iconStyle} style={{ ...iconStyle.style, color: 'var(--wh-ok)' }} />
+  }
+  if (name === 'Instagram') {
+    return <InstagramFilled {...iconStyle} style={{ ...iconStyle.style, color: 'var(--wh-indigo)' }} />
+  }
+  if (name === 'Netflix') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style={{ display: 'block', flex: 'none', color: 'var(--wh-danger)' }}>
+        <path d={NETFLIX_PATH} />
+      </svg>
+    )
+  }
+  if (name === 'Google Play') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style={{ display: 'block', flex: 'none', color: 'var(--wh-ok)' }}>
+        <path d={GOOGLE_PLAY_PATH} />
+      </svg>
+    )
+  }
+  return null
+}
 
 // 与 public/vmax_cxo_dashboard.html 的 #topApps data-share 保持一致。
 const TOP_APPS: AppSpec[] = [
@@ -156,9 +201,7 @@ export default function VmaxTopApp() {
                 size="small"
                 title={(
                   <Space size={8}>
-                    {app.name === 'Facebook' && (
-                      <FacebookFilled aria-hidden="true" style={{ color: 'var(--wh-blue)' }} />
-                    )}
+                    {appBrandIcon(app.name)}
                     <span>{t('vmaxTopApp.traffic', { app: app.name })}</span>
                   </Space>
                 )}
