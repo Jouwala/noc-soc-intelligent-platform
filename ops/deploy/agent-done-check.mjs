@@ -62,6 +62,7 @@ import {
   parsePytest,
   python,
 } from './lib/agent-checks.mjs'
+import { productionGuard } from './prod-guard.mjs'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 输出
@@ -138,6 +139,8 @@ function buildReport({ full }) {
   }
   const checks = [...tier1Guards(), ...tier2Checks(changes.files, { full })]
   if (full) checks.push(...fullChecks(changes.files))
+  // 2026-12-21：生产主 worktree 必须固定 main 且干净；linked worktree 自动通过。
+  checks.unshift(productionGuard())
   return { files: changes.files, checks, hash: diffHash(), full }
 }
 

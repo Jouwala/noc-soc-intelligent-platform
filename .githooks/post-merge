@@ -25,6 +25,13 @@
 repo_root="$(git rev-parse --show-toplevel)"
 fixer="$repo_root/ops/deploy/post_sync_fix_paths.ps1"
 
+# linked worktree 是开发树，不是运行副本（2026-12-21）：见 post-checkout 同款说明。
+_git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)"
+_git_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+if [ -n "$_git_dir" ] && [ "$_git_dir" != "$_git_common" ]; then
+  exit 0
+fi
+
 [ -f "$fixer" ] || exit 0
 
 # -Force 与旧版兼容：脚本可能还是旧版（不认识 -Force），那时退回不带参数调用。

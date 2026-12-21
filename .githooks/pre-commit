@@ -32,6 +32,27 @@ fail_with_hint() {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 主 worktree 禁止提交（2026-12-21 定：生产 = 固定在 main 的主 worktree）
+#
+# 2026-12-21 事故：根目录同时当生产树和开发树 —— 会话在根目录切分支、留未提交
+# 修改，常驻进程加载的却是旧代码，PR #459 合入后生产仍跑旧实现；而 nginx 直读的
+# v3 静态壳又会被未提交的改动直接带上线。根治办法：根目录只做生产（main + 干净），
+# 所有开发在 .agent-worktrees/<slug> 的 linked worktree 里做。
+#
+# 判断主 worktree：linked worktree 的 --git-dir 在 <main>/.git/worktrees/<name>，
+# 与 --git-common-dir（<main>/.git）不同；相等就是主 worktree。
+# ─────────────────────────────────────────────────────────────────────────────
+_git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)"
+_git_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+if [ -n "$_git_dir" ] && [ "$_git_dir" = "$_git_common" ]; then
+  echo ""
+  echo "提交被拦下：这是主 worktree（生产树），禁止直接提交。"
+  echo "  开发请先建 linked worktree：node ops/deploy/new-worktree.mjs <slug>"
+  echo "  生产发布只走：git switch main → git fetch platform --prune → git merge --ff-only platform/main → 构建/重启"
+  exit 1
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 门户整洁度守卫
 #
 # 复用 scripts/check-cleanliness.mjs audit —— 与手工跑 `npm run check:clean`

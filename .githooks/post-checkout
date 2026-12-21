@@ -31,6 +31,15 @@
 repo_root="$(git rev-parse --show-toplevel)"
 fixer="$repo_root/ops/deploy/post_sync_fix_paths.ps1"
 
+# linked worktree 是开发树，不是运行副本（2026-12-21）：
+# post_sync_fix_paths 看到没有 PRODUCTION.flag 就把 nginx 端口改成 8080，
+# 让每个新建的 worktree 一出生就带一处脏改。只在主 worktree / 隔离副本里跑。
+_git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)"
+_git_common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+if [ -n "$_git_dir" ] && [ "$_git_dir" != "$_git_common" ]; then
+  exit 0
+fi
+
 [ -f "$fixer" ] || exit 0
 
 # -Force：新克隆的机器上没有 ISOLATED_COPY.flag（它不入库），需要强制改写。
