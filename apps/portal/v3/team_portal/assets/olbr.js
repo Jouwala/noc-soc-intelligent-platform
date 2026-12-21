@@ -3162,26 +3162,36 @@
   function kbTopAppCard(spec) {
     var v = state.keybiz.topApp;
     var drill = kbFootCell(t('keybiz.drill'), 'APP', t('keybiz.open'), 'kb-drill');
+    var appCounts = kbFootCell(t('keybiz.topAppVideoApps'), '7', t('keybiz.topAppVideoNote'), 'kb-sites') +
+      kbFootCell(t('keybiz.topAppSocialApps'), '2', t('keybiz.topAppSocialNote'), 'kb-swing') + drill;
     if (!v) {
       if (state.keybiz.topAppLoading) return kbSkFrame();
       return kbFrame(spec, {
         href: kbPageHref(spec),
         na: true, value: '—', asof: t('keybiz.noData'),
         chip: kbChip(t('keybiz.err'), 'is-hot'),
-        foot: kbFootCell(t('keybiz.topAppD1'), '—', t('keybiz.unitGb'), 'kb-sites') +
-              kbFootCell(t('keybiz.topAppD7'), '—', t('keybiz.unitGb'), 'kb-swing') + drill,
+        foot: appCounts,
         tip: t('keybiz.topAppTip')
       });
     }
+    var hasBaseline = v.d0 != null && v.d7 != null && v.d7 > 0;
+    var changePct = hasBaseline ? (v.d0 - v.d7) / v.d7 * 100 : null;
+    var abnormal = hasBaseline && changePct <= -20;
+    var chip = !hasBaseline
+      ? kbChip(t('keybiz.topAppNoBaseline'), 'neu')
+      : abnormal
+        ? kbChip(tf('keybiz.topAppDrop', { p: kbNumText(-changePct, 1) }), 'is-hot')
+        : kbChip(tf('keybiz.topAppChange', { p: kbNumText(changePct, 1) }), 'is-ok');
     return kbFrame(spec, {
       href: kbPageHref(spec),
       value: kbNumText(v.d0, 2),
       na: v.d0 == null,
       asof: v.at ? tf('keybiz.topAppAsOf', { t: v.at }) : t('keybiz.topAppNoStamp'),
-      chip: kbChip(t('keybiz.topAppD0'), 'neu'),
-      foot: kbFootCell(t('keybiz.topAppD1'), kbNumText(v.d1, 2), t('keybiz.unitGb'), 'kb-sites') +
-            kbFootCell(t('keybiz.topAppD7'), kbNumText(v.d7, 2), t('keybiz.unitGb'), 'kb-swing') + drill,
-      tip: t('keybiz.topAppTip') + '\n' + tf('keybiz.openTip', { b: t('keybiz.topApp') })
+      chip: chip,
+      foot: appCounts,
+      tip: t('keybiz.topAppTip') + '\n' + (hasBaseline
+        ? tf('keybiz.topAppCompareTip', { d0: kbNumText(v.d0, 2), d7: kbNumText(v.d7, 2) })
+        : t('keybiz.topAppNoBaseline')) + '\n' + tf('keybiz.openTip', { b: t('keybiz.topApp') })
     });
   }
   function kbPlaceholderCard(spec) {
