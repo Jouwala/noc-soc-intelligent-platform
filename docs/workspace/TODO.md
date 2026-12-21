@@ -45,7 +45,8 @@
 ### P1 —— 数据正确性与稳定性
 
 - [ ] **协作流程提速批（2026-11-24，用户定 B 档）。** 已落地：验收模式分级
-      （`AGENTS.md` 1b 的 A/B/C + 批次预授权）、低风险免审（`review_gate.py`
+      （原 `AGENTS.md` 1b 的 A/B/C + 批次预授权；其中「预授权口令、否则按 A」的口径已由
+      2026-12-21 用户修订废止——普通任务请求本身即授权 commit/push/开 PR，见 `AGENTS.md` 1b/1d）、低风险免审（`review_gate.py`
       的 `REVIEW_TIER=waived` + 审计评论；已于 2026-12-04 由 #373 取消）、停掉自动 `update-branches`、
       `quality` 加超时并新增 `run-watchdog`、常驻 worker 安装器
       （`ops\deploy\install-agent-worker.ps1`，`worker:auto` 显式 opt-in）。
