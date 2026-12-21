@@ -6,7 +6,7 @@
  *      （canvas 解析不了 CSS 变量），集中在这里只需面向一处 review。
  */
 import { axisLabel, axisLine, darkTooltip, splitLine } from '../../theme'
-import { UNIT_LABEL, type Ledger } from './ranInventoryTypes'
+import { UNIT_LABEL, type ScopeStats } from './ranInventoryTypes'
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
@@ -44,7 +44,7 @@ function hBar(
 }
 
 export default function buildCharts(
-  data: Ledger | null,
+  data: ScopeStats | null,
   isDark: boolean,
   colors: string[],
   t: T,

@@ -3,8 +3,10 @@
 
 ## 口径（页面「数据口径说明」逐条对应）
 
-1. **只统计在线网元**：网元表 `connectionState = 1` 才进台账；离线网元只作为
-   「在线网元」卡的分母，其名下资产不计入任何数字。
+1. **状态不再由后端写死**：网元表 `connectionState = 1` 记 `online`，其余记
+   `disconnect`（实测只有 0/1）。台账返回全部网元，并在 `scopes` 里分别给出
+   `all` / `online` / `disconnect` 三套汇总；页面工具栏第一行的状态筛选决定展示
+   哪一套。`ran_inventory_device_mail` 仍固定只发 `online`。
 2. **关联键**：资产表 `neuuid` ↔ 网元表 `id`（实测 100% 命中），缺 `neuuid` 用
    `neid` ↔ `nbiId` 兜底；两者都命不中的资产行不进台账。
 3. **硬件分组**：按 `inventoryunittype` —— pack/RRU/antenna/subrack/shelf/rack/accessory。
@@ -108,13 +110,10 @@ def _years_from(day: str, today: date) -> float | None:
 # ---------------------------------------------------------------- 聚合
 def _aggregate(hw: list, sw: list, opt: list, ne: list,
                today: date | None = None) -> tuple[dict, dict]:
-    """把四张原始表聚合成 (台账 payload, 逐网元明细)。只保留在线网元。"""
+    """把四张原始表聚合成 (台账 payload, 逐网元明细)。保留全部网元，按状态分组汇总。"""
     today = today or date.today()
     ne_by_uuid = {r.get("id"): r for r in ne if r.get("id")}
     ne_by_nbi = {_s(r.get("nbiId")): r for r in ne}
-
-    online = [r for r in ne if _s(r.get("connectionState")) == "1"]
-    online_uuids = {r["id"] for r in online}
 
     def ne_key(row: dict):
         """资产行归属的网元 uuid：neuuid 优先，neid↔nbiId 兜底，取不到返回 None。"""
@@ -124,30 +123,25 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
         n = ne_by_nbi.get(_s(row.get("neid")))
         return n["id"] if n else None
 
-    def only_online(rows: list) -> list:
-        out = []
-        for r in rows:
-            k = ne_key(r)
-            if k and k in online_uuids:
-                out.append(r)
-        return out
-
-    hw_on, sw_on, opt_on = only_online(hw), only_online(sw), only_online(opt)
+    # 资产只保留能关联到网元表的行；关联键口径不随网元状态变化
+    hw_ne = [r for r in hw if ne_key(r)]
+    sw_ne = [r for r in sw if ne_key(r)]
+    opt_ne = [r for r in opt if ne_key(r)]
 
     units_by_ne: dict[str, list] = defaultdict(list)
-    for r in hw_on:
+    for r in hw_ne:
         units_by_ne[ne_key(r)].append(r)
     opt_by_ne: dict[str, list] = defaultdict(list)
-    for r in opt_on:
+    for r in opt_ne:
         opt_by_ne[ne_key(r)].append(r)
     sw_by_ne: dict[str, list] = defaultdict(list)
-    for r in sw_on:
+    for r in sw_ne:
         sw_by_ne[ne_key(r)].append(r)
 
-    # 型号字典：全局按数量降序编号。逐网元只发 [型号下标, 数量] 对，
-    # 而不是 {型号名: 数量} —— 882 个网元 × 三类的键名重复，体积差约 3 倍。
+    # 型号字典：全部网元（含 disconnect）按数量降序编号；字典必须覆盖所有逐网元
+    # 引用，否则前端会把离线网元的型号显示成 #下标。逐网元只发 [下标, 数量] 对。
     model_counter = {g: Counter() for g in MODEL_CATEGORIES}
-    for u in hw_on:
+    for u in hw_ne:
         t = _s(u.get("inventoryunittype"))
         if t in model_counter:
             model_counter[t][model_of(t, u)] += 1
@@ -160,7 +154,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
     # 同一细型号若跨了两个 packfunction（少见），family 取数量多的那个族，仅用于气泡。
     device_counter = {c: Counter() for c in DEVICE_CATEGORIES}
     device_family_tally = {c: defaultdict(Counter) for c in DEVICE_CATEGORIES}
-    for u in hw_on:
+    for u in hw_ne:
         t = _s(u.get("inventoryunittype"))
         if t not in device_counter:
             continue
@@ -180,7 +174,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             })
 
     ledger = []
-    for n in online:
+    for n in ne:
         uid = n["id"]
         units = units_by_ne.get(uid, [])
         cnt = Counter(_s(u.get("inventoryunittype")) for u in units)
@@ -203,6 +197,8 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
                       if _dt(u.get("dateofmanufacture"))), default="")
         ledger.append({
             "id": uid,
+            "state": ("online" if _s(n.get("connectionState")) == "1"
+                      else "disconnect"),
             "site": _s(n.get("name")) or _s(n.get("displayName")),
             "display": _s(n.get("displayName")),
             "nbi": _s(n.get("nbiId")),
@@ -227,79 +223,32 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             "opt_bad": sum(1 for o in opts if _s(o.get("inventorystatus")) == "2"),
         })
 
-    unit_totals = Counter()
-    for row in ledger:
-        for g, _ in UNIT_GROUPS:
-            unit_totals[g] += row["u"][g]
-
-    hw_by_type = Counter()
-    for r in ledger:
-        hw_by_type[r["moc"]] += r["hw"]
-    moc_counter = Counter(r["moc"] for r in ledger)
-    by_type = [{
-        "moc": moc, "ne": n, "hw": hw_by_type[moc],
-        "opt": sum(r["opt"] for r in ledger if r["moc"] == moc),
-    } for moc, n in moc_counter.most_common()]
-
-    year_hist = Counter()
-    for r in hw_on:
-        y = _dt(r.get("dateofmanufacture"))[:4]
-        if y:
-            year_hist[y] += 1
-
-    vendor = Counter(_s(o.get("vendorname")) or "(未标注)" for o in opt_on)
-    vendors = [{"name": k, "n": v} for k, v in vendor.most_common(7)]
-    if len(vendor) > 7:
-        vendors.append({"name": "其他", "n": sum(list(vendor.values())[7:])})
-
-    pack_models = Counter(_s(u.get("packfunction")) for u in hw_on
-                          if _s(u.get("inventoryunittype")) == "pack")
-    rru_models = Counter(_s(u.get("packfunction")) for u in hw_on
-                         if _s(u.get("inventoryunittype")) == "RRU")
-    ant_models = Counter(_s(u.get("vendorunittypename")) for u in hw_on
-                         if _s(u.get("inventoryunittype")) == "antenna")
-
-    ages = [r["age"] for r in ledger if r["age"] is not None]
-    counts = {
-        "ne_total": len(ne),
-        "ne_online": len(online),
-        "ne_offline": len(ne) - len(online),
-        "ne_sites": len({r["site"] for r in ledger}),
-        "hw_total": len(hw),
-        "hw_online": len(hw_on),
-        "sw_total": len(sw),
-        "sw_online": len(sw_on),
-        "opt_total": len(opt),
-        "opt_online": len(opt_on),
-        "hw_bad": sum(r["hw_bad"] for r in ledger),
-        "opt_bad": sum(r["opt_bad"] for r in ledger),
-        "patch_total": sum(r["patch"] for r in ledger),
-        "patch_ne": sum(1 for r in ledger if r["patch"] > 0),
-        "avg_age": round(sum(ages) / len(ages), 1) if ages else None,
-        "old_ne": sum(1 for r in ledger if r["age"] is not None and r["age"] >= 8),
+    online_rows = [r for r in ledger if r["state"] == "online"]
+    disconnect_rows = [r for r in ledger if r["state"] == "disconnect"]
+    scopes = {
+        "all": _scope_stats(ledger, units_by_ne, opt_by_ne),
+        "online": _scope_stats(online_rows, units_by_ne, opt_by_ne),
+        "disconnect": _scope_stats(disconnect_rows, units_by_ne, opt_by_ne),
     }
 
-    times = [_s(r.get("updatetime")) for r in hw_on if r.get("updatetime")]
+    times = [_s(r.get("updatetime")) for r in hw_ne if r.get("updatetime")]
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "snapshot": max(times) if times else "",
         "source": {"host": f"{HOST}:{PORT}", "kinds": list(INV_KINDS)},
-        "counts": counts,
-        "unit_totals": [{"key": g, "label": label, "n": unit_totals[g]}
-                        for g, label in UNIT_GROUPS],
+        "counts": {
+            "ne_total": len(ne),
+            "ne_online": len(online_rows),
+            "ne_offline": len(ne) - len(online_rows),
+        },
+        "scopes": scopes,
         "model_defs": model_defs,
         "device_defs": device_defs,
-        "by_type": by_type,
-        "years": [{"year": y, "n": year_hist[y]} for y in sorted(year_hist)],
-        "opt_vendors": vendors,
-        "pack_models": [{"name": k, "n": v} for k, v in pack_models.most_common(10)],
-        "rru_models": [{"name": k, "n": v} for k, v in rru_models.most_common(8)],
-        "ant_models": [{"name": k, "n": v} for k, v in ant_models.most_common(6)],
         "ne": ledger,
     }
 
     detail = {"hw": {}, "opt": {}, "sw": {}}
-    for r in hw_on:
+    for r in hw_ne:
         detail["hw"].setdefault(ne_key(r), []).append({
             "t": _s(r.get("inventoryunittype")),
             "m": _s(r.get("packfunction")),
@@ -309,7 +258,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             "d": _dt(r.get("dateofmanufacture")),
             "st": _s(r.get("inventorystatus")),
         })
-    for r in opt_on:
+    for r in opt_ne:
         detail["opt"].setdefault(ne_key(r), []).append({
             "v": _s(r.get("vendorname")),
             "pn": _s(r.get("vendorpn")),
@@ -318,7 +267,7 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             "d": _dt(r.get("datecode")),
             "st": _s(r.get("inventorystatus")),
         })
-    for r in sw_on:
+    for r in sw_ne:
         detail["sw"].setdefault(ne_key(r), []).append({
             "t": _s(r.get("pkgtype")),
             "v": _s(r.get("pkgver")),
@@ -327,6 +276,80 @@ def _aggregate(hw: list, sw: list, opt: list, ne: list,
             "a": _dt(r.get("timeofactivation")),
         })
     return payload, detail
+
+
+def _scope_stats(rows: list[dict], units_by_ne: dict[str, list],
+                 opt_by_ne: dict[str, list]) -> dict:
+    """给定状态范围（全部 / online / disconnect）的卡片与图表汇总。
+
+    这些数字以前只在线上范围内算一次；现在按状态各算一份，前端切换筛选时
+    只换展示哪一份，不在浏览器里重算口径（避免与后端口径漂移）。
+    """
+    unit_totals = Counter()
+    for row in rows:
+        for g, _ in UNIT_GROUPS:
+            unit_totals[g] += row["u"].get(g, 0)
+
+    hw_by_type = Counter()
+    moc_counter = Counter()
+    for r in rows:
+        moc_counter[r["moc"]] += 1
+        hw_by_type[r["moc"]] += r["hw"]
+    by_type = [{
+        "moc": moc, "ne": n, "hw": hw_by_type[moc],
+        "opt": sum(r["opt"] for r in rows if r["moc"] == moc),
+    } for moc, n in moc_counter.most_common()]
+
+    year_hist = Counter()
+    vendor = Counter()
+    pack_models = Counter()
+    rru_models = Counter()
+    ant_models = Counter()
+    for r in rows:
+        uid = r["id"]
+        for u in units_by_ne.get(uid, []):
+            y = _dt(u.get("dateofmanufacture"))[:4]
+            if y:
+                year_hist[y] += 1
+            t = _s(u.get("inventoryunittype"))
+            if t == "pack":
+                pack_models[_s(u.get("packfunction"))] += 1
+            elif t == "RRU":
+                rru_models[_s(u.get("packfunction"))] += 1
+            elif t == "antenna":
+                ant_models[_s(u.get("vendorunittypename"))] += 1
+        for o in opt_by_ne.get(uid, []):
+            vendor[_s(o.get("vendorname")) or "(未标注)"] += 1
+
+    vendors = [{"name": k, "n": v} for k, v in vendor.most_common(7)]
+    if len(vendor) > 7:
+        vendors.append({"name": "其他", "n": sum(list(vendor.values())[7:])})
+
+    ages = [r["age"] for r in rows if r["age"] is not None]
+    counts = {
+        "ne": len(rows),
+        "sites": len({r["site"] for r in rows}),
+        "hw": sum(r["hw"] for r in rows),
+        "sw": sum(r["sw"] for r in rows),
+        "opt": sum(r["opt"] for r in rows),
+        "hw_bad": sum(r["hw_bad"] for r in rows),
+        "opt_bad": sum(r["opt_bad"] for r in rows),
+        "patch_total": sum(r["patch"] for r in rows),
+        "patch_ne": sum(1 for r in rows if r["patch"] > 0),
+        "avg_age": round(sum(ages) / len(ages), 1) if ages else None,
+        "old_ne": sum(1 for r in rows if r["age"] is not None and r["age"] >= 8),
+    }
+    return {
+        "counts": counts,
+        "unit_totals": [{"key": g, "label": label, "n": unit_totals[g]}
+                        for g, label in UNIT_GROUPS],
+        "by_type": by_type,
+        "years": [{"year": y, "n": year_hist[y]} for y in sorted(year_hist)],
+        "opt_vendors": vendors,
+        "pack_models": [{"name": k, "n": v} for k, v in pack_models.most_common(10)],
+        "rru_models": [{"name": k, "n": v} for k, v in rru_models.most_common(8)],
+        "ant_models": [{"name": k, "n": v} for k, v in ant_models.most_common(6)],
+    }
 
 
 # ---------------------------------------------------------------- 取数入口
@@ -367,7 +390,7 @@ _LOCK = threading.Lock()
 
 
 def ledger_payload(force: bool = False) -> dict:
-    """台账汇总（含在线网元清单）。命中缓存则不打上游。"""
+    """台账汇总（含全部网元清单与按状态分组的 scopes）。命中缓存则不打上游。"""
     now = time.time()
     with _LOCK:
         cached = _CACHE["payload"]

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """RAN 资产台账 API。
 
-- `GET /api/ran-inventory/ledger` —— 汇总 + 882 行在线网元台账（进程内缓存 600s）
+- `GET /api/ran-inventory/ledger` —— 全部网元台账 + 卡片/图表汇总，含
+  `scopes.all / online / disconnect` 三套口径（进程内缓存 600s）
 - `GET /api/ran-inventory/ne/{ne_id}` —— 单网元的硬件 / 光模块 / 软件包明细
 
 取数链路见 `backend/services/ran_inventory/ran_inventory_service.py`。
@@ -27,14 +28,9 @@ def _error_payload(exc: Exception) -> dict:
         "error": str(exc),
         "meta": {"warnings": [str(exc)]},
         "counts": {},
-        "unit_totals": [],
-        "by_type": [],
-        "years": [],
-        "opt_vendors": [],
-        "pack_models": [],
+        "scopes": {},
+        "model_defs": {},
         "device_defs": [],
-        "rru_models": [],
-        "ant_models": [],
         "ne": [],
     }
 

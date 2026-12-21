@@ -6713,7 +6713,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 ## 42. RAN 资产台账（`?page=ran_inventory`，2026-11-18 新增）
 
-**一句话**：把 RAN UME 的硬件单元、软件包、光模块三类资产，按网元整理成一本可查、可下钻、可导出的资产登记册；**只统计在线网元**。
+**一句话**：把 RAN UME 的硬件单元、软件包、光模块三类资产，按网元整理成一本可查、可下钻、可导出的资产登记册；**默认展示全部网元（不过滤）**，工具栏第一行可选 全部 / Online / Disconnect，卡片、图表、表格与导出都跟随所选状态。
 
 ### 42.1 数据源与链路
 
@@ -6727,13 +6727,13 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 上游接口：
 
 - `POST /api/ranim/v1/inventorys/conditionQuery/{hw,sw,opt}` —— 分页取全量（`pageInfo.pageSize`，实测 1000/页 16 页）
-- `GET /api/res/v1/ranmes?queryDn=model:subnetwork&...` —— 网元表，取 `connectionState` 判在线
+- `GET /api/res/v1/ranmes?queryDn=model:subnetwork&...` —— 网元表，`connectionState = 1` 判 Online，其余判 Disconnect（实测只有 0/1）
 
 鉴权复用 `auth_manager.get_auth(probe=...)` + `credential_store` 的 `zte_ume` 组，与 `RANElementManagement` / `ran_ume_service` 共享跨进程会话缓存；探活打本服务自己的资产端点（**不是**登录首页，首页会返回误导性的 200）。抓包里的 `-b` 会话 Cookie **不入库、不写进代码**。
 
 ### 42.2 口径（页面「数据口径说明」逐条对应）
 
-1. **在线口径**：`connectionState = 1` 才进台账。离线网元只作为「在线网元」卡的分母，其名下资产不计入任何数字。
+1. **站点状态口径**（2026-12-21 改）：后端返回全部网元并附 `state`（`connectionState = 1` → `online`，其余 → `disconnect`），`scopes.all / online / disconnect` 各带一套卡片 / 图表汇总；前端工具栏第一行默认选「全部」，不再由后端写死只统计在线。`ran_inventory_device_email` 仍固定只发 Online。
 2. **关联键**：资产表 `neuuid` ↔ 网元表 `id`（实测 hw 15,874/15,874、sw 3,160/3,161、opt 9,412/9,412）；缺 `neuuid` 用 `neid` ↔ `nbiId` 兜底；都命不中的行不进台账。
 3. **硬件分组**：按 `inventoryunittype` —— `pack` 板卡 / `RRU` 射频单元 / `antenna` 天馈 / `subrack` 机箱 / `shelf` 机架层 / `rack` 机柜 / `accessory` 配件。
 4. **机龄**：该网元最早一台设备的 `dateofmanufacture` 至今，`365.25` 天/年折算；**投产**取最早 `networkaccesstime`。两者都以「一台设备」为单位，不代表整站上线日期。
@@ -6746,15 +6746,16 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 ### 42.3 页面构成
 
-- **六张卡**：在线网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄。标题的 ⓘ 讲这一张怎么算，数字本身悬浮给出这一格的构成（`ExplainIcon` / `ExplainPopover`）。
-- **五张图**：网元类型构成（按在线网元）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10。
-- **台账表**：搜索站点 / IP / NE ID，按类型筛选，「仅机龄 ≥ 8 年」开关，列头排序；点任意一行开 `DraggableClickModal`，取 `/api/ran-inventory/ne/{id}` 展示该网元的硬件 / 光模块 / 软件包明细。
+- **状态筛选**：工具条第一行是 `Segmented`（`wh-seg`）「站点状态」：全部（默认，不过滤）/ Online / Disconnect。卡片与五张图按所选状态切换；台账表、按设备表与导出还叠加搜索 / 类型 / 机龄筛选（`RanInventory.tsx` 的 `status` 与 `rows`）。
+- **六张卡**：网元 / 在册站点 / 硬件资产 / 软件包 / 光模块 / 平均设备机龄（按所选状态统计；网元卡副标题给出全网在线 / 离线对照）。标题的 ⓘ 讲这一张怎么算，数字本身悬浮给出这一格的构成（`ExplainIcon` / `ExplainPopover`）。
+- **五张图**：网元类型构成（按所选状态）、硬件资产构成（按单元数）、设备制造年份（按硬件单元）、光模块厂商份额、板卡型号 Top 10。
+- **台账表**：状态列用标签显示 Online / Disconnect；搜索站点 / IP / NE ID，按类型筛选，「仅机龄 ≥ 8 年」开关，列头排序；点任意一行开 `DraggableClickModal`，取 `/api/ran-inventory/ne/{id}` 展示该网元的硬件 / 光模块 / 软件包明细（disconnect 网元同样可下钻）。
 - **两个视图**（同一张表，工具条的「站点汇总 / 型号透视」切换）：
   - **站点汇总**：数量列 + 三列型号构成（`板卡型号` / `射频型号` / `天馈型号`），单元格形如 `VBP 2 · VSW 1 · VFC 1`，只列前 3 个型号，其余用 `+N` 标出；悬停气泡给出该网元该类的**全部**型号与台数。
   - **型号透视**：每个型号一列，列头按 `板卡 / 射频 / 天馈` 分组、组头带该组在当前筛选结果里的总量；组内首列是「合计」，末尾按需给「其他」。可按类别收窄（全部 / 板卡 / 射频 / 天馈）避免 36 列横向滚动，可调「每组列数」（6 / 8 / 10 / 12）—— 型号列只取**当前筛选结果**里数量最多的前 N 个，所以筛到 SDR 不会留一排全是 0 的板卡列。
   - 两种视图的列都可点列头排序（型号列按该型号台数排）。
-- **资产台账明细（按设备）**（台账表下面的第二张表，英文名 `Asset ledger detail by device`）：站点汇总的同一批列之后加一列「站点 ID」（`nbiId`，与 `displayName` 括号里的数字相同，如 `Beever(4480)` 的 `4480`；`ranInventoryColumns.tsx` 的 `siteId` 列），其右是 **Site Type** 与 **2G / 3G / 4G / 5G Capacity**：Site Type 取 `app.eflow_site.site_information`；容量按站点名关联网 NGI 四张小区表（`ngi_2g_cells` / `ngi_3g_cells` / `ngi_lte_cell_param` / `ngi_nr_cell_param`），按 `antenna_azimuth` 升序把每个扇区压成一个数 —— 2G 累加 `trxnumber`（P=900、D=1800，如 `P4/4/4;D3/3/3`），3G 数 `cellname`（`U900` / `U2100`），4G/5G 先按 `dl_center_freq` 分频点再数每扇区 `cellname`；多个频段用 `;` 连接，取不到写 `-`。实现：`backend/services/ran_inventory/ran_inventory_site_capacity.py`。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 `VBPe3p` / `R9242E M8090` 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，`·` 表示没有这台设备（不是缺失）。**BP** 只收细型号名含 `BP` 的板卡（`VBPe3p` / `BPK_d` / `UBPG3`，不区分大小写），其余板卡进 **BBU Other**（`VSWd1` / `VFC1` / `VPDc1` 等），射频仍在 **RRU**。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 `ranInventoryDevices.ts` 的 `isBpDeviceName()`，邮件导出同一函数口径在 `ran_inventory_device_mail.py` 的 `name_is_bp()`。点行同样下钻。这张表自带导出 `RAN_Asset_By_Device`（屏幕上的 `·` 在 Excel 里写成 0，便于合计），列序与 04:30 邮件附件一致。
-- **导出**：页面级按**当前视图 + 当前筛选结果**导出 —— 汇总视图出 `RAN_Asset_Ledger`（含三列型号构成文本），型号透视图出 `RAN_Model_Pivot`（两层表头，`板卡/射频/天馈` 分组 + 组内合计，与屏幕列一一对应）。两者都是 `utils/excelReport` 的 UNIFIED_EXCEL_V1：标题行 + 自动列宽 + 冻结表头 + 数值千分位 + 合计行；明细弹窗里另有导出，三个 sheet（Hardware / Optical / Software）。
+- **资产台账明细（按设备）**（台账表下面的第二张表，英文名 `Asset ledger detail by device`）：与台账共用同一批状态过滤后的网元和同样的「状态」列，之后加一列「站点 ID」（`nbiId`，与 `displayName` 括号里的数字相同，如 `Beever(4480)` 的 `4480`；`ranInventoryColumns.tsx` 的 `siteId` 列），其右是 **Site Type** 与 **2G / 3G / 4G / 5G Capacity**：Site Type 取 `app.eflow_site.site_information`；容量按站点名关联网 NGI 四张小区表（`ngi_2g_cells` / `ngi_3g_cells` / `ngi_lte_cell_param` / `ngi_nr_cell_param`），按 `antenna_azimuth` 升序把每个扇区压成一个数 —— 2G 累加 `trxnumber`（P=900、D=1800，如 `P4/4/4;D3/3/3`），3G 数 `cellname`（`U900` / `U2100`），4G/5G 先按 `dl_center_freq` 分频点再数每扇区 `cellname`；多个频段用 `;` 连接，取不到写 `-`。实现：`backend/services/ran_inventory/ran_inventory_site_capacity.py`。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 `VBPe3p` / `R9242E M8090` 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，`·` 表示没有这台设备（不是缺失）。**BP** 只收细型号名含 `BP` 的板卡（`VBPe3p` / `BPK_d` / `UBPG3`，不区分大小写），其余板卡进 **BBU Other**（`VSWd1` / `VFC1` / `VPDc1` 等），射频仍在 **RRU**。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 `ranInventoryDevices.ts` 的 `isBpDeviceName()`，邮件导出同一函数口径在 `ran_inventory_device_mail.py` 的 `name_is_bp()`。点行同样下钻。这张表自带导出 `RAN_Asset_By_Device`（屏幕上的 `·` 在 Excel 里写成 0，便于合计）；除新增的「状态」列外列序与 04:30 邮件附件一致（邮件固定只发 Online，不含状态列）。
+- **导出**：页面级按**当前视图 + 当前状态 / 搜索 / 类型 / 机龄筛选结果**导出 —— 汇总视图出 `RAN_Asset_Ledger`（含「状态」列与三列型号构成文本），型号透视图出 `RAN_Model_Pivot`（两层表头，`板卡/射频/天馈` 分组 + 组内合计，与屏幕列一一对应）。两者都是 `utils/excelReport` 的 UNIFIED_EXCEL_V1：标题行 + 自动列宽 + 冻结表头 + 数值千分位 + 合计行；明细弹窗里另有导出，三个 sheet（Hardware / Optical / Software）。
 
 ### 42.4 缓存与刷新
 
@@ -6767,7 +6768,8 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 - 台账是**快照**，不落库：历史对比（某台上次换板、某站上季度机龄分布）本页不提供。需要趋势时另立任务按日落 PG，而不是在这里加隐式写入。
 - 只有 `hw/sw/opt` 三类；上游的 `/api/rncmoaction/v1/rnc/<uuid>` 详情接口含 `OMM FTP` 明文口令，**刻意不采集**（见 `RANElementManagement/ran_element_management_service.py` 顶部说明）。
-- 882 个网元的明细一次性下发约 450 KB（含逐网元的型号矩阵），页面一次取回；不按网元分页拉取，是因为台账表本身就要全量排序与筛选。
+- 全部网元的明细一次下发（含逐网元的型号矩阵），页面一次取回；不按网元分页拉取，是因为台账表本身就要全量排序与筛选。
+- 状态对应的卡片 / 图表汇总由后端按 `all / online / disconnect` 各算一份（`scopes`），前端只选择展示哪一份，不在浏览器重算口径；`ran_inventory_device_email` 固定只用 `state=online` 的行，保持原邮件口径。
 
 ## 42c. 站点 KPI 实时查询（`?page=site_kpi_rt`，2026-11-24 新增）
 

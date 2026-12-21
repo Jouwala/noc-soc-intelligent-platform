@@ -10,7 +10,7 @@ import type { ColumnsType } from 'antd/es/table'
 
 import { WH } from '../../theme'
 import { ExplainIcon, ExplainPopover } from '../../components/MetricExplain'
-import { fmt, int, MOC_COLOR, type ModelDef, type NeRow } from './ranInventoryTypes'
+import { fmt, int, MOC_COLOR, type ModelDef, type NeRow, type NeState } from './ranInventoryTypes'
 import {
   MODEL_CAT_LABEL, catCount, catTotal, modelsFullText, modelsText,
   type CatColumns, type ModelCat, type ModelMaps,
@@ -81,6 +81,18 @@ function identityColumns(t: T, siteId = false): ColumnsType<NeRow> {
     : []
   return [
     site,
+    {
+      title: <>{t('ranInv.col.state')}<ExplainIcon text={t('ranInv.explain.state')} /></>,
+      dataIndex: 'state',
+      key: 'state',
+      width: 104,
+      fixed: 'left',
+      render: (v: NeState) => (
+        <Tag color={v === 'online' ? 'green' : 'red'} style={{ marginInlineEnd: 0 }}>
+          {t(v === 'online' ? 'ranInv.state.online' : 'ranInv.state.disconnect')}
+        </Tag>
+      ),
+    },
     ...(siteId ? [idCol, ...siteExtras] : []),
     {
       title: t('ranInv.col.moc'),

@@ -291,8 +291,9 @@ app.include_router(avail_flm.router)
 app.include_router(avail_county.router)
 # RAN 2G/3G/4G Cells KPI 看板（小区级可用率，达标值 99.65%）
 app.include_router(ran_cells_kpi.router)
-# RAN 资产台账（page=ran_inventory；RAN UME 三类资产接口 + 网元表，只统计在线网元，
-# 服务端进程内缓存 600s，口径见 services/ran_inventory/ran_inventory_service.py）
+# RAN 资产台账（page=ran_inventory；RAN UME 三类资产接口 + 网元表，返回全部网元，
+# online / disconnect 由前端状态筛选切换；服务端进程内缓存 600s，
+# 口径见 services/ran_inventory/ran_inventory_service.py）
 app.include_router(ran_inventory.router)
 # BP Report 劣化小区报告（page=bp_report；读本机派生库 data/bp_report.sqlite3，
 # Cluster 来自 Excel 的 BP Cells List、指标由 RAN_UME 更新，口径见 services/bp/bp_caliber.py）

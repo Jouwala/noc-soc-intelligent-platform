@@ -177,9 +177,8 @@ export default function RanInventoryDeviceTable(p: {
   }, [t, modelIndex, modelDefs, deviceReady, statColumns, deviceIndex, groups, catColors])
 
   const groupCols = groups.reduce((s, g) => s + g.cols.length, 0)
-  // 站点→机龄的固定列合计 2550（站点 190 / 站点 ID 108 / Site Type 96 /
-  // 2G 116 / 3G 132 / 4G 190 / 5G 120 / … / 机龄 84）+ BP/BBU Other/RRU 三列摘要 720
-  const scrollX = groups.length ? 2550 + 720 + groupCols * COL_W : 3270
+  // 站点→机龄的固定列合计 2654（含 2026-12 新增的「状态」104）+ BP/BBU Other/RRU 摘要 720
+  const scrollX = groups.length ? 2654 + 720 + groupCols * COL_W : 3374
 
   useEffect(() => {
     const root = regionRef.current

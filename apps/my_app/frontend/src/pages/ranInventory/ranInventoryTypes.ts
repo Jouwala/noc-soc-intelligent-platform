@@ -13,9 +13,15 @@ export type ModelPairs = Record<string, [number, number][]>
 export type DeviceCat = 'pack' | 'RRU' | 'antenna'
 export type DeviceDef = { cat: DeviceCat; name: string; family?: string; n: number }
 
+/** 网元状态：connectionState=1 → online，其余 → disconnect */
+export type NeState = 'online' | 'disconnect'
+/** 页面状态筛选：all 不过滤（默认），online / disconnect 各看一组 */
+export type ScopeKey = 'all' | NeState
+
 export type NeRow = {
   id: string; site: string; display: string; nbi: string; moc: string; sub: string
   ip: string; proto: string; ver: string; maint: string
+  state: NeState
   hw: number; u: UnitCounts; mc: ModelPairs
   /** 细型号计数：[[device_defs 下标, 数量], ...]；旧缓存可能没有 */
   dc?: [number, number][]
@@ -27,25 +33,35 @@ export type NeRow = {
   cap2g?: string; cap3g?: string; cap4g?: string; cap5g?: string
 }
 
-export type Counts = {
-  ne_total: number; ne_online: number; ne_offline: number; ne_sites: number
-  hw_total: number; hw_online: number; sw_total: number; sw_online: number
-  opt_total: number; opt_online: number; hw_bad: number; opt_bad: number
-  patch_total: number; patch_ne: number; avg_age: number | null; old_ne: number
+/** 全站网元数（只用于「在线 / 离线」细分），不随状态筛选变化 */
+export type GlobalCounts = { ne_total: number; ne_online: number; ne_offline: number }
+
+/** 某个状态范围（全部 / online / disconnect）的卡片与图表数字 */
+export type ScopeCounts = {
+  ne: number; sites: number; hw: number; sw: number; opt: number
+  hw_bad: number; opt_bad: number; patch_total: number; patch_ne: number
+  avg_age: number | null; old_ne: number
 }
 
 export type UnitTotal = { key: string; label: string; n: number }
 
-export type Ledger = {
-  generated_at: string; snapshot: string; auth_source?: string; error?: string
-  counts: Counts
+export type ScopeStats = {
+  counts: ScopeCounts
   unit_totals: UnitTotal[]
-  model_defs: Record<string, ModelDef[]>
-  device_defs?: DeviceDef[]
   by_type: { moc: string; ne: number; hw: number; opt: number }[]
   years: { year: string; n: number }[]
   opt_vendors: { name: string; n: number }[]
   pack_models: { name: string; n: number }[]
+  rru_models: { name: string; n: number }[]
+  ant_models: { name: string; n: number }[]
+}
+
+export type Ledger = {
+  generated_at: string; snapshot: string; auth_source?: string; error?: string
+  counts: GlobalCounts
+  scopes: Record<ScopeKey, ScopeStats>
+  model_defs: Record<string, ModelDef[]>
+  device_defs?: DeviceDef[]
   ne: NeRow[]
 }
 
