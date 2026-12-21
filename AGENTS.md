@@ -353,8 +353,8 @@ head + 审核记录），Agent 自身不得手动合并。
   `risk:high`（生产库/数仓/nginx/重启/发布/迁移/凭据/改门禁）另打 `risk:high`，
   合入前必须用户逐次确认。
 - PR 建好后立刻跑 `node ops\deploy\delivery-guard.mjs`：要求工作树干净、当前分支已推送
-  且远端 SHA = 本地 HEAD、已有 PR；任一项不满足 exit 1。默认档只证明「已提交 / 已推送 /
-  已有 PR」，**收尾只能报「进行中」**；把输出与 PR 号一并报告。
+  且远端 SHA = 本地 HEAD、已有 base 为 `main` 且 headRefOid = 本地 HEAD 的 PR；任一项不满足
+  exit 1。默认档只证明「已提交 / 已推送 / 已有 PR」，**收尾只能报「进行中」**；把输出与 PR 号一并报告。
 
 **第 3 步 · 等 CI + 冒烟（自动，不要手动冒充）**
 - CI（quality）必须全绿；红了自己修、推新 head，不要重跑掩盖真实失败。
@@ -446,7 +446,8 @@ node ops\deploy\delivery-guard.mjs --no-pr
 **交付检查（2026-12-21 新增）**：`agent-done-check` 管提交前的质量；它通过不代表交付。
 `delivery-guard.mjs` 在提交推送并开 PR 后运行：工作树有未提交改动、分支没有自己的 upstream、
 本地 HEAD 与远端分支 SHA 不一致、远端分支不存在、没有 PR / PR 是草稿或已关闭未合并，
-都会 exit 1；远程或 `gh` 不可用也显式失败。**默认档只证明「已提交、已推送、已有 PR」，
+PR 的 base 不是 `main` 或 headRefOid 不是本地 HEAD（旧 PR）、都会 exit 1；
+远程或 `gh` 不可用也显式失败。**默认档只证明「已提交、已推送、已有 PR」，
 仍只能报「进行中」；合入后用 `--merged` 要求 PR 已 MERGED。**
 **收尾条件**：已合入且按 1d 第 6 步完成部署实测，或明确阻塞在用户决策并写入任务记录。
 **改完未推送（或未开 PR）不算交付**；只停在 PR 阶段也不算完成。

@@ -42,14 +42,20 @@ function makeRepo(t) {
   return { tmp, repo, remote, branch }
 }
 
-const prOpen = () => ({
-  ok: true,
-  found: true,
-  number: 123,
-  url: 'https://example.invalid/pull/123',
-  state: 'OPEN',
-  isDraft: false,
-})
+function prFor(repo, overrides = {}) {
+  const snapshot = {
+    ok: true,
+    found: true,
+    number: 123,
+    url: 'https://example.invalid/pull/123',
+    state: 'OPEN',
+    isDraft: false,
+    headRefOid: git(repo, ['rev-parse', 'HEAD']).trim(),
+    baseRefName: 'main',
+    ...overrides,
+  }
+  return () => snapshot
+}
 
 test('remote URL 解析：https / scp / ssh，本地路径返回空', () => {
   assert.equal(
@@ -69,7 +75,7 @@ test('remote URL 解析：https / scp / ssh，本地路径返回空', () => {
 
 test('已提交、已推送到同名远端分支并有 PR：通过', (t) => {
   const { repo } = makeRepo(t)
-  const r = deliveryGuard(repo, { prLookup: prOpen })
+  const r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, true, r.detail)
   assert.match(r.detail, /工作树干净/)
   assert.match(r.detail, /PR #123（OPEN）/)
@@ -78,7 +84,7 @@ test('已提交、已推送到同名远端分支并有 PR：通过', (t) => {
 test('工作树有未提交改动：失败', (t) => {
   const { repo } = makeRepo(t)
   writeFileSync(join(repo, 'dirty.txt'), 'not committed\n')
-  const r = deliveryGuard(repo, { prLookup: prOpen })
+  const r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, false)
   assert.match(r.detail, /未提交改动/)
   assert.match(r.detail, /dirty\.txt/)
@@ -90,13 +96,13 @@ test('本地有新提交未推送：失败；推送后通过', (t) => {
   git(repo, ['add', '.'])
   git(repo, ['commit', '-m', 'feat: second'])
 
-  let r = deliveryGuard(repo, { prLookup: prOpen })
+  let r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, false)
   assert.match(r.detail, /不一致/)
   assert.match(r.detail, /未推送的提交/)
 
   git(repo, ['push', 'platform', branch])
-  r = deliveryGuard(repo, { prLookup: prOpen })
+  r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, true, r.detail)
 })
 
@@ -106,7 +112,7 @@ test('还没有 PR / PR 是草稿 / PR 查询失败：都不能算交付', (t) =
   assert.equal(r.ok, false)
   assert.match(r.detail, /还没有关联的 PR/)
 
-  r = deliveryGuard(repo, { prLookup: () => ({ ...prOpen(), isDraft: true }) })
+  r = deliveryGuard(repo, { prLookup: prFor(repo, { isDraft: true }) })
   assert.equal(r.ok, false)
   assert.match(r.detail, /草稿/)
 
@@ -122,32 +128,32 @@ test('还没有 PR / PR 是草稿 / PR 查询失败：都不能算交付', (t) =
 test('upstream 仍指向 platform/main：失败；push -u 改成自己的分支后通过', (t) => {
   const { repo, branch } = makeRepo(t)
   git(repo, ['branch', '--set-upstream-to=platform/main'])
-  let r = deliveryGuard(repo, { prLookup: prOpen })
+  let r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, false)
   assert.match(r.detail, /upstream 指向 platform\/main/)
   assert.match(r.detail, /git push -u platform/)
 
   git(repo, ['push', '-u', 'platform', branch])
-  r = deliveryGuard(repo, { prLookup: prOpen })
+  r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, true, r.detail)
 })
 
 test('main 分支不是任务交付：失败', (t) => {
   const { repo } = makeRepo(t)
   git(repo, ['switch', 'main'])
-  const r = deliveryGuard(repo, { prLookup: prOpen })
+  const r = deliveryGuard(repo, { prLookup: prFor(repo) })
   assert.equal(r.ok, false)
   assert.match(r.detail, /当前在 main/)
 })
 
 test('--merged：OPEN 仍是进行中，MERGED 才通过', (t) => {
   const { repo } = makeRepo(t)
-  let r = deliveryGuard(repo, { prLookup: prOpen, requireMerged: true })
+  let r = deliveryGuard(repo, { prLookup: prFor(repo), requireMerged: true })
   assert.equal(r.ok, false)
   assert.match(r.detail, /仍是 OPEN（尚未合并）/)
 
   r = deliveryGuard(repo, {
-    prLookup: () => ({ ...prOpen(), state: 'MERGED' }),
+    prLookup: prFor(repo, { state: 'MERGED' }),
     requireMerged: true,
   })
   assert.equal(r.ok, true, r.detail)
@@ -157,4 +163,25 @@ test('--merged：OPEN 仍是进行中，MERGED 才通过', (t) => {
   r = deliveryGuard(repo, { checkPr: false, requireMerged: true })
   assert.equal(r.ok, false)
   assert.match(r.detail, /不能与 --no-pr 同用/)
+})
+
+test('旧 MERGED PR 的 headRefOid 不是本地新 HEAD：失败', (t) => {
+  const { repo, branch } = makeRepo(t)
+  const staleMergedPr = prFor(repo, { state: 'MERGED' })
+  writeFileSync(join(repo, 'next.txt'), 'next\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'feat: new head after merge'])
+  git(repo, ['push', 'platform', branch])
+
+  const r = deliveryGuard(repo, { prLookup: staleMergedPr, requireMerged: true })
+  assert.equal(r.ok, false)
+  assert.match(r.detail, /绑定的 head/)
+  assert.match(r.detail, /不是本地 HEAD/)
+})
+
+test('PR 的 base 不是 main：失败', (t) => {
+  const { repo } = makeRepo(t)
+  const r = deliveryGuard(repo, { prLookup: prFor(repo, { baseRefName: 'develop' }) })
+  assert.equal(r.ok, false)
+  assert.match(r.detail, /base 是 develop，不是 main/)
 })

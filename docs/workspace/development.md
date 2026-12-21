@@ -122,7 +122,8 @@ node ops\deploy\delivery-guard.mjs --no-pr      # 离线只查提交/推送，�
 ```
 
 工作树有未提交改动、分支没有自己的 upstream、远端分支不存在或 SHA ≠ 本地 HEAD、没有 PR
-（或草稿 / closed 未合并），都会 exit 1；`gh` 或远端不可用也显式失败。
+（或草稿 / closed 未合并）、PR 的 base 不是 main 或 headRefOid ≠ 本地 HEAD，都会 exit 1；
+`gh` 或远端不可用也显式失败。
 默认档只证明「已提交、已推送、已有 PR」，**PR 阶段只能报「进行中」**；合入后用 `--merged`
 要求 PR 已 MERGED。**改完未推送、未开 PR 不算交付；只停在 PR 阶段也不算完成。**
 收尾条件只能是：已合入且按 1d 第 6 步部署实测，或明确阻塞在用户决策并写进任务记录。

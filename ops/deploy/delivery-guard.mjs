@@ -18,7 +18,8 @@
  *   3. 当前分支的 upstream 是它在远端的同名分支（new-worktree 默认跟踪
  *      platform/main，必须用 `git push -u platform HEAD` 改成自己的分支）；
  *   4. 远端上该分支存在，且远端 SHA == 本地 HEAD（证明当前提交已推送）；
- *   5. 该分支已有 PR（OPEN 或 MERGED；草稿、closed 未合并不算）。
+ *   5. 该分支已有 PR（OPEN 或 MERGED；草稿、closed 未合并不算），且 baseRefName=main、
+ *      PR 的 headRefOid 必须等于本地 HEAD（旧 MERGED PR 或堆叠到别的 base 不算）。
  *      `--merged` 把第 5 项收紧为必须 MERGED（合入后、宣布完成前用）。
  *      `--no-pr` 可只做 git 交付状态检查（离线排查用），此时不检查 PR。
  *   取不到真相（git 报错、远端不可达、gh 不可用等）一律失败，不算通过。
@@ -74,7 +75,7 @@ export function lookupPr(root, remote, branch) {
     'gh',
     [
       'pr', 'list', '--repo', slug, '--head', branch, '--state', 'all',
-      '--limit', '10', '--json', 'number,url,state,isDraft',
+      '--limit', '10', '--json', 'number,url,state,isDraft,headRefOid,baseRefName',
     ],
     { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
   )
@@ -98,6 +99,8 @@ export function lookupPr(root, remote, branch) {
     url: pr.url,
     state: pr.state,
     isDraft: pr.isDraft === true,
+    headRefOid: pr.headRefOid || '',
+    baseRefName: pr.baseRefName || '',
   }
 }
 
@@ -196,6 +199,13 @@ export function deliveryGuard(root = SCRIPT_ROOT, options = {}) {
       problems.push(`PR #${found.number} 状态是 ${found.state}（未合并），不算已交付。`)
     } else if (requireMerged && found.state !== 'MERGED') {
       problems.push(`PR #${found.number} 仍是 ${found.state}（尚未合并）；--merged 要求 PR 已 MERGED。`)
+    } else if (found.baseRefName !== 'main') {
+      problems.push(`PR #${found.number} 的 base 是 ${found.baseRefName || '(空)'}，不是 main。`)
+    } else if (String(found.headRefOid || '').toLowerCase() !== String(head).toLowerCase()) {
+      problems.push(
+        `PR #${found.number} 绑定的 head 是 ${String(found.headRefOid || '(空)').slice(0, 12)}，` +
+        `不是本地 HEAD ${head.slice(0, 12)}（旧 PR 或分支已更新）。`,
+      )
     } else {
       pr = found
     }
