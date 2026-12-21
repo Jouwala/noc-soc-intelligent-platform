@@ -44,7 +44,7 @@
 | **生产（当前）** | `D:\02_olbr_portal` | 2026-11-18/19 起接管 80/443/7038/7090/9267/9268（PG 5432）。git 仓库、文档、守卫脚本与实际运行的东西**都在这里**；根目录有 `PRODUCTION.flag`。启停走 `ops\deploy\portal-ctl.ps1`（或桌面 `olbr_app` 的三个链接），不要再走 `start_all.ps1`。 |
 | **回退目标（已退役）** | `D:\01_olbr_portal` | 切生产前的旧线，只有 `ops\deploy\cutover\rollback-to-01.ps1` 会碰它。日常**不要再往这里改代码、起服务**。 |
 
-**工作流：在 `D:\02_olbr_portal` 改完 → `node ops\deploy\agent-done-check.mjs` → 改动走 PR；生产启停用 `portal-ctl.ps1 -Action start|stop|status`。** 只改源码、只重建前端、只重启一个进程都不算部署完成（见下）。
+**工作流（2026-12-21 起）：根目录 `D:\02_olbr_portal` 是生产主 worktree，固定在 `main` 且必须干净，只做拉取/构建/重启；开发一律先 `node ops\deploy\new-worktree.mjs <slug>`，在 `.agent-worktrees\<slug>`（分支 `agent/<slug>`）里改 → `node ops\deploy\agent-done-check.mjs` → 改动走 PR；合入 main 后在根目录 `git merge --ff-only platform/main` + 构建 + 重启。** 只改源码、只重建前端、只重启一个进程都不算部署完成（见下）。
 
 > ⚠ 从主仓库（`D:\01_RPA`）来的同步已随第一轮重构批 C 停用：根 `sync-now.bat` 已删除，`ops\deploy\sync-engine.mjs` / `sync-policy.mjs` 只保留备查，`sync_from_main.ps1` 禁止对这个新目录跑。不要在这里恢复同步入口。详见 `ops\deploy\README.md`「已停用」一节。
 
@@ -254,7 +254,7 @@
 1. 确认仓库根目录、当前分支、HEAD、remote URL 和工作区状态：`git rev-parse --show-toplevel`、`git branch --show-current`、`git status --short --branch`、`git remote -v`。
 2. **先检查再同步**：识别所有已修改、暂存、未跟踪文件及其归属；这些改动可能属于用户或其他 Agent。不得擅自 stash、丢弃、覆盖、重置或纳入本任务提交。
 3. 执行 `git fetch platform --prune`（remote 名见本节开头），读取最新 `platform/main` 和目标分支状态；记录主线最新 commit。
-4. 在独立任务分支/worktree 上开发。分支命名建议 `agent/<agent-slug>-<task-slug>`；不要在 `main` 上开发。
+4. **根目录（生产主 worktree）禁止编辑、提交、切分支。** 每个任务先 `node ops\deploy\new-worktree.mjs <slug>` 建 `.agent-worktrees\<slug>`（分支 `agent/<slug>`，基线 `platform/main`），所有改动/验证/提交都在里面做。`.githooks/pre-commit` 会拦主 worktree 的提交；`agent-done-check.mjs` 里的 `ops\deploy\prod-guard.mjs` 会拦根目录「不在 main / 工作树脏 / 有本地未上主线提交」。发布只在根目录：`git switch main` → `git fetch platform --prune` → `git merge --ff-only platform/main` → 构建 → 重启受影响服务。
 5. 若当前分支落后于 `platform/main`，先判断是否存在本地提交和冲突，再选择安全的 rebase/merge；若有无法确认归属的本地修改、分支历史异常或潜在覆盖风险，停止同步并向用户报告，不得猜测。
 6. **禁止**未经用户明确授权执行 `git reset --hard`、`git clean -fd`、强制推送、覆盖他人分支或删除他人 worktree/分支。禁止以「同步最新代码」为由丢弃任何现存工作。
 

@@ -13,8 +13,14 @@ PG 5432），所以本目录同时装着「生产启停」与「便携/冒烟副
 - `ops/shortcuts/` 里的分步入口 bat（状态 / 启停 / nginx 只读检查 / 打开首页与日志 / 重建桌面快捷方式）：
   **只转发**到本目录的 `portal-ctl.ps1` 与 `olbr-*.bat`，自身不含启停逻辑（2026-11-19 改写）
 - `setup-git-hooks.mjs`：把 `core.hooksPath` 指向仓库内的 `.githooks/`
+- `new-worktree.mjs`（2026-12-21）：**开发任务的唯一入口**。`node ops\deploy\new-worktree.mjs <slug>`
+  建 `.agent-worktrees\<slug>`（分支 `agent/<slug>`，基线 `platform/main`）。根目录是生产主 worktree
+  （固定 `main`、必须干净），只做拉取/构建/重启；`.githooks/pre-commit` 会拦主 worktree 的提交。
+- `prod-guard.mjs`（2026-12-21）：生产主 worktree 只读守卫（已挂进 `agent-done-check.mjs`）。
+  根目录必须 branch=main、工作树干净、无本地未上主线的提交；linked worktree 自动跳过。
 - `post_sync_fix_paths.ps1`：checkout / merge 后把两个监控脚本里的本机
-  绝对路径改成本机副本根目录（由 `.githooks/post-checkout`、`post-merge` 调用）
+  绝对路径改成本机副本根目录（由 `.githooks/post-checkout`、`post-merge` 调用）。
+  2026-12-21 起 linked worktree 会跳过它（否则每个新 worktree 会被改成隔离副本的 8080 端口而一出生就脏）
 - `local_authority_tools.py`：迁移时校验 / 复制 SQLite 本地权威三表
   （`credentials`、`task_schedule_config`、`email_recipients`）
 - `check_runtime_parity.py`：**运行时状态一比一核对（只读，2026-11-19 加）**：
@@ -350,4 +356,3 @@ theirs = 生产工作区，逐文件用 `git merge-file --diff3` 合。
 
 完整的执行记录（2026-11-16 那次，含冲突判定表与踩坑清单）见
 `.agent-work/tasks/active/task-sync-01-to-02-20261116.md`。
-
