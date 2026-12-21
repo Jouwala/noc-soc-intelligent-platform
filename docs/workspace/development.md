@@ -76,6 +76,7 @@ git log --oneline -20      # 看最近在做什么
 - [ ] 没有提交任何敏感值（口令、Token、账号、IP 之外的内网主机名）
 - [ ] 改动涉及的文档已同步（见第三节第 6/7/8 条）
 - [ ] **`node ops\deploy\agent-done-check.mjs` 通过**（见下面 A2，一条命令覆盖六道快守卫；改过前端/后端加 `--full`）
+- [ ] **PR 已创建且 `node ops\deploy\delivery-guard.mjs` 通过**：工作树干净、分支已推送且远端 HEAD = 本地 HEAD、已有 PR；**改完未推送不算交付**（见下面 A2）
 - [ ] **文档一致性守卫通过**（见下面 A1）—— 本地钩子与 CI 都会跑，但**别靠它们兜底**，先自己跑一遍
 - [ ] **给「被测试直接调用的函数」加了外部副作用？** 见下面 A0。
 
@@ -110,6 +111,18 @@ node ops\deploy\agent-done-check.mjs --update-baseline   # 记录当前 pytest �
 本轮改过文件但自检未通过时会**阻止收尾**。它靠**差分指纹**判断「这一轮到底有没有动文件」，
 而不是看工作区脏不脏 —— 本仓库工作区长期有别人在途的改动（实测 59 个文件），
 拿「脏」当信号会把所有闲聊和只读排查都误伤。约定全文见 `../AGENTS.md` 第五节。
+
+**交付检查（2026-12-21 新增）**：`agent-done-check` 只管提交前的质量，不代表成果已经交付。
+提交推送并开 PR 后，在任务 worktree 里跑：
+
+```powershell
+node ops\deploy\delivery-guard.mjs            # 必须通过；检查工作树、upstream、远端 SHA、PR
+node ops\deploy\delivery-guard.mjs --no-pr    # 离线只查提交/推送，不算完整交付凭证
+```
+
+工作树有未提交改动、分支没有自己的 upstream、远端分支不存在或 SHA ≠ 本地 HEAD、没有 PR
+（或草稿 / closed 未合并），都会 exit 1；`gh` 或远端不可用也显式失败。
+**改完未推送、未开 PR，不得报告「已完成 / 待验收 / 已交付」。**
 
 #### A1. 文档一致性守卫（2026-10-31 新增）
 
