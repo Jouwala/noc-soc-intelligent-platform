@@ -19,12 +19,14 @@
  *      platform/main，必须用 `git push -u platform HEAD` 改成自己的分支）；
  *   4. 远端上该分支存在，且远端 SHA == 本地 HEAD（证明当前提交已推送）；
  *   5. 该分支已有 PR（OPEN 或 MERGED；草稿、closed 未合并不算）。
+ *      `--merged` 把第 5 项收紧为必须 MERGED（合入后、宣布完成前用）。
  *      `--no-pr` 可只做 git 交付状态检查（离线排查用），此时不检查 PR。
  *   取不到真相（git 报错、远端不可达、gh 不可用等）一律失败，不算通过。
  *
  * 用法：
- *   node ops/deploy/delivery-guard.mjs              # 完整交付检查
- *   node ops/deploy/delivery-guard.mjs --no-pr      # 只查提交/推送状态
+ *   node ops/deploy/delivery-guard.mjs              # PR 阶段：已提交、已推送、已有 PR
+ *   node ops/deploy/delivery-guard.mjs --merged     # 合入后：要求 PR 已 MERGED
+ *   node ops/deploy/delivery-guard.mjs --no-pr      # 只查提交/推送状态（离线排查）
  *   node ops/deploy/delivery-guard.mjs --json       # 机器可读输出
  *
  * 退出码：0 通过；1 未完成交付或无法验证；2 脚本自身异常。
@@ -103,13 +105,16 @@ export function lookupPr(root, remote, branch) {
  * 读取并评估交付状态。只读。
  *
  * @param {string} [root] 仓库 worktree 根目录，默认脚本所在仓库
- * @param {{checkPr?: boolean, prLookup?: typeof lookupPr}} [options]
+ * @param {{checkPr?: boolean, requireMerged?: boolean, prLookup?: typeof lookupPr}} [options]
  * @returns {{ok: boolean, name: string, detail: string}}
  */
 export function deliveryGuard(root = SCRIPT_ROOT, options = {}) {
-  const { checkPr = true, prLookup = lookupPr } = options
+  const { checkPr = true, requireMerged = false, prLookup = lookupPr } = options
   const name = '交付守卫（已提交、已推送并有 PR）'
   const problems = []
+  if (requireMerged && !checkPr) {
+    return { ok: false, name, detail: '--merged 必须检查 PR，不能与 --no-pr 同用。' }
+  }
 
   const branchR = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   if (branchR.status !== 0 || !branchR.stdout) {
@@ -189,6 +194,8 @@ export function deliveryGuard(root = SCRIPT_ROOT, options = {}) {
       problems.push(`PR #${found.number} 仍是草稿，先转为可审核状态。`)
     } else if (found.state !== 'OPEN' && found.state !== 'MERGED') {
       problems.push(`PR #${found.number} 状态是 ${found.state}（未合并），不算已交付。`)
+    } else if (requireMerged && found.state !== 'MERGED') {
+      problems.push(`PR #${found.number} 仍是 ${found.state}（尚未合并）；--merged 要求 PR 已 MERGED。`)
     } else {
       pr = found
     }
@@ -199,7 +206,12 @@ export function deliveryGuard(root = SCRIPT_ROOT, options = {}) {
   const detail = [
     `${branch} @ ${head.slice(0, 12)} 工作树干净，已推送至 ${remote}/${branch}`,
     ...(pr
-      ? [`PR #${pr.number}（${pr.state}）${pr.url || ''}`]
+      ? [
+          `PR #${pr.number}（${pr.state}）${pr.url || ''}`,
+          pr.state === 'MERGED'
+            ? 'PR 已合入；是否已上线仍须按 AGENTS.md 1d 第 6 步完成部署实测。'
+            : 'PR 阶段：只证明已提交、已推送、已开 PR；还未合并/上线，收尾只能报「进行中」。',
+        ]
       : ['未检查 PR（--no-pr）；这不代表已交付。']),
   ]
   return { ok: true, name, detail: detail.join('\n') }
@@ -208,7 +220,10 @@ export function deliveryGuard(root = SCRIPT_ROOT, options = {}) {
 const isCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isCli) {
   try {
-    const result = deliveryGuard(undefined, { checkPr: !process.argv.includes('--no-pr') })
+    const result = deliveryGuard(undefined, {
+      checkPr: !process.argv.includes('--no-pr'),
+      requireMerged: process.argv.includes('--merged'),
+    })
     if (process.argv.includes('--json')) {
       console.log(JSON.stringify(result, null, 2))
     } else {

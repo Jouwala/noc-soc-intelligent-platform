@@ -21,7 +21,8 @@ PG 5432），所以本目录同时装着「生产启停」与「便携/冒烟副
 - `delivery-guard.mjs`（2026-12-21）：**交付守卫 —— 改完未提交、未推送、未开 PR 不算交付。**
   在任务 worktree 里、提交推送并开 PR 后运行：`node ops\deploy\delivery-guard.mjs`。
   检查工作树干净、分支 upstream 是自己的同名远端分支、远端 SHA = 本地 HEAD、已有 PR
-  （OPEN/MERGED，非草稿）；任一项不满足或无法验证即 exit 1。`--no-pr` 只查 git 状态供离线排查。
+  （OPEN/MERGED，非草稿）；任一项不满足或无法验证即 exit 1。默认档只证明 PR 阶段进行中，
+  合入后用 `--merged` 要求 PR 已 MERGED；`--no-pr` 只查 git 状态供离线排查。
 - `post_sync_fix_paths.ps1`：checkout / merge 后把两个监控脚本里的本机
   绝对路径改成本机副本根目录（由 `.githooks/post-checkout`、`post-merge` 调用）。
   2026-12-21 起 linked worktree 会跳过它（否则每个新 worktree 会被改成隔离副本的 8080 端口而一出生就脏）

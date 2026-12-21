@@ -139,3 +139,22 @@ test('main 分支不是任务交付：失败', (t) => {
   assert.equal(r.ok, false)
   assert.match(r.detail, /当前在 main/)
 })
+
+test('--merged：OPEN 仍是进行中，MERGED 才通过', (t) => {
+  const { repo } = makeRepo(t)
+  let r = deliveryGuard(repo, { prLookup: prOpen, requireMerged: true })
+  assert.equal(r.ok, false)
+  assert.match(r.detail, /仍是 OPEN（尚未合并）/)
+
+  r = deliveryGuard(repo, {
+    prLookup: () => ({ ...prOpen(), state: 'MERGED' }),
+    requireMerged: true,
+  })
+  assert.equal(r.ok, true, r.detail)
+  assert.match(r.detail, /PR #123（MERGED）/)
+  assert.match(r.detail, /PR 已合入/)
+
+  r = deliveryGuard(repo, { checkPr: false, requireMerged: true })
+  assert.equal(r.ok, false)
+  assert.match(r.detail, /不能与 --no-pr 同用/)
+})
