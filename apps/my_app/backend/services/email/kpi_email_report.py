@@ -1809,8 +1809,9 @@ def _capture_packet_loss_screenshot() -> Path:
         logger.debug("清理旧截图失败: %s", exc)
     url = _PL_DASHBOARD_URL
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+    from contextlib import closing
+
+    with sync_playwright() as p, closing(p.chromium.launch(headless=True)) as browser:
         # 初始给一个偏高的视口，让页面能完整布局
         context = browser.new_context(
             viewport={"width": 1920, "height": 1600},
@@ -1821,14 +1822,12 @@ def _capture_packet_loss_screenshot() -> Path:
         # 获取内部 local 会话，再将短期 Cookie 限定给 localhost 页面，避免截到登录页。
         auth_response = context.request.post(_PL_LOCAL_AUTH_URL, data={}, timeout=15000)
         if auth_response.status != 200:
-            browser.close()
             raise RuntimeError(f"本机截图会话初始化失败: HTTP {auth_response.status}")
         from http.cookies import SimpleCookie
         auth_cookie = SimpleCookie()
         auth_cookie.load(auth_response.headers.get("set-cookie", ""))
         session_cookie = next(iter(auth_cookie.values()), None)
         if session_cookie is None:
-            browser.close()
             raise RuntimeError("本机截图会话初始化失败: 后端未返回会话 Cookie")
         context.add_cookies([{
             "name": session_cookie.key,
@@ -1867,47 +1866,72 @@ def _capture_packet_loss_screenshot() -> Path:
             # 失败时不覆盖正式截图文件，避免留下错误的 Task Manager 首页截图
             fail_out = out.with_stem(out.stem + "_failed")
             page.screenshot(path=str(fail_out), full_page=False)
-            browser.close()
             raise RuntimeError(
                 "看板未渲染：关键指标文本（Total Sites/Affected Sites/Critical/Major）均未出现，"
                 "可能后端/API 未就绪或前端加载失败"
             )
-        # 额外确认 Leaflet 地图瓦片已绘制（避免地图区域空白）
-        try:
-            page.wait_for_function(
-                "() => { const lf = document.querySelector('.leaflet-container');"
-                " if (!lf) return false;"
-                " const imgs = lf.querySelectorAll('img.leaflet-tile');"
-                " return imgs.length > 0 && lf.getBoundingClientRect().height > 200; }",
-                timeout=15000,
-            )
-        except Exception:
-            logging.getLogger(__name__).warning("[PL-SHOT] 地图瓦片未检出，仍继续截图")
-        page.wait_for_timeout(3000)  # 图表/地图缓冲
-
         # 3) 保留看板原生 HTML/CSS 地图布局，只隐藏导航；不要人为拉高 flex 容器。
         #    旧做法把地图 DOM 拉长后再改视口，Leaflet 内部画布仍停在旧高度，下面会露灰底。
         page.add_style_tag(content=".ant-layout-sider { display: none !important; }")
         page.wait_for_timeout(500)
         page.evaluate("window.dispatchEvent(new Event('resize'));")
-        page.wait_for_timeout(1500)  # 等 Leaflet 按原生 HTML 容器尺寸重绘
+
+        # protomaps-leaflet 将 PMTiles 矢量瓦片绘制到 canvas.leaflet-tile；
+        # Leaflet 仅在 renderTile 完成后添加 leaflet-tile-loaded。检查可视地图区域
+        # 的采样点都被已完成绘制的 canvas 覆盖；超时即失败，不发送缺底图截图。
+        page.wait_for_function(
+            """() => {
+                const map = document.querySelector('.leaflet-container');
+                if (!map) return false;
+                const bounds = map.getBoundingClientRect();
+                if (bounds.width < 200 || bounds.height < 200) return false;
+                const visibleTiles = [...map.querySelectorAll(
+                    '.leaflet-tile-pane canvas.leaflet-tile'
+                )].filter(tile => {
+                    const rect = tile.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0 &&
+                        rect.right > bounds.left && rect.left < bounds.right &&
+                        rect.bottom > bounds.top && rect.top < bounds.bottom;
+                });
+                if (!visibleTiles.length || visibleTiles.some(
+                    tile => !tile.classList.contains('leaflet-tile-loaded')
+                )) return false;
+                const tiles = visibleTiles.map(tile => tile.getBoundingClientRect());
+                if (!tiles.length) return false;
+                const xs = [], ys = [];
+                for (let x = bounds.left + 1; x < bounds.right; x += 64) xs.push(x);
+                for (let y = bounds.top + 1; y < bounds.bottom; y += 64) ys.push(y);
+                xs.push(bounds.right - 1);
+                ys.push(bounds.bottom - 1);
+                for (const y of ys) {
+                    for (const x of xs) {
+                        if (!tiles.some(rect =>
+                            rect.left <= x && rect.right >= x &&
+                            rect.top <= y && rect.bottom >= y
+                        )) return false;
+                    }
+                }
+                return true;
+            }""",
+            timeout=30000,
+        )
+        page.wait_for_timeout(1500)  # 等图表完成最后一帧绘制
         map_layout = page.evaluate("""() => {
             const lf = document.querySelector('.leaflet-container');
             if (!lf) return null;
             const r = lf.getBoundingClientRect();
-            const pane = lf.querySelector('.leaflet-map-pane');
-            const p = pane ? pane.getBoundingClientRect() : null;
+            const tiles = lf.querySelectorAll(
+                '.leaflet-tile-pane canvas.leaflet-tile.leaflet-tile-loaded'
+            );
             return {
                 containerHeight: Math.round(r.height),
-                paneHeight: p ? Math.round(p.height) : null,
-                bottom: Math.round(r.bottom),
+                loadedPmtilesCanvas: tiles.length,
             };
         }""")
-        logging.getLogger(__name__).info("[PL-SHOT] native HTML map layout=%s", map_layout)
+        logging.getLogger(__name__).info("[PL-SHOT] rendered PMTiles map layout=%s", map_layout)
 
         # 4) 全页截图只扩展捕获范围，不改 DOM / viewport 布局，避免 Leaflet 画布半高。
         page.screenshot(path=str(out), full_page=True)
-        browser.close()
 
     # 像素级校验：纯白/近白页面视为渲染失败，抛错以便上层跳过该图（避免白图入邮件）。
     # 取代原先的 `st_size > 10000` 字节断言——空白 PNG 也能轻松超过 10KB，导致白图被发出。
