@@ -2220,7 +2220,7 @@ VMAX CXO original board (15-minute granularity executive screen): a fully indepe
 
 VMAX Top APP traffic comparison: display D0, D1 and D7 traffic curves for each APP using the APP shares from VMAX CXO Summary.
 
-- Shows the 9 APPs in the Summary Top APP list, with one APP-Traffic (GB) line chart per APP.
+- Shows the 9 APPs in the Summary Top APP list, with one <APP name> Traffic (GB) line chart per APP; the Facebook chart title has a Facebook icon.
 - Reads trend_91 from /api/vmax-cxo-dashboard/summary and reuses the Summary chart and APP-share definition in public/vmax_cxo_dashboard.html.
 - D0 / D1 / D7 map to Summary day-0 / day-1 / day-7. The page refreshes in place when per-page auto-refresh is enabled.
 
