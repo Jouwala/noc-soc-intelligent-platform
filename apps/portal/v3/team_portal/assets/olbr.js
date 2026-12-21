@@ -3145,19 +3145,39 @@
   }
   /* Top APP 概览：只读 summary.trends['91'] 里的原始 D0 / D1 / D7 总流量。
      my_app 的详情页会把每条序列分别乘以 APP 占比；这些占比不是互斥分桶，
-     不能在门户相加成总量。这里保留总量原值，APP 拆分留给下钻页。 */
-  function kbLatestTrendValue(series, day) {
+     不能在门户相加成总量。这里保留总量原值，APP 拆分留给下钻页。
+     D0 是进行中的当日序列，尾部尚未到的时间档为空；不能各自取序列最后一点，
+     否则会拿今天当前档去比 D7 整日末档。统一取 D0 最新有效点索引，
+     D1 / D7 只读同一索引（同一时刻档），缺失时不回退到其他时间点。 */
+  function kbTrendSeries(series, day) {
     var target = String(day || '').toUpperCase();
     var item = (series || []).find(function (row) {
       return String(row && row.name || '').toUpperCase().replace(/^DAY-/, 'D') === target;
     });
-    var values = item && Array.isArray(item.data) ? item.data : [];
-    for (var i = values.length - 1; i >= 0; i--) {
-      if (values[i] == null || values[i] === '' || values[i] === '-') continue;
-      var n = Number(values[i]);
-      if (Number.isFinite(n)) return n;
+    return item && Array.isArray(item.data) ? item.data : [];
+  }
+  function kbTrendNumber(value) {
+    if (value == null || value === '' || value === '-') return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  function kbSameSlotTrendValues(series) {
+    var d0 = kbTrendSeries(series, 'D0');
+    var d1 = kbTrendSeries(series, 'D1');
+    var d7 = kbTrendSeries(series, 'D7');
+    var index = -1;
+    for (var i = d0.length - 1; i >= 0; i--) {
+      if (kbTrendNumber(d0[i]) != null) {
+        index = i;
+        break;
+      }
     }
-    return null;
+    if (index < 0) return { d0: null, d1: null, d7: null };
+    return {
+      d0: kbTrendNumber(d0[index]),
+      d1: kbTrendNumber(d1[index]),
+      d7: kbTrendNumber(d7[index])
+    };
   }
   function kbTopAppCard(spec) {
     var v = state.keybiz.topApp;
@@ -8444,10 +8464,11 @@
       var trend = d && d.summary && d.summary.trends && d.summary.trends['91'];
       var series = trend && trend.option && trend.option.series;
       if (!Array.isArray(series) || !series.length) throw new Error('VMAX Top APP trend missing');
+      var topApp = kbSameSlotTrendValues(series);
       state.keybiz.topApp = {
-        d0: kbLatestTrendValue(series, 'D0'),
-        d1: kbLatestTrendValue(series, 'D1'),
-        d7: kbLatestTrendValue(series, 'D7'),
+        d0: topApp.d0,
+        d1: topApp.d1,
+        d7: topApp.d7,
         at: d.updated_at || null
       };
       state.keybiz.topAppErr = '';
