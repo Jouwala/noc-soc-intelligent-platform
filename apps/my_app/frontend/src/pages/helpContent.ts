@@ -11,6 +11,7 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'email_reports' },
   { key: 'site_sync_ops' },
   { key: 'alarm' },
+  { key: 'alarmV2' },
   { key: 'ttwo' },
   { key: 'v1_ttwo' },
   { key: 'tt' },
@@ -105,6 +106,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   email_reports: 'nav.emailReports',
   site_sync_ops: 'nav.siteSyncOps',
   alarm: 'nav.alarm',
+  alarmV2: 'nav.alarmV2',
   ttwo: 'nav.ttwo',
   v1_ttwo: 'nav.v1Ttwo',
   tt: 'nav.tt',
@@ -192,7 +194,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmax_topapp', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'alarmV2', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmax_topapp', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -254,6 +256,16 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     alarm: {
       desc: '全网当前活跃告警的综合视图：总量、级别、站点等多维统计与趋势。',
       usage: ['点任意数字弹出可搜索的下钻明细表', '「实时」数据来自 eFlow 活动告警（eflow_active_alarm 每分钟同步），并非秒级推送', '**区域画像与各类型条数都能悬浮看算法**（2026-11-04）：「N 条告警 ↗」点开是「逐行数得到的条数 + 其中 transmission_type=MW 的行数 + 唯一 site_id 的站点数」，并写明区域码不在 15 州清单里的行不计入任何区域；「告警类型 Top」的 ⓘ 说明类型名取 alarm_title 回落 codename、后端取前 10 而图上只画前 8，**前 8 条之和不等于告警总数**'],
+    },
+    alarmV2: {
+      desc: '高密度实时告警控制台 V2（?page=alarmV2，与旧 ?page=alarm 并存）：单行 KPI、多维快捷过滤、表头逐列过滤、全局搜索，支持键盘 j/k 或方向键移动焦点行、Enter 打开右侧原始记录/指标快照抽屉、Esc 关闭，以及多选后批量确认或解决。',
+      usage: [
+        '数据源为 realtime_alarm 当前活动告警快照（eflow_active_alarm 定时同步）；KPI 始终反映全量快照，不受下方筛选影响。',
+        'ACK / RESOLVED 是 alert_triage 表中的人工处置状态，不回写 eFlow，也不代表上游告警已清除或 TT 已关闭；已解决不能回退为已确认。',
+        '严重度四档显示：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；抽屉保留上游原始级别和原始字段。',
+        '表格行高 28px；搜索按空白拆词、所有词跨列命中，逐列过滤为包含匹配，与快捷过滤全部 AND。',
+        '自动刷新档位 60 秒，已登记原地刷新：只静默重拉快照，保留筛选、选中与焦点。',
+      ],
     },
     ttwo: {
       desc: '故障工单（TT）与工作单（WO）的处理量、时效、积压趋势分析。TT 统计的三个维度（工单严重度 / SLA 状态 / 工单状态）都用数字卡片，点卡片下钻；MTTR 趋势按 Ticket Severity（P1/P2/P3/P4）拆成 4 张图，每张图是「柱 = TT 数量 + 线 = MTTR」双轴，并用页签切 日 / 周 / 月 三档粒度。默认时间窗近 30 天。',
@@ -1204,6 +1216,16 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     alarm: {
       desc: 'Combined view of all current active network alarms: totals, severity, site-level multi-dimension statistics and trends.',
       usage: ['Click any number to open a searchable drill-down table', '"Realtime" data comes from eFlow active alarms (eflow_active_alarm synced every minute) — not second-level push', '**Region profiles and per-type counts explain themselves on hover** (2026-11-04): "N alarms ↗" opens into "row-counted alarms + how many of them have transmission_type=MW + sites counted by distinct site_id", plus the note that rows whose region code is outside the 15-county list are not counted in any region; the "Top Alarm Types" ⓘ states the name comes from alarm_title falling back to codename, that the backend sends the top 10 while the chart draws 8, so **those 8 do not sum to the alarm total**'],
+    },
+    alarmV2: {
+      desc: 'High-density Realtime Alerts V2 console (?page=alarmV2, alongside the original ?page=alarm): single-line KPI strip, multi-dimension quick filters, per-column header filters and global search, with j/k or arrow-key row focus, Enter to open the raw record / metrics snapshot drawer, Esc to close, and multi-select bulk ACK or resolve.',
+      usage: [
+        'Data comes from the current realtime_alarm snapshot (periodic eflow_active_alarm sync); KPI counts always describe the full snapshot and do not change with the table filters.',
+        'ACK / RESOLVED are manual triage states in alert_triage. They are not written back to eFlow and do not mean the upstream alarm is cleared or its TT is closed; resolved alerts cannot revert to acknowledged.',
+        'Severity is shown in four levels: Critical→CRITICAL, Major→HIGH, Minor/Warning→MEDIUM, Event/other→LOW. The drawer keeps the upstream severity and raw fields.',
+        'Rows are strictly 28px high. Global search splits on whitespace and requires every term across columns; column filters are contains matches; all filters combine with AND.',
+        'The suggested auto-refresh interval is 60 seconds and registered as in-place: it silently refetches the snapshot while preserving filters, selection and row focus.',
+      ],
     },
     ttwo: {
       desc: 'Processing volume, timeliness and backlog trends of trouble tickets (TT) and work orders (WO). All three TT statistics dimensions (ticket severity / SLA status / ticket status) are number cards you can click to drill down; the MTTR trend is split into 4 charts by ticket severity (P1/P2/P3/P4), each a dual-axis chart with bars = TT count and line = MTTR, with tabs switching day / week / month granularity. The default window is the last 30 days.',

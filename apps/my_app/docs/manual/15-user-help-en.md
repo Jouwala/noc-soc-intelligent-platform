@@ -2083,6 +2083,16 @@ Combined view of all current active network alarms: totals, severity, site-level
 - "Realtime" data comes from eFlow active alarms (eflow_active_alarm synced every minute) — not second-level push
 - **Region profiles and per-type counts explain themselves on hover** (2026-11-04): "N alarms ↗" opens into "row-counted alarms + how many of them have transmission_type=MW + sites counted by distinct site_id", plus the note that rows whose region code is outside the 15-county list are not counted in any region; the "Top Alarm Types" ⓘ states the name comes from alarm_title falling back to codename, that the backend sends the top 10 while the chart draws 8, so **those 8 do not sum to the alarm total**
 
+#### alarmV2（`alarmV2`）
+
+High-density Realtime Alerts V2 console (?page=alarmV2, alongside the original ?page=alarm): single-line KPI strip, multi-dimension quick filters, per-column header filters and global search, with j/k or arrow-key row focus, Enter to open the raw record / metrics snapshot drawer, Esc to close, and multi-select bulk ACK or resolve.
+
+- Data comes from the current realtime_alarm snapshot (periodic eflow_active_alarm sync); KPI counts always describe the full snapshot and do not change with the table filters.
+- ACK / RESOLVED are manual triage states in alert_triage. They are not written back to eFlow and do not mean the upstream alarm is cleared or its TT is closed; resolved alerts cannot revert to acknowledged.
+- Severity is shown in four levels: Critical→CRITICAL, Major→HIGH, Minor/Warning→MEDIUM, Event/other→LOW. The drawer keeps the upstream severity and raw fields.
+- Rows are strictly 28px high. Global search splits on whitespace and requires every term across columns; column filters are contains matches; all filters combine with AND.
+- The suggested auto-refresh interval is 60 seconds and registered as in-place: it silently refetches the snapshot while preserving filters, selection and row focus.
+
 #### TT&WO Dashboard（`ttwo`）
 
 Processing volume, timeliness and backlog trends of trouble tickets (TT) and work orders (WO). All three TT statistics dimensions (ticket severity / SLA status / ticket status) are number cards you can click to drill down; the MTTR trend is split into 4 charts by ticket severity (P1/P2/P3/P4), each a dual-axis chart with bars = TT count and line = MTTR, with tabs switching day / week / month granularity. The default window is the last 30 days.
