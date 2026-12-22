@@ -70,6 +70,26 @@ def test_severity_mapping_keeps_four_console_levels(raw, expected):
     assert item["severity"] == expected
 
 
+@pytest.mark.parametrize(
+    "raw_name,raw_num,expected",
+    [
+        ("Critical", None, "CRITICAL"),
+        ("Major", None, "HIGH"),
+        ("Minor", 4, "MEDIUM"),
+        ("Warning", None, "MEDIUM"),
+        ("Event", None, "LOW"),
+        (None, 2, "HIGH"),
+        ("unknown", None, "LOW"),
+    ],
+)
+def test_severity_uses_name_first_then_numeric_fallback(raw_name, raw_num, expected):
+    item = svc.map_alert({
+        "id": "x", "perceivedseverity": raw_num, "perceivedseverityname": raw_name,
+    })
+    assert item["severity"] == expected
+    assert item["severity_source"] == (raw_name or (f"P{raw_num}" if raw_num else None))
+
+
 def test_list_maps_domain_fields_and_triage_defaults():
     result = svc.list_alerts(_conn())
     assert result["counts"] == {"total": 2, "firing": 2, "acked": 0, "resolved": 0, "critical": 1}
@@ -131,6 +151,26 @@ def test_missing_alert_rejects_whole_batch():
     assert exc.value.status_code == 404
     conn.rollback()
     assert svc.list_alerts(conn)["counts"]["acked"] == 0
+
+
+def test_more_than_500_ids_has_readable_422_detail():
+    conn = _conn()
+    with pytest.raises(svc.AlertTriageError) as exc:
+        svc.apply_triage(conn, [f"id-{i}" for i in range(501)], "ACKED", "operator")
+    assert exc.value.status_code == 422
+    assert exc.value.detail == "一次最多处置 500 条告警"
+
+
+def test_atomic_conditional_upsert_blocks_resolved_to_acked():
+    """已 RESOLVED 的行走同一条 upsert 的 WHERE 拒绝回退，而不是靠先查后写。"""
+    conn = _conn()
+    svc.apply_triage(conn, ["2001"], "RESOLVED", "first")
+    conn.commit()
+    with pytest.raises(svc.AlertTriageError) as exc:
+        svc.apply_triage(conn, ["2001"], "ACKED", "second")
+    assert exc.value.status_code == 409
+    conn.rollback()
+    assert svc.list_alerts(conn)["items"][0]["status"] == "RESOLVED"
 
 
 def test_router_requires_login_and_passes_actor(monkeypatch):
@@ -225,3 +265,10 @@ def test_http_router_list_then_bulk_triage(monkeypatch):
 
     bad = client.post("/api/alerts-v2/triage", json={"alert_ids": [], "action": "ACKED"})
     assert bad.status_code == 422
+    assert isinstance(bad.json()["detail"], str)
+    too_many = client.post(
+        "/api/alerts-v2/triage",
+        json={"alert_ids": [f"id-{i}" for i in range(501)], "action": "ACKED"},
+    )
+    assert too_many.status_code == 422
+    assert too_many.json()["detail"] == "一次最多处置 500 条告警"

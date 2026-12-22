@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  filterAlerts, formatUtcTimestamp, hasActiveColumnFilters, type AlertItem,
+  chunkAlertIds, filterAlerts, formatUtcTimestamp, hasActiveColumnFilters,
+  readableApiError, type AlertItem,
 } from './realtimeAlertsV2Model'
 
 function alert(partial: Partial<AlertItem> & Pick<AlertItem, 'id'>): AlertItem {
@@ -63,5 +64,24 @@ describe('realtimeAlertsV2 filters', () => {
   it('formats UTC deterministically without local timezone drift', () => {
     expect(formatUtcTimestamp('2026-12-22T13:21:43.000Z')).toBe('2026-12-22 13:21:43Z')
     expect(formatUtcTimestamp(null)).toBe('—')
+  })
+
+  it('splits a large select-all into ordered 500-id request batches', () => {
+    const ids = Array.from({ length: 1203 }, (_, index) => `A${index}`)
+    const batches = chunkAlertIds(ids)
+    expect(batches.map(batch => batch.length)).toEqual([500, 500, 203])
+    expect(batches.flat()).toEqual(ids)
+    expect(chunkAlertIds([])).toEqual([])
+  })
+
+  it('turns FastAPI validation detail arrays into readable text', () => {
+    const error = {
+      response: { data: { detail: [{ loc: ['body', 'alert_ids'], msg: 'List should have at most 5000 items' }] } },
+    }
+    expect(readableApiError(error, 'fallback')).toBe('List should have at most 5000 items')
+    expect(readableApiError({ response: { data: { detail: '一次最多处置 500 条告警' } } }, 'fallback'))
+      .toBe('一次最多处置 500 条告警')
+    expect(readableApiError(new Error('network down'), 'fallback')).toBe('network down')
+    expect(readableApiError({}, 'fallback')).toBe('fallback')
   })
 })

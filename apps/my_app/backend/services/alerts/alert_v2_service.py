@@ -22,6 +22,12 @@ SEVERITY_LABEL = {
     4: "MEDIUM",
     5: "LOW",
 }
+SEVERITY_NAME_LABEL = {
+    "critical": "CRITICAL", "crit": "CRITICAL",
+    "major": "HIGH", "high": "HIGH",
+    "minor": "MEDIUM", "warning": "MEDIUM", "warn": "MEDIUM", "medium": "MEDIUM",
+    "event": "LOW", "info": "LOW", "low": "LOW",
+}
 
 _RAW_KEYS = (
     "id", "aid", "alarmkey", "alarmcode", "alarm_title", "codename",
@@ -107,8 +113,11 @@ def map_alert(row: dict, triage: dict | None = None) -> dict:
     """realtime_alarm 原始行 + alert_triage 行 → 前端 AlertItem。"""
     raised_at, raised_ms = _iso_from_ms(row.get("alarmraisedtime"))
     severity_num = _number(row.get("perceivedseverity"))
-    severity = SEVERITY_LABEL.get(int(severity_num), "LOW") if severity_num is not None else "LOW"
     severity_source = _text(row.get("perceivedseverityname"))
+    # 与旧告警总览口径一致：名称优先，数字兜底；避免名称已是 Critical 但数字为空时误降为 LOW。
+    severity = SEVERITY_NAME_LABEL.get((severity_source or "").strip().lower())
+    if severity is None:
+        severity = SEVERITY_LABEL.get(int(severity_num), "LOW") if severity_num is not None else "LOW"
     if not severity_source and severity_num is not None:
         severity_source = f"P{int(severity_num)}"
     rule_name = _text(row.get("alarm_title")) or _text(row.get("codename")) or _text(row.get("reasonname")) or "—"
@@ -258,28 +267,20 @@ def apply_triage(conn, alert_ids: list[str], action: str, actor: str) -> dict:
     if missing:
         raise AlertTriageError(404, f"告警已不在当前活动快照中: {', '.join(missing[:5])}")
 
-    placeholders = ",".join("?" for _ in ids)
-    current = {
-        str(row["alert_id"]): str(row["status"])
-        for row in _rows(
-            conn,
-            f"SELECT alert_id, status FROM alert_triage WHERE alert_id IN ({placeholders})",
-            ids,
-        )
-    }
-    conflicts = [alert_id for alert_id in ids if current.get(alert_id) == "RESOLVED" and action == "ACKED"]
-    if conflicts:
-        raise AlertTriageError(409, f"已解决的告警不能回退为已确认: {', '.join(conflicts[:5])}")
-
     now_ms = int(time.time() * 1000)
     sql = (
         "INSERT INTO alert_triage (alert_id, status, updated_by, updated_at) "
         "VALUES (?, ?, ?, ?) "
         "ON CONFLICT (alert_id) DO UPDATE SET "
-        "status = excluded.status, updated_by = excluded.updated_by, updated_at = excluded.updated_at"
+        "status = excluded.status, updated_by = excluded.updated_by, updated_at = excluded.updated_at "
+        # 并发安全：条件写进同一条 upsert，不依赖先查后写；RESOLVED→ACKED 的
+        # DO UPDATE 不生效，rowcount=0 立即抛 409，由外层事务整批回滚。
+        "WHERE NOT (alert_triage.status = 'RESOLVED' AND excluded.status = 'ACKED')"
     )
     for alert_id in ids:
-        conn.execute(sql, (alert_id, action, actor[:160], now_ms))
+        result = conn.execute(sql, (alert_id, action, actor[:160], now_ms))
+        if result.rowcount == 0:
+            raise AlertTriageError(409, f"已解决的告警不能回退为已确认: {alert_id}")
     updated_at = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     return {
         "updated": len(ids),

@@ -342,6 +342,7 @@
 - **数据契约**：`GET /api/alerts-v2` 读 `realtime_alarm` 当前活动告警全量快照，并用 `alert_triage` 回填人工处置状态。返回全量结果集，搜索与逐列过滤在前端完整结果上执行；KPI 始终反映全量快照，不随表格筛选变化。
 - **四档严重度**：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；`severity_source` 保留上游原始级别并在抽屉中展示。
 - **人工处置**：`POST /api/alerts-v2/triage` 接收 `{alert_ids, action}`，`action` 为 `ACKED` 或 `RESOLVED`；需要登录，操作人取自会话账号。状态按告警 ID 幂等 upsert 到 `alert_triage`（迁移 `0016_alert_triage`），**不回写 eFlow**，也不代表上游告警已清除或 TT 已关闭；已 RESOLVED 的告警不能回退为 ACKED（整批 409，事务内不产生部分写入）。
+- **上限与并发**：后端单次最多 500 条；前端全选超过 500 条时顺序分片提交，后续分片失败会明确提示「已成功 N / 剩余 M」并保留未处理项选中态。RESOLVED→ACKED 的拒绝写进同一条条件 upsert（`WHERE NOT (status='RESOLVED' AND excluded.status='ACKED')`），靠 `rowcount=0` 在并发下也能守住不回退。
 - **高密度表格**：数据行严格 28px、1px 细分割线、固定表头、零圆角零阴影；页面内统一等宽字体与 `tabular-nums`。列头内复用 `ColumnFilterControl`，全局搜索复用 `pmTableSearch.ts` 的 NFKD 折叠与多词 AND 匹配。
 - **键盘**：`j`/`k` 或 `↓`/`↑` 移动焦点行；`Enter` 打开右侧原生 `<dialog>` 抽屉（原始消息、指标快照、原始告警字段）；`Esc` 关闭并把焦点还给触发行。抽屉打开时继续按 `j`/`k` 会让抽屉跟随焦点行。
 - **选择与刷新**：多选后批量 ACK / 解决；筛选或刷新后自动剔除不可见的选中项。页面登记在 `AR_PAGE_DEFAULTS`（60 秒）与 `AR_INPLACE_REFRESH_PAGES`，监听 `myapp-refresh` 静默重拉并保留筛选、选中和焦点。

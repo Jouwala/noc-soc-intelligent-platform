@@ -20,6 +20,7 @@ export const ALERT_COLUMNS: readonly AlertColumnKey[] = [
 ]
 
 export type AlertColumnFilters = Partial<Record<AlertColumnKey, string>>
+export const TRIAGE_BATCH_LIMIT = 500
 
 export interface AlertItem {
   id: string
@@ -141,4 +142,40 @@ export function countAlerts(items: readonly AlertItem[]): AlertCounts {
     resolved: items.filter(item => item.status === 'RESOLVED').length,
     critical: items.filter(item => item.severity === 'CRITICAL' && item.status !== 'RESOLVED').length,
   }
+}
+
+/** 后端单次最多 500 条；全选超过上限时由调用方顺序分片并保留未处理项的选中态。 */
+export function chunkAlertIds(ids: readonly string[], size = TRIAGE_BATCH_LIMIT): string[][] {
+  const batchSize = Math.max(1, Math.floor(size))
+  const chunks: string[][] = []
+  for (let start = 0; start < ids.length; start += batchSize) {
+    chunks.push(ids.slice(start, start + batchSize))
+  }
+  return chunks
+}
+
+/** FastAPI 422 的 detail 可能是字符串数组；统一压成可读文案，避免界面出现 [object Object]。 */
+export function readableApiError(error: unknown, fallback: string): string {
+  const value = error as { response?: { data?: { detail?: unknown } }; message?: string } | null
+  const detail = value?.response?.data?.detail
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map(item => {
+        if (typeof item === 'string') return item
+        if (item && typeof item === 'object') {
+          const msg = (item as { msg?: unknown }).msg
+          if (typeof msg === 'string') return msg
+        }
+        return ''
+      })
+      .filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
+  if (detail && typeof detail === 'object') {
+    const msg = (detail as { message?: unknown }).message
+    if (typeof msg === 'string' && msg.trim()) return msg
+  }
+  if (value?.message) return value.message
+  return fallback
 }

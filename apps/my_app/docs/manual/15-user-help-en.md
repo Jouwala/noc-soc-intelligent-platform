@@ -2089,6 +2089,7 @@ High-density Realtime Alerts V2 console (?page=alarmV2, alongside the original ?
 
 - Data comes from the current realtime_alarm snapshot (periodic eflow_active_alarm sync); KPI counts always describe the full snapshot and do not change with the table filters.
 - ACK / RESOLVED are manual triage states in alert_triage. They are not written back to eFlow and do not mean the upstream alarm is cleared or its TT is closed; resolved alerts cannot revert to acknowledged.
+- The backend accepts at most 500 alerts per request. A larger select-all is submitted sequentially in batches of 500; if a later batch fails, the UI reports "done N / remaining M" and keeps the unprocessed alerts selected.
 - Severity is shown in four levels: Critical→CRITICAL, Major→HIGH, Minor/Warning→MEDIUM, Event/other→LOW. The drawer keeps the upstream severity and raw fields.
 - Rows are strictly 28px high. Global search splits on whitespace and requires every term across columns; column filters are contains matches; all filters combine with AND.
 - The suggested auto-refresh interval is 60 seconds and registered as in-place: it silently refetches the snapshot while preserving filters, selection and row focus.

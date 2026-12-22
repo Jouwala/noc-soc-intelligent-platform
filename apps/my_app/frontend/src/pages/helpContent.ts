@@ -262,6 +262,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         '数据源为 realtime_alarm 当前活动告警快照（eflow_active_alarm 定时同步）；KPI 始终反映全量快照，不受下方筛选影响。',
         'ACK / RESOLVED 是 alert_triage 表中的人工处置状态，不回写 eFlow，也不代表上游告警已清除或 TT 已关闭；已解决不能回退为已确认。',
+        '后端单次最多处置 500 条；全选超过上限时前端自动按 500 条顺序分片，后续分片失败会明确显示「已成功 N / 剩余 M」并保留未处理项为选中态。',
         '严重度四档显示：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；抽屉保留上游原始级别和原始字段。',
         '表格行高 28px；搜索按空白拆词、所有词跨列命中，逐列过滤为包含匹配，与快捷过滤全部 AND。',
         '自动刷新档位 60 秒，已登记原地刷新：只静默重拉快照，保留筛选、选中与焦点。',
@@ -1222,6 +1223,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         'Data comes from the current realtime_alarm snapshot (periodic eflow_active_alarm sync); KPI counts always describe the full snapshot and do not change with the table filters.',
         'ACK / RESOLVED are manual triage states in alert_triage. They are not written back to eFlow and do not mean the upstream alarm is cleared or its TT is closed; resolved alerts cannot revert to acknowledged.',
+        'The backend accepts at most 500 alerts per request. A larger select-all is submitted sequentially in batches of 500; if a later batch fails, the UI reports "done N / remaining M" and keeps the unprocessed alerts selected.',
         'Severity is shown in four levels: Critical→CRITICAL, Major→HIGH, Minor/Warning→MEDIUM, Event/other→LOW. The drawer keeps the upstream severity and raw fields.',
         'Rows are strictly 28px high. Global search splits on whitespace and requires every term across columns; column filters are contains matches; all filters combine with AND.',
         'The suggested auto-refresh interval is 60 seconds and registered as in-place: it silently refetches the snapshot while preserving filters, selection and row focus.',

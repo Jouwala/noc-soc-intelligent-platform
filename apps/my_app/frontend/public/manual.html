@@ -6317,6 +6317,7 @@ float NaN，直接递进去整个任务 <code>AttributeError</code> 崩掉（202
 <li><strong>数据契约</strong>：<code>GET /api/alerts-v2</code> 读 <code>realtime_alarm</code> 当前活动告警全量快照，并用 <code>alert_triage</code> 回填人工处置状态。返回全量结果集，搜索与逐列过滤在前端完整结果上执行；KPI 始终反映全量快照，不随表格筛选变化。</li>
 <li><strong>四档严重度</strong>：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；<code>severity_source</code> 保留上游原始级别并在抽屉中展示。</li>
 <li><strong>人工处置</strong>：<code>POST /api/alerts-v2/triage</code> 接收 <code>{alert_ids, action}</code>，<code>action</code> 为 <code>ACKED</code> 或 <code>RESOLVED</code>；需要登录，操作人取自会话账号。状态按告警 ID 幂等 upsert 到 <code>alert_triage</code>（迁移 <code>0016_alert_triage</code>），<strong>不回写 eFlow</strong>，也不代表上游告警已清除或 TT 已关闭；已 RESOLVED 的告警不能回退为 ACKED（整批 409，事务内不产生部分写入）。</li>
+<li><strong>上限与并发</strong>：后端单次最多 500 条；前端全选超过 500 条时顺序分片提交，后续分片失败会明确提示「已成功 N / 剩余 M」并保留未处理项选中态。RESOLVED→ACKED 的拒绝写进同一条条件 upsert（<code>WHERE NOT (status='RESOLVED' AND excluded.status='ACKED')</code>），靠 <code>rowcount=0</code> 在并发下也能守住不回退。</li>
 <li><strong>高密度表格</strong>：数据行严格 28px、1px 细分割线、固定表头、零圆角零阴影；页面内统一等宽字体与 <code>tabular-nums</code>。列头内复用 <code>ColumnFilterControl</code>，全局搜索复用 <code>pmTableSearch.ts</code> 的 NFKD 折叠与多词 AND 匹配。</li>
 <li><strong>键盘</strong>：<code>j</code>/<code>k</code> 或 <code>↓</code>/<code>↑</code> 移动焦点行；<code>Enter</code> 打开右侧原生 <code>&lt;dialog&gt;</code> 抽屉（原始消息、指标快照、原始告警字段）；<code>Esc</code> 关闭并把焦点还给触发行。抽屉打开时继续按 <code>j</code>/<code>k</code> 会让抽屉跟随焦点行。</li>
 <li><strong>选择与刷新</strong>：多选后批量 ACK / 解决；筛选或刷新后自动剔除不可见的选中项。页面登记在 <code>AR_PAGE_DEFAULTS</code>（60 秒）与 <code>AR_INPLACE_REFRESH_PAGES</code>，监听 <code>myapp-refresh</code> 静默重拉并保留筛选、选中和焦点。</li>
@@ -22566,6 +22567,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <ul>
 <li>数据源为 realtime_alarm 当前活动告警快照（eflow_active_alarm 定时同步）；KPI 始终反映全量快照，不受下方筛选影响。</li>
 <li>ACK / RESOLVED 是 alert_triage 表中的人工处置状态，不回写 eFlow，也不代表上游告警已清除或 TT 已关闭；已解决不能回退为已确认。</li>
+<li>后端单次最多处置 500 条；全选超过上限时前端自动按 500 条顺序分片，后续分片失败会明确显示「已成功 N / 剩余 M」并保留未处理项为选中态。</li>
 <li>严重度四档显示：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；抽屉保留上游原始级别和原始字段。</li>
 <li>表格行高 28px；搜索按空白拆词、所有词跨列命中，逐列过滤为包含匹配，与快捷过滤全部 AND。</li>
 <li>自动刷新档位 60 秒，已登记原地刷新：只静默重拉快照，保留筛选、选中与焦点。</li>

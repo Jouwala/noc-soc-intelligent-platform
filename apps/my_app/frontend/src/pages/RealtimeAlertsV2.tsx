@@ -5,24 +5,16 @@ import { useI18n } from '../i18n'
 import ColumnFilterControl from '../components/ColumnFilterControl'
 import RealtimeAlertsV2Drawer from './RealtimeAlertsV2Drawer'
 import {
-  ALERT_COLUMNS, countAlerts, filterAlerts, formatUtcTimestamp,
+  ALERT_COLUMNS, chunkAlertIds, countAlerts, filterAlerts, formatUtcTimestamp,
   hasActiveColumnFilters, type AlertColumnFilters, type AlertColumnKey,
   type AlertItem, type AlertsV2Response, type AlertStatus, type SeverityFilter,
-  type StatusFilter, type TriageResponse,
+  readableApiError, type StatusFilter, type TriageResponse,
 } from './realtimeAlertsV2Model'
 import './realtimeAlertsV2.css'
 
 const EMPTY_ALERTS: AlertItem[] = []
 const SEVERITY_TABS: SeverityFilter[] = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
 const STATUS_TABS: StatusFilter[] = ['ACTIVE', 'FIRING', 'ACKED', 'RESOLVED', 'ALL']
-
-function errorText(error: unknown, fallback: string): string {
-  const value = error as { response?: { data?: { detail?: unknown } }; message?: string } | null
-  const detail = value?.response?.data?.detail
-  if (typeof detail === 'string' && detail.trim()) return detail
-  if (value?.message) return value.message
-  return fallback
-}
 
 function StatusRow({ children }: { children: ReactNode }) {
   return (
@@ -64,7 +56,7 @@ export default function RealtimeAlertsV2() {
       const response = await api.get<AlertsV2Response>('/alerts-v2')
       if (seq === requestSeq.current) setData(response.data)
     } catch (error) {
-      if (seq === requestSeq.current) setLoadError(errorText(error, t('alertsV2.loadFailed')))
+      if (seq === requestSeq.current) setLoadError(readableApiError(error, t('alertsV2.loadFailed')))
     } finally {
       if (seq === requestSeq.current) {
         setLoading(false)
@@ -220,25 +212,48 @@ export default function RealtimeAlertsV2() {
     setPendingAction(action)
     setActionError(null)
     setNotice('')
+    const doneIds: string[] = []
+    let failure: unknown = null
     try {
-      const response = await api.post<TriageResponse>('/alerts-v2/triage', { alert_ids: ids, action })
-      const updated = response.data
-      setData(previous => {
-        if (!previous) return previous
-        const updatedIds = new Set(updated.alert_ids)
-        const items = previous.items.map(alert => updatedIds.has(alert.id)
-          ? {
-              ...alert, status: updated.status,
-              triage_updated_at: updated.updated_at, triage_updated_by: updated.updated_by,
-            }
-          : alert)
-        return { ...previous, items, counts: countAlerts(items) }
-      })
-      setSelectedIds(new Set())
-      setNotice(t(action === 'ACKED' ? 'alertsV2.notice.ackDone' : 'alertsV2.notice.resolveDone', { n: updated.updated }))
-      void load(true)
-    } catch (error) {
-      setActionError(errorText(error, t('alertsV2.actionFailed')))
+      // 后端单次上限 500；顺序提交，前面批次成功、后续批次失败时保留未处理项选中态，
+      // 并在界面明确说明“成功 N / 剩余 M”，不把部分成功伪装成全部失败或全部成功。
+      for (const batch of chunkAlertIds(ids)) {
+        let response: { data: TriageResponse }
+        try {
+          response = await api.post<TriageResponse>('/alerts-v2/triage', { alert_ids: batch, action })
+        } catch (error) {
+          failure = error
+          break
+        }
+        const updated = response.data
+        doneIds.push(...updated.alert_ids)
+        setData(previous => {
+          if (!previous) return previous
+          const updatedIds = new Set(updated.alert_ids)
+          const items = previous.items.map(alert => updatedIds.has(alert.id)
+            ? {
+                ...alert, status: updated.status,
+                triage_updated_at: updated.updated_at, triage_updated_by: updated.updated_by,
+              }
+            : alert)
+          return { ...previous, items, counts: countAlerts(items) }
+        })
+      }
+      const done = doneIds.length
+      const doneSet = new Set(doneIds)
+      const remaining = ids.filter(id => !doneSet.has(id))
+      if (done > 0) {
+        const doneKey = action === 'ACKED' ? 'alertsV2.notice.ackDone' : 'alertsV2.notice.resolveDone'
+        setNotice(t(doneKey, { n: done }))
+      }
+      setSelectedIds(new Set(remaining))
+      if (failure) {
+        const reason = readableApiError(failure, t('alertsV2.actionFailed'))
+        setActionError(done > 0
+          ? t('alertsV2.bulk.partial', { done, remaining: remaining.length, reason })
+          : reason)
+      }
+      if (done > 0) void load(true)
     } finally {
       setPendingAction(null)
     }

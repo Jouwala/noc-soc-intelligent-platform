@@ -11,7 +11,6 @@ POST /api/alerts-v2/triage   批量 ACK / RESOLVED（人工处置，不回写上
 from __future__ import annotations
 
 import logging
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -26,8 +25,10 @@ router = APIRouter(prefix="/api/alerts-v2", tags=["alerts-v2"])
 
 
 class TriageBatchRequest(BaseModel):
-    alert_ids: list[str] = Field(min_length=1, max_length=500)
-    action: Literal["ACKED", "RESOLVED"]
+    # 正常业务上限（500）与空列表/动作白名单由服务层校验，统一返回可读字符串错误；
+    # 这里只留一个较高的结构上限，避免超大 JSON 拖垮进程（越界时由前端规范化数组 detail）。
+    alert_ids: list[str] = Field(max_length=5000)
+    action: str
 
 
 def _actor(request: Request) -> str:
