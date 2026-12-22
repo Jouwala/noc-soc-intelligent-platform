@@ -2821,6 +2821,7 @@
   function kbFrame(spec, o) {
     var name = t(spec.name);
     var unit = spec.unit ? t(spec.unit) : '';
+    var titleUnit = spec.hideTitleUnit ? '' : unit;
     var cls = 'qc-card qc-card--rich' + (o.na ? ' is-na' : '') + (o.static ? ' is-static' : '');
     var tip = o.tip || '';
     var open = o.href
@@ -2830,7 +2831,7 @@
     var close = o.href ? '</a>' : '</div>';
     return open +
       '<div class="qc-ttl"><b title="' + esc(name) + '">' + esc(name) + '</b>' +
-        (unit ? '<i>' + esc(unit) + '</i>' : '') + '</div>' +
+        (titleUnit ? '<i>' + esc(titleUnit) + '</i>' : '') + '</div>' +
       '<div class="qc-val"><span>' + esc(o.value) + '</span>' +
         (unit ? '<em>' + esc(unit) + '</em>' : '') + '</div>' +
       '<div class="qc-asof">' + esc(o.asof) + '</div>' +
@@ -3182,21 +3183,27 @@
   function kbTopAppCard(spec) {
     var v = state.keybiz.topApp;
     var drill = kbFootCell(t('keybiz.drill'), 'APP', t('keybiz.open'), 'kb-drill');
-    var appCounts = kbFootCell(t('keybiz.topAppVideoApps'), '7', t('keybiz.topAppVideoNote'), 'kb-sites') +
-      kbFootCell(t('keybiz.topAppSocialApps'), '2', t('keybiz.topAppSocialNote'), 'kb-swing') + drill;
     if (!v) {
       if (state.keybiz.topAppLoading) return kbSkFrame();
       return kbFrame(spec, {
         href: kbPageHref(spec),
-        na: true, value: '—', asof: t('keybiz.noData'),
+        value: '7+2', asof: t('keybiz.noData'),
         chip: kbChip(t('keybiz.err'), 'is-hot'),
-        foot: appCounts,
+        foot: kbFootCell(t('keybiz.topAppVideoApps'), '—', t('keybiz.topAppVideoNote'), 'kb-alarms') +
+          kbFootCell(t('keybiz.topAppSocialApps'), '—', t('keybiz.topAppSocialNote'), 'kb-sites') + drill,
         tip: t('keybiz.topAppTip')
       });
     }
     var hasBaseline = v.d0 != null && v.d7 != null && v.d7 > 0;
     var changePct = hasBaseline ? (v.d0 - v.d7) / v.d7 * 100 : null;
     var abnormal = hasBaseline && changePct <= -20;
+    var totalApps = 9;
+    var abnormalCount = hasBaseline ? (abnormal ? totalApps : 0) : '—';
+    var normalCount = hasBaseline ? (abnormal ? 0 : totalApps) : '—';
+    var appStatusFoot = kbFootCell(t('keybiz.topAppVideoApps'), String(abnormalCount), t('keybiz.topAppVideoNote'),
+      abnormal ? 'kb-alarms is-hot' : 'kb-alarms') +
+      kbFootCell(t('keybiz.topAppSocialApps'), String(normalCount), t('keybiz.topAppSocialNote'),
+        hasBaseline && !abnormal ? 'kb-sites is-ok' : 'kb-sites') + drill;
     var chip = !hasBaseline
       ? kbChip(t('keybiz.topAppNoBaseline'), 'neu')
       : abnormal
@@ -3204,11 +3211,11 @@
         : kbChip(tf('keybiz.topAppChange', { p: kbNumText(changePct, 1) }), 'is-ok');
     return kbFrame(spec, {
       href: kbPageHref(spec),
-      value: kbNumText(v.d0, 2),
-      na: v.d0 == null,
+      value: '7+2',
+      na: false,
       asof: v.at ? tf('keybiz.topAppAsOf', { t: v.at }) : t('keybiz.topAppNoStamp'),
       chip: chip,
-      foot: appCounts,
+      foot: appStatusFoot,
       tip: t('keybiz.topAppTip') + '\n' + (hasBaseline
         ? tf('keybiz.topAppCompareTip', { d0: kbNumText(v.d0, 2), d7: kbNumText(v.d7, 2) })
         : t('keybiz.topAppNoBaseline')) + '\n' + tf('keybiz.openTip', { b: t('keybiz.topApp') })

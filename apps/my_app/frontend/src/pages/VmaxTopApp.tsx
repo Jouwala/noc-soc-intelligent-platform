@@ -10,12 +10,11 @@ import {
   YoutubeFilled,
 } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
-import CalcChainNote from '../components/CalcChainNote'
 import { CardBase } from '../components/cards'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { axisLabel, axisLine, darkTooltip, useTheme } from '../theme'
-import { formatSharePercent, TOP_APPS_BY_SHARE, TOP_APP_SHARE_TOTAL_PERCENT } from './vmaxTopAppShare'
+import { formatSharePercent, TOP_APPS_BY_SHARE } from './vmaxTopAppShare'
 
 type TrendSeries = { name?: string; data?: unknown[] }
 type SummaryResponse = {
@@ -176,15 +175,6 @@ export default function VmaxTopApp() {
         </Row>
       </CardBase>
 
-      <CalcChainNote
-        title={t('vmaxTopApp.shareNote.title', { total: TOP_APP_SHARE_TOTAL_PERCENT })}
-        sections={[{
-          lines: [
-            t('vmaxTopApp.shareNote.detail', { total: TOP_APP_SHARE_TOTAL_PERCENT }),
-            t('vmaxTopApp.shareNote.notTotal'),
-          ],
-        }]}
-      />
       {error && <Alert type="error" showIcon message={t('vmaxTopApp.loadFailed')} description={error} style={{ marginBottom: 12 }} />}
       {loading && !loaded.current ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
