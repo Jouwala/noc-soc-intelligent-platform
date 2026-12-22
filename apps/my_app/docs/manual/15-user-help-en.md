@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-21.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-22.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -251,7 +251,7 @@ Workflow & maintenance notes per task:
 **Workflow & data flow**:
 
 1. Fetch the ledger from RAN UME and keep Online NEs only (same source as ?page=ran_inventory; the page status filter can switch Online / Disconnect but this email always sends Online)
-1. Build the Excel (same columns as the page export RAN_Asset_By_Device, without the page ledger Status column) and a PNG cropped at the RRU column
+1. Build the Excel and the PNG cropped at the RRU column (same columns as the page export RAN_Asset_By_Device, including the Status column; Online only)
 1. Send via OWA to Settings → Email recipients → RAN Asset Ledger by Device Email
 
 **Maintenance**:
@@ -2595,7 +2595,7 @@ RAN asset ledger: turns the three asset families on RAN UME — hardware units, 
 - ⚠ Upstream publishes no dictionary for inventorystatus / swstatus / maintainStatus. The page keeps the raw values and does **not** infer meanings such as "1 is in service, 2 is decommissioned"; the detail panel only reports how many records are not inventorystatus 1
 - ⚠ Age is measured from the **oldest single unit** of the NE, so "average equipment age" is an equipment age, not the site service life; the "over 8 years" count follows the same rule
 - ⚠ "Sites on record" de-duplicates by NE userlabel. It is lower than the NE count because a few sites carry two NEs (for example 2G/3G and 4G); that is not missing data
-- ℹ The 04:30 "RAN Asset Ledger by Device Email" still sends Online NEs only (same source, not affected by the page status filter)
+- ℹ The 04:30 "RAN Asset Ledger by Device Email" still sends Online NEs only (same source, not affected by the page status filter); its Excel and screenshot use the page export columns, including the Status column (all Online)
 
 #### Packet Loss（`packet_loss`）
 

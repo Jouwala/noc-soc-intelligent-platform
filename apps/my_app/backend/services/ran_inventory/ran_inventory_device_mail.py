@@ -4,14 +4,16 @@
 与页面 `?page=ran_inventory` 下方「资产台账明细（按设备）」同一口径，
 但**邮件固定只发 Online 网元**（页面工具栏的状态筛选可切到全部 / Disconnect）：
   · 只统计在线网元（connectionState = 1）；
+  · 状态列与页面一致（online → Online，disconnect → Disconnect）；邮件固定只发
+    Online，所以附件与截图里的状态列均为 Online；
   · 板卡 / 射频 / 天馈各按 vendorunittypename 一列一个细型号；
   · 站点 ID = 网元 nbiId（显示名括号里的数字）；
   · Site Type / 2G-5G Capacity 由 `ran_inventory_site_capacity.py` 按站点名从
     eflow_site 与四张 NGI 小区表补进 payload，取不到写 `-`；
   · BP 只收细型号名含 BP 的板卡，其余板卡进 BBU Other，RRU 仍是射频；
     三列都把型号压成 `数量*型号+…`。
-Excel 与页面导出 `RAN_Asset_By_Device` 同列同序（含两层表头与分组配色）。
-截图只画到 RRU 列（站点 → RRU），取第一页 20 行；完整数据在附件 Excel。
+Excel 与页面导出 `RAN_Asset_By_Device` 同列同序（含状态列、两层表头与分组配色）。
+截图只画到 RRU 列（站点 → RRU，含状态列），取第一页 20 行；完整数据在附件 Excel。
 
 发信走项目统一的 `email_reports/owa_mail_report.py`（EWS），内嵌 PNG + 附带 xlsx。
 收件人：Settings → 邮件收件人 → 「RAN 资产台账按设备邮件」（key 见下），
@@ -47,6 +49,7 @@ _MANAGED_VENV_PY = os.environ.get("MY_APP_REPORT_PY") or sys.executable
 # 截图只到 RRU 列（站点 → RRU），列宽单位 px
 SHOT_COLS = [
     ("站点", 140),
+    ("状态", 64),
     ("站点 ID", 72),
     ("Site Type", 66),
     ("2G Capacity", 104),
@@ -74,7 +77,7 @@ CAT_COLOR = {
 CAT_ORDER = ("pack", "RRU", "antenna")
 
 BASE_COLS = [
-    ("站点", 22), ("站点 ID", 12), ("Site Type", 12),
+    ("站点", 22), ("状态", 10), ("站点 ID", 12), ("Site Type", 12),
     ("2G Capacity", 18), ("3G Capacity", 22), ("4G Capacity", 30), ("5G Capacity", 18),
     ("网元类型", 10), ("管理 IP", 16), ("硬件", 8),
     ("板卡", 8), ("射频", 8), ("天馈", 8), ("BP", 36), ("BBU Other", 36), ("RRU", 44),
@@ -129,6 +132,11 @@ def _online_payload(payload: dict) -> dict:
     }
 
 
+def _state_text(state: str | None) -> str:
+    """状态值文案与页面 `ranInv.state.*` 一致；未知值留空，不猜。"""
+    return {"online": "Online", "disconnect": "Disconnect"}.get((state or "").strip(), "")
+
+
 def _collect(payload: dict) -> tuple[list[dict], list[dict]]:
     """把台账 payload 摊成「一行一个网元」，并算出三组型号列。"""
     defs = payload.get("device_defs") or []
@@ -140,6 +148,7 @@ def _collect(payload: dict) -> tuple[list[dict], list[dict]]:
         u = r.get("u") or {}
         row = {
             "site": r.get("site") or r.get("display") or "",
+            "state": _state_text(r.get("state")),
             "site_id": r.get("nbi") or "",
             "site_type": r.get("site_type") or "-",
             "cap2g": r.get("cap2g") or "-",
@@ -248,7 +257,7 @@ def build_excel(payload: dict, path: Path) -> Path:
     # 数据
     r = 5
     for i, row in enumerate(rows):
-        vals = [row["site"], row["site_id"], row["site_type"],
+        vals = [row["site"], row["state"], row["site_id"], row["site_type"],
                 row["cap2g"], row["cap3g"], row["cap4g"], row["cap5g"],
                 row["moc"], row["ip"], row["hw"],
                 row["pack"], row["rru"], row["ant"], row["bp"], row["bbu_other"],
@@ -270,7 +279,7 @@ def build_excel(payload: dict, path: Path) -> Path:
         r += 1
 
     # 合计行：站点 ID / Site Type / 四列容量 / BP / BBU Other / RRU 是文本，机龄不求平均，均留空
-    total = ["合计", "", "", "", "", "", "", "", "",
+    total = ["合计", "", "", "", "", "", "", "", "", "",
              sum(x["hw"] for x in rows), sum(x["pack"] for x in rows),
              sum(x["rru"] for x in rows), sum(x["ant"] for x in rows), "", "", ""]
     for g in groups:
@@ -381,7 +390,7 @@ def build_screenshot(payload: dict, path: Path, rows: int = SHOT_ROWS) -> Path:
     # 数据行
     right_align = {"硬件", "板卡", "射频", "天馈"}
     for i, row in enumerate(shown):
-        vals = [row["site"], row["site_id"], row["site_type"],
+        vals = [row["site"], row["state"], row["site_id"], row["site_type"],
                 row["cap2g"], row["cap3g"], row["cap4g"], row["cap5g"],
                 row["moc"], row["ip"], str(row["hw"]),
                 str(row["pack"]), str(row["rru"]), str(row["ant"]),
@@ -491,11 +500,12 @@ def run_ran_inventory_device_email(to_override: str | None = None,
         "<p>Dear Team,</p>"
         f"<p>附件是 RAN 资产台账「按设备」明细，共 <b>{len(rows)}</b> 个在线网元，"
         f"上游快照 <b>{payload.get('snapshot') or '—'}</b>。</p>"
-        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 / 站点 ID / "
+        "<p>Excel 与页面导出 <b>RAN_Asset_By_Device</b> 同列：站点 / 状态 / 站点 ID / "
         "Site Type / 2G-5G Capacity → BP / BBU Other / RRU 摘要 → "
         "板卡 / 射频 / 天馈细型号（一列一个型号）→ 光模块 / 版本 / 投产 / 机龄。"
         "BP 只收细型号名含 BP 的板卡，其余板卡在 BBU Other；"
-        "三列都是 <code>数量*型号+…</code>，例如 BP 为 <code>1*VBPe1p+1*VBPe3p</code>。</p>"
+        "三列都是 <code>数量*型号+…</code>，例如 BP 为 <code>1*VBPe1p+1*VBPe3p</code>。"
+        "邮件固定只发 Online 网元，状态列均为 Online。</p>"
         "<p>下方截图只到 RRU 列，且只截第一页 "
         f"{min(SHOT_ROWS, len(rows))} 行；完整数据看附件。</p>"
         "<!-- inline images inserted here -->"
