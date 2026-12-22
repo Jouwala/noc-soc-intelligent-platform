@@ -69,7 +69,7 @@ def _runtime_credentials():
 MAX_PARALLEL_DOWNLOADS = max(1, int(os.environ.get("EFLOW_MAX_PARALLEL_DOWNLOADS", "3")))
 
 # ========== 重试配置 ==========
-HTTP_MAX_RETRIES = max(0, int(os.environ.get("EFLOW_HTTP_MAX_RETRIES", "3")))
+HTTP_MAX_RETRIES = max(0, int(os.environ.get("EFLOW_HTTP_MAX_RETRIES", "4")))
 HTTP_RETRY_DELAY = float(os.environ.get("EFLOW_HTTP_RETRY_DELAY", "1"))
 HTTP_CONNECT_TIMEOUT = float(os.environ.get("EFLOW_CONNECT_TIMEOUT", "15"))
 HTTP_READ_TIMEOUT = float(os.environ.get("EFLOW_READ_TIMEOUT", "90"))
@@ -346,8 +346,8 @@ def _http_request(method, path, headers_extra=None, body=None, retry=0,
         ssock = _get_thread_socket()
     except (ssl.SSLError, socket.timeout, ConnectionError, OSError) as e:
         if retry < limit:
-            delay = HTTP_RETRY_DELAY * (2 ** retry)
-            logger.warning(f"Socket connect failed (attempt {retry+1}/{limit+1}): {e}, retrying in {delay}s")
+            delay = _retry_delay(retry)
+            logger.warning(f"Socket connect failed (attempt {retry+1}/{limit+1}): {e}, retrying in {delay:.2f}s")
             time.sleep(delay)
             return _http_request(method, path, headers_extra=headers_extra, body=body,
                                  retry=retry + 1, max_retries=max_retries)
@@ -377,8 +377,8 @@ def _http_request(method, path, headers_extra=None, body=None, retry=0,
     except (socket.timeout, ConnectionError, OSError) as e:
         _close_thread_socket()
         if retry < limit:
-            delay = HTTP_RETRY_DELAY * (2 ** retry)
-            logger.warning(f"Socket send failed (attempt {retry+1}/{limit+1}): {e}, retrying in {delay}s")
+            delay = _retry_delay(retry)
+            logger.warning(f"Socket send failed (attempt {retry+1}/{limit+1}): {e}, retrying in {delay:.2f}s")
             time.sleep(delay)
             return _http_request(method, path, headers_extra=headers_extra, body=body,
                                  retry=retry + 1, max_retries=max_retries)
@@ -447,12 +447,25 @@ def _http_request(method, path, headers_extra=None, body=None, retry=0,
 
     header_end = response_data.find(b"\r\n\r\n")
     if header_end == -1:
+        # 2026-12-22：解析失败必须先丢弃当前连接。此前直接重试，可能复用
+        # 已经半关闭/残留脏字节的 keep-alive socket，导致后面几次尝试在
+        # 同一坏连接上连续失败（当天 eflow 5G/Fiber/SP 共 9 次同类失败）。
+        _close_thread_socket()
+        preview = bytes(response_data[:160]).decode("utf-8", errors="replace")
+        preview = preview.replace("\r", "\\r").replace("\n", "\\n")
         if retry < limit:
-            delay = HTTP_RETRY_DELAY * (2 ** retry)
-            logger.warning(f"Cannot parse HTTP response (attempt {retry+1}/{limit+1}), retrying in {delay}s")
+            delay = _retry_delay(retry)
+            logger.warning(
+                "Cannot parse HTTP response (attempt %d/%d): bytes=%d preview=%r, retrying in %.2fs",
+                retry + 1, limit + 1, len(response_data), preview, delay,
+            )
             time.sleep(delay)
             return _http_request(method, path, headers_extra=headers_extra, body=body,
                                  retry=retry + 1, max_retries=max_retries)
+        logger.error(
+            "Cannot parse HTTP response after %d attempts: bytes=%d preview=%r",
+            limit + 1, len(response_data), preview,
+        )
         raise EflowApiError("Cannot parse HTTP response")
 
     header_part = response_data[:header_end].decode('utf-8', errors='replace')

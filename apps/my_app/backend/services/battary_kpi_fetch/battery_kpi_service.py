@@ -1414,10 +1414,20 @@ def _acquire_auth(fetcher, credentials: dict, allow_shared: bool = True) -> dict
                                  int(auth.get("port") or port)):
         logger.warning("[Battery] 回退链（login_rsa / auth_info.json）拿到的会话探活失败，"
                        "视为不可用")
+        # 关键：不能再用一句笼统的「会话已失效」覆盖前几层的真实原因。
+        # 2026-12-22 实测：auth_manager 已明确拿到上游 code=3「User password
+        # has expired」，但这里新抛的 RuntimeError 把它吞掉，导致任务页/告警
+        # 只说“核对账号密码”，auto_retry 也因关键字不匹配而反复重投到期账号。
+        # 把 reasons 原样带出后，告警能直接显示上游根因，且 auto_retry 的
+        # NON_RETRYABLE_KEYS（包含 password has expired / 密码已到期）会立即
+        # 判定为不可重试。
+        detail = "；".join(reasons) if reasons else "无可用错误详情"
         raise RuntimeError(
-            "Battery UME 回退链（RSA 登录 / auth_info.json）得到的会话已失效。"
+            f"Battery UME 鉴权失败（{host}:{port}）：回退链（RSA 登录 / auth_info.json）"
+            f"得到的会话探活也失败。各层失败原因: {detail}。"
             "auth_info.json 的新鲜度只按时间判断，不代表会话仍可用；"
-            "请在「设置 → 凭据管理 → Battery UME」核对账号密码后重试。"
+            "请按上述真实原因处置（凭据/密码到期类问题请更新"
+            "「设置 → 凭据管理 → Battery UME」后再重试）。"
         )
     return auth
 

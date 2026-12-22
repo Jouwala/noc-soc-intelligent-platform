@@ -100,6 +100,11 @@ def _build_engine():
 
 engine = _build_engine()
 
+# PG→SQLite 快照在线重建时使用的影子表前缀。它只存在于同步窗口内，
+# 不属于业务表：所有列举本地 app.db 表的入口必须过滤掉，避免 UI/巡检
+# 把写到一半的影子表当成真实表暴露出来（2026-12-22 在线重建改造配套）。
+PG_SYNC_SHADOW_PREFIX = "__pg_sync_shadow__"
+
 
 # 统一所有连接的并发语义：写冲突时等待而非立刻报 "database is locked"。
 # 仅设置每连接安全参数（busy_timeout 让写冲突等待，synchronous=NORMAL 提升性能）。
@@ -544,7 +549,9 @@ def list_tables():
     """列出所有用户表（双模）。"""
     insp = inspect(engine)
     if DB_MODE == "sqlite":
-        return [t for t in insp.get_table_names() if not t.startswith('sqlite_')]
+        return [t for t in insp.get_table_names()
+                if not t.startswith('sqlite_')
+                and not t.startswith(PG_SYNC_SHADOW_PREFIX)]
     # pg：当前默认 schema（app）
     return [t for t in insp.get_table_names(schema="app")
             if not t.startswith('pg_') and t != 'information_schema']

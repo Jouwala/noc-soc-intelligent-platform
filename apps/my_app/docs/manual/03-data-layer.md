@@ -167,6 +167,11 @@
 ## PG → SQLite 快照
 
 `pg_to_sqlite_sync` 把远程 PG 全库同步到本地 `db/app.db`，作为离线备份与回退快照（`task_registry.py:723`）。这意味着 `app.db` 里的业务表是**上一次同步之前的镜像**，别在它上面做"实时"假设。
+2026-12-22 起单表重建改为「影子表 + 每批 `BATCH_SIZE` 行独立提交 + 末尾短事务原子切换」，
+不再用一张表一个 `BEGIN IMMEDIATE` 长事务独占 `app.db` 写锁（旧实现写入百万行表需数分钟，
+曾使同时段 `credentials` 读取撞 `database is locked`）；失败时旧表保持原样并清理影子表。
+影子表统一以 `PG_SYNC_SHADOW_PREFIX` 开头，`database.list_tables()` / `dialect_helpers.list_table_names()`
+等本地表枚举入口会过滤它们，不会把写到一半的影子表暴露给页面或巡检。
 ⚠️ 估新鲜度别看注册表默认（`45 * * * *`），要看**库里的生效值**：`task_schedule_config` 把它覆盖成了 `45 */12 * * *`（后端/worker 启动日志的 `[SCHEDULE]` 告警会明说这条差异），2026-10-21 实测还出现过一次非整点执行（16:05:07 认领）。要确认最近一次，查 `log/worker_runtime_m_*.log` 里的认领/完成行。
 
 ⚠️ **例外：`SKIP_TABLES` 里的"本地权威表"不是镜像**（`backend/scripts/sync_pg_to_sqlite.py:80`）。

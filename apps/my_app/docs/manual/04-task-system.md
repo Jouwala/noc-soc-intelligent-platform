@@ -1126,6 +1126,9 @@ worker 分组重启才生效（`backend/routers/task_configs.py`）。
 > **服务端 message id** 就是发送回执。切换理由与两通道对比见
 > `backend/services/whatsapp/wa_notify_service.py` 的模块 docstring；通道在线检查、投递前
 > 心跳预检也都在该模块。
+> 三个 WhatsApp 作业文件（文本/扩展/Baileys）统一经 `job_file_io.write_job_file_atomic`
+> 原子写入：临时文件名带 pid+uuid，并对 Windows 上 `os.replace` 的瞬时共享冲突
+> （`PermissionError`/WinError 5/32/33）做有限退避重试与失败清理。
 > 无论何时，**只有推送进程回报的 `sent` 列表里的 `tt_no` 才会被置 `'Y'`** —— 超时或
 > 未确认一律写 `'N'` + `last_error`，**绝不写假 `'Y'`**；一条都没确认发出的轮次会
 > 通过 `warnings` 走微信/邮件主动喊人（2026-10-01「群内静默数小时」事故的治本项）。

@@ -2066,6 +2066,10 @@ HKCU\...\Run      → start_hidden.vbs → start_hidden.ps1 -Quiet
 > ⚠️ **401 重登录分支必须透传 `max_retries`**（`eflow_api_client.py:428-431`）。
 > 漏了它，会话过期时重试次数会**悄悄恢复成默认上限** —— 而那正是负载最糟的
 > 时机。第一版就漏了，靠离线断言 `[4] 401 分支透传 max_retries` 抓出来。
+>
+> 2026-12-22 起默认 `HTTP_MAX_RETRIES` 从 3 调到 4；响应头解析失败（`Cannot parse`
+> 分支）会先关闭当前坏 socket 再按带 jitter 的指数退避重试，并在日志记录收到的
+> 字节数与 160 字符内可读前缀，避免复用半坏连接和只看到一句无法排查的泛化错误。
 
 **离线验证**：`python TMP/_verify_export_poll_storm.py`
 → `ALL_EXPORT_POLL_STORM_CHECKS_PASSED`（10/10，含改前后请求量核算）。

@@ -36,13 +36,14 @@ except Exception:
 import psycopg2
 import psycopg2.extras
 
-from backend.database import get_sqlite_connection  # noqa: E402
+from backend.database import get_sqlite_connection, PG_SYNC_SHADOW_PREFIX  # noqa: E402
 
 # ── 配置 ──────────────────────────────────────────────────────
 PG_URL = os.environ.get("DATABASE_URL", "")
 SQLITE_PATH = ROOT / "db" / "app.db"
 LOCK_PATH = ROOT / "db" / "pg_sync.lock"  # 跨进程单飞锁（防重复实例并发写 app.db）
 BATCH_SIZE = 5000  # 每批写入行数
+SHADOW_PREFIX = PG_SYNC_SHADOW_PREFIX
 
 # 需要跳过的表。
 #
@@ -205,6 +206,19 @@ def sanitize_table_name(schema: str, table: str) -> str:
     return f"{schema}_{table}"
 
 
+def _quote_ident(name: str) -> str:
+    """SQLite 标识符安全引用；表名全部来自 PG 元数据，仍按不可信输入处理。"""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _rollback_quietly(conn) -> None:
+    """回滚当前事务；已无活动事务/连接异常时保持静默，避免覆盖原始异常。"""
+    try:
+        conn.execute("ROLLBACK")
+    except sqlite3.Error:
+        pass
+
+
 def _end_pg_read_txn(pg_conn):
     """结束 PG 侧读事务，尽快释放表上的 ACCESS SHARE 锁。
 
@@ -235,10 +249,25 @@ def _end_pg_read_txn(pg_conn):
 
 
 def sync_table(pg_conn, sqlite_conn, schema: str, table: str):
-    """同步单张表。
+    """同步单张表：影子表分批写入，最后用一个短事务原子切换。
 
-    锁窗口（2026-10-30 二次优化）
-    ----------------------------
+    锁窗口（2026-12-22 根治）
+    ------------------------
+    2026-10-30 的优化只把 PG 侧 ACCESS SHARE 缩短到 SELECT，但 SQLite 侧仍是
+    **一张表一个 `BEGIN IMMEDIATE` 长事务**（DROP + CREATE + 全表 INSERT）。
+    百万行表写入要数分钟，这段时间整个 `app.db` 的写锁被占住，同一时段
+    `cn_hourly_kpi_sync` / `sp_data_sync` / `battery_kpi_sync` 读 credentials
+    全部撞 `database is locked`（12-22 01:09~01:23、13:09~13:23 两轮）。
+
+    现在改为「在线重建」：
+      1. 先建影子表（短事务，立即提交）；
+      2. 每 `BATCH_SIZE` 行一个独立事务写影子表，批次之间释放写锁，
+         其它任务的读写可以正常插队；
+      3. 全量写完后用一个极短事务 `DROP 旧表 + RENAME 影子表 → 原表名` 原子切换。
+         读侧在切换前始终看到完整旧快照，切换后看到完整新快照；失败则回滚并删影子表，
+         旧表完全不受影响（原实现的「失败保留旧表」语义不变）。
+
+    PG 侧读锁：
     `get_pg_columns` 与 `SELECT` 各开一次 PG 读事务。本函数在 `SELECT` 的
     `execute()` 返回后**立刻** `_end_pg_read_txn()`，不等把数据写完 SQLite ——
     因为 psycopg2 普通（非命名）游标在 `execute()` 时已由 libpq 把整个结果集
@@ -287,16 +316,26 @@ def sync_table(pg_conn, sqlite_conn, schema: str, table: str):
         # SELECT 失败时事务已 aborted，这里走 rollback 分支，语义同样正确
         _end_pg_read_txn(pg_conn)
 
-    # 3. 在 SQLite 中原子重建表：DROP+CREATE+INSERT 放进同一事务，
-    #    失败则回滚——旧快照数据保持完整，不会出现"空表/半张表"。
-    sqlite_conn.execute("BEGIN IMMEDIATE")
-    try:
-        sqlite_conn.execute(f'DROP TABLE IF EXISTS "{sqlite_name}"')
-        sqlite_conn.execute(f'CREATE TABLE "{sqlite_name}" ({col_defs})')
+    # 3. 影子表在线重建：每个批次独立提交，避免长时间独占 app.db 写锁。
+    #    旧表在最终切换前保持原样；任何失败都不会出现"空表/半张表"。
+    shadow_name = f"{SHADOW_PREFIX}{sqlite_name}"
+    q_shadow = _quote_ident(shadow_name)
+    q_live = _quote_ident(sqlite_name)
 
-        # 4. 从客户端缓冲分批取出，写入 SQLite
+    try:
+        # 3.1 清理上次异常遗留的影子表并新建空影子表（短事务）。
+        sqlite_conn.execute("BEGIN IMMEDIATE")
+        try:
+            sqlite_conn.execute(f"DROP TABLE IF EXISTS {q_shadow}")
+            sqlite_conn.execute(f"CREATE TABLE {q_shadow} ({col_defs})")
+            sqlite_conn.execute("COMMIT")
+        except Exception:
+            _rollback_quietly(sqlite_conn)
+            raise
+
+        # 3.2 从客户端缓冲分批取出，每批独立事务写入影子表。
         placeholders = ", ".join(["?"] * len(col_names))
-        insert_sql = f'INSERT INTO "{sqlite_name}" VALUES ({placeholders})'
+        insert_sql = f"INSERT INTO {q_shadow} VALUES ({placeholders})"
 
         total = 0
         while True:
@@ -310,15 +349,35 @@ def sync_table(pg_conn, sqlite_conn, schema: str, table: str):
                     str(v) if isinstance(v, (list, dict, bytes)) else v
                     for v in row
                 ))
-            sqlite_conn.executemany(insert_sql, cleaned)
+            sqlite_conn.execute("BEGIN IMMEDIATE")
+            try:
+                sqlite_conn.executemany(insert_sql, cleaned)
+                sqlite_conn.execute("COMMIT")
+            except Exception:
+                _rollback_quietly(sqlite_conn)
+                raise
             total += len(cleaned)
 
-        sqlite_conn.execute("COMMIT")
-    except Exception:
+        # 3.3 一个极短事务完成切换：中途失败回滚，旧表仍在且影子表保留供清理。
+        sqlite_conn.execute("BEGIN IMMEDIATE")
         try:
-            sqlite_conn.execute("ROLLBACK")
-        except sqlite3.Error:
-            pass
+            sqlite_conn.execute(f"DROP TABLE IF EXISTS {q_live}")
+            sqlite_conn.execute(f"ALTER TABLE {q_shadow} RENAME TO {_quote_ident(sqlite_name)}")
+            sqlite_conn.execute("COMMIT")
+        except Exception:
+            _rollback_quietly(sqlite_conn)
+            raise
+    except Exception:
+        # 清理可能残留的活动事务（若上面 ROLLBACK 已执行则是无害 no-op）。
+        _rollback_quietly(sqlite_conn)
+        # 尽力删除影子表；清理本身也走短事务，失败只记录，不覆盖原始异常。
+        try:
+            sqlite_conn.execute("BEGIN IMMEDIATE")
+            sqlite_conn.execute(f"DROP TABLE IF EXISTS {q_shadow}")
+            sqlite_conn.execute("COMMIT")
+        except sqlite3.Error as cleanup_exc:
+            log.warning(f"  清理影子表 {shadow_name} 失败: {cleanup_exc}")
+            _rollback_quietly(sqlite_conn)
         raise
     finally:
         # 显式关闭游标：它持有整个结果集的客户端缓冲（百万行表可达数百 MB），

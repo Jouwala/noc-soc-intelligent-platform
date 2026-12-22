@@ -51,6 +51,7 @@ from urllib.parse import quote
 
 from backend.services.whatsapp.whatsapp_service import SITE_OUTAGE_DIR, GROUPS
 from backend.services.task import job_staleness
+from backend.services.whatsapp.job_file_io import write_job_file_atomic
 
 logger = logging.getLogger("whatsapp_ext_service")
 
@@ -144,11 +145,7 @@ def _read_job() -> dict | None:
 
 
 def _write_job(job: dict) -> None:
-    JOB_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = JOB_FILE.with_name(f"{JOB_FILE.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(job, f, ensure_ascii=False, indent=2)
-    os.replace(str(tmp), str(JOB_FILE))
+    write_job_file_atomic(JOB_FILE, job)
 
 
 def create_pending_job() -> dict:
