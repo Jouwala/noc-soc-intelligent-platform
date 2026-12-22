@@ -80,7 +80,9 @@ import {
 import HeaderMoreMenu from './components/HeaderMoreMenu'
 import PageErrorBoundary from './components/PageErrorBoundary'
 import { DeferredMount } from './components/PageLoading'
+import CalcChainNote from './components/CalcChainNote'
 import { isEmbedMode } from './embedMode'
+import { TOP_APP_SHARE_TOTAL_PERCENT } from './pages/vmaxTopAppShare'
 
 // 路由级代码分割：每个页面独立成 chunk，按需加载，首屏不再一次性下载全部页面
 const TableBrowser = lazy(() => import('./pages/TableBrowser'))
@@ -2362,6 +2364,24 @@ function AppContent() {
                     {itemLabelText(currentPage)}
                   </span>
                 </h1>
+                {/* 口径图标挂在全局标题旁（不占内容行）。凹槽本体是 pointer-events: none，
+                    这里必须显式放开，否则图标看得见、点不动。 */}
+                {currentPage === 'vmax_topapp' && (
+                  <span
+                    style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 6, pointerEvents: 'auto', zIndex: 2 }}
+                  >
+                    <CalcChainNote
+                      trigger="icon"
+                      title={t('vmaxTopApp.shareNote.title', { total: TOP_APP_SHARE_TOTAL_PERCENT })}
+                      sections={[{
+                        lines: [
+                          t('vmaxTopApp.shareNote.detail', { total: TOP_APP_SHARE_TOTAL_PERCENT }),
+                          t('vmaxTopApp.shareNote.notTotal'),
+                        ],
+                      }]}
+                    />
+                  </span>
+                )}
               </div>
             </div>
 
