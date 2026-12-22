@@ -63,6 +63,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from backend.services.whatsapp.job_file_io import write_job_file_atomic
+
 logger = logging.getLogger("wa_notify")
 
 # bot 项目根目录。默认按工作区相对位置解析，可用环境变量覆盖（便于测试与迁移）。
@@ -112,16 +114,14 @@ def _parse_iso(value: Any) -> Optional[float]:
 
 
 def _write_job(job: Dict[str, Any]) -> None:
-    """原子写：先写临时文件再 `os.replace`，避免消费端读到半截 JSON。
+    """原子写：先写临时文件再 `os.replace`，遇瞬时占用有限重试。
 
     后端（worker 进程）与推送进程是两个进程，非原子写会被读到半个文件 ——
     这与作业文件本身用不用数据库无关，是跨进程共享文件的固有问题。
+    2026-12-22：Windows 上 `os.replace` 偶发被杀软/读取占用报 EPERM，
+    已收敛到 `job_file_io.write_job_file_atomic` 做唯一临时文件 + 退避重试。
     """
-    JOB_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = JOB_FILE.with_name(f"{JOB_FILE.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(job, f, ensure_ascii=False, indent=2)
-    os.replace(str(tmp), str(JOB_FILE))
+    write_job_file_atomic(JOB_FILE, job)
 
 
 def read_job() -> Optional[Dict[str, Any]]:

@@ -1060,7 +1060,7 @@ def _describe_login_failure(status: str, body: bytes) -> str:
                   or ("locked" in lowered and not _is_cred_error))
     if _is_cred_error:
         # 密码错误（含"可能是空密码/密码已改"）。**不**归入锁定。
-        suffix = ("；用户名或密码错误（请核对 credential_store 的对应凭据组；"
+        suffix = ("；用户名或密码错误（请核对 credential_store 中该 UME 账号对应的凭据组；"
                   "若密码为空亦会落此错）——注意：连续多次密码错误会被上游锁定")
     elif _is_locked:
         suffix = ("；账号已被上游锁定，重试无意义，需联系 UME 管理员解锁"
@@ -1076,9 +1076,11 @@ def _describe_login_failure(status: str, body: bytes) -> str:
                   "或联系管理员为该账号关闭验证码/加入白名单")
     elif "password" in lowered or "密码" in raw_detail:
         if "expire" in lowered or "到期" in raw_detail or "过期" in raw_detail:
-            suffix = "；密码已到期，需在 UME 侧修改密码并同步 credential_store 的 zte_ume"
+            suffix = ("；密码已到期，需在 UME 侧修改密码，并同步到 credential_store "
+                      "中该 UME 账号对应的凭据组（不要误改其它设备的凭据组）")
         else:
-            suffix = "；用户名或密码错误，请核对 credential_store 的 zte_ume"
+            suffix = ("；用户名或密码错误，请核对 credential_store 中该 UME 账号"
+                      "对应的凭据组")
     elif "disabled" in lowered or "禁用" in raw_detail:
         suffix = "；账号已被禁用，需联系 UME 管理员处理"
 

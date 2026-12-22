@@ -20,7 +20,7 @@
 import logging
 import sqlite3
 
-from backend.database import engine  # SQLAlchemy 引擎（双模），供 write_df / to_sql 使用
+from backend.database import engine, PG_SYNC_SHADOW_PREFIX  # SQLAlchemy 引擎（双模），供 write_df / to_sql 使用
 
 
 PG_MAX_IDENT = 63  # PG 标识符上限（NAMEDATALEN-1），单位：UTF-8 字节
@@ -77,7 +77,8 @@ def list_table_names(conn):
         cur = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )
-        return [r[0] for r in cur.fetchall()]
+        return [r[0] for r in cur.fetchall()
+                if not str(r[0]).startswith(PG_SYNC_SHADOW_PREFIX)]
     cur = conn.execute(
         "SELECT table_name FROM information_schema.tables "
         "WHERE table_schema = ANY(current_schemas(false)) AND table_type='BASE TABLE'"

@@ -419,12 +419,12 @@ def _api_window_max(db: str, table: str, since: str):
 # 本地 SQLite 访问
 # ============================================================
 def _local_tables(path: str) -> list:
-    from backend.database import get_sqlite_readonly_connection
+    from backend.database import get_sqlite_readonly_connection, PG_SYNC_SHADOW_PREFIX
     with get_sqlite_readonly_connection(path, timeout=30) as conn:
         rows = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_temp_%'").fetchall()
-    return [r[0] for r in rows]
+    return [r[0] for r in rows if not str(r[0]).startswith(PG_SYNC_SHADOW_PREFIX)]
 
 
 def _local_max_begin_time(path: str, table: str):

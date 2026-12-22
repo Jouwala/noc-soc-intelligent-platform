@@ -71,6 +71,8 @@ def test_password_expiry_reason_is_surfaced():
     assert "Password has expired" in msg
     assert "密码已到期" in msg
     assert "credential_store" in msg
+    # 不能写死 zte_ume：Battery UME 与 RAN UME 是不同设备的独立凭据组。
+    assert "zte_ume" not in msg
 
 
 def test_wrong_password_reason_is_surfaced():
