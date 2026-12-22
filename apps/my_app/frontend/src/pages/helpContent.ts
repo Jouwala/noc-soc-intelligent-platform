@@ -1084,7 +1084,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '⚠ 上游没有给出 inventorystatus / swstatus / maintainStatus 的取值字典，页面只原样保留、不推断「1 是在网、2 是退网」这类语义；网元明细里只提示「库存状态非 1」的记录条数',
         '⚠ 机龄取该网元**最早一台设备**的制造日期，所以「平均设备机龄」说的是设备账龄，不是站点服役年限；「8 年以上」同理按各自最早设备算',
         '⚠ 「在册站点」按网元 userlabel 去重，少于网元数是因为个别站点有 2 个网元（如 2G/3G 与 4G 分设），不是漏数',
-        'ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）',
+        'ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）；Excel 与截图同页面导出列，含「状态」列（均为 Online）',
       ],
     },
     warehouse: {
@@ -2029,7 +2029,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '⚠ Upstream publishes no dictionary for inventorystatus / swstatus / maintainStatus. The page keeps the raw values and does **not** infer meanings such as "1 is in service, 2 is decommissioned"; the detail panel only reports how many records are not inventorystatus 1',
         '⚠ Age is measured from the **oldest single unit** of the NE, so "average equipment age" is an equipment age, not the site service life; the "over 8 years" count follows the same rule',
         '⚠ "Sites on record" de-duplicates by NE userlabel. It is lower than the NE count because a few sites carry two NEs (for example 2G/3G and 4G); that is not missing data',
-        'ℹ The 04:30 "RAN Asset Ledger by Device Email" still sends Online NEs only (same source, not affected by the page status filter)',
+        'ℹ The 04:30 "RAN Asset Ledger by Device Email" still sends Online NEs only (same source, not affected by the page status filter); its Excel and screenshot use the page export columns, including the Status column (all Online)',
       ],
     },
     warehouse: {

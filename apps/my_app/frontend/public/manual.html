@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-21<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-22<br>含 13 章 · 155 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -15954,7 +15954,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <li>两种视图的列都可点列头排序（型号列按该型号台数排）。</li>
 </ul>
 </li>
-<li><strong>资产台账明细（按设备）</strong>（台账表下面的第二张表，英文名 <code>Asset ledger detail by device</code>）：与台账共用同一批状态过滤后的网元和同样的「状态」列，之后加一列「站点 ID」（<code>nbiId</code>，与 <code>displayName</code> 括号里的数字相同，如 <code>Beever(4480)</code> 的 <code>4480</code>；<code>ranInventoryColumns.tsx</code> 的 <code>siteId</code> 列），其右是 <strong>Site Type</strong> 与 <strong>2G / 3G / 4G / 5G Capacity</strong>：Site Type 取 <code>app.eflow_site.site_information</code>；容量按站点名关联网 NGI 四张小区表（<code>ngi_2g_cells</code> / <code>ngi_3g_cells</code> / <code>ngi_lte_cell_param</code> / <code>ngi_nr_cell_param</code>），按 <code>antenna_azimuth</code> 升序把每个扇区压成一个数 —— 2G 累加 <code>trxnumber</code>（P=900、D=1800，如 <code>P4/4/4;D3/3/3</code>），3G 数 <code>cellname</code>（<code>U900</code> / <code>U2100</code>），4G/5G 先按 <code>dl_center_freq</code> 分频点再数每扇区 <code>cellname</code>；多个频段用 <code>;</code> 连接，取不到写 <code>-</code>。实现：<code>backend/services/ran_inventory/ran_inventory_site_capacity.py</code>。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 <code>VBPe3p</code> / <code>R9242E M8090</code> 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，<code>·</code> 表示没有这台设备（不是缺失）。<strong>BP</strong> 只收细型号名含 <code>BP</code> 的板卡（<code>VBPe3p</code> / <code>BPK_d</code> / <code>UBPG3</code>，不区分大小写），其余板卡进 <strong>BBU Other</strong>（<code>VSWd1</code> / <code>VFC1</code> / <code>VPDc1</code> 等），射频仍在 <strong>RRU</strong>。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 <code>ranInventoryDevices.ts</code> 的 <code>isBpDeviceName()</code>，邮件导出同一函数口径在 <code>ran_inventory_device_mail.py</code> 的 <code>name_is_bp()</code>。点行同样下钻。这张表自带导出 <code>RAN_Asset_By_Device</code>（屏幕上的 <code>·</code> 在 Excel 里写成 0，便于合计）；除新增的「状态」列外列序与 04:30 邮件附件一致（邮件固定只发 Online，不含状态列）。</li>
+<li><strong>资产台账明细（按设备）</strong>（台账表下面的第二张表，英文名 <code>Asset ledger detail by device</code>）：与台账共用同一批状态过滤后的网元和同样的「状态」列，之后加一列「站点 ID」（<code>nbiId</code>，与 <code>displayName</code> 括号里的数字相同，如 <code>Beever(4480)</code> 的 <code>4480</code>；<code>ranInventoryColumns.tsx</code> 的 <code>siteId</code> 列），其右是 <strong>Site Type</strong> 与 <strong>2G / 3G / 4G / 5G Capacity</strong>：Site Type 取 <code>app.eflow_site.site_information</code>；容量按站点名关联网 NGI 四张小区表（<code>ngi_2g_cells</code> / <code>ngi_3g_cells</code> / <code>ngi_lte_cell_param</code> / <code>ngi_nr_cell_param</code>），按 <code>antenna_azimuth</code> 升序把每个扇区压成一个数 —— 2G 累加 <code>trxnumber</code>（P=900、D=1800，如 <code>P4/4/4;D3/3/3</code>），3G 数 <code>cellname</code>（<code>U900</code> / <code>U2100</code>），4G/5G 先按 <code>dl_center_freq</code> 分频点再数每扇区 <code>cellname</code>；多个频段用 <code>;</code> 连接，取不到写 <code>-</code>。实现：<code>backend/services/ran_inventory/ran_inventory_site_capacity.py</code>。「板卡型号 / 射频型号 / 天馈型号」三列各按细型号拆成子列（列名 <code>VBPe3p</code> / <code>R9242E M8090</code> 这一级，父标题带该组在当前筛选结果里的总量）。不按采购族分组、不截 Top N、不并「其他」—— 只丢掉当前筛选里一台都没有的型号。单元格只放该型号台数，<code>·</code> 表示没有这台设备（不是缺失）。<strong>BP</strong> 只收细型号名含 <code>BP</code> 的板卡（<code>VBPe3p</code> / <code>BPK_d</code> / <code>UBPG3</code>，不区分大小写），其余板卡进 <strong>BBU Other</strong>（<code>VSWd1</code> / <code>VFC1</code> / <code>VPDc1</code> 等），射频仍在 <strong>RRU</strong>。三列都是「数量*型号+…」（按台数降序），方便整行复制。判定在 <code>ranInventoryDevices.ts</code> 的 <code>isBpDeviceName()</code>，邮件导出同一函数口径在 <code>ran_inventory_device_mail.py</code> 的 <code>name_is_bp()</code>。点行同样下钻。这张表自带导出 <code>RAN_Asset_By_Device</code>（屏幕上的 <code>·</code> 在 Excel 里写成 0，便于合计）；列序与 04:30 邮件附件、邮件截图一致，三处都含「状态」列（邮件固定只发 Online，状态列均为 Online）。</li>
 <li><strong>导出</strong>：页面级按<strong>当前视图 + 当前状态 / 搜索 / 类型 / 机龄筛选结果</strong>导出 —— 汇总视图出 <code>RAN_Asset_Ledger</code>（含「状态」列与三列型号构成文本），型号透视图出 <code>RAN_Model_Pivot</code>（两层表头，<code>板卡/射频/天馈</code> 分组 + 组内合计，与屏幕列一一对应）。两者都是 <code>utils/excelReport</code> 的 UNIFIED_EXCEL_V1：标题行 + 自动列宽 + 冻结表头 + 数值千分位 + 合计行；明细弹窗里另有导出，三个 sheet（Hardware / Optical / Software）。</li>
 </ul>
 <p><a id="ch-11-s285"></a></p>
@@ -19777,7 +19777,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-21。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-22。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -20649,7 +20649,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>工作流与数据流</strong>:</p>
 <ol>
 <li>从 RAN UME 取台账后固定只筛 Online 网元（与页面 ?page=ran_inventory 同源；页面的状态筛选可切 Online / Disconnect，邮件不随它变）</li>
-<li>生成 Excel（同页面导出 RAN_Asset_By_Device 的列，不含页面台账的「状态」列）与只到 RRU 列的 PNG</li>
+<li>生成 Excel 与只到 RRU 列的 PNG（同页面导出 RAN_Asset_By_Device 的列，含「状态」列；固定 Online）</li>
 <li>经 OWA 发送到 Settings → 邮件收件人 → RAN 资产台账按设备邮件</li>
 </ol>
 <p><strong>维护要点</strong>:</p>
@@ -23043,7 +23043,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>⚠ 上游没有给出 inventorystatus / swstatus / maintainStatus 的取值字典，页面只原样保留、不推断「1 是在网、2 是退网」这类语义；网元明细里只提示「库存状态非 1」的记录条数</li>
 <li>⚠ 机龄取该网元<strong>最早一台设备</strong>的制造日期，所以「平均设备机龄」说的是设备账龄，不是站点服役年限；「8 年以上」同理按各自最早设备算</li>
 <li>⚠ 「在册站点」按网元 userlabel 去重，少于网元数是因为个别站点有 2 个网元（如 2G/3G 与 4G 分设），不是漏数</li>
-<li>ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）</li>
+<li>ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）；Excel 与截图同页面导出列，含「状态」列（均为 Online）</li>
 </ul>
 <p><a id="ch-15-s152"></a></p>
 <h5>丢包看板（<code>packet_loss</code>）</h5>
@@ -24043,7 +24043,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-21 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-22 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

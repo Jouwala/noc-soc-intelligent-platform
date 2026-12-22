@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-21。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-22。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -251,7 +251,7 @@
 **工作流与数据流**:
 
 1. 从 RAN UME 取台账后固定只筛 Online 网元（与页面 ?page=ran_inventory 同源；页面的状态筛选可切 Online / Disconnect，邮件不随它变）
-1. 生成 Excel（同页面导出 RAN_Asset_By_Device 的列，不含页面台账的「状态」列）与只到 RRU 列的 PNG
+1. 生成 Excel 与只到 RRU 列的 PNG（同页面导出 RAN_Asset_By_Device 的列，含「状态」列；固定 Online）
 1. 经 OWA 发送到 Settings → 邮件收件人 → RAN 资产台账按设备邮件
 
 **维护要点**:
@@ -2596,7 +2596,7 @@ RAN 资产台账：把 RAN UME 的硬件单元、软件包、光模块三类资�
 - ⚠ 上游没有给出 inventorystatus / swstatus / maintainStatus 的取值字典，页面只原样保留、不推断「1 是在网、2 是退网」这类语义；网元明细里只提示「库存状态非 1」的记录条数
 - ⚠ 机龄取该网元**最早一台设备**的制造日期，所以「平均设备机龄」说的是设备账龄，不是站点服役年限；「8 年以上」同理按各自最早设备算
 - ⚠ 「在册站点」按网元 userlabel 去重，少于网元数是因为个别站点有 2 个网元（如 2G/3G 与 4G 分设），不是漏数
-- ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）
+- ℹ 04:30 的「RAN 资产台账按设备邮件」仍固定只发 Online 网元（与页面同源，但不随状态筛选变化）；Excel 与截图同页面导出列，含「状态」列（均为 Online）
 
 #### 丢包看板（`packet_loss`）
 

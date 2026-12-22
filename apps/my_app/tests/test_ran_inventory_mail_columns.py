@@ -18,6 +18,7 @@ def _payload():
         ],
         "ne": [{
             "site": "10th Street", "display": "10th Street(5300)", "nbi": "5300",
+            "state": "online",
             "moc": "ITBBU", "ip": "10.0.0.1", "hw": 2,
             "u": {"pack": 1, "RRU": 1}, "dc": [[0, 1], [1, 1]],
             "opt": 3, "ver": "V1", "launch": "2020-01-01", "age": 6.9,
@@ -40,11 +41,13 @@ def test_excel_columns_and_total_row_align(tmp_path):
 
     # 合计行与表头同宽（差一格就会整体左移）
     assert len(total) == expected_cols
-    # 新列落在站点 ID 右侧，且缺数/文本原样
-    assert head[:7] == ["站点", "站点 ID", "Site Type", "2G Capacity", "3G Capacity",
+    # 状态列紧跟站点列（与页面 RAN_Asset_By_Device 导出一致），其右才是站点 ID 等既有列
+    assert head[:8] == ["站点", "状态", "站点 ID", "Site Type", "2G Capacity", "3G Capacity",
                         "4G Capacity", "5G Capacity"]
-    assert data[2:7] == ["REGULAR", "P4/4/4;D3/3/3", "U2100 3/3/3",
+    assert data[1:8] == ["Online", "5300", "REGULAR", "P4/4/4;D3/3/3", "U2100 3/3/3",
                          "1815.1 1/1/1", "3450 1/1/1"]
+    # 截图列同样把状态列放在站点之后、站点 ID 之前
+    assert [name for name, _ in m.SHOT_COLS][:3] == ["站点", "状态", "站点 ID"]
     # 数值合计落在自己的列上：硬件 2 / 板卡 1 / 射频 1 / 天馈 0 / 光模块 3
     col = {name: i for i, name in enumerate(head, start=1) if name}
     assert total[col["硬件"] - 1] == 2
@@ -54,3 +57,9 @@ def test_excel_columns_and_total_row_align(tmp_path):
     assert total[col["光模块"] - 1] == 3
     # 机龄是文本列，合计留空，不能被挤到别的列
     assert total[col["机龄"] - 1] is None
+
+
+def test_state_text_matches_page_labels():
+    assert m._state_text("online") == "Online"
+    assert m._state_text("disconnect") == "Disconnect"
+    assert m._state_text("") == ""
