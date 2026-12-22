@@ -271,7 +271,7 @@ def test_waiver_api_removed_no_backdoor() -> None:
 def test_cli_requires_review_for_small_pr(monkeypatch, capsys) -> None:
     """没有审核记录的小 PR：门禁失败，不存在免审放行。"""
     monkeypatch.setenv("GH_TOKEN", "tok")
-    monkeypatch.setattr(_rg, "fetch_comment_bodies", lambda repo, pr, token: [])
+    monkeypatch.setattr(_rg, "fetch_comments", lambda repo, pr, token: [])
     code = _rg.main(["--repo", "Jouwala/repo", "--pr", "1", "--head-sha", SHA_A])
     out = capsys.readouterr().out
     assert code == 1
@@ -284,7 +284,7 @@ def test_cli_passes_with_passed_marker_on_current_head(monkeypatch, capsys) -> N
     """有绑定当前 head 的 passed 标记：放行，档位只有 reviewed。"""
     monkeypatch.setenv("GH_TOKEN", "tok")
     monkeypatch.setattr(
-        _rg, "fetch_comment_bodies", lambda repo, pr, token: [_body(_marker(pr=1))]
+        _rg, "fetch_comments", lambda repo, pr, token: [{"id": 7, "user": {"login": "Jouwala"}, "body": _body(_marker(pr=1))}]
     )
     code = _rg.main(["--repo", "Jouwala/repo", "--pr", "1", "--head-sha", SHA_A])
     out = capsys.readouterr().out
@@ -299,10 +299,37 @@ def test_cli_negative_verdict_blocks(monkeypatch, capsys, verdict: str) -> None:
     monkeypatch.setenv("GH_TOKEN", "tok")
     marker = _marker(pr=1, sha=SHA_A, verdict=verdict)
     monkeypatch.setattr(
-        _rg, "fetch_comment_bodies", lambda repo, pr, token: [marker]
+        _rg, "fetch_comments", lambda repo, pr, token: [{"id": 8, "user": {"login": "Jouwala"}, "body": marker}]
     )
     code = _rg.main(["--repo", "Jouwala/repo", "--pr", "1", "--head-sha", SHA_A])
     out = capsys.readouterr().out
     assert code == 1
     assert verdict in out
     assert "REVIEW_TIER=waived" not in out
+
+
+# ------------------------------------------------ Issue #472：示例标记误放行
+def test_inline_code_example_marker_is_ignored() -> None:
+    # PR #471 实测形态：请审评论以行内代码写出标记原文
+    body = f"审核通过后请按协议贴 `{_marker()}` 并摘掉 needs-review。"
+    assert parse_review_markers([body]) == []
+    passed, _ = review_gate_passes([body], 123, SHA_A)
+    assert not passed
+
+
+def test_fenced_and_quoted_marker_is_ignored() -> None:
+    fenced = f"示例：\n```\n{_marker()}\n```\n"
+    quoted = f"> {_marker()}\n"
+    assert parse_review_markers([fenced, quoted]) == []
+
+
+def test_marker_embedded_in_sentence_is_ignored() -> None:
+    body = f"结论如下 {_marker()} 以上。"
+    assert parse_review_markers([body]) == []
+
+
+def test_own_line_marker_still_parsed() -> None:
+    body = f"复审通过：退回项已修复。\n\n{_marker()}\n"
+    assert latest_review([body])["verdict"] == "passed"
+    passed, _ = review_gate_passes([body], 123, SHA_A)
+    assert passed

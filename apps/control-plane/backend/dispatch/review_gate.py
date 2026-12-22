@@ -12,7 +12,13 @@
 - 门禁通过当且仅当：标记的 pr 等于本 PR、verdict 是 passed、
   标记的 sha 等于当前 head SHA；
 - 新提交（sha 变化）自动使旧审核失效；审核者事后改判（补一条
-  changes-requested / blocked）同样使旧 passed 失效。
+  changes-requested / blocked）同样使旧 passed 失效；
+- **标记必须独占一行**（整行只有该 HTML 注释）：行内代码、代码块、
+  引用块、句子中间的标记一律不解析。2026-12-22 PR #471 实测：作者
+  请审评论里以行内代码写出的示例标记被误采信并触发 auto-merge
+  （Issue #472）。所有 agent 共用同一 GitHub 账号，无法按评论作者
+  做身份绑定，独占一行 + 剥离代码/引用是当前可落地的防误触发线；
+  有意伪造仍靠流程纪律与事后审计（放行时输出被采信的评论 id）。
 - **全部 PR 都必须有 passed 审核标记**：低风险免审通道已于
   2026-12-04 由 Issue #373 取消（#371 经免审合入后事后发现
   public/manual.html 未同步，见 #372）。没有 passed 标记的 PR，
@@ -63,26 +69,52 @@ def format_review_marker(
     )
 
 
+def _strip_non_marker_text(body: str) -> str:
+    """剥离不可能承载正式标记的文本：围栏代码块、引用块、行内代码。
+
+    示例/引用写法（Issue #472 的误放行形态）都落在这三类里；
+    正式标记按协议独占一行、裸写 HTML 注释，不受影响。
+    """
+    lines = []
+    in_fence = False
+    for line in (body or "").splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or line.lstrip().startswith(">"):
+            continue
+        lines.append(re.sub(r"`[^`]*`", "", line))
+    return "\n".join(lines)
+
+
 def parse_review_markers(bodies: list[str]) -> list[dict]:
     """按评论顺序抽取全部 review-result 标记（同一评论含多条时取最后一条）。
 
     每条返回 {"pr": int, "sha": str, "reviewer": str, "verdict": str}。
+    只认**独占一行**的标记（整行除空白外只有该 HTML 注释）；
+    行内代码/代码块/引用块/句中出现的标记不解析（Issue #472）。
     格式不对的行直接跳过，不抛错——评论正文是人写的，门禁只认合规标记。
     取最后一条是安全方向：同一评论先贴 passed、后贴 blocked 时，
     blocked 说了算，不会把已改判的结论当成通过。
     """
     markers: list[dict] = []
     for body in bodies or []:
-        matches = list(REVIEW_MARKER_RE.finditer(body or ""))
-        if not matches:
+        found = None
+        for line in _strip_non_marker_text(body).splitlines():
+            stripped = line.strip()
+            if not (stripped.startswith("<!--") and stripped.endswith("-->")):
+                continue
+            match = REVIEW_MARKER_RE.search(stripped)
+            if match:
+                found = match
+        if found is None:
             continue
-        match = matches[-1]
         markers.append(
             {
-                "pr": int(match.group("pr")),
-                "sha": match.group("sha"),
-                "reviewer": match.group("reviewer"),
-                "verdict": match.group("verdict"),
+                "pr": int(found.group("pr")),
+                "sha": found.group("sha"),
+                "reviewer": found.group("reviewer"),
+                "verdict": found.group("verdict"),
             }
         )
     return markers
@@ -122,14 +154,14 @@ def review_gate_passes(
     return True, f"审核通过（{marker['reviewer']}，sha {head_sha[:12]}）"
 
 
-def fetch_comment_bodies(repo: str, pr_number: int, token: str) -> list[str]:
+def fetch_comments(repo: str, pr_number: int, token: str) -> list[dict]:
     """读 PR 的全部 Issue 评论正文（分页拉满，顺序即时间顺序）。
 
     最多拉 100 页（10000 条评论）：服务端若永远返回满页就不再是
     “分页”，而是异常——此时抛错，门禁 fail-closed（main 捕获后
     exit 1），不让门禁脚本无限循环。
     """
-    bodies: list[str] = []
+    comments_all: list[dict] = []
     page = 1
     while True:
         if page > 100:
@@ -149,11 +181,16 @@ def fetch_comment_bodies(repo: str, pr_number: int, token: str) -> list[str]:
             comments = json.loads(response.read().decode("utf-8"))
         if not comments:
             break
-        bodies.extend(comment.get("body") or "" for comment in comments)
+        comments_all.extend(comments)
         if len(comments) < 100:
             break
         page += 1
-    return bodies
+    return comments_all
+
+
+def fetch_comment_bodies(repo: str, pr_number: int, token: str) -> list[str]:
+    """兼容入口：只取评论正文列表。"""
+    return [c.get("body") or "" for c in fetch_comments(repo, pr_number, token)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -175,12 +212,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        bodies = fetch_comment_bodies(args.repo, args.pr, token)
+        comments = fetch_comments(args.repo, args.pr, token)
+        bodies = [c.get("body") or "" for c in comments]
     except Exception as exc:  # noqa: BLE001 - 门禁读不到证据时宁可不放行
         print(f"读 PR 评论失败：{exc}，门禁不通过", flush=True)
         return 1
 
     passed, reason = review_gate_passes(bodies, args.pr, args.head_sha)
+    if passed:
+        # 可观测（Issue #472）：报出被采信标记所在评论 id 与作者，便于审计。
+        for comment in reversed(comments):
+            if parse_review_markers([comment.get("body") or ""]):
+                author = (comment.get("user") or {}).get("login", "?")
+                reason += f"（评论 id={comment.get('id')} 作者={author}）"
+                break
     print(f"审核门禁：{'通过' if passed else '不通过'}——{reason}", flush=True)
     if passed:
         print(f"REVIEW_TIER=reviewed sha={args.head_sha}", flush=True)
