@@ -32,6 +32,8 @@
 
 /* 主题变量：默认深色（跟随系统由 index.html 内联脚本在首帧前设置 data-theme） */
 :root {
+  /* 原生控件/滚动条跟随 <html data-theme>，而不是跟随系统深浅；具体主题值在下方两处覆盖。 */
+  color-scheme: dark;
   --wh-bg: linear-gradient(180deg, #02050c 0%, #04091a 52%, #02050c 100%);
   --wh-card-bg: linear-gradient(180deg, #08122c 0%, #050d22 100%);
   /* SVG 画布不能用渐变当 fill（会退化成黑色），单独给一个实色 */
@@ -193,6 +195,7 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --wh-bg: linear-gradient(155deg, #e9eef3 0%, #f5f7f9 52%, #e7edf2 100%);
   --wh-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.82) 0%, rgba(241, 245, 248, 0.68) 100%);
   --wh-map-bg: #ffffff;

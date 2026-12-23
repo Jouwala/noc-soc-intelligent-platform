@@ -343,7 +343,8 @@
 - **四档严重度**：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；`severity_source` 保留上游原始级别并在抽屉中展示。
 - **人工处置**：`POST /api/alerts-v2/triage` 接收 `{alert_ids, action}`，`action` 为 `ACKED` 或 `RESOLVED`；需要登录，操作人取自会话账号。状态按告警 ID 幂等 upsert 到 `alert_triage`（迁移 `0016_alert_triage`），**不回写 eFlow**，也不代表上游告警已清除或 TT 已关闭；已 RESOLVED 的告警不能回退为 ACKED（整批 409，事务内不产生部分写入）。
 - **上限与并发**：后端单次最多 500 条；前端全选超过 500 条时顺序分片提交，后续分片失败会明确提示「已成功 N / 剩余 M」并保留未处理项选中态。RESOLVED→ACKED 的拒绝写进同一条条件 upsert（`WHERE NOT (status='RESOLVED' AND excluded.status='ACKED')`），靠 `rowcount=0` 在并发下也能守住不回退。
-- **高密度表格**：数据行严格 28px、1px 细分割线、固定表头、零圆角零阴影；页面内统一等宽字体与 `tabular-nums`。列头内复用 `ColumnFilterControl`，全局搜索复用 `pmTableSearch.ts` 的 NFKD 折叠与多词 AND 匹配。
+- **高密度表格**：数据行严格 28px、1px 细分割线、固定表头，页面内统一等宽字体与 `tabular-nums`。列头内复用 `ColumnFilterControl`，全局搜索复用 `pmTableSearch.ts` 的 NFKD 折叠与多词 AND 匹配。
+- **深浅主题**：外壳、KPI 条、工具栏、表格、抽屉与原生对话框全部使用 `--wh-*` 令牌（玻璃底、品牌青、严重度色、误差/成功语义色），浅色档为雾蓝灰玻璃 + 深青、深色档为深空蓝 + 电光青；`color-scheme` 跟随 `<html data-theme>`，原生复选框与滚动条同步适配。样式层禁止写死十六进制/rgba 色值，避免再次退化成固定暗色终端；`realtimeAlertsV2.css` 由 `tests/test_alarm_v2_theme.py` 静态守卫。
 - **键盘**：`j`/`k` 或 `↓`/`↑` 移动焦点行；`Enter` 打开右侧原生 `<dialog>` 抽屉（原始消息、指标快照、原始告警字段）；`Esc` 关闭并把焦点还给触发行。抽屉打开时继续按 `j`/`k` 会让抽屉跟随焦点行。
 - **选择与刷新**：多选后批量 ACK / 解决；筛选或刷新后自动剔除不可见的选中项。页面登记在 `AR_PAGE_DEFAULTS`（60 秒）与 `AR_INPLACE_REFRESH_PAGES`，监听 `myapp-refresh` 静默重拉并保留筛选、选中和焦点。
 - **口径说明**：顶部默认收起，点击「口径说明」展开，支持再次点击、点外或 `Esc` 收起。
