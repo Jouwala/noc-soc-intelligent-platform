@@ -41,8 +41,7 @@ import { LteCellLayer } from './LteCellLayer'
 import { useG2Cells, useG3Cells, useLteCells, useNrCells } from './useLteCells'
 import { CountyBoundaryLayer } from './CountyBoundaryLayer'
 import { MapCanvasBackground } from './MapCanvasBackground'
-import PhoneSearchOverlay, { type PhoneSearchOverlayProps } from './PhoneSearchOverlay'
-import { LocationSearchBox, type SearchSite } from './LocationSearchBox'
+import UnifiedLocationSearch, { type UnifiedLocationSearchProps } from './UnifiedLocationSearch'
 import LocationCenterController from './LocationCenterController'
 
 export type RingSite = { site: Site; km: number }
@@ -75,7 +74,7 @@ function personIconHtml(isDark: boolean): string {
 export function LocationMapView({
   center, radiusKm, ringSites, mwLinks, fiberLinks, nearestMw, nearestFiber,
   trackCells, fitToken, onSite, onMw, onFiber, onTrack, bare = false, hideChrome = false,
-  initialZoomDelta = 0, phoneSearch, siteSearch,
+  initialZoomDelta = 0, mapSearch,
 }: {
   /** null = 还没有位置点：地图只取景全国，不画半径圈 / 位置点 / 最近一圈强调 */
   center: LatLon | null
@@ -102,13 +101,10 @@ export function LocationMapView({
    *  画布只有约 730×410，用户要求「大一号，像点一次 +」，故那边传 1。
    *  只在初始取景生效：之后用户拖拽 / 缩放、查号码后的轨迹取景都不受影响。 */
   initialZoomDelta?: number
-  /** CCH Location 页签的「搜索电话」浮层。只在该入口传；其余形态（完整页 /
-   *  Coverage&User）已有自己的搜索入口，不在地图上再叠一个。 */
-  phoneSearch?: PhoneSearchOverlayProps
-  /** 完整页（`?page=location`）地图左上角的站点搜索框（2026-12-09 用户要求）。
-   *  选中站点后由页面把它当作位置点，与手输坐标 / 问答助手走同一个 applyLocation。
-   *  只在完整页由页面传入（判定见 locationEmbed.ts::locationShowsSiteSearch）。 */
-  siteSearch?: { onPick: (site: SearchSite) => void }
+  /** 地图左上角的统一搜索浮层（电话 / 站点 ID / 站名）。完整页与 CCH 的
+   *  `?locmap=1` 共用同一个组件；maponly / coverage 不传（保持原本无搜索框）。
+   *  判定见 locationEmbed.ts::locationShowsMapSearch。 */
+  mapSearch?: UnifiedLocationSearchProps
 }) {
   const { t } = useI18n()
   const { isDark } = useTheme()
@@ -383,13 +379,9 @@ export function LocationMapView({
         )}
       </MapContainer>
 
-      {/* 完整页地图左上角的站点搜索框（2026-12-09 用户要求「只要搜索框」）。
-          只在该入口由页面传入；portal 页签（maponly / locmap）不渲染。 */}
-      {siteSearch && <LocationSearchBox onPick={siteSearch.onPick} />}
-
-      {/* CCH Location 页签的「搜索电话」：左上角、紧贴 Leaflet +/− 右侧。
-          只在该入口由页面传入；完整页 / Coverage&User 不渲染。 */}
-      {phoneSearch && <PhoneSearchOverlay {...phoneSearch} />}
+      {/* 地图左上角的统一搜索框（2026-12-23 起电话 / 站点 ID / 站名合并为一个浮层）：
+          完整页与 CCH 的 `?locmap=1` 传同一个组件；maponly / coverage 不传。 */}
+      {mapSearch && <UnifiedLocationSearch {...mapSearch} />}
 
       {/* 图例：窄屏隐藏 —— 390px 下它会与「按经纬度定位」搜索窗互相遮挡，
           且地图本身只剩很窄一条；图例信息在桌面端保留。

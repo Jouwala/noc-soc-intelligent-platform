@@ -8138,9 +8138,14 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.coord.lonPh': '经度',
     'loc.coord.apply': '定位',
     'loc.coord.hint': '十进制经纬度，例如 6.300000 / -10.795000',
-    // 完整页地图左上角的站点搜索框（2026-12-09）
-    'loc.siteSearch.placeholder': '搜索站点（站号 / 站名）',
-    'loc.siteSearch.noResult': '没有匹配的站点',
+    // 地图左上角的统一搜索框（2026-12-23 起电话 / 站点 ID / 站名合并）
+    'loc.unified.placeholder': '搜索电话 / 站点 ID / 站名',
+    'loc.unified.groupSites': '站点',
+    'loc.unified.groupPhones': '号码',
+    'loc.unified.queryPhone': '查询号码 {n} 的驻留小区',
+    'loc.unified.noResult': '没有匹配的站点或号码',
+    'loc.unified.loading': '搜索中…',
+    'loc.unified.siteFailed': '站点搜索失败：{msg}',
     'loc.search.title': '查询订阅者',
     'loc.search.placeholder': '输入手机号（MSISDN）',
     'loc.search.button': '查询',
@@ -8149,11 +8154,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.search.openDiag': '打开诊断',
     'loc.search.time': '时间',
     'loc.search.rangeHint': '默认最近 3 小时；最多回看 24 小时（上游保留期）',
-    // CCH Location 页签地图左上角的「搜索电话」浮层（2026-12-06）
-    'loc.phone.button': '搜索电话',
-    'loc.phone.title': '电话搜索',
-    'loc.phone.collapse': '收起',
-    'loc.phone.hint': '输入手机号后查询最近 3 小时；地图会自动定位到驻留小区',
+    // 订阅者查询失败文案（统一搜索浮层与侧栏共用）
     'loc.phone.failed': '查询失败：{msg}',
     'loc.sub.emptyNoQuery': '还没有查询订阅者。请用右侧栏最上方的「查询订阅者」输入号码。',
     'loc.map.here': '位置点',
@@ -16826,9 +16827,14 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.coord.lonPh': 'Longitude',
     'loc.coord.apply': 'Locate',
     'loc.coord.hint': 'Decimal degrees, e.g. 6.300000 / -10.795000',
-    // Site search box at the map's top-left on the full location page (2026-12-09)
-    'loc.siteSearch.placeholder': 'Search site (ID / name)',
-    'loc.siteSearch.noResult': 'No matching site',
+    // Unified search box at the map's top-left: phone / site ID / site name (2026-12-23)
+    'loc.unified.placeholder': 'Search phone / site ID / site name',
+    'loc.unified.groupSites': 'Sites',
+    'loc.unified.groupPhones': 'Numbers',
+    'loc.unified.queryPhone': 'Query dwelling cells for {n}',
+    'loc.unified.noResult': 'No matching site or number',
+    'loc.unified.loading': 'Searching…',
+    'loc.unified.siteFailed': 'Site search failed: {msg}',
     'loc.search.title': 'Find subscriber',
     'loc.search.placeholder': 'Phone number (MSISDN)',
     'loc.search.button': 'Search',
@@ -16837,11 +16843,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'loc.search.openDiag': 'Open diagnosis',
     'loc.search.time': 'Time',
     'loc.search.rangeHint': 'Default last 3 hours; up to 24 hours back (upstream retention)',
-    // CCH Location tab: "Search phone" overlay at the map's top-left (2026-12-06)
-    'loc.phone.button': 'Search phone',
-    'loc.phone.title': 'Phone search',
-    'loc.phone.collapse': 'Collapse',
-    'loc.phone.hint': 'Enter a phone number to search the last 3 hours; the map fits the dwelling cells automatically',
+    // Subscriber query failure text (shared by the unified overlay and the sidebar)
     'loc.phone.failed': 'Search failed: {msg}',
     'loc.sub.emptyNoQuery': 'No subscriber queried yet. Use Find subscriber at the top of the right column.',
     'loc.map.here': 'Location',

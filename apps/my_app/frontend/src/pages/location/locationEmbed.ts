@@ -50,31 +50,27 @@ export function locationMapCardFlags(mode: LocationEmbedMode): LocationMapCardFl
 }
 
 /* ------------------------------------------------------------------ *
- * CCH Location 页签的两个专属行为（2026-12-06）
+ * CCH Location 页签的初始取景专属行为（2026-12-06）
  * ------------------------------------------------------------------ *
- * 都只对 locmap 生效：完整页与 Coverage&User 的手感不能被顺带改掉。
- * 单独做成纯函数，让「只有 locmap 才放大 / 才有搜索电话」这条不变量
- * 由单元测试守住，而不是散在页面 JSX 里的三元表达式。 */
+ * 只对 locmap 生效：完整页与 Coverage&User 的手感不能被顺带改掉。
+ * 单独做成纯函数，让「只有 locmap 才放大」这条不变量由单元测试守住，
+ * 而不是散在页面 JSX 里的三元表达式。 */
 
 /** 全国取景后再放大几级。0 = 不放大，1 = 等价于点一次 Leaflet 的 +。 */
 export function locationInitialZoomDelta(mode: LocationEmbedMode): number {
   return mode === 'locmap' ? 1 : 0
 }
 
-/** 是否渲染地图左上角的「搜索电话」浮层。
- *  locmap 不渲染左侧栏，完整页的 SubscriberSearchCard 不在；
- *  其余入口已有自己的搜索位置，不再往地图上叠一个。 */
-export function locationShowsPhoneSearch(mode: LocationEmbedMode): boolean {
-  return mode === 'locmap'
-}
-
 /* ------------------------------------------------------------------ *
- * 完整页（`?page=location`）地图左上角的站点搜索框（2026-12-09）
+ * 地图左上角的统一搜索框（2026-12-23 起站点 / 电话合并为一个浮层）
  * ------------------------------------------------------------------ *
- * 只挂完整页：用户明确只要求这个入口；`?maponly=1` / `?page=coverage` 是
- * 「只留地图」的看板画布，`?locmap=1` 已有「搜索电话」浮层，三者都不加，
- * 避免小画布上叠两个搜索框、把地图挤得没法看。
- * 与 locmap 的两个专属行为同样做成纯函数，由单元测试守住这条不变量。 */
-export function locationShowsSiteSearch(mode: LocationEmbedMode): boolean {
-  return mode === 'full'
+ * 完整页（`?page=location`）与 CCH 的 `?locmap=1` 都挂同一个
+ * UnifiedLocationSearch，同时支持电话号码、站点 ID 与站名：
+ *   · full 原本有站点搜索框，locmap 原本有电话搜索框 —— 两者曾是同一位置
+ *     （left:56, top:12）的两个独立浮层，现在合并为一个，避免叠框；
+ *   · `?maponly=1` / `?page=coverage` 是「只留地图」的看板画布，原本没有
+ *     搜索框，保持原样（不往小画布上加搜索框）。
+ * 做成纯函数，由单元测试守住「full + locmap 有、maponly 没有」这条不变量。 */
+export function locationShowsMapSearch(mode: LocationEmbedMode): boolean {
+  return mode === 'full' || mode === 'locmap'
 }
