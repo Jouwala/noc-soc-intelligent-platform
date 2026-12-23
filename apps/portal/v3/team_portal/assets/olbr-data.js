@@ -350,11 +350,11 @@ window.OLBR_DATA = (function () {
          2026-12-03 按用户要求删除 VLR / Voice / Data Subscribers 三张
          15 分钟卡（连同 KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET 与 loadKeybizCn）。 */
       'keybiz.title': '关键服务监控',
-      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；Top APP 卡显示 7 个 Video 与 2 个 Social Traffic APP，并按 D0 相比 7 天前同一时刻档的总流量变化显示正常/异常 APP 数量；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示本层链路总数与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
+      'keybiz.sub': 'VIP 站点卡片显示 VIP 站点数与 VIP 站点上的当前实时告警数（与 VIP 站点地图同源）；5G 卡显示 5G 站点数与命中 NGI 5G 工参站点的当前实时告警数（与 5G 站点告警地图同源）；VMAX Top APP Traffic 卡显示 9 个 APP（不分页签），并按 D0 相比 7 天前同一时刻档的总流量变化显示正常/异常 APP 数量；VIP 链路流量状态取 Key Link 当前链路数，并对比每条链路过去 7 天同一时刻档的 P90，低于 P90 超过 20% 计为异常；DWDM 卡显示有设计值的跨站链路数与超设计/无数据条数，点开 NMS 拓扑并展开光衰明细；IP Core 卡显示本层链路总数与 ≥70% 的链路数，点开 NMS 拓扑并直接切到流量着色',
       /* 2026-12-07 按用户要求改名：VIP 站点 → VIP 站点告警；VIP 链路状态 → VIP 链路流量状态。 */
       'keybiz.vip': 'VIP 站点告警',
       'keybiz.site5g': '5G 站点性能',
-      'keybiz.topApp': 'Top APP',
+      'keybiz.topApp': 'VMAX Top APP 流量',
       'keybiz.vipLink': 'VIP 链路流量状态',
       'keybiz.dwdm': 'DWDM 光功率状态',
       'keybiz.ipcore': 'IP Core 链路利用率',
@@ -374,7 +374,7 @@ window.OLBR_DATA = (function () {
       'keybiz.topAppD0': 'D0 最新流量',
       'keybiz.topAppD1': 'D1',
       'keybiz.topAppD7': 'D7',
-      'keybiz.topAppTip': '来源：my_app 的 /api/vmax-cxo-dashboard/summary 中 91 天趋势序列。卡片按 D0 与 D7 同一时刻档比较总流量，下降 20% 及以上时标记异常。详情页 9 个 APP 的流量曲线由总流量按固定比例分摊，正常/异常数量沿用总流量判据，并非各 APP 独立测量。点击打开 Top APP 趋势详情。',
+      'keybiz.topAppTip': '来源：my_app 的 /api/vmax-cxo-dashboard/summary 中 91 天趋势序列。卡片按 D0 与 D7 同一时刻档比较总流量，下降 20% 及以上时标记异常。详情页 9 个 APP 的流量曲线由总流量按固定比例分摊，正常/异常数量沿用总流量判据，并非各 APP 独立测量。点击打开 VMAX Top APP Traffic 趋势详情。',
       'keybiz.topAppVideoApps': '异常 APP',
       'keybiz.topAppVideoNote': '个',
       'keybiz.topAppSocialApps': '正常 APP',
@@ -1247,12 +1247,12 @@ window.OLBR_DATA = (function () {
          on 2026-12-03 together with KEYBIZ_CN_MIN / KEYBIZ_CN_OFFSET and
          loadKeybizCn. */
       'keybiz.title': 'Key Services Monitoring',
-      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the Top APP card shows 7 Video and 2 Social Traffic APPs, with normal/abnormal counts based on the total-traffic change at the same D0 and D7 time slot; VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows how many links the layer has and how many are at or above 70%, and opens the NMS topology already coloured by traffic load',
+      'keybiz.sub': 'The VIP card shows the VIP site count and active alarms on VIP sites (same source as the VIP site map); the 5G card shows the 5G site count and active alarms whose site_id / site name matches an NGI 5G parameter site (same source as the 5G site alarm map); the VMAX Top APP Traffic card shows 9 APPs (no tabs), with normal/abnormal counts based on the total-traffic change at the same D0 and D7 time slot; VIP Link Traffic Status uses the current Key Link count and compares each link with its same-slot P90 over the past 7 days, flagging a drop of more than 20% below P90; the DWDM card shows the number of cross-site links with a design value plus the over-design / no-data counts, and opens the NMS topology with the attenuation details expanded; the IP Core card shows how many links the layer has and how many are at or above 70%, and opens the NMS topology already coloured by traffic load',
       /* 2026-12-07 renamed at the user's request: VIP Sites → VIP Sites Alarm;
          VIP Link Status → VIP Link Traffic Status. */
       'keybiz.vip': 'VIP Sites Alarm',
       'keybiz.site5g': '5G Site Performance',
-      'keybiz.topApp': 'Top APP',
+      'keybiz.topApp': 'VMAX Top APP Traffic',
       'keybiz.vipLink': 'VIP Link Traffic Status',
       'keybiz.dwdm': 'DWDM Optical Power Status',
       'keybiz.ipcore': 'IP Core Links Utilization',
@@ -1269,7 +1269,7 @@ window.OLBR_DATA = (function () {
       'keybiz.topAppD0': 'Latest D0 traffic',
       'keybiz.topAppD1': 'D1',
       'keybiz.topAppD7': 'D7',
-      'keybiz.topAppTip': 'Source: the 91-day trend series in my_app /api/vmax-cxo-dashboard/summary. The card compares total traffic at the same D0 and D7 time slot and flags a drop of 20% or more as abnormal. The nine APP traffic curves on the detail page are allocated from total traffic using fixed shares, so normal/abnormal counts use the total-traffic rule rather than independent per-APP measurements. Click to open the Top APP trend details.',
+      'keybiz.topAppTip': 'Source: the 91-day trend series in my_app /api/vmax-cxo-dashboard/summary. The card compares total traffic at the same D0 and D7 time slot and flags a drop of 20% or more as abnormal. The nine APP traffic curves on the detail page are allocated from total traffic using fixed shares, so normal/abnormal counts use the total-traffic rule rather than independent per-APP measurements. Click to open the VMAX Top APP Traffic trend details.',
       'keybiz.topAppVideoApps': 'Abnormal APPs',
       'keybiz.topAppVideoNote': 'APPs',
       'keybiz.topAppSocialApps': 'Normal APPs',
@@ -2455,16 +2455,19 @@ window.OLBR_DATA = (function () {
           不取数（上游一行不多、bo 门户按矩阵 kpi.cxort 显示）。 */
     { id: 'cxort', name: 'kpi.boardCxort', page: 'vmaxCxoDashboard', items: KPI_CXO_RT, teamOnly: true }
   ];
-  /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 改为五张卡）----------
+  /* ---- 关键业务行（#keybiz，2026-11-23 加；2026-12-03 五张卡，2026-12-23 六张卡）----
      位置：Network Status 之上（用户 2026-11-23 要求）。
      2026-12-03 用户要求：去掉 VLR Subscribers / Voice Traffic(Erl) /
      Data Subscribers · 4G 三张 15 分钟卡；在 VIP 卡右边加 5G 站点卡；
-     VIP FTTH 卡改为 DWDM；再新增一张 IP Core 卡。当前顺序：
+     VIP FTTH 卡改为 DWDM；再新增一张 IP Core 卡。
+     2026-12-23：Top APP 卡去页签并改名 VMAX Top APP Traffic；卡片顺序调整为
+       VIP → VIP 链路状态 → 5G → VMAX Top APP Traffic → DWDM → IP Core（共六张）：
        ① VIP 站点（站点台账 + 当前告警数）
-       ② 5G 站点性能（站点台账 + 当前 5G 告警数）
-       ③ VIP 链路状态（Key Link）
-       ④ DWDM 光功率状态（2026-12-05 起可下钻）
-       ⑤ IP Core 链路利用率（2026-12-05 起可下钻）
+       ② VIP 链路状态（Key Link）
+       ③ 5G 站点性能（站点台账 + 当前 5G 告警数）
+       ④ VMAX Top APP Traffic（9 个 APP，不分页签；正常/异常沿用总流量 D0 vs D7 同档判据）
+       ⑤ DWDM 光功率状态（2026-12-05 起可下钻）
+       ⑥ IP Core 链路利用率（2026-12-05 起可下钻）
 
        kind='vip'         master_site_db 里 vip_site = Y 的站点数 +
                           /api/gis/realtime/sites 里 VIP 站点的告警数
@@ -2472,6 +2475,8 @@ window.OLBR_DATA = (function () {
                           realtime_alarm 里命中 NGI 5G 工参站点的当前告警数
                           （按 site_id / 站名匹配，与 ?page=site5g 地图同源）
        kind='link'        /api/prtg/key-link 的 count 与 p90（7 天同时刻 P90，Key Link 页同一份）
+       kind='topApp'      VMAX Top APP Traffic：9 个 APP（不分页签）；正常/异常沿用总流量
+                          D0 vs D7 同一时刻档判据，不是独立测量
        kind='dwdm'        DWDM：读 /api/ipran-topo/dwdm-attenuation 的设计值校验
                           摘要（链路数 / 超设计 / 无数据），点卡进 NMS 拓扑并展开光衰明细
        kind='topo'        IP Core：门户不取数，点卡进 my_app 对应层的 NMS 拓扑视图
@@ -2495,16 +2500,18 @@ window.OLBR_DATA = (function () {
        改进 ?page=vip_gis —— my_app 新增的 VIP 专页，站点集合只保留 VIP 站点。
        2026-12-06：大数字改为 VIP 站点数，告警数进徽章 / 页脚（与 5G 卡同构）。 */
     { id: 'vip',    kind: 'vip',  name: 'keybiz.vip',    unit: 'keybiz.siteUnit', page: 'vip_gis' },
-    /* 2026-12-03 新增：VIP 右边显示 5G 站点数与当前 5G 告警数。
+    /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
+       数字只读 /api/prtg/key-link 的 count 与 p90；阈值与基线都在后端算，前端不重算。 */
+    { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
+      page: 'prtg_links', view: 'key' },
+    /* 2026-12-03 新增：5G 站点卡显示 5G 站点数与当前 5G 告警数。
        站点数走通用表 API 的 cm_site_summary（Tech=5G 的 total）；
        告警数走 realtime_alarm，按 NGI 5G 工参站点（site_id / 站名）匹配，
        与 my_app ?page=site5g 地图一致；点卡直接进 ?page=site5g。 */
     { id: 'site5g', kind: '5g',   name: 'keybiz.site5g', unit: 'keybiz.siteUnit',  page: 'site5g' },
-    /* 2026-12-01：不再占位。点卡进 Key Link（?page=prtg_links&view=key）。
-       数字只读 /api/prtg/key-link 的 count 与 p90；阈值与基线都在后端算，前端不重算。 */
-     { id: 'topApp', kind: 'topApp', name: 'keybiz.topApp', unit: 'keybiz.unitApps', hideTitleUnit: true, page: 'vmax_topapp' },
-     { id: 'vipLink', kind: 'link', name: 'keybiz.vipLink', unit: 'keybiz.unitLink',
-      page: 'prtg_links', view: 'key' },
+    /* 2026-12-23：VMAX Top APP Traffic 卡，9 个 APP 不分页签；大数字是 APP 数（9）。
+       页脚正常/异常沿用总流量 D0 vs D7 同一时刻档判据，不是各 APP 独立测量。 */
+    { id: 'topApp', kind: 'topApp', name: 'keybiz.topApp', unit: 'keybiz.unitApps', hideTitleUnit: true, page: 'vmax_topapp' },
     /* 2026-12-06 用户要求：DWDM 也改开 NMS 拓扑视图（与 IP Core 一致），
        不再走 Weathermap 流量视图。链接因此去掉 view/source，只保留
        layer=dwdm + layout=nms：

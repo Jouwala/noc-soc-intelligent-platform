@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   formatSharePercent,
@@ -34,5 +35,17 @@ describe('vmaxTopAppShare', () => {
     expect(video).toHaveLength(7)
     expect(social.map(({ name }) => name)).toEqual(['Facebook Social', 'YouTube Social'])
     expect(video.length + social.length).toBe(TOP_APPS.length)
+  })
+
+  it('页面去掉页签与顶部刷新卡，9 张 APP 流量图直接按比例顺序平铺', () => {
+    const page = readFileSync(new URL('../VmaxTopApp.tsx', import.meta.url), 'utf8')
+    expect(page).not.toMatch(/\bTabs\b/)
+    expect(page).not.toContain('activeCategory')
+    expect(page).not.toContain('vmaxTopApp.refresh')
+    expect(page).not.toContain('vmaxTopApp.updated')
+    expect(page).not.toMatch(/category\s*[!=]==/)
+    expect(page).toContain('options.map((app) => (')
+    expect(page).toContain('xs={24} md={12} xl={8}')
+    expect(page).toContain('myapp-refresh')
   })
 })

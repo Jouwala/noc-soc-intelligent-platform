@@ -3187,7 +3187,7 @@
       if (state.keybiz.topAppLoading) return kbSkFrame();
       return kbFrame(spec, {
         href: kbPageHref(spec),
-        value: '7+2', asof: t('keybiz.noData'),
+        value: '9', asof: t('keybiz.noData'),
         chip: kbChip(t('keybiz.err'), 'is-hot'),
         foot: kbFootCell(t('keybiz.topAppVideoApps'), '—', t('keybiz.topAppVideoNote'), 'kb-alarms') +
           kbFootCell(t('keybiz.topAppSocialApps'), '—', t('keybiz.topAppSocialNote'), 'kb-sites') + drill,
@@ -3211,7 +3211,7 @@
         : kbChip(tf('keybiz.topAppChange', { p: kbNumText(changePct, 1) }), 'is-ok');
     return kbFrame(spec, {
       href: kbPageHref(spec),
-      value: '7+2',
+      value: '9',
       na: false,
       asof: v.at ? tf('keybiz.topAppAsOf', { t: v.at }) : t('keybiz.topAppNoStamp'),
       chip: chip,

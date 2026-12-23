@@ -2230,11 +2230,11 @@ VMAX CXO original board (15-minute granularity executive screen): a fully indepe
 
 #### vmax_topapp（`vmax_topapp`）
 
-VMAX Top APP traffic comparison: group APPs into Video and Social Traffic tabs and display D0, D1 and D7 curves using VMAX CXO Summary shares.
+VMAX Top APP Traffic comparison: all 9 APP traffic charts are laid out directly with no tabs, showing D0, D1 and D7 curves using VMAX CXO Summary shares.
 
-- The Video tab shows 7 APPs; Social Traffic shows 2 APPs (Facebook Social and YouTube Social). Cards are sorted by Summary share descending within each tab.
-- Each APP has a Traffic (GB) line chart with its brand icon; use the tabs to view Video and Social Traffic separately.
-- The nine Summary shares are non-exclusive (Facebook Social overlaps Facebook; YouTube Social overlaps YouTube), total 115.05%, and are not additive; expand the share basis note at the top of the page for details.
+- All 9 APPs (including Facebook Social and YouTube Social) are shown directly, one card each; cards are sorted by Summary share descending.
+- Each APP has a Traffic (GB) line chart with its brand icon; the legend keeps all three D0 / D1 / D7 curves.
+- The nine Summary shares are non-exclusive (Facebook Social overlaps Facebook; YouTube Social overlaps YouTube), total 115.05%, and are not additive; click the share-basis icon beside the page title for details.
 - Reads trend_91 from /api/vmax-cxo-dashboard/summary and reuses the Summary chart and APP-share definition in public/vmax_cxo_dashboard.html.
 - D0 / D1 / D7 map to Summary day-0 / day-1 / day-7. The page refreshes in place when per-page auto-refresh is enabled.
 

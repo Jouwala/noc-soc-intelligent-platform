@@ -94,3 +94,48 @@ for (const { name, file } of SOURCES) {
     assert.doesNotMatch(source, /kbLatestTrendValue/);
   });
 }
+
+
+const DATA_SOURCES = [
+  { name: 'olbrportal', file: new URL('./olbrportal/assets/olbr-data.js', import.meta.url) },
+  { name: 'team_portal', file: new URL('./team_portal/assets/olbr-data.js', import.meta.url) },
+];
+
+/** 在隔离上下文里加载数据模块（只需要 window.OLBR_DATA 这一个宿主对象）。 */
+function loadData(file: URL) {
+  const context: Record<string, any> = { window: {} };
+  vm.createContext(context);
+  vm.runInContext(readFileSync(file, 'utf8'), context, { filename: String(file) });
+  return context.window.OLBR_DATA;
+}
+
+for (const { name, file } of DATA_SOURCES) {
+  test(`${name}：KEYBIZ 顺序为 vip, vipLink, site5g, topApp, dwdm, ipcore`, () => {
+    const data = loadData(file);
+    assert.deepEqual(Array.from(data.KEYBIZ, (item: any) => item.id), [
+      'vip', 'vipLink', 'site5g', 'topApp', 'dwdm', 'ipcore',
+    ]);
+  });
+
+  test(`${name}：Top APP 标题与说明同步为 9 个 APP，不分页签，页脚保留异常/正常口径`, () => {
+    const data = loadData(file);
+    assert.equal(data.S.zh['keybiz.topApp'], 'VMAX Top APP 流量');
+    assert.equal(data.S.en['keybiz.topApp'], 'VMAX Top APP Traffic');
+    assert.match(data.S.zh['keybiz.sub'], /9 个 APP/);
+    assert.match(data.S.en['keybiz.sub'], /9 APPs/);
+    assert.doesNotMatch(data.S.zh['keybiz.sub'] + data.S.zh['keybiz.topAppTip'], /Video|Social Traffic/);
+    assert.doesNotMatch(data.S.en['keybiz.sub'] + data.S.en['keybiz.topAppTip'], /Video|Social Traffic/);
+    assert.equal(data.S.zh['keybiz.topAppVideoApps'], '异常 APP');
+    assert.equal(data.S.zh['keybiz.topAppSocialApps'], '正常 APP');
+    assert.equal(data.S.en['keybiz.topAppVideoApps'], 'Abnormal APPs');
+    assert.equal(data.S.en['keybiz.topAppSocialApps'], 'Normal APPs');
+  });
+}
+
+for (const { name, file } of SOURCES) {
+  test(`${name}：Top APP 卡片大数字为 9，不再显示 7+2`, () => {
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /value: '7\+2'/);
+    assert.equal((source.match(/value: '9'/g) ?? []).length, 2);
+  });
+}
