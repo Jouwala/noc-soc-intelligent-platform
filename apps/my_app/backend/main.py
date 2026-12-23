@@ -84,7 +84,7 @@ from backend.db_guard import DatabaseUnavailable, is_connection_error, PG_BREAKE
 from backend.api_i18n import translate_text
 from backend.models.analysis import AnalysisArchive, UploadedFile
 from backend.routers import (
-    tables, upload, analysis, gis, personnel, tt_wo_dashboard, alarm_dashboard,
+    tables, upload, analysis, gis, personnel, tt_wo_dashboard, alarm_dashboard, alerts_v2,
     tt_exclude as tt_exclude_router,
     wo_dashboard,
     packet_loss_dashboard, battery_dashboard, credentials,
@@ -251,6 +251,9 @@ app.include_router(personnel.router)
 app.include_router(tt_wo_dashboard.router)
 app.include_router(wo_dashboard.router)
 app.include_router(alarm_dashboard.router)
+# 实时告警控制台 V2（?page=alarmV2，与旧 alarm 页并存）：
+# GET /api/alerts-v2 + POST /api/alerts-v2/triage，见 routers/alerts_v2.py
+app.include_router(alerts_v2.router)
 app.include_router(packet_loss_dashboard.router)
 app.include_router(battery_dashboard.router)
 app.include_router(credentials.router)
