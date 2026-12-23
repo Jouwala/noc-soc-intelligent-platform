@@ -216,6 +216,7 @@
   "_comment_matrix_20261111": "2026-11-11：map.ipranTopo / map.packet_loss / qa.master_site 三个新子键只勾 fo/bo/flm（smc/cxo 不开放）。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准：teamScopeDb.load() 只会补「库里缺失的键」，而 getTemplate() 把本文件缓存一次、要重启 dev 才重读。故本次同时改写 .20 的 auth-data/portal-auth.db；发布到 .19 时那一份库要单独改（两份实例各自独立）。",
   "_comment_matrix_20261215_smc": "2026-12-15：用户要求 /v3/smc_portal/ 的 GIS Map 与 Knowledge Q&A 页签「加全」，与 /v3/olbrportal/ 一致。matrix 给 smc 补勾 map.olibTopo / map.olibTopo_v2 / map.packet_loss / qa.master_site（olibTopo 同时放行 QA 的 MW Topology / Fiber Topology）。smc 的 eflow / rag / assistant 原本已勾，不重复改动；其它团队、其它域一律不动。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准，本次已同步把上述 4 个子键的 smc 追加写入 .20 的 auth-data/portal-auth.db（事务改，改前备份）；其它团队（含 cxo）的勾选原样不动。刷新门户页面即生效，无需重启 9267。",
   "_comment_matrix_20261215_cxo": "2026-12-15 最终口径（用户点名页签）：/v3/cxo_portal/ 的 GIS MAP 只保留 3 个页签，依次为 Packet Loss、MW、Coverage&User（去掉 Alarm / Person / Power / IP，把 Alarm 换成 Packet Loss）；Knowledge Q&A 换成 Customer Complaint Handling，且 GIS MAP 与 CCH 同一行。只动 cxo：map 域只留 packet_loss / mwRealTime / coverage，不允许 gis / person / ipt_power / olibTopo / olibTopo_v2；cch.cch 含 cxo；qa 域全部子键不含 cxo（含 rag / assistant，运行时遗留 qa.vmax 也不含，否则 SCOPE.ok('qa') 仍为真）。页签顺序由 assets/cxo-support-row.css 对 html[data-team='cxo'] #l0Map .tab 的 flex order 固定为 Packet Loss → MW → Coverage&User；图文并排版式也由该文件接管（仅 QA 已隐藏、CCH 可见、.qarow 其余两块隐藏时生效：地图左列、CCH 右列同一行）。⚠️ 运行时矩阵以 SQLite 的 team_scope 为准，已同步改 .20 的 auth-data/portal-auth.db（事务 + SQLite backup 备份），刷新页面即生效，无需重启 9267。其它团队、其它域原样不动。",
+  "_comment_matrix_20261223_tabs": "2026-12-23 用户要求：8.1 fo/flm 团队门户 GIS Map 去掉 Coverage&User 页签 → matrix.map.coverage 去掉 fo/flm；8.2 smc 团队门户去掉 Network Benchmark，GIS Map 去掉 Person 与 Coverage&User → matrix.bf.speed/meta 去掉 smc，matrix.map.person / coverage 去掉 smc；8.3 cxo 团队门户 GIS Map 增加 Alarm 页签，顺序 Alarm → MW → Packet Loss → Coverage&User → matrix.map.gis 增加 cxo，排序由 v3/team_portal/assets/cxo-support-row.css 固定。⚠️ 运行时矩阵以 SQLite auth-data/portal-auth.db 的 team_scope 为准，合并后需同步更新该表（只改矩阵 JSON，改前备份），否则线上仍按旧矩阵渲染。",
   "matrix": {
     "qc": {
       "alarm": ["fo", "bo", "flm", "smc"],
@@ -231,8 +232,8 @@
       "cxort": ["bo"]
     },
     "bf": {
-      "speed": ["bo", "smc", "cxo"],
-      "meta":  ["bo", "smc", "cxo"]
+      "speed": ["bo", "cxo"],
+      "meta":  ["bo", "cxo"]
     },
     "view": {
       "CXO View": ["cxo"],
@@ -243,9 +244,9 @@
       "BO View":  ["bo"]
     },
     "map": {
-      "gis":        ["fo", "flm", "smc"],
-      "coverage":   ["fo", "bo", "flm", "smc", "cxo"],
-      "person":     ["fo", "flm", "smc"],
+      "gis":        ["fo", "flm", "smc", "cxo"],
+      "coverage":   ["bo", "cxo"],
+      "person":     ["fo", "flm"],
       "mwRealTime": ["fo", "bo", "flm", "smc", "cxo"],
       "ipt_power":  ["fo", "flm", "smc"],
       "olibTopo":  ["fo", "bo", "flm", "smc"],
