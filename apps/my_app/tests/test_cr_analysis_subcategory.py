@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """CR 子类别按申请人（creator）拆分、空值归一与下钻一致性（2026-12-23）。
 
-锁住三件事：
+锁住四件事：
   1. sub_sql 按 category / sub_category / TRIM(COALESCE(creator,'')) 分组，
      空值、空串、纯空白合并成同一行占位「(未指定)」；
   2. 每行都返回 creator，前端 rowKey 与下钻过滤依赖它；
   3. 用该行的 category + sub_category + creator 下钻，行数严格等于卡片数字
      （AGENTS.md 三.1b「卡片数字 == 明细行数」）。
+  4. creator_name 按 person 目录映射成自然姓名供展示，但 creator 原值保持
+     不变（下钻过滤必须继续用原值）；目录缺失时 creator_name 回退原值。
 """
 import sqlite3
 import sys
@@ -31,6 +33,11 @@ def _db() -> sqlite3.Connection:
     # 明细下钻会 SELECT 全部 DETAIL_COLUMNS，测试表按同一份清单建列，避免漏列。
     cols = list(cal.DETAIL_COLUMNS)
     conn.execute("CREATE TABLE eflow_cr (" + ", ".join(f"{c} TEXT" for c in cols) + ")")
+    conn.execute("CREATE TABLE person (objectid TEXT, name TEXT)")
+    conn.executemany(
+        "INSERT INTO person (objectid, name) VALUES (?, ?)",
+        [("Alice", "Alice Ng"), ("Bob", "Bob Smith"), ("same", "same"), ("", "空白工号")],
+    )
     rows = [
         {"request_registration_time": "2026-03-01 10:00:00", "change_category": "RAN",
          "sub_category": "BTS", "creator": "Alice", "planned_start_time": "2026-03-02 00:00:00",
@@ -72,12 +79,15 @@ def test_subcategory_rows_split_by_creator_and_blank_normalized(monkeypatch):
     }
     assert subs[("RAN", "BTS", "Alice")]["total"] == 2
     assert subs[("RAN", "BTS", "Alice")]["executed"] == 1
+    assert subs[("RAN", "BTS", "Alice")]["creator_name"] == "Alice Ng"
     assert subs[("RAN", "BTS", "Bob")]["total"] == 1
     assert subs[("RAN", "BTS", "Bob")]["executed"] == 0
+    assert subs[("RAN", "BTS", "Bob")]["creator_name"] == "Bob Smith"
     # NULL / 空串 / 纯空白必须合并成同一行，不能拆成三行同名占位
     blank = subs[("RAN", "BTS", svc.CREATOR_UNSPECIFIED)]
     assert blank["total"] == 3
     assert blank["executed"] == 2
+    assert blank["creator_name"] == svc.CREATOR_UNSPECIFIED
 
 
 def test_subcategory_drilldown_matches_card_numbers(monkeypatch):
@@ -108,6 +118,19 @@ def test_creator_filter_is_parameterised(monkeypatch):
     )
     assert drill["total"] == 0
     assert drill["rows"] == []
+
+
+def test_creator_name_falls_back_when_person_directory_missing(monkeypatch):
+    """person 表不可用时概览不能失败：只回退展示名，creator 原值与下钻不变。"""
+    conn = _db()
+    conn.execute("DROP TABLE person")
+    monkeypatch.setattr(svc, "get_raw_connection", lambda: conn)
+
+    ov = svc.build_overview("2026-01-01", "2026-12-31")
+    alice = next(r for r in ov["sub_categories"] if r["creator"] == "Alice")
+    assert alice["creator_name"] == "Alice"
+    assert alice["total"] == 2
+    assert ov["meta"]["warnings"] == []
 
 
 if __name__ == "__main__":  # 便于本机直接单测

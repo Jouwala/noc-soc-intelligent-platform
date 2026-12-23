@@ -3768,6 +3768,10 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
 >   `creator` 参数（Query `max_length=160`，SQL 用占位符），子类别行下钻同时带
 >   category / sub_category / creator，明细行数与卡片数字一致；回归见
 >   `apps/my_app/tests/test_cr_analysis_subcategory.py`。
+>   **2026-12-23 显示名补充**：申请人列按本机 `person` 目录（`objectid → name`）
+>   把 creator 工号映射成自然姓名展示（`creator_name` 字段）；目录查不到时回退
+>   creator 原值。分组键、rowKey 与下钻过滤仍用 `creator` 原值，避免显示名与
+>   明细过滤口径混用。
 
 **类别显示名修复（2026-12-16）**：CR 列表直查接口的 `changeCategory` / `subCategory` 返回的是 eFlow
 选项编码（如 `1022006` / `1022604`），旧异步导出给的才是显示名（`RAN` / `ZTE_BTS`）。同步现在在写库前

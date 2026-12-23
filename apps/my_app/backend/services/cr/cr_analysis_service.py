@@ -77,6 +77,33 @@ def _rate(num: int, den: int):
     return round(num / den * 100.0, 1)
 
 
+def _creator_names(conn) -> dict[str, str]:
+    """读取本机人员目录（person.objectid → name），供子类别表把 creator 工号显示成自然姓名。
+
+    只是展示名映射，**不改变分组与下钻口径**：分组 / WHERE 仍用 creator 原值，
+    前端下钻也仍传 creator 原值。目录缺失或查询失败时返回空映射，页面回退显示
+    creator 原值，不能让一个纯展示增强把整个概览查询拖垮。
+    """
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT objectid, name FROM person")
+        out: dict[str, str] = {}
+        for ident, raw_name in cur.fetchall():
+            key = str(ident or "").strip()
+            name = str(raw_name or "").strip()
+            if not key or not name or key.casefold() == name.casefold():
+                continue
+            out.setdefault(key, name)
+        return out
+    except Exception as exc:  # noqa: BLE001 - 目录不可用时降级为原始 creator
+        logger.debug("[cr-analysis] 人员目录不可用，申请人回退 creator 原值: %s", exc)
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return {}
+
+
 def _case(field: str) -> str:
     """SUM(CASE WHEN <谓词> THEN 1 ELSE 0 END) AS <field>"""
     return f"SUM(CASE WHEN {cal.bucket_expr(field)} THEN 1 ELSE 0 END) AS {field}"
@@ -182,10 +209,16 @@ def build_overview(start: str, end: str, categories: list[str] | None = None) ->
                 r[f] = _num(r.get(f))
 
         subs = _fetch_dicts(conn, sub_sql, params)
+        creator_names = _creator_names(conn)
         for r in subs:
             r["category"] = r.get("category") or cal.UNCATEGORIZED
             r["sub_category"] = r.get("sub_category") or "(未分类)"
             r["creator"] = r.get("creator") or CREATOR_UNSPECIFIED
+            # creator 仍是原值（rowKey / 下钻过滤用它）；creator_name 只做展示。
+            r["creator_name"] = (
+                creator_names.get(r["creator"], r["creator"])
+                if r["creator"] != CREATOR_UNSPECIFIED else CREATOR_UNSPECIFIED
+            )
             r["total"] = _num(r.get("total"))
             r["executed"] = _num(r.get("executed"))
     except Exception as exc:  # noqa: BLE001

@@ -2530,7 +2530,7 @@ CR Change Analysis: shows both where changes are stuck right now (status mix, wo
 - The "In Step" column is often the most useful signal: a step with many CRs waiting a long time is the bottleneck
 - Every clickable number drills into details: the expanded KPI and rate cards, status cards, pie slices, the category table, chart bars, workflow steps, the monthly trend and the sub-category table all drill down, and the detail row count matches the displayed figure exactly
 - The chart row holds two cards side by side: Plan Execution by Change Category and Status Distribution (the standalone On-Time Share card was removed); the on-time counts, On-Time Rate KPI, rate cards and category table data are unchanged
-- The Sub Category / NE Type Distribution table is split by change category + sub category + applicant (eflow_cr.creator) and shows an "Applicant" column; blank applicants are normalised to "(未指定)". Clicking a row figure drills down with all three dimensions, so the detail row count matches that row's figure
+- The Sub Category / NE Type Distribution table is split by change category + sub category + applicant (eflow_cr.creator) and shows an "Applicant" column; blank applicants are normalised to "(未指定)". The column displays the applicant's natural name by mapping the creator code through the local person directory, falling back to the raw creator value when no mapping exists; grouping and drill-down filters still use the raw creator value. Clicking a row figure drills down with all three dimensions, so the detail row count matches that row's figure
 - A yellow banner appears when drill-down results are truncated — narrow the date range and retry rather than ignoring it
 
 #### pm_analysis（`pm_analysis`）

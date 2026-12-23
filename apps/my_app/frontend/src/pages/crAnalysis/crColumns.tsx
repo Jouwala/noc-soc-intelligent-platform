@@ -124,8 +124,9 @@ export function subCategoryColumns(
       ),
     },
     {
-      title: t('cr.col.applicant'), dataIndex: 'creator', width: 150, ellipsis: true,
-      render: (v: string) => <Text>{v}</Text>,
+      title: t('cr.col.applicant'), dataIndex: 'creator_name', width: 150, ellipsis: true,
+      // 展示自然姓名；下钻仍用保留在行里的 creator 原值过滤（见 crTypes.SubRow）。
+      render: (_v: string, r: SubRow) => <Text>{r.creator_name || r.creator}</Text>,
     },
     {
       title: t('cr.col.total'), dataIndex: 'total', align: 'right' as const, width: 100,

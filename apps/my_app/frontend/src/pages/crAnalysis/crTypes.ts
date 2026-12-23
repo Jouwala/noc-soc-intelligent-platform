@@ -41,6 +41,8 @@ export type SubRow = {
   category: string; sub_category: string
   /** 申请人，取 eflow_cr.creator；空值由后端归一为「(未指定)」 */
   creator: string
+  /** 申请人自然姓名（由 person 目录按 creator 映射；查不到时回退 creator 原值） */
+  creator_name: string
   total: number; executed: number
 }
 
