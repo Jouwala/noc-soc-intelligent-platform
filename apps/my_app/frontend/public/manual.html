@@ -22730,11 +22730,11 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 </ul>
 <p><a id="ch-15-s126"></a></p>
 <h5>vmax_topapp（<code>vmax_topapp</code>）</h5>
-<p>VMAX Top APP 流量对比：通过 Video 与 Social Traffic 页签分组展示 APP，并按 VMAX CXO Summary 的 APP 分配比例显示 D0、D1、D7 流量曲线。</p>
+<p>VMAX Top APP Traffic 流量对比：不分页签，直接平铺展示 9 个 APP 的流量图，并按 VMAX CXO Summary 的 APP 分配比例显示 D0、D1、D7 流量曲线。</p>
 <ul>
-<li>Video 页签显示 7 个 APP，Social Traffic 页签显示 2 个 APP（Facebook Social、YouTube Social）；各 APP 卡片按 Summary 比例从高到低排列。</li>
-<li>每个 APP 显示带对应品牌图标的 Traffic (GB) 折线图，按页签分别查看 Video 与 Social Traffic。</li>
-<li>九个 APP 的 Summary 比例非互斥（Facebook Social 与 Facebook、YouTube Social 与 YouTube 重叠），合计 115.05%，不可相加；页面上方的口径说明展开后可看详情。</li>
+<li>9 个 APP（含 Facebook Social、YouTube Social）各占一张卡片、全部直接展示；卡片按 Summary 比例从高到低排列。</li>
+<li>每个 APP 显示带对应品牌图标的 Traffic (GB) 折线图，图例保留 D0 / D1 / D7 三条曲线。</li>
+<li>九个 APP 的 Summary 比例非互斥（Facebook Social 与 Facebook、YouTube Social 与 YouTube 重叠），合计 115.05%，不可相加；页面标题旁的口径图标点开可看详情。</li>
 <li>数据直接读取 /api/vmax-cxo-dashboard/summary 的 trend_91；曲线和 APP 比例沿用 public/vmax_cxo_dashboard.html 的 Summary 实现。</li>
 <li>D0 / D1 / D7 分别对应 Summary 的 day-0 / day-1 / day-7；页面会随顶栏按页刷新设置原地更新。</li>
 </ul>

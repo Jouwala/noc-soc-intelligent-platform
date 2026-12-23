@@ -1,10 +1,9 @@
-/* VMAX Top APP 流量对比：复用 CXO Summary 的 trend_91 与 APP 比例。 */
+/* VMAX Top APP Traffic：复用 CXO Summary 的 trend_91 与 APP 比例，9 张 APP 流量图直接平铺。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Col, Empty, Row, Space, Spin, Tabs, Tag } from 'antd'
+import { Alert, Col, Empty, Row, Space, Spin, Tag } from 'antd'
 import {
   FacebookFilled,
   InstagramFilled,
-  ReloadOutlined,
   TikTokFilled,
   WhatsAppOutlined,
   YoutubeFilled,
@@ -95,7 +94,6 @@ export default function VmaxTopApp() {
   const [payload, setPayload] = useState<SummaryResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [activeCategory, setActiveCategory] = useState<'video' | 'social'>('video')
   const requestId = useRef(0)
   const loaded = useRef(false)
 
@@ -157,74 +155,43 @@ export default function VmaxTopApp() {
 
   return (
     <div style={{ padding: 4 }}>
-      <CardBase size="small" style={{ marginBottom: 12 }} bodyStyle={{ padding: '8px 12px' }}>
-        <Row align="middle" justify="space-between" gutter={[12, 8]}>
-          <Col>
-            <Space wrap>
-              {['D0', 'D1', 'D7'].map((day, index) => (
-                <Tag key={day} color={['green', 'blue', 'cyan'][index]}>{day}</Tag>
-              ))}
-              {payload?.updated_at && <Tag>{t('vmaxTopApp.updated', { time: payload.updated_at })}</Tag>}
-            </Space>
-          </Col>
-          <Col>
-            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} size="small">
-              {t('vmaxTopApp.refresh')}
-            </Button>
-          </Col>
-        </Row>
-      </CardBase>
-
       {error && <Alert type="error" showIcon message={t('vmaxTopApp.loadFailed')} description={error} style={{ marginBottom: 12 }} />}
       {loading && !loaded.current ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
       ) : !hasData ? (
         <Empty description={t('vmaxTopApp.empty')} />
       ) : (
-        <Tabs
-          activeKey={activeCategory}
-          onChange={(key) => setActiveCategory(key as 'video' | 'social')}
-          tabBarExtraContent={{ left: <Tag color="blue">{t('vmaxTopApp.top')}</Tag> }}
-          items={[
-            { key: 'video', label: t('vmaxTopApp.tab.video', { count: options.filter((app) => app.category === 'video').length }) },
-            { key: 'social', label: t('vmaxTopApp.tab.social', { count: options.filter((app) => app.category === 'social').length }) },
-          ].map((tab) => ({
-            ...tab,
-            children: (
-              <Row gutter={[12, 12]}>
-                {options.filter((app) => app.category === tab.key).map((app) => (
-                  <Col key={app.name} xs={24} md={12} xl={8}>
-                    <CardBase
-                      size="small"
-                      title={(
-                        <Space size={8}>
-                          {appBrandIcon(app.name)}
-                          <span>{t('vmaxTopApp.traffic', { app: app.name })}</span>
-                        </Space>
-                      )}
-                      extra={<Tag>{t('vmaxTopApp.share', { percent: formatSharePercent(app.share) })}</Tag>}
-                      style={{ height: 340 }}
-                      bodyStyle={{ height: 288, padding: 8 }}
-                    >
-                      <div
-                        role="img"
-                        aria-label={t('vmaxTopApp.chartDescription', {
-                          app: app.name,
-                          d0: latestValue(trend.series.find((series) => series.name === 'D0')?.data ?? [], app.share),
-                          d1: latestValue(trend.series.find((series) => series.name === 'D1')?.data ?? [], app.share),
-                          d7: latestValue(trend.series.find((series) => series.name === 'D7')?.data ?? [], app.share),
-                        })}
-                        style={{ width: '100%', height: '100%' }}
-                      >
-                        <ReactECharts option={app.option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
-                      </div>
-                    </CardBase>
-                  </Col>
-                ))}
-              </Row>
-            ),
-          }))}
-        />
+        <Row gutter={[12, 12]}>
+          {options.map((app) => (
+            <Col key={app.name} xs={24} md={12} xl={8}>
+              <CardBase
+                size="small"
+                title={(
+                  <Space size={8}>
+                    {appBrandIcon(app.name)}
+                    <span>{t('vmaxTopApp.traffic', { app: app.name })}</span>
+                  </Space>
+                )}
+                extra={<Tag>{t('vmaxTopApp.share', { percent: formatSharePercent(app.share) })}</Tag>}
+                style={{ height: 340 }}
+                bodyStyle={{ height: 288, padding: 8 }}
+              >
+                <div
+                  role="img"
+                  aria-label={t('vmaxTopApp.chartDescription', {
+                    app: app.name,
+                    d0: latestValue(trend.series.find((series) => series.name === 'D0')?.data ?? [], app.share),
+                    d1: latestValue(trend.series.find((series) => series.name === 'D1')?.data ?? [], app.share),
+                    d7: latestValue(trend.series.find((series) => series.name === 'D7')?.data ?? [], app.share),
+                  })}
+                  style={{ width: '100%', height: '100%' }}
+                >
+                  <ReactECharts option={app.option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
+                </div>
+              </CardBase>
+            </Col>
+          ))}
+        </Row>
       )}
     </div>
   )

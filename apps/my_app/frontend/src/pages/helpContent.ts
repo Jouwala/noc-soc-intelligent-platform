@@ -413,11 +413,11 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     vmax_topapp: {
-      desc: 'VMAX Top APP 流量对比：通过 Video 与 Social Traffic 页签分组展示 APP，并按 VMAX CXO Summary 的 APP 分配比例显示 D0、D1、D7 流量曲线。',
+      desc: 'VMAX Top APP Traffic 流量对比：不分页签，直接平铺展示 9 个 APP 的流量图，并按 VMAX CXO Summary 的 APP 分配比例显示 D0、D1、D7 流量曲线。',
       usage: [
-        'Video 页签显示 7 个 APP，Social Traffic 页签显示 2 个 APP（Facebook Social、YouTube Social）；各 APP 卡片按 Summary 比例从高到低排列。',
-        '每个 APP 显示带对应品牌图标的 Traffic (GB) 折线图，按页签分别查看 Video 与 Social Traffic。',
-        '九个 APP 的 Summary 比例非互斥（Facebook Social 与 Facebook、YouTube Social 与 YouTube 重叠），合计 115.05%，不可相加；页面上方的口径说明展开后可看详情。',
+        '9 个 APP（含 Facebook Social、YouTube Social）各占一张卡片、全部直接展示；卡片按 Summary 比例从高到低排列。',
+        '每个 APP 显示带对应品牌图标的 Traffic (GB) 折线图，图例保留 D0 / D1 / D7 三条曲线。',
+        '九个 APP 的 Summary 比例非互斥（Facebook Social 与 Facebook、YouTube Social 与 YouTube 重叠），合计 115.05%，不可相加；页面标题旁的口径图标点开可看详情。',
         '数据直接读取 /api/vmax-cxo-dashboard/summary 的 trend_91；曲线和 APP 比例沿用 public/vmax_cxo_dashboard.html 的 Summary 实现。',
         'D0 / D1 / D7 分别对应 Summary 的 day-0 / day-1 / day-7；页面会随顶栏按页刷新设置原地更新。',
       ],
@@ -1377,11 +1377,11 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     vmax_topapp: {
-      desc: 'VMAX Top APP traffic comparison: group APPs into Video and Social Traffic tabs and display D0, D1 and D7 curves using VMAX CXO Summary shares.',
+      desc: 'VMAX Top APP Traffic comparison: all 9 APP traffic charts are laid out directly with no tabs, showing D0, D1 and D7 curves using VMAX CXO Summary shares.',
       usage: [
-        'The Video tab shows 7 APPs; Social Traffic shows 2 APPs (Facebook Social and YouTube Social). Cards are sorted by Summary share descending within each tab.',
-        'Each APP has a Traffic (GB) line chart with its brand icon; use the tabs to view Video and Social Traffic separately.',
-        'The nine Summary shares are non-exclusive (Facebook Social overlaps Facebook; YouTube Social overlaps YouTube), total 115.05%, and are not additive; expand the share basis note at the top of the page for details.',
+        'All 9 APPs (including Facebook Social and YouTube Social) are shown directly, one card each; cards are sorted by Summary share descending.',
+        'Each APP has a Traffic (GB) line chart with its brand icon; the legend keeps all three D0 / D1 / D7 curves.',
+        'The nine Summary shares are non-exclusive (Facebook Social overlaps Facebook; YouTube Social overlaps YouTube), total 115.05%, and are not additive; click the share-basis icon beside the page title for details.',
         'Reads trend_91 from /api/vmax-cxo-dashboard/summary and reuses the Summary chart and APP-share definition in public/vmax_cxo_dashboard.html.',
         'D0 / D1 / D7 map to Summary day-0 / day-1 / day-7. The page refreshes in place when per-page auto-refresh is enabled.',
       ],
