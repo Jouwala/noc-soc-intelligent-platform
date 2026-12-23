@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-22.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-23.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -2092,6 +2092,7 @@ High-density Realtime Alerts V2 console (?page=alarmV2, alongside the original ?
 - The backend accepts at most 500 alerts per request. A larger select-all is submitted sequentially in batches of 500; if a later batch fails, the UI reports "done N / remaining M" and keeps the unprocessed alerts selected.
 - Severity is shown in four levels: Critical→CRITICAL, Major→HIGH, Minor/Warning→MEDIUM, Event/other→LOW. The drawer keeps the upstream severity and raw fields.
 - Rows are strictly 28px high. Global search splits on whitespace and requires every term across columns; column filters are contains matches; all filters combine with AND.
+- Colors follow the project light/dark themes: misty blue-grey glass with deep teal in light mode, deep space blue with electric cyan in dark mode; tables, drawer, checkboxes and scrollbars adapt together.
 - The suggested auto-refresh interval is 60 seconds and registered as in-place: it silently refetches the snapshot while preserving filters, selection and row focus.
 
 #### TT&WO Dashboard（`ttwo`）

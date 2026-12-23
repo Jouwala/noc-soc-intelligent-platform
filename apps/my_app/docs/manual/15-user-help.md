@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-22。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-23。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -2093,6 +2093,7 @@
 - 后端单次最多处置 500 条；全选超过上限时前端自动按 500 条顺序分片，后续分片失败会明确显示「已成功 N / 剩余 M」并保留未处理项为选中态。
 - 严重度四档显示：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；抽屉保留上游原始级别和原始字段。
 - 表格行高 28px；搜索按空白拆词、所有词跨列命中，逐列过滤为包含匹配，与快捷过滤全部 AND。
+- 配色跟随项目深浅主题：浅色为雾蓝灰玻璃 + 深青，深色为深空蓝 + 电光青；表格、抽屉、复选框与滚动条同步适配。
 - 自动刷新档位 60 秒，已登记原地刷新：只静默重拉快照，保留筛选、选中与焦点。
 
 #### TT&WO 看板（`ttwo`）

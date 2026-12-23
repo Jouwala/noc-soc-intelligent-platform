@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-22<br>含 13 章 · 156 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-23<br>含 13 章 · 156 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -6318,7 +6318,8 @@ float NaN，直接递进去整个任务 <code>AttributeError</code> 崩掉（202
 <li><strong>四档严重度</strong>：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；<code>severity_source</code> 保留上游原始级别并在抽屉中展示。</li>
 <li><strong>人工处置</strong>：<code>POST /api/alerts-v2/triage</code> 接收 <code>{alert_ids, action}</code>，<code>action</code> 为 <code>ACKED</code> 或 <code>RESOLVED</code>；需要登录，操作人取自会话账号。状态按告警 ID 幂等 upsert 到 <code>alert_triage</code>（迁移 <code>0016_alert_triage</code>），<strong>不回写 eFlow</strong>，也不代表上游告警已清除或 TT 已关闭；已 RESOLVED 的告警不能回退为 ACKED（整批 409，事务内不产生部分写入）。</li>
 <li><strong>上限与并发</strong>：后端单次最多 500 条；前端全选超过 500 条时顺序分片提交，后续分片失败会明确提示「已成功 N / 剩余 M」并保留未处理项选中态。RESOLVED→ACKED 的拒绝写进同一条条件 upsert（<code>WHERE NOT (status='RESOLVED' AND excluded.status='ACKED')</code>），靠 <code>rowcount=0</code> 在并发下也能守住不回退。</li>
-<li><strong>高密度表格</strong>：数据行严格 28px、1px 细分割线、固定表头、零圆角零阴影；页面内统一等宽字体与 <code>tabular-nums</code>。列头内复用 <code>ColumnFilterControl</code>，全局搜索复用 <code>pmTableSearch.ts</code> 的 NFKD 折叠与多词 AND 匹配。</li>
+<li><strong>高密度表格</strong>：数据行严格 28px、1px 细分割线、固定表头，页面内统一等宽字体与 <code>tabular-nums</code>。列头内复用 <code>ColumnFilterControl</code>，全局搜索复用 <code>pmTableSearch.ts</code> 的 NFKD 折叠与多词 AND 匹配。</li>
+<li><strong>深浅主题</strong>：外壳、KPI 条、工具栏、表格、抽屉与原生对话框全部使用 <code>--wh-*</code> 令牌（玻璃底、品牌青、严重度色、误差/成功语义色），浅色档为雾蓝灰玻璃 + 深青、深色档为深空蓝 + 电光青；<code>color-scheme</code> 跟随 <code>&lt;html data-theme&gt;</code>，原生复选框与滚动条同步适配。样式层禁止写死十六进制/rgba 色值，避免再次退化成固定暗色终端；<code>realtimeAlertsV2.css</code> 由 <code>tests/test_alarm_v2_theme.py</code> 静态守卫。</li>
 <li><strong>键盘</strong>：<code>j</code>/<code>k</code> 或 <code>↓</code>/<code>↑</code> 移动焦点行；<code>Enter</code> 打开右侧原生 <code>&lt;dialog&gt;</code> 抽屉（原始消息、指标快照、原始告警字段）；<code>Esc</code> 关闭并把焦点还给触发行。抽屉打开时继续按 <code>j</code>/<code>k</code> 会让抽屉跟随焦点行。</li>
 <li><strong>选择与刷新</strong>：多选后批量 ACK / 解决；筛选或刷新后自动剔除不可见的选中项。页面登记在 <code>AR_PAGE_DEFAULTS</code>（60 秒）与 <code>AR_INPLACE_REFRESH_PAGES</code>，监听 <code>myapp-refresh</code> 静默重拉并保留筛选、选中和焦点。</li>
 <li><strong>口径说明</strong>：顶部默认收起，点击「口径说明」展开，支持再次点击、点外或 <code>Esc</code> 收起。</li>
@@ -19807,7 +19808,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-22。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-23。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -22570,6 +22571,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>后端单次最多处置 500 条；全选超过上限时前端自动按 500 条顺序分片，后续分片失败会明确显示「已成功 N / 剩余 M」并保留未处理项为选中态。</li>
 <li>严重度四档显示：Critical→CRITICAL、Major→HIGH、Minor/Warning→MEDIUM、Event/其他→LOW；抽屉保留上游原始级别和原始字段。</li>
 <li>表格行高 28px；搜索按空白拆词、所有词跨列命中，逐列过滤为包含匹配，与快捷过滤全部 AND。</li>
+<li>配色跟随项目深浅主题：浅色为雾蓝灰玻璃 + 深青，深色为深空蓝 + 电光青；表格、抽屉、复选框与滚动条同步适配。</li>
 <li>自动刷新档位 60 秒，已登记原地刷新：只静默重拉快照，保留筛选、选中与焦点。</li>
 </ul>
 <p><a id="ch-15-s113"></a></p>
@@ -24084,7 +24086,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-22 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-23 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>
