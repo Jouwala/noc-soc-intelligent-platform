@@ -11481,7 +11481,11 @@ Distribution（<code>xl=10</code>）。<code>summary.on_time</code> 相关 KPI�
 <code>CREATOR_UNSPECIFIED</code>）。<code>build_drilldown</code> 与 <code>/api/cr-analysis/drilldown</code> 新增
 <code>creator</code> 参数（Query <code>max_length=160</code>，SQL 用占位符），子类别行下钻同时带
 category / sub_category / creator，明细行数与卡片数字一致；回归见
-<code>apps/my_app/tests/test_cr_analysis_subcategory.py</code>。</li>
+<code>apps/my_app/tests/test_cr_analysis_subcategory.py</code>。
+<strong>2026-12-23 显示名补充</strong>：申请人列按本机 <code>person</code> 目录（<code>objectid → name</code>）
+把 creator 工号映射成自然姓名展示（<code>creator_name</code> 字段）；目录查不到时回退
+creator 原值。分组键、rowKey 与下钻过滤仍用 <code>creator</code> 原值，避免显示名与
+明细过滤口径混用。</li>
 </ul>
 </blockquote>
 <p><strong>类别显示名修复（2026-12-16）</strong>：CR 列表直查接口的 <code>changeCategory</code> / <code>subCategory</code> 返回的是 eFlow
@@ -23031,7 +23035,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>「当前滞留」的数字往往就是最该看的：某一步滞留多、等待久，说明该审批环节是瓶颈</li>
 <li>页面上的可点数字都可下钻：展开后的 KPI 卡与比率卡、状态卡、环形图扇区、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能落到明细，明细行数与卡片数字严格一致</li>
 <li>图表区为「各变更类别的计划执行情况」与「状态分布」两张并排（原独立的按时占比卡已移除）；按时数、按时率 KPI、比率卡与类别表数据保持不变</li>
-<li>子类别 / 设备类型分布表按「变更类别 + 子类别 + 申请人（eflow_cr.creator）」分行并展示「申请人 / Applicant」列；空申请人归一为「(未指定)」。点该行数字下钻时同时带这三个维度，明细行数与该行数字一致</li>
+<li>子类别 / 设备类型分布表按「变更类别 + 子类别 + 申请人（eflow_cr.creator）」分行并展示「申请人 / Applicant」列；空申请人归一为「(未指定)」。申请人列按本机人员目录（person）把 creator 工号映射成自然姓名展示，目录查不到时回退显示 creator 原值；分组与下钻过滤仍用 creator 原值，点该行数字下钻时同时带这三个维度，明细行数与该行数字一致</li>
 <li>下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它</li>
 </ul>
 <p><a id="ch-15-s149"></a></p>
