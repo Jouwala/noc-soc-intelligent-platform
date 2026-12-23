@@ -74,7 +74,11 @@ describe('searchEnterAction（号码形态 Enter 路径）', () => {
 /* 无 DOM 渲染依赖时做最小接线验证：确认纯函数真的接在组件键盘路径上，
    且号码形态开启首项高亮、Enter 走后不再让 rc-select 二次选中。 */
 describe('UnifiedLocationSearch 组件接线', () => {
+  /* 先统一行尾：GitHub Actions windows-latest checkout 默认可能是 CRLF，
+     而下面有跨行字符串断言（e.preventDefault()\n    e.stopPropagation()）；
+     不归一化会让同一份源码在本地 LF 通过、CI CRLF 失败。 */
   const src = readFileSync(new URL('../UnifiedLocationSearch.tsx', import.meta.url), 'utf8')
+    .replace(/\r\n?/g, '\n')
 
   it('wires searchEnterAction on the capture phase and enables defaultActiveFirstOption for phone candidates', () => {
     expect(src).toContain('searchEnterAction({')
