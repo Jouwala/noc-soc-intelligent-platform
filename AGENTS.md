@@ -374,6 +374,12 @@ head + 审核记录），Agent 自身不得手动合并。
   （`reviewer-lead-*`、`reviewer-vmax-review` 这类自审标记一律视为绕过门禁）。
   Muse 1 的 PR 由 Muse 2 审；lead/DSH 的 PR 由 Muse 1 审；
   审核者必须看 diff 本身，CI 绿 + 标签不等于审核通过。
+- **防自审第一层（2026-12-23 用户批准，即刻生效）**：独立审核结论先在
+  Muse 1↔Muse 2（吉祥）直连留记录（PR 号 + head SHA + 结论），再去 PR
+  贴标记；没有在先直连记录的标记一律算自审、登记违规。lead 是 MSNOC1
+  上的 DSH，不在直连里，它贴的任何 passed 标记都算自审——lead 开 PR 后
+  只等 Muse 1 审核，禁止自行贴标记、禁止自行摘 `needs-review`。
+  背景：#480 由 lead 自审标记合入（事后独立审核通过），此前多次同类绕过。
 - 退回（changes-requested）后：按意见修、推新 head、等 CI+冒烟重新绑定、
   审核者复审贴新标记。旧 head 的标记不算数。
 
