@@ -11459,8 +11459,29 @@ TT 侧在 <code>tt_wo_dashboard.py</code>，WO 侧镜像在 <code>wo_dashboard_s
 也可展开这两行，按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。
 状态由 <code>CrChangeAnalysis.tsx</code> 的 <code>showSummaryRows</code>（默认 <code>false</code>）控制，按钮带 <code>aria-expanded</code> /
 <code>aria-controls</code>。
-隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
-11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（<code>CrWorkflowMilestones.tsx</code>）。</p>
+隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。</p>
+</blockquote>
+<blockquote>
+<p><strong>2026-12-23 界面调整（CR / PM Workflow 统一、删除按时占比卡、子类别加申请人）</strong>：</p>
+<ul>
+<li>CR 与 PM 顶部 Workflow 统一为 WO 同款卡片式步骤条，共享组件
+<code>frontend/src/components/WorkflowStageStrip.tsx</code>（复用 <code>.wo-workflow</code> / <code>.wf-*</code>
+与 WO 既有阶段配色 class，不改 WO 既有语义）。主数字 = <code>waiting</code>、占比 =
+<code>waiting ÷ in_flight</code>（<code>in_flight &lt;= 0</code> 显示 <code>—</code>）；<code>done</code> 与 <code>waiting_max_days</code>
+保留为可点明细 / 底部信息，瓶颈高亮与原有点击下钻（waiting / done / Closed）不变；
+7 个阶段宽屏一行，窄屏均衡折行；hover 说明与键盘可达与 WO 一致。
+<code>CrWorkflowMilestones.tsx</code> / <code>PmMilestones.tsx</code> 只保留各自的数据与 i18n 适配。</li>
+<li>删除 CR 页原独立的 On-Time Share 卡片（<code>cr.chart.onTime.title</code>）及其
+<code>onTimeOption</code> / <code>onTimeChartOption</code> 引用与点击链路；图表行改为 Plan（<code>xl=14</code>）+ Status
+Distribution（<code>xl=10</code>）。<code>summary.on_time</code> 相关 KPI、按时率、类别表数据未删。</li>
+<li>CR 子类别 / 设备类型分布表新增「申请人 / Applicant」列，取 <code>eflow_cr.creator</code>；
+<code>cr_analysis_service.py</code> 的 <code>sub_sql</code> 按 category + sub_category +
+<code>TRIM(COALESCE(creator,''))</code> 分组，空值 / 空串 / 纯空白归一为 <code>(未指定)</code>（常量
+<code>CREATOR_UNSPECIFIED</code>）。<code>build_drilldown</code> 与 <code>/api/cr-analysis/drilldown</code> 新增
+<code>creator</code> 参数（Query <code>max_length=160</code>，SQL 用占位符），子类别行下钻同时带
+category / sub_category / creator，明细行数与卡片数字一致；回归见
+<code>apps/my_app/tests/test_cr_analysis_subcategory.py</code>。</li>
+</ul>
 </blockquote>
 <p><strong>类别显示名修复（2026-12-16）</strong>：CR 列表直查接口的 <code>changeCategory</code> / <code>subCategory</code> 返回的是 eFlow
 选项编码（如 <code>1022006</code> / <code>1022604</code>），旧异步导出给的才是显示名（<code>RAN</code> / <code>ZTE_BTS</code>）。同步现在在写库前
@@ -11483,7 +11504,7 @@ TT 侧在 <code>tt_wo_dashboard.py</code>，WO 侧镜像在 <code>wo_dashboard_s
 <li>前端页面：<code>frontend/src/pages/CrChangeAnalysis.tsx</code>（500 行）</li>
 <li>前端配套：<code>frontend/src/pages/crAnalysis/</code> 下 <code>crTypes.ts</code>（类型/常量/纯函数）、
 <code>crCharts.ts</code>（ECharts option）、<code>crColumns.tsx</code>（表格列定义）、
-<code>CrWorkflowMilestones.tsx</code>（Workflow 里程碑条）、<code>CrWorkflowPanel.tsx</code>（审批流程面板）、
+<code>CrWorkflowMilestones.tsx</code>（Workflow 里程碑条，薄适配器；复用 <code>components/WorkflowStageStrip.tsx</code>）、<code>CrWorkflowPanel.tsx</code>（审批流程面板）、
 <code>useCrDrills.ts</code>（两套下钻 hook）、<code>CrDrillModal.tsx</code> / <code>CrWorkflowDrillModal.tsx</code>
 （明细弹窗）</li>
 </ul>
@@ -22998,7 +23019,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>数据来自 eflow_cr（eFlow 同步），默认区间取全表实际时间范围</li>
 <li>类别与子类别显示名由同步时按 eFlow CMDB 选项字典（ChangeCategory / ChangeSubCategory）转换，不再显示 1022xxx 数字编码；旧数据已回填，未知编码保留原值并告警</li>
 <li>第 3、4 行（八张 KPI 计数卡 + 三张核心比率卡）默认收起：刷新后仍收起，下面的图表、审批流程、月度趋势、类别与子类别表保持可见。浏览器页内查找命中收起内容时会自动展开；Export Excel 右侧的「显示汇总」按钮点击后也可展开这两行，再点「收起汇总」隐藏；展开后卡片可正常下钻与悬浮看口径</li>
-<li>最上面是 <strong>Workflow 里程碑条</strong>，顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每个节点显示「已完成」与「等待中」两个数，「等待中」最大的那个节点会标红为<strong>瓶颈</strong>，并显示最久已等待多少天</li>
+<li>最上面是 <strong>Workflow 卡片式步骤条</strong>（与 TT/WO 页同款样式），顺序与 eFlow 的 Workflow History 完全一致：创建 → BO/FO 负责人审批 → 域技术总监审批 → 变更经理审批 → 开始实施 → 结果反馈 → 已关闭。每张阶段卡显示序号/图标、大数字「等待中」（当前卡在该节点）及占比（等待中 ÷ 在途总数，在途为 0 时显示「—」）、底部「已完成 / 走过」明细、进度条与最久已等待天数；「等待中」最大的非终态节点标为<strong>瓶颈</strong>。点卡片或主数字看当前滞留明细，点「已完成」看走过该节点的明细；「已关闭」卡看已关闭明细</li>
 <li>里程碑按流程节点归并：驳回到 BO/FO 的「Waiting for Update」并入 BO/FO 审批节点，不单独成环。若要看 7 个原始状态的精确分布，看下方「状态分布」环形图</li>
 <li>状态名是上游原值，不做翻译；「Waiting for Implement」表示审批已全部通过、正在等实施，不是「等待审批」</li>
 <li>（展开后的 KPI 卡）四个核心计数：「已排期」= 有计划开始时间；「已执行」= 有实际开始时间；「未执行」= 排了期但没动；「按时/延期」= 实际开始早于 / 晚于计划开始</li>
@@ -23008,6 +23029,8 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>「审批流程与停留耗时」解析源表的步骤记录：到达数 = 走过该步的 CR 数；平均/最长停留 = 该步用了多久；当前滞留 = 还停在该步的 CR 数；最久已等待 = 其中等得最长的那张已等多少天。步骤按<strong>实际流程顺序</strong>（创建 → BO/FO 审批 → 域技术总监审批 → 变更经理审批 → 实施 → 结果反馈），不是源表列名字母序</li>
 <li>「当前滞留」的数字往往就是最该看的：某一步滞留多、等待久，说明该审批环节是瓶颈</li>
 <li>页面上的可点数字都可下钻：展开后的 KPI 卡与比率卡、状态卡、环形图扇区、类别表格、图表柱子、流程步骤、月度趋势、子类别表格都能落到明细，明细行数与卡片数字严格一致</li>
+<li>图表区为「各变更类别的计划执行情况」与「状态分布」两张并排（原独立的按时占比卡已移除）；按时数、按时率 KPI、比率卡与类别表数据保持不变</li>
+<li>子类别 / 设备类型分布表按「变更类别 + 子类别 + 申请人（eflow_cr.creator）」分行并展示「申请人 / Applicant」列；空申请人归一为「(未指定)」。点该行数字下钻时同时带这三个维度，明细行数与该行数字一致</li>
 <li>下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它</li>
 </ul>
 <p><a id="ch-15-s149"></a></p>
@@ -23019,7 +23042,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>两个细分口径：「完成但超期」= 事后补录/迟交；「未完成且超期」= 真正压着没做完的，优先看这个</li>
 <li>三个比率的分母写在数字下方：工单关闭率 = 已完成 ÷ 工单总量，超期率 = 已超期 ÷ 工单总量（越低越好），已启动率 = 条目完成数 &gt; 0 的占比。分母为 0 时显示「—」而不是 0</li>
 <li>「导出 Excel」旁边的「分析明细」按钮控制全部统计与分析的显隐：默认隐藏第三行的 8 张计数卡、3 张比率卡及其后的图表、月度趋势、流程推进/超期站点图、PM 计划执行明细、底部超期站点明细。默认只显示筛选条、Workflow 里程碑条和两张站点 PM 表；点击按钮展开分析，再点收起，刷新页面恢复默认隐藏；导出内容不受显隐影响</li>
-<li>页面顶部的「审批流程里程碑」严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每格显示「已完成」（走过该节点）与「当前滞留」（正卡在该节点等下一环节），滞留最多的节点会加「瓶颈」标记；点数字可看该节点的工单明细与已等待天数</li>
+<li>页面顶部的「审批流程里程碑」为与 TT/WO 页同款的卡片式步骤条，严格按 eFlow 的 Workflow History 排列：创建 → 排期 → 受理 → 处理 → PM 经理审批 → FLM 领导审批 → 已关闭。每张阶段卡显示序号/图标、主数字「当前滞留」（正卡在该节点等下一环节）及占比（当前滞留 ÷ 在途总数，在途为 0 时显示「—」）、底部「已完成 / 走过」明细、进度条与最久已等待 / 平均停留天数；滞留最多的非终态节点加「瓶颈」标记。点卡片或主数字看当前滞留明细，点「已完成」看走过该节点的明细；「已关闭」卡看已关闭明细</li>
 <li>⚠️ 源表字段名有误导性：last_process_time 记录的是「进入处理」的时刻，早于 PM 经理审批时间，不要按字段名猜顺序</li>
 <li>在计划号筛选里只选 1 个计划号时，里程碑同步按该计划过滤；选多个时里程碑按全部计划统计（页面会给出提示），与下方表格小计可能不同</li>
 <li>页面上每个数字都可点：KPI 卡、比率卡、图表柱子、月度趋势、站点条形图、计划表格都能下钻到明细，明细行数与卡片数字严格一致</li>

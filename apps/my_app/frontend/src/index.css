@@ -3167,6 +3167,62 @@ button.gis-rank-more {
 :root[data-theme='light'] .wf-stage--closed         { --stage-color: #15803d; }
 :root[data-theme='light'] .wf-stage--other          { --stage-color: #5b7288; }
 
+/* ===== CR / PM Workflow：复用 WO 卡片式步骤条（.wo-workflow / .wf-*）=====
+ * 2026-12-23：CR / PM 顶部 Workflow 统一为 WO 同款卡片式步骤条，共享组件见
+ * components/WorkflowStageStrip.tsx。阶段配色直接复用 WO 既有 class，不新增
+ * 写死色值、也不改 .wf-stage--waitAccept 等规则；这里只补标题、瓶颈徽标、
+ * 可点主数字与底部信息，作用域限定在 .workflow-strip，不影响 TT / WO 页面。 */
+.workflow-strip .wf-header { margin-bottom: 14px; }
+.workflow-strip .wf-header-main {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0;
+}
+.workflow-strip .wf-title {
+  color: var(--wf-text); font-size: 14px; font-weight: 700; line-height: 1.3;
+}
+.workflow-strip .wf-subtitle { letter-spacing: 0; font-size: 12px; }
+.workflow-strip .ant-empty-description { color: var(--wf-muted); }
+.workflow-strip .wf-stage--clickable { cursor: pointer; }
+.workflow-strip .wf-stage--bottleneck {
+  border-color: var(--wh-danger);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wh-danger) 50%, transparent);
+}
+.workflow-strip .wf-stage--bottleneck:hover { border-color: var(--wh-danger); }
+.workflow-strip .wf-bottleneck-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wh-danger) 16%, transparent);
+  color: var(--wh-danger);
+  font-size: 10px; font-weight: 700; line-height: 1.5; white-space: nowrap;
+}
+/* 主数字做成独立按钮（键盘可聚焦、可读名称见 aria-label）；去掉原生按钮外观 */
+.workflow-strip .wf-count-btn {
+  display: block;
+  margin: 0; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.workflow-strip .wf-count-btn .wf-count { display: block; }
+.workflow-strip .wf-count-btn:hover .wf-count,
+.workflow-strip .wf-count-btn:focus-visible .wf-count {
+  text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.workflow-strip .wf-count-btn:focus-visible { outline: 2px solid var(--stage-color); outline-offset: 2px; }
+.workflow-strip .wf-count-btn:disabled { cursor: default; opacity: 1; }
+.workflow-strip .wf-count-btn:disabled:hover .wf-count { text-decoration: none; }
+/* 底部信息：最长等待 / 平均停留；窄卡允许省略号，悬浮气泡里有全文 */
+.workflow-strip .wf-foot {
+  flex: none;
+  margin-top: 6px;
+  min-height: 16px;
+  overflow: hidden;
+  color: var(--wf-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 响应式：**列数不在这里定**（2026-10-19 WO 适配）。
    原因：page=wo 有 9 个阶段，一行铺满会挤成 148px 竖条，必须折行；
    而列数一旦折行，「行末不画箭头」的判断就必须知道真实列数。

@@ -37,7 +37,12 @@ export type CatRow = {
  */
 export type StatusRow = { status_key: string; status: string; cnt: number }
 export type MonthRow = { month: string; total: number; planned: number; executed: number; closed: number }
-export type SubRow = { category: string; sub_category: string; total: number; executed: number }
+export type SubRow = {
+  category: string; sub_category: string
+  /** 申请人，取 eflow_cr.creator；空值由后端归一为「(未指定)」 */
+  creator: string
+  total: number; executed: number
+}
 
 export type Overview = {
   meta: { start: string; end: string; table: string; time_col: string; warnings: string[] }

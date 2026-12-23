@@ -1902,6 +1902,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'cr.col.closedTime': '关闭时间',
     'cr.col.implementResult': '实施结果',
     'cr.col.creator': '创建人',
+    'cr.col.applicant': '申请人',
     'cr.col.handler': '当前处理人',
     'cr.col.implementer': '实施人',
     'cr.col.vender': '厂商',
@@ -2144,6 +2145,20 @@ const translations: Record<Locale, Record<string, string>> = {
     'pm.ms.col.days': '停留天数',
     'pm.ms.col.entered': '进入本节点时间',
     'pm.ms.col.left': '离开本节点时间',
+
+    // 共享 Workflow 步骤条（components/WorkflowStageStrip.tsx）的通用文案
+    'wfStrip.done': '已完成',
+    'wfStrip.bottleneck': '瓶颈',
+    'wfStrip.tipTitle': '{{stage}} · {{label}} {{waiting}}',
+    'wfStrip.tipShare': '占比 = {{label}} {{waiting}} ÷ 在途总数 {{inFlight}} = {{pct}}',
+    'wfStrip.tipDone': '已完成 / 走过：{{done}}',
+    'wfStrip.tipDrill': '点击卡片或主数字查看当前滞留明细；点击「已完成」查看走过该阶段的明细',
+    'wfStrip.tipTerminal': '{{stage}} {{done}} · 点击查看已关闭明细',
+    'wfStrip.tipNoDenom': '在途总数为 0，占比显示 —',
+    'wfStrip.ariaWaiting': '{{stage}}，{{label}} {{waiting}}，占比 {{pct}}，点击查看当前滞留明细',
+    'wfStrip.ariaWaitingNone': '{{stage}}，{{label}} 0，占比 {{pct}}',
+    'wfStrip.ariaDone': '{{stage}}，已完成 {{done}}，点击查看走过该阶段的明细',
+    'wfStrip.ariaTerminal': '{{stage}}，已完成 {{done}}，点击查看明细',
 
     // 流程步骤（Workflow History 顺序）
     'pm.step.created': '创建',
@@ -10701,6 +10716,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'cr.col.closedTime': 'Closed Time',
     'cr.col.implementResult': 'Implement Result',
     'cr.col.creator': 'Creator',
+    'cr.col.applicant': 'Applicant',
     'cr.col.handler': 'Current Handler',
     'cr.col.implementer': 'Implementer',
     'cr.col.vender': 'Vendor',
@@ -10941,6 +10957,20 @@ const translations: Record<Locale, Record<string, string>> = {
     'pm.ms.col.days': 'Days',
     'pm.ms.col.entered': 'Entered Node',
     'pm.ms.col.left': 'Left Node',
+
+    // Shared Workflow stage strip (components/WorkflowStageStrip.tsx)
+    'wfStrip.done': 'Done',
+    'wfStrip.bottleneck': 'Bottleneck',
+    'wfStrip.tipTitle': '{{stage}} · {{label}} {{waiting}}',
+    'wfStrip.tipShare': 'Share = {{label}} {{waiting}} ÷ in-flight total {{inFlight}} = {{pct}}',
+    'wfStrip.tipDone': 'Done / passed: {{done}}',
+    'wfStrip.tipDrill': 'Click the card or the main number for waiting details; click Done for the passed details',
+    'wfStrip.tipTerminal': '{{stage}} {{done}} · click for closed details',
+    'wfStrip.tipNoDenom': 'Nothing in flight, so the share shows —',
+    'wfStrip.ariaWaiting': '{{stage}}, {{label}} {{waiting}}, share {{pct}}, click for waiting details',
+    'wfStrip.ariaWaitingNone': '{{stage}}, {{label}} 0, share {{pct}}',
+    'wfStrip.ariaDone': '{{stage}}, done {{done}}, click for passed details',
+    'wfStrip.ariaTerminal': '{{stage}}, done {{done}}, click for details',
 
     // Workflow steps (Workflow History order)
     'pm.step.created': 'Created',

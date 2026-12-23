@@ -8,28 +8,29 @@
  *   Create → Schedule → Accept → Process → PMManagerApprove
  *          → FLMLeaderApprove → Closed
  *
- * 为什么用里程碑而不是状态卡：源表的 6 个状态里有 Transfer 这种非流程节点，
- * 读起来要先去脑内翻译成「走到哪了」。里程碑直接按流程节点排，
- * 一眼看出积压在哪一环节。数字关系见后端 `_milestones()` 的 docstring。
+ * 视觉与交互统一复用 `components/WorkflowStageStrip.tsx`（WO 页同款卡片式
+ * 步骤条）。本文件只做 PM 数据到共享模型的适配：
  *
- * 每个里程碑显示：
- *   - 已完成数（`done`，灰）—— 走过该节点的工单
- *   - 当前等待数（`waiting`，红色高亮）—— 正卡在该节点、等下一环节
- *   - 最长等待天数（`waiting_max_days`）—— 瓶颈定位
+ *   - 主数字 = `waiting`（当前滞留），占比 = waiting ÷ inFlight
+ *   - `done`（已完成 / 走过该节点）在右侧明细位单独显示并可点击
+ *   - `waiting_max_days`（无滞留时退回 `avg_days` 平均停留）作为底部信息
+ *   - 点击主数字/卡片 → 当前滞留明细；点击已完成 → 走过该节点的明细
+ *   - Closed 是终态：主数字显示 done，点击仍走原来的已关闭下钻
  *
- * 点击：等待数 → 该节点滞留明细；已完成数 → 走过该节点的明细；
- * Closed 的已完成数 → 已关闭工单明细。**每个数字都可点**（AGENTS.md 第三节 1b）。
+ * 数字关系见后端 `_milestones()` 的 docstring。
  * ========================================================================== */
 
-import { Col, Empty, Row, Space, Tag, Typography } from 'antd'
-import { ArrowRightOutlined } from '@ant-design/icons'
+import type { ReactNode } from 'react'
+import {
+  AuditOutlined, CalendarOutlined, CheckCircleOutlined, FileAddOutlined,
+  InboxOutlined, SafetyCertificateOutlined, ToolOutlined,
+} from '@ant-design/icons'
 
-import { CardBase } from '../../components/cards'
+import WorkflowStageStrip, {
+  type WorkflowStageItem,
+} from '../../components/WorkflowStageStrip'
 import { useI18n } from '../../i18n'
 import { fmtDays, type Milestone, type MilestoneKey } from './pmTypes'
-import type { ChartColors } from './pmCharts'
-
-const { Text } = Typography
 
 /** 里程碑显示名 → i18n key。显式 switch（动态拼 key 会被 check:i18n 拦下） */
 export function milestoneLabelKey(k: MilestoneKey): string {
@@ -47,11 +48,32 @@ export function milestoneLabelKey(k: MilestoneKey): string {
 /** 下钻类型，与后端 `drill_workflow` 的 kind 同值 */
 export type MsKind = 'arrived' | 'current' | 'done'
 
+/** 阶段图标：按流程动作取意象（创建/排期/受理/处理/两级审批/关闭） */
+const MILESTONE_ICON: Record<MilestoneKey, ReactNode> = {
+  created: <FileAddOutlined />,
+  scheduled: <CalendarOutlined />,
+  accepted: <InboxOutlined />,
+  processed: <ToolOutlined />,
+  pm_approved: <AuditOutlined />,
+  flm_approved: <SafetyCertificateOutlined />,
+  closed: <CheckCircleOutlined />,
+}
+
+/** 复用 WO 既有阶段配色 class（紫→蓝→青→橙→橙红→青绿→绿），不改 WO 规则 */
+const MILESTONE_TONE: Record<MilestoneKey, string> = {
+  created: 'wf-stage--reassign',
+  scheduled: 'wf-stage--waitAccept',
+  accepted: 'wf-stage--arriveSite',
+  processed: 'wf-stage--waitProcess',
+  pm_approved: 'wf-stage--waitConfirmFO',
+  flm_approved: 'wf-stage--waitConfirm',
+  closed: 'wf-stage--closed',
+}
+
 interface Props {
   milestones: Milestone[]
   total: number
   inFlight: number
-  C: ChartColors
   /** 等待该节点下一环节的明细 */
   onWaiting: (key: MilestoneKey, at: { x: number; y: number }) => void
   /** 走到该节点的明细 */
@@ -60,152 +82,38 @@ interface Props {
   onClosed: (at: { x: number; y: number }) => void
 }
 
-/** 一格可点的数字 */
-function Cell({
-  value, label, color, strong, onClick, suffix,
-}: {
-  value: number | string
-  label: string
-  color?: string
-  strong?: boolean
-  suffix?: string
-  onClick?: (e: React.MouseEvent<HTMLElement>) => void
-}) {
-  return (
-    <div
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={e => {
-        if (onClick && (e.key === 'Enter' || e.key === ' ')) {
-          onClick(e as unknown as React.MouseEvent<HTMLElement>)
-        }
-      }}
-      style={{ cursor: onClick ? 'pointer' : undefined, minWidth: 0 }}
-    >
-      <div style={{
-        fontSize: 24, fontWeight: 700, lineHeight: 1.15, color,
-        textDecoration: onClick ? 'underline dotted' : undefined,
-        textUnderlineOffset: 3,
-      }}>
-        {value}
-        {suffix && <span style={{ fontSize: 12, fontWeight: 500, marginLeft: 3 }}>{suffix}</span>}
-      </div>
-      <div style={{ fontSize: 11, color: 'var(--wh-text-dim)', marginTop: 2 }}>{label}</div>
-      {strong && <div style={{ height: 2, background: color, marginTop: 4, borderRadius: 1 }} />}
-    </div>
-  )
-}
-
 export default function PmMilestones({
-  milestones, total, inFlight, C, onWaiting, onDone, onClosed,
+  milestones, total, inFlight, onWaiting, onDone, onClosed,
 }: Props) {
   const { t } = useI18n()
-  // 当前滞留最多的环节高亮边框，一眼定位瓶颈（多个并列时都高亮）
-  const worst = Math.max(0, ...milestones.map(m => m.waiting))
+
+  const items: WorkflowStageItem[] = milestones.map(m => ({
+    key: m.key,
+    label: t(milestoneLabelKey(m.key)),
+    toneClass: MILESTONE_TONE[m.key],
+    icon: MILESTONE_ICON[m.key],
+    waiting: m.waiting,
+    done: m.done,
+    terminal: m.key === 'closed',
+    // 最长等待：只有真有人卡着才显示；已离开环节给平均停留作参照（与旧版一致）
+    footNote: m.waiting_max_days != null
+      ? t('pm.ms.longest', { d: fmtDays(m.waiting_max_days) })
+      : m.avg_days != null
+        ? t('pm.ms.avg', { d: fmtDays(m.avg_days) })
+        : null,
+  }))
 
   return (
-    <CardBase
+    <WorkflowStageStrip
       title={t('pm.ms.title')}
-      extra={
-        <Space size="middle" wrap>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {t('pm.ms.summary', { n: total, inFlight })}
-          </Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>{t('pm.ms.hint')}</Text>
-        </Space>
-      }
-    >
-      {milestones.length ? (
-        <Row gutter={[8, 8]} align="stretch" wrap={false} style={{ overflowX: 'auto' }}>
-          {milestones.map((m, i) => {
-            const isClosed = m.key === 'closed'
-            const isLast = i === milestones.length - 1
-            const isBottleneck = m.waiting > 0 && m.waiting === worst
-            return (
-              <Col key={m.key} flex="1 1 0" style={{ minWidth: 124 }}>
-                <div
-                  style={{
-                    height: '100%',
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: `1px solid ${isBottleneck ? C.overdue : 'var(--wh-border)'}`,
-                    background: isBottleneck
-                      ? 'color-mix(in srgb, var(--wh-danger) 8%, transparent)'
-                      : 'var(--wh-bg-subtle, transparent)',
-                  }}
-                >
-                  {/* 节点序号 + 名称（序号即 Workflow History 顺序） */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                    <span style={{
-                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      width: 20, height: 20, borderRadius: '50%', flex: '0 0 20px',
-                      fontSize: 11, fontWeight: 700,
-                      background: isClosed ? C.closed : C.total,
-                      color: '#fff',
-                    }}>
-                      {isClosed ? '✓' : i + 1}
-                    </span>
-                    <Text strong style={{ fontSize: 13, lineHeight: 1.2 }}>
-                      {t(milestoneLabelKey(m.key))}
-                    </Text>
-                    {isBottleneck && (
-                      <Tag color="red" style={{ marginInlineEnd: 0, lineHeight: '16px', fontSize: 10 }}>
-                        {t('pm.ms.bottleneck')}
-                      </Tag>
-                    )}
-                    {!isLast && (
-                      <ArrowRightOutlined
-                        style={{ marginLeft: 'auto', color: 'var(--wh-text-dim)', fontSize: 11 }}
-                      />
-                    )}
-                  </div>
-
-                  {isClosed ? (
-                    <Cell
-                      value={m.done}
-                      label={t('pm.ms.done')}
-                      color={C.closed}
-                      onClick={e => onClosed({ x: e.clientX, y: e.clientY })}
-                    />
-                  ) : (
-                    <Space size={16} align="start">
-                      <Cell
-                        value={m.done}
-                        label={t('pm.ms.done')}
-                        color="var(--wh-text-dim)"
-                        onClick={e => onDone(m.key, { x: e.clientX, y: e.clientY })}
-                      />
-                      <Cell
-                        value={m.waiting}
-                        label={t('pm.ms.waiting')}
-                        color={m.waiting ? C.overdue : 'var(--wh-text-dim)'}
-                        strong={isBottleneck}
-                        onClick={m.waiting
-                          ? e => onWaiting(m.key, { x: e.clientX, y: e.clientY })
-                          : undefined}
-                      />
-                    </Space>
-                  )}
-
-                  {/* 最长等待：只有真有人卡着才显示；已离开环节给平均停留作参照 */}
-                  <div style={{ fontSize: 11, marginTop: 6, minHeight: 16 }}>
-                    {m.waiting_max_days != null ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>
-                        {t('pm.ms.longest', { d: fmtDays(m.waiting_max_days) })}
-                      </Text>
-                    ) : m.avg_days != null ? (
-                      <Text type="secondary" style={{ fontSize: 11 }}>
-                        {t('pm.ms.avg', { d: fmtDays(m.avg_days) })}
-                      </Text>
-                    ) : null}
-                  </div>
-                </div>
-              </Col>
-            )
-          })}
-        </Row>
-      ) : <Empty description={t('pm.ms.empty')} />}
-    </CardBase>
+      extra={<>{t('pm.ms.summary', { n: total, inFlight })} · {t('pm.ms.hint')}</>}
+      items={items}
+      inFlight={inFlight}
+      emptyText={t('pm.ms.empty')}
+      waitingLabel={t('pm.ms.waiting')}
+      onWaiting={(key, at) => onWaiting(key as MilestoneKey, at)}
+      onDone={(key, at) => onDone(key as MilestoneKey, at)}
+      onTerminal={(_, at) => onClosed(at)}
+    />
   )
 }

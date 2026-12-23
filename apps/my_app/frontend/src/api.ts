@@ -86,7 +86,8 @@ export function getCrAnalysisOverview(params?: { start?: string; end?: string; c
 export function getCrAnalysisDrilldown(params: {
   start?: string; end?: string; metric: string
   category?: string; sub_category?: string; month?: string
-  status?: string; limit?: number
+  /** 申请人（eflow_cr.creator，空值占位由后端归一） */
+  creator?: string; status?: string; limit?: number
 }) {
   return api.get('/cr-analysis/drilldown', { params })
 }
