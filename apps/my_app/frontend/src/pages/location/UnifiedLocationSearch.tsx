@@ -204,6 +204,12 @@ export default function UnifiedLocationSearch({
       activeValue: activeValueRef.current,
     })
     if (action === 'pass') return
+    /* 输入法组合中：只阻止 rc-select / Leaflet 收到 Enter，不 preventDefault()，
+       否则会打断 IME 的确认 / 上屏（旧 PhoneSearchOverlay 同样直接返回）。 */
+    if (action === 'composing') {
+      e.stopPropagation()
+      return
+    }
     e.preventDefault()
     e.stopPropagation()
     if (action === 'phone' && phoneCandidate) {

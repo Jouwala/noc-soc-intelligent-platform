@@ -32,15 +32,17 @@ export function phoneCandidateOf(raw: string): string | null {
  *                或号码形态下用户用方向键把高亮移到了站点候选）。
  *   · 'phone' —— 直接走与点选号码候选完全相同的订户查询路径，并拦截原生事件，
  *                避免 rc-select 再选中一次造成重复查询。
- *   · 'block' —— 输入法确认中 / 订户查询加载中 / 同一次回车已触发过：只拦截，
+ *   · 'block' —— 订户查询加载中 / 同一次回车已触发过：取消默认行为并拦截，
  *                不发起查询。
+ *   · 'composing' —— 输入法组合输入中：只阻止 rc-select / Leaflet 收到 Enter，
+ *                    **不能 preventDefault()**，否则会阻断输入法上屏 / 确认输入。
  *
  * 为什么不能只依赖 AutoComplete：antd 6.5 的 combobox 在未显式开启
  * defaultActiveFirstOption 时 activeIndex 为 -1，回车只会关闭下拉、不会调用
  * onSelect。组件里同时开启 defaultActiveFirstOption 并使用本决策兜底：即使
  * 高亮尚未建立（例如刚输入完、或 Esc 收起下拉后再按回车）也能触发号码查询。
  */
-export type SearchEnterAction = 'pass' | 'phone' | 'block'
+export type SearchEnterAction = 'pass' | 'phone' | 'block' | 'composing'
 
 export function searchEnterAction(input: {
   key: string
@@ -58,8 +60,11 @@ export function searchEnterAction(input: {
   activeValue: string | null
 }): SearchEnterAction {
   if (input.key !== 'Enter') return 'pass'
+  /* 组合态优先于号码形态判断：任何关键字的 IME 确认都只停止向下传播，
+     绝不取消默认行为，让输入法完成上屏。 */
+  if (input.composing) return 'composing'
   if (!input.phoneCandidate) return 'pass'
-  if (input.composing || input.loading || input.locked) return 'block'
+  if (input.loading || input.locked) return 'block'
   /* 号码形态下默认高亮号码候选；用户用方向键移到站点候选项时，仍让原生
      AutoComplete 完成站点选中（否则会破坏站点候选的键盘选择）。 */
   if (input.open && input.activeValue?.startsWith('site:')) return 'pass'

@@ -59,8 +59,13 @@ describe('searchEnterAction（号码形态 Enter 路径）', () => {
     expect(searchEnterAction({ ...base, activeValue: 'site:4067' })).toBe('pass')
   })
 
-  it('blocks IME confirmation, in-flight queries and repeated Enter without firing another query', () => {
-    expect(searchEnterAction({ ...base, composing: true })).toBe('block')
+  it('returns a separate composing action so IME confirmation is never cancelled', () => {
+    expect(searchEnterAction({ ...base, composing: true })).toBe('composing')
+    /* 组合态优先于号码 / 非号码形态：站点名输入的中文 IME 确认同样不能被阻断。 */
+    expect(searchEnterAction({ ...base, phoneCandidate: null, composing: true })).toBe('composing')
+  })
+
+  it('blocks in-flight queries and repeated Enter without firing another query', () => {
     expect(searchEnterAction({ ...base, loading: true })).toBe('block')
     expect(searchEnterAction({ ...base, locked: true })).toBe('block')
   })
@@ -87,5 +92,16 @@ describe('UnifiedLocationSearch 组件接线', () => {
     expect(src).toContain('pickPhone(opt.phone)')
     /* 防止后续改动把 Enter 拦截又去掉、退回到只依赖 rc-select 默认 activeIndex。 */
     expect(src).toContain("e.preventDefault()\n    e.stopPropagation()")
+  })
+
+  it('only stops propagation for IME composition and never calls preventDefault there', () => {
+    const start = src.indexOf("if (action === 'composing')")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = src.indexOf('e.preventDefault()', start)
+    expect(end).toBeGreaterThan(start)
+    const composingBranch = src.slice(start, end)
+    expect(composingBranch).toContain('e.stopPropagation()')
+    expect(composingBranch).toContain('return')
+    expect(composingBranch).not.toContain('e.preventDefault()')
   })
 })
