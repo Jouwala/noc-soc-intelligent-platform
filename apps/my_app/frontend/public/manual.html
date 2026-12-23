@@ -10868,7 +10868,7 @@ Cookie 名<strong>相同</strong>，两个门户不要在同一浏览器里同�
 <ul>
 <li><strong>卡片与悬浮说明（2026-12-15 改版，<code>AGENTS.md</code> 三.3b / 三.3c）</strong>：顶部八张概览卡只显示<strong>标题 + 数字</strong>，不再常驻小字或 ⓘ；整张卡片悬停才弹出 <code>ExplainPopover</code> 显示算法、构成、单位与数据源（<code>SpReportBase.tsx</code> 的 <code>StatCard</code> 把 <code>explain</code> + <code>tip</code> 合并成一个悬停气泡）。前七张卡仍为物料种类 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 建议补库，取汇总工作簿 <code>Summary-Current</code> 的 <strong>Total 行逐列原值</strong>（<code>tot()</code>；列缺失或非数值时后端按 0.0 返回，气泡写明）；<code>material_count = len(sd.rows)</code> 是<strong>行数不是去重物料数</strong>。</li>
 <li><strong>备件页顶部第八张卡换成 <code>Unclosed SPMS</code>（2026-12-15）</strong>：原顶部 <code>Urgent replenish</code> 卡改为 <code>overview.unclosed_spms</code>，值是实时库 <code>inband_details</code> + <code>outband_details</code> 的<strong>未关闭单据总数</strong>（按单据号去重、入库 + 出库），与统一门户<code>/v3/olbrportal/</code> Daily Operation 的 SPMS 大数字同源同口径（<code>_overlay_db_open_counts()</code> 复用 <code>sp_common.count_open_docs</code>）。DB 查询失败时该字段为 <code>null</code>，界面显示 <code>—</code>，<strong>不退回 Excel 快照、也不显示成 0</strong>。耗材页第八张仍保留 Excel 快照口径的 <code>urgent</code> 卡。补库告警区五张卡仍可点击筛选；它们与概览卡一样只显示标题 + 数字，口径说明收进悬停气泡（<code>spRep.alertTip</code>）。</li>
-<li><strong><code>Per-sheet statistics</code>（分表统计）整块隐藏（2026-12-15）</strong>：共享组件 <code>SpReportBase</code> 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各分表的 <code>sheets</code> 元数据与 <code>open_count</code> 仍由接口返回，供下方「明细数据」页签、筛选与导出使用。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。</li>
+<li><strong><code>Per-sheet statistics</code>（分表统计）整块隐藏（2026-12-15）</strong>：共享组件 <code>SpReportBase</code> 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各明细分表的 <code>sheets</code> 元数据与 <code>open_count</code> 仍由接口返回，供下方「明细数据」页签、筛选与导出使用；<code>Summary-Changed</code> 的矩阵数据改由上方「当月变动状态」卡片常驻展示。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。</li>
 <li><strong>⚠ 本批修掉一个把错数字显示出来的缺陷（用户 2026-11-04 批准）</strong>：<code>_overlay_db_open_counts()</code> 的文档写明&quot;只对备件生效，非备件直接跳过&quot;，
 但<strong>代码里从来没有 kind 判断</strong>，于是 <code>?page=com_report</code>（耗材）的 Inbound/Outbound「未关闭单」被<strong>备件库表</strong> <code>inband_details</code> / <code>outband_details</code> 覆盖。
 实测修复前 <code>?kind=consumables</code> 返回 <code>Outbound open_count=15 / open_count_source=&quot;db&quot;</code>（那 15 张全是备件的），
@@ -10988,10 +10988,12 @@ Others / Inventory Lost / Repair 五种）或出现空白值，都会自动落�
 </blockquote>
 <p><a id="ch-11-s114"></a></p>
 <h4>界面的两段结构（2026-12-15 起）</h4>
-<p>统计卡片（汇总 KPI + 补库告警，<strong>点告警卡即筛选</strong>）→ 明细数据卡片（Segmented 切 5 张表）。
+<p>统计卡片（汇总 KPI + 补库告警，<strong>点告警卡即筛选</strong>）→ <strong>当月变动状态</strong>卡片 → 明细数据卡片（Segmented 切明细表）。
 原「分表统计 Per-sheet statistics」卡片区已隐藏；分表切换仍走明细数据卡片顶部的 Segmented。
-<code>Summary-Changed</code> 渲染成「天 × 仓库」矩阵，不走 <code>/rows</code>，也就没有分页与列控制
-（<code>SpReportBase.tsx</code> 的 <code>matrixNode</code> / <code>activeSheet === 'Summary-Changed'</code> 分支）。</p>
+<code>Summary-Changed</code> 不再作为明细页签，而是常驻渲染在上方「当月变动状态」（英文 <code>Monthly Change Status</code>）独立卡片里，
+展示「天 × 仓库」矩阵；它不走 <code>/rows</code>，因此没有分页与列控制，导出按钮也只针对真实明细页签
+（<code>SpReportBase.tsx</code> 的 <code>matrixNode</code>；<code>Summary-Changed</code> 即使仍出现在 <code>summary.sheets</code> 元信息里，
+也会被明细页签、当前表统计、取数与导出过滤掉）。矩阵缺失时该卡片保留「当月变动状态矩阵不可用」的 Empty 提示。</p>
 <p><a id="ch-11-s115"></a></p>
 <h4>显示列可自定义（每个分表各记一套）</h4>
 <p>「明细数据」卡片筛选条上的<strong>显示列</strong>按钮打开 <code>components/ColumnPicker.tsx</code>：</p>
@@ -23385,10 +23387,10 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p>备件 Inbound &amp; Outbound &amp; Inventory 汇总报表：与邮件/WhatsApp 发出去的是同一份工作簿（每天 05:15 由 sp_report_generate 产出），含 Summary-Current / Summary-Changed / Inbound / Outbound / Inventory 五张表。</p>
 <ul>
 <li>顶部卡片只展示标题与数字，算法与构成收进悬停说明；点补库告警卡即可筛选</li>
-<li>Summary-Changed 渲染成「天 × 仓库」矩阵</li>
+<li>「当月变动状态」独立卡片常驻展示 Summary-Changed 的「天 × 仓库」矩阵，位于「明细数据」上方；明细页签只列 Summary / Inbound / Outbound / Inventory</li>
 <li>「显示列」可按分表自定义并本地记住；行详情弹窗始终显示全列</li>
 <li><strong>卡片悬浮看算法</strong>（2026-12-15 改版）：顶部卡片只展示标题与数字，鼠标悬停整张卡片才显示口径与构成（不再常驻小字或 ⓘ）。顶部八卡依次为物料种类 / 入库总量 / 出库总量 / 库存总量 / 进出差异 / 安全库存 / 建议补库量 / <strong>Unclosed SPMS</strong>；前七张取自汇总工作簿 Summary-Current 的 Total 行（列缺失或非数值时后端按 0.0 返回），「物料种类」是<strong>行数不是去重物料号</strong></li>
-<li><strong>Unclosed SPMS 卡</strong>（原顶部 Urgent replenish 卡）：取实时数据库 inband_details + outband_details 的未关闭单据总数（按单据号去重，入库 + 出库），与统一门户 Daily Operation 的 SPMS 大数字同源同口径；取不到时显示 —，不拿 Excel 快照或 0 冒充。其余统计仍按 Excel 快照。<strong>Per-sheet statistics（分表统计）整块已隐藏</strong>，各分表仍可在下方「明细数据」页签查看</li>
+<li><strong>Unclosed SPMS 卡</strong>（原顶部 Urgent replenish 卡）：取实时数据库 inband_details + outband_details 的未关闭单据总数（按单据号去重，入库 + 出库），与统一门户 Daily Operation 的 SPMS 大数字同源同口径；取不到时显示 —，不拿 Excel 快照或 0 冒充。其余统计仍按 Excel 快照。<strong>Per-sheet statistics（分表统计）整块已隐藏</strong>，各明细分表仍可在下方「明细数据」页签查看</li>
 <li><strong><code>Material Name</code> 取物料主数据 <code>sp_material</code> 的最新名</strong>（2026-11-06 起）：上游明细里这一列是<strong>单据导出那一刻</strong>的快照名，物料在 eFlow 改名后历史单据不回写，同一物料会在 Summary-Current 里裂成两行、入库/出库/库存被拆开；生成端 Step 0 先从 eFlow 刷新主数据，Step 2.5 再按 <code>Material No.</code> 覆盖五份明细与五份原始快照（实现 <code>backend/services/sp/sp_material_name.py</code>）。代价：当天 05:15 之后发生的改名次日才进报表 —— 页面读的就是这份报表，所以同页不会出现两套名字</li>
 </ul>
 <p><a id="ch-15-s178"></a></p>

@@ -3328,7 +3328,7 @@ postMessage 的唯一用途。自愈循环上限 4 次（`MAX_AUTO_RELOGIN`）�
 
 - **卡片与悬浮说明（2026-12-15 改版，`AGENTS.md` 三.3b / 三.3c）**：顶部八张概览卡只显示**标题 + 数字**，不再常驻小字或 ⓘ；整张卡片悬停才弹出 `ExplainPopover` 显示算法、构成、单位与数据源（`SpReportBase.tsx` 的 `StatCard` 把 `explain` + `tip` 合并成一个悬停气泡）。前七张卡仍为物料种类 / 入库 / 出库 / 库存 / 差额 / 安全库存 / 建议补库，取汇总工作簿 `Summary-Current` 的 **Total 行逐列原值**（`tot()`；列缺失或非数值时后端按 0.0 返回，气泡写明）；`material_count = len(sd.rows)` 是**行数不是去重物料数**。
 - **备件页顶部第八张卡换成 `Unclosed SPMS`（2026-12-15）**：原顶部 `Urgent replenish` 卡改为 `overview.unclosed_spms`，值是实时库 `inband_details` + `outband_details` 的**未关闭单据总数**（按单据号去重、入库 + 出库），与统一门户`/v3/olbrportal/` Daily Operation 的 SPMS 大数字同源同口径（`_overlay_db_open_counts()` 复用 `sp_common.count_open_docs`）。DB 查询失败时该字段为 `null`，界面显示 `—`，**不退回 Excel 快照、也不显示成 0**。耗材页第八张仍保留 Excel 快照口径的 `urgent` 卡。补库告警区五张卡仍可点击筛选；它们与概览卡一样只显示标题 + 数字，口径说明收进悬停气泡（`spRep.alertTip`）。
-- **`Per-sheet statistics`（分表统计）整块隐藏（2026-12-15）**：共享组件 `SpReportBase` 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各分表的 `sheets` 元数据与 `open_count` 仍由接口返回，供下方「明细数据」页签、筛选与导出使用。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。
+- **`Per-sheet statistics`（分表统计）整块隐藏（2026-12-15）**：共享组件 `SpReportBase` 不再渲染该卡片区（不是 CSS 隐藏，DOM 里也不存在）；各明细分表的 `sheets` 元数据与 `open_count` 仍由接口返回，供下方「明细数据」页签、筛选与导出使用；`Summary-Changed` 的矩阵数据改由上方「当月变动状态」卡片常驻展示。原 2026-11-04 的分表卡气泡说明随卡片一并退场，工具条上的数量/行数气泡保留。
 - **⚠ 本批修掉一个把错数字显示出来的缺陷（用户 2026-11-04 批准）**：`_overlay_db_open_counts()` 的文档写明"只对备件生效，非备件直接跳过"，
   但**代码里从来没有 kind 判断**，于是 `?page=com_report`（耗材）的 Inbound/Outbound「未关闭单」被**备件库表** `inband_details` / `outband_details` 覆盖。
   实测修复前 `?kind=consumables` 返回 `Outbound open_count=15 / open_count_source="db"`（那 15 张全是备件的），
@@ -3413,10 +3413,12 @@ Others / Inventory Lost / Repair 五种）或出现空白值，都会自动落�
 
 ### 界面的两段结构（2026-12-15 起）
 
-统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ 明细数据卡片（Segmented 切 5 张表）。
+统计卡片（汇总 KPI + 补库告警，**点告警卡即筛选**）→ **当月变动状态**卡片 → 明细数据卡片（Segmented 切明细表）。
 原「分表统计 Per-sheet statistics」卡片区已隐藏；分表切换仍走明细数据卡片顶部的 Segmented。
-`Summary-Changed` 渲染成「天 × 仓库」矩阵，不走 `/rows`，也就没有分页与列控制
-（`SpReportBase.tsx` 的 `matrixNode` / `activeSheet === 'Summary-Changed'` 分支）。
+`Summary-Changed` 不再作为明细页签，而是常驻渲染在上方「当月变动状态」（英文 `Monthly Change Status`）独立卡片里，
+展示「天 × 仓库」矩阵；它不走 `/rows`，因此没有分页与列控制，导出按钮也只针对真实明细页签
+（`SpReportBase.tsx` 的 `matrixNode`；`Summary-Changed` 即使仍出现在 `summary.sheets` 元信息里，
+也会被明细页签、当前表统计、取数与导出过滤掉）。矩阵缺失时该卡片保留「当月变动状态矩阵不可用」的 Empty 提示。
 
 ### 显示列可自定义（每个分表各记一套）
 

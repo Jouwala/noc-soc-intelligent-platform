@@ -2907,10 +2907,10 @@ SP 备件明细报表：与邮件任务发出的合并工作簿是同一份文�
 备件 Inbound & Outbound & Inventory 汇总报表：与邮件/WhatsApp 发出去的是同一份工作簿（每天 05:15 由 sp_report_generate 产出），含 Summary-Current / Summary-Changed / Inbound / Outbound / Inventory 五张表。
 
 - 顶部卡片只展示标题与数字，算法与构成收进悬停说明；点补库告警卡即可筛选
-- Summary-Changed 渲染成「天 × 仓库」矩阵
+- 「当月变动状态」独立卡片常驻展示 Summary-Changed 的「天 × 仓库」矩阵，位于「明细数据」上方；明细页签只列 Summary / Inbound / Outbound / Inventory
 - 「显示列」可按分表自定义并本地记住；行详情弹窗始终显示全列
 - **卡片悬浮看算法**（2026-12-15 改版）：顶部卡片只展示标题与数字，鼠标悬停整张卡片才显示口径与构成（不再常驻小字或 ⓘ）。顶部八卡依次为物料种类 / 入库总量 / 出库总量 / 库存总量 / 进出差异 / 安全库存 / 建议补库量 / **Unclosed SPMS**；前七张取自汇总工作簿 Summary-Current 的 Total 行（列缺失或非数值时后端按 0.0 返回），「物料种类」是**行数不是去重物料号**
-- **Unclosed SPMS 卡**（原顶部 Urgent replenish 卡）：取实时数据库 inband_details + outband_details 的未关闭单据总数（按单据号去重，入库 + 出库），与统一门户 Daily Operation 的 SPMS 大数字同源同口径；取不到时显示 —，不拿 Excel 快照或 0 冒充。其余统计仍按 Excel 快照。**Per-sheet statistics（分表统计）整块已隐藏**，各分表仍可在下方「明细数据」页签查看
+- **Unclosed SPMS 卡**（原顶部 Urgent replenish 卡）：取实时数据库 inband_details + outband_details 的未关闭单据总数（按单据号去重，入库 + 出库），与统一门户 Daily Operation 的 SPMS 大数字同源同口径；取不到时显示 —，不拿 Excel 快照或 0 冒充。其余统计仍按 Excel 快照。**Per-sheet statistics（分表统计）整块已隐藏**，各明细分表仍可在下方「明细数据」页签查看
 - **`Material Name` 取物料主数据 `sp_material` 的最新名**（2026-11-06 起）：上游明细里这一列是**单据导出那一刻**的快照名，物料在 eFlow 改名后历史单据不回写，同一物料会在 Summary-Current 里裂成两行、入库/出库/库存被拆开；生成端 Step 0 先从 eFlow 刷新主数据，Step 2.5 再按 `Material No.` 覆盖五份明细与五份原始快照（实现 `backend/services/sp/sp_material_name.py`）。代价：当天 05:15 之后发生的改名次日才进报表 —— 页面读的就是这份报表，所以同页不会出现两套名字
 
 #### com_report（`com_report`）

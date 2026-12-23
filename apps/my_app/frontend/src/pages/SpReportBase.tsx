@@ -33,7 +33,7 @@ const { Text } = Typography
  * 差异，因此本组件按 `kind` 参数化，由两个极薄的页面包装（见 SpReport.tsx /
  * ComReport.tsx），避免维护两份几乎相同的看板。
  *
- * 页面结构：统计卡片（汇总 KPI + 补库告警 + 分表）+ 每日入出库矩阵 + 明细表格。
+ * 页面结构：统计卡片（汇总 KPI + 补库告警）+ 当月变动状态矩阵卡片 + 明细表格。
  */
 
 // ==================== 类型（与后端 service 返回结构对齐） ====================
@@ -173,10 +173,17 @@ const FILTER_LABEL_KEY: Record<string, string> = {
   alertLevel: 'spRep.f.alertLevel',
 }
 
+/** 「当月变动状态」对应的矩阵 sheet：只作为独立卡片常驻展示，不属于明细页签。 */
+const MATRIX_SHEET_KEY = 'Summary-Changed'
+
+/** 明细页签只保留真实明细表；矩阵 sheet 即便仍在 summary.sheets 元信息里也不参与。 */
+function isDetailSheet(s: SheetStat): boolean {
+  return s.key !== MATRIX_SHEET_KEY
+}
+
 /** sheet -> i18n 文案键 */
 const SHEET_LABEL_KEY: Record<string, string> = {
   'Summary-Current': 'spRep.sheet.summary',
-  'Summary-Changed': 'spRep.sheet.daily',
   Inbound: 'spRep.sheet.inbound',
   Outbound: 'spRep.sheet.outbound',
   Inventory: 'spRep.sheet.inventory',
@@ -322,9 +329,10 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
   const title = t(kind === 'consumables' ? 'spRep.titleConsumables' : 'spRep.titleSpareParts')
 
   const sheets = useMemo(() => summary?.sheets ?? [], [summary])
+  const detailSheets = useMemo(() => sheets.filter(isDetailSheet), [sheets])
   const activeStat = useMemo(
-    () => sheets.find(s => s.key === activeSheet) ?? sheets[0],
-    [sheets, activeSheet],
+    () => detailSheets.find(s => s.key === activeSheet) ?? detailSheets[0],
+    [detailSheets, activeSheet],
   )
 
   // ---------- 概览 + 分表元信息 ----------
@@ -335,9 +343,10 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
         const data = res.data as SummaryResp
         setSummary(data)
         setSummaryError('')
-        setActiveSheet(prev => (prev && data.sheets.some(s => s.key === prev)
+        const detailKeys = data.sheets.filter(isDetailSheet)
+        setActiveSheet(prev => (prev && detailKeys.some(s => s.key === prev)
           ? prev
-          : (data.sheets[0]?.key ?? '')))
+          : (detailKeys[0]?.key ?? '')))
       })
       .catch((e: unknown) => {
         const err = e as { response?: { data?: { detail?: string } }; message?: string }
@@ -365,7 +374,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
 
   // ---------- 明细数据 ----------
   useEffect(() => {
-    if (!activeSheet || activeSheet === 'Summary-Changed') return
+    if (!activeSheet) return
     let alive = true
     setRowsLoading(true)
     getSpReportRows({
@@ -395,7 +404,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
 
   // ---------- 筛选下拉 ----------
   useEffect(() => {
-    if (!activeSheet || activeSheet === 'Summary-Changed') {
+    if (!activeSheet) {
       setFilterFields([])
       return
     }
@@ -495,7 +504,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
 
   // ---------- 导出 ----------
   const exportCurrent = useCallback(async () => {
-    if (!activeSheet || !activeStat || activeSheet === 'Summary-Changed') return
+    if (!activeSheet || !activeStat) return
     setExporting(true)
     try {
       const total = rowsResp?.total ?? activeStat.records
@@ -637,8 +646,8 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
   const matrix = summary?.matrix
   const matrixTotal = (matrix?.inbound_total ?? 0) + (matrix?.outbound_total ?? 0)
 
-  // 每日矩阵（天 × 仓库）—— 它是「明细数据」卡片里 Daily 这个页签的内容，
-  // 所以只渲染表格本体，不再单独占一张卡片（见下方明细卡片的 Daily 分支）。
+  // 当月变动状态矩阵（天 × 仓库）—— 常驻渲染在「明细数据」卡片正上方的独立卡片里，
+  // 不再作为明细页签；matrix 为空时保留原有的 Empty 提示。
   const matrixNode = useMemo(() => {
     if (!matrix) return <Empty description={t('spRep.dailyPick')} />
     return (
@@ -765,7 +774,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
             <Button
               type="primary" icon={<DownloadOutlined />} onClick={exportCurrent}
               loading={exporting}
-              disabled={!activeSheet || activeSheet === 'Summary-Changed' || !(rowsResp?.total)}
+              disabled={!activeSheet || !activeStat || !(rowsResp?.total)}
             >
               {t('spRep.export')}
             </Button>
@@ -856,24 +865,31 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
           不再作为独立卡片展示；下方「明细数据」的页签仍可切换各表，顶部保留核心
           KPI 卡片。此段刻意不渲染，不用 CSS 隐藏以保持 DOM 与可访问性干净。 */}
 
-      {/* ==================== 明细表格（Daily 页签内含每日矩阵） ==================== */}
+      {/* ==================== 当月变动状态（原 Daily 页签独立成卡，位于明细数据上方） ==================== */}
+      <Card
+        title={t('spRep.monthlyTitle')}
+        style={{ background: WH.cardBg, border: WH.cardBorder, marginBottom: 12 }}
+      >
+        <Spin spinning={summaryLoading}>
+          {matrixNode}
+        </Spin>
+      </Card>
+
+      {/* ==================== 明细表格（仅真实明细页签） ==================== */}
       <Card title={t('spRep.tableTitle')} style={{ background: WH.cardBg, border: WH.cardBorder }}>
         <Space wrap style={{ marginBottom: 12 }}>
           <Segmented
             className="wh-seg"
             value={activeSheet}
             onChange={(v) => setActiveSheet(String(v))}
-            options={sheets.map(s => ({
+            options={detailSheets.map(s => ({
               value: s.key,
               label: `${t(SHEET_LABEL_KEY[s.key] || s.key)} (${s.records.toLocaleString(loc)})`,
             }))}
           />
         </Space>
 
-        {activeSheet === 'Summary-Changed' ? (
-          matrixNode
-        ) : (
-          <>
+        <>
             <Space wrap style={{ marginBottom: 12 }}>
               <Input
                 allowClear
@@ -995,8 +1011,7 @@ export default function SpReportBase({ kind }: { kind: SpReportKind }) {
                 <Empty description={rowsError ? t('spRep.loadFailed') : t('spRep.empty')} />
               )
             )}
-          </>
-        )}
+        </>
 
         {/* 报表自带口径说明（原样透传，保证页面与 Excel 一致） */}
         {!!summary?.notes?.length && (
