@@ -64,15 +64,19 @@ html[data-team="cxo"] main:has(> .maprow > #qaSlot:is([hidden], [data-tl-off])):
 }
 
 /* ============================================================================
-   CXO GIS MAP 页签固定顺序（2026-12-15 用户点名）：Packet Loss → MW → Coverage&User
+   CXO GIS MAP 页签固定顺序（2026-12-23 用户点名）：
+     Alarm → MW → Packet Loss → Coverage&User
    ----------------------------------------------------------------------------
-   MAP_TABS 的全局顺序是 Alarm / Person / Power / MW / IP / Packet Loss / Coverage。
-   CXO 矩阵只留 packet_loss / mwRealTime / coverage 后，按全局数组默认会显示成
-   MW → Packet Loss → Coverage&User，与用户点名的顺序相反。
-   仅对 html[data-team="cxo"] 的 #l0Map 页签按钮设 flex order（只改视觉顺序，
-   不移动 DOM、不改其它团队；其它页签即使将来被误勾也排在 9 之后，不会插队）。
+   2026-12-15 版顺序是 Packet Loss → MW → Coverage&User；2026-12-23 用户要求
+   CXO 加回 Alarm（gis）页签并排在最前。MAP_TABS 的全局顺序是
+   Alarm / Person / Power / MW / IP / Packet Loss / Coverage，CXO 矩阵只留
+   gis / mwRealTime / packet_loss / coverage，DOM 顺序本身已符合要求；这里保留
+   flex order 显式锁死视觉顺序，避免将来矩阵或全局数组调整后又被改乱。
+   仅对 html[data-team="cxo"] 的 #l0Map 页签按钮生效：只改视觉顺序，不移动 DOM、
+   不改其它团队；其它页签即使将来被误勾也排在 9 之后，不会插队。
    ========================================================================== */
 html[data-team="cxo"] #l0Map .map-tabs .tabs .tab { order: 9; }
-html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="packet_loss"] { order: 1; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="gis"] { order: 1; }
 html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="mwRealTime"] { order: 2; }
-html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="coverage"] { order: 3; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="packet_loss"] { order: 3; }
+html[data-team="cxo"] #l0Map .map-tabs .tabs .tab[data-map="coverage"] { order: 4; }

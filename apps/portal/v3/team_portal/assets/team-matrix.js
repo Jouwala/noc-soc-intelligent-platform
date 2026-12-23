@@ -14,12 +14,10 @@
   "bf": {
     "meta": [
       "bo",
-      "smc",
       "cxo"
     ],
     "speed": [
       "bo",
-      "smc",
       "cxo"
     ]
   },
@@ -68,16 +66,14 @@
   },
   "map": {
     "coverage": [
-      "fo",
       "bo",
-      "flm",
-      "smc",
       "cxo"
     ],
     "gis": [
       "fo",
       "flm",
-      "smc"
+      "smc",
+      "cxo"
     ],
     "ipt_power": [
       "fo",
@@ -112,8 +108,7 @@
     ],
     "person": [
       "fo",
-      "flm",
-      "smc"
+      "flm"
     ]
   },
   "oss": {
