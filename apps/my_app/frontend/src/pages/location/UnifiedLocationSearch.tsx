@@ -12,22 +12,27 @@
  *     同一个 hook 驱动地图画驻留小区轨迹；本组件只展示其 loading / 成功小区数
  *     / 无结果 / 错误状态（locmap 没有侧栏，反馈必须留在浮层里）。
  *   · 不按「是否纯数字」猜测：任何关键字都同时查站点；数字形态仍会显示站点
- *     候选，只是另外多一个号码动作。号码形态时把「号码」组排前，回车默认
- *     落到号码查询；想选站点 ID 时点站点组中的候选项即可。
+ *     候选，只是另外多一个号码动作。号码形态时把「号码」组排前，回车走
+ *     `searchEnterAction()` 显式触发号码查询（不依赖 rc-select 默认 activeIndex）；
+ *     用户用方向键把高亮移到站点候选时回车仍选中该站点，想选站点 ID 也可以
+ *     直接点击站点组中的候选项。
  *
  * 只挂 full 与 locmap（判定见 locationEmbed.ts::locationShowsMapSearch）；
  * maponly / coverage 原本没有搜索框，保持原样。位置沿用 left:56, top:12 避开
  * Leaflet 缩放条；浮层上的鼠标 / 滚轮 / 键盘事件停止冒泡，避免干扰地图拖拽
  * 与缩放（与旧 PhoneSearchOverlay / CoordinateSearchOverlay 同一处理）。
  * ========================================================================== */
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect, useId, useMemo, useRef, useState,
+  type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
+} from 'react'
 import { AutoComplete, Input, Spin, Tag } from 'antd'
 import { EnvironmentOutlined, PhoneOutlined, SearchOutlined } from '@ant-design/icons'
 
 import api from '../../api'
 import { useI18n } from '../../i18n'
 import { WH } from '../../theme'
-import { phoneCandidateOf, SITE_SEARCH_DEBOUNCE_MS } from './searchQuery'
+import { phoneCandidateOf, searchEnterAction, SITE_SEARCH_DEBOUNCE_MS } from './searchQuery'
 
 /** `/gis/sites/search` 的站点元素（只取本组件要用的字段）。 */
 export type SearchSite = {
@@ -82,12 +87,20 @@ export default function UnifiedLocationSearch({
   const [siteError, setSiteError] = useState('')
   /** 请求序号：只接受最后一次请求的响应，避免快速输入时旧结果盖住新关键字。 */
   const seqRef = useRef(0)
+  /** 号码形态下按 Enter 触发查询的去重锁：keyup 之前不接受第二次触发。 */
+  const phoneEnterLockRef = useRef(false)
+  /** AutoComplete 当前高亮的候选项 value（用于区分号码默认项与方向键移到站点）。 */
+  const activeValueRef = useRef<string | null>(null)
   const statusId = useId()
 
   const q = kw.trim()
   const phoneCandidate = useMemo(() => phoneCandidateOf(q), [q])
 
   useEffect(() => {
+    /* 关键字变化后旧的键盘高亮/去重锁不再对应当前候选，先复位，
+       新的高亮由 AutoComplete 的 onActive 回报。 */
+    activeValueRef.current = null
+    phoneEnterLockRef.current = false
     // 清空关键字也要递增序号：旧请求返回时序号不再匹配，不会把旧结果写回。
     if (!q) {
       seqRef.current += 1
@@ -159,14 +172,48 @@ export default function UnifiedLocationSearch({
     return groups
   }, [sites, phoneCandidate, t])
 
-  const handleSelect = (_: string, opt: UnifiedOption) => {
+  /** 选中号码的唯一出口：清空输入并交给页面走同一个 useVmaxDiagnosis.run()。 */
+  const pickPhone = (msisdn: string) => {
     setKw('')
     setOpen(false)
+    onPickPhone(msisdn)
+  }
+
+  const handleSelect = (_: string, opt: UnifiedOption) => {
     if (opt.phone) {
-      onPickPhone(opt.phone)
+      // 加载中或同一次 Enter 已触发时忽略，避免重复提交上游查询。
+      if (phoneLoading || phoneEnterLockRef.current) return
+      pickPhone(opt.phone)
       return
     }
+    setKw('')
+    setOpen(false)
     if (opt.site) onPickSite(opt.site)
+  }
+
+  /* Enter 捕获阶段：号码形态下显式触发号码查询，避免依赖 rc-select 的内部
+     高亮状态；同时阻止事件继续冒泡到 rc-select / Leaflet，杜绝重复查询。 */
+  const handleKeyDownCapture = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const action = searchEnterAction({
+      key: e.key,
+      phoneCandidate,
+      composing: e.nativeEvent.isComposing || e.keyCode === 229,
+      loading: phoneLoading,
+      locked: phoneEnterLockRef.current,
+      open,
+      activeValue: activeValueRef.current,
+    })
+    if (action === 'pass') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (action === 'phone' && phoneCandidate) {
+      phoneEnterLockRef.current = true
+      pickPhone(phoneCandidate)
+    }
+  }
+
+  const handleKeyUpCapture = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter') phoneEnterLockRef.current = false
   }
 
   const notFoundContent = (() => {
@@ -211,6 +258,8 @@ export default function UnifiedLocationSearch({
         position: 'absolute', left: 56, top: 12, zIndex: 1000,
         width: 'min(320px, calc(100% - 68px))',
       }}
+      onKeyDownCapture={handleKeyDownCapture}
+      onKeyUpCapture={handleKeyUpCapture}
       onMouseDown={stop}
       onDoubleClick={stop}
       onWheel={stop}
@@ -223,6 +272,10 @@ export default function UnifiedLocationSearch({
         onChange={(v) => { setKw(v); setOpen(!!String(v || '').trim()) }}
         onSelect={handleSelect}
         options={options}
+        /* 号码形态时开启首项高亮，让下拉的键盘视觉焦点与 Enter 行为一致；
+           同时由上面的 Enter 捕获决策兜底（不依赖 rc-select 内部实现）。 */
+        defaultActiveFirstOption={!!phoneCandidate}
+        onActive={(v) => { activeValueRef.current = v == null ? null : String(v) }}
         notFoundContent={notFoundContent}
         style={{ width: '100%' }}
       >
