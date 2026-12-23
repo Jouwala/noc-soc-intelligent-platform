@@ -72,6 +72,115 @@ def test_detail_maps_snag_remark_and_only_uses_confirmed_person_fields():
     assert len(detail["attachments"]) == 1
 
 
+def test_process_operator_outside_candidate_list_resolves_from_person_directory():
+    """Process 操作人可能不在任何 candidateOperator 名单里，仍应按目录还原姓名。"""
+    raw = _sample_detail()
+    raw["opEntities"].append({
+        "opName": "Process", "operator": "FE_FE_999", "remark": "Checked site",
+    })
+    detail = norm._sanitize_detail(raw, {"FE_FE_999": "Grace Doe"})
+    assert detail["assigned_to"] == ["Emmanuel Egbe"]
+    assert detail["processed_by"] == ["Emmanuel Egbe", "Grace Doe"]
+
+
+def test_candidate_real_name_ids_are_restored_from_person_directory():
+    """候选明细缺失时，flow 的 candidateOperatorRealName 里是工号也能还原姓名。"""
+    raw = _sample_detail()
+    raw["flowEntity"]["candidateOperatorRealName"] = "P:FE_FE_118,P:FE_MG_102"
+    for op in raw["opEntities"]:
+        op["candidateOperator"] = ""
+    detail = norm._sanitize_detail(raw, {
+        "FE_FE_118": "Emmanuel Egbe", "FE_MG_102": "Franklin Peter",
+    })
+    assert detail["assigned_to"] == ["Emmanuel Egbe", "Franklin Peter"]
+    assert detail["processed_by"] == ["Emmanuel Egbe"]
+
+
+def test_unmapped_handler_keeps_original_value_and_system_accounts_are_ignored():
+    raw = _sample_detail()
+    raw["flowEntity"]["candidateOperatorRealName"] = "P:UNKNOWN_88"
+    for op in raw["opEntities"]:
+        op["candidateOperator"] = ""
+    raw["opEntities"].append({"opName": "Process", "operator": "UNKNOWN_99"})
+    raw["opEntities"].append({"opName": "Process", "operator": "auto_robot"})
+    detail = norm._sanitize_detail(raw, {
+        "UNKNOWN_88": "UNKNOWN_88", "admin": "Administrator",
+        "auto_robot": "Automation Bot", "FE_FE_118": "Emmanuel Egbe",
+    })
+    assert detail["assigned_to"] == ["UNKNOWN_88"]
+    assert detail["processed_by"] == ["Emmanuel Egbe", "UNKNOWN_99"]
+    assert "Administrator" not in detail["assigned_to"]
+    assert "Automation Bot" not in detail["processed_by"]
+
+
+def test_detail_service_loads_cached_person_directory(monkeypatch):
+    class FakeCursor:
+        def execute(self, sql):
+            assert "FROM person" in sql
+            return self
+
+        def fetchall(self):
+            return [
+                ("FE_FE_118", "Emmanuel Egbe"),
+                ("FE_MG_102", "FE_MG_102"),
+                ("admin", "Administrator"),
+                ("auto_robot", "Automation Bot"),
+            ]
+
+    class FakeConnection:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    calls = []
+
+    def fake_connection():
+        calls.append(1)
+        return FakeConnection()
+
+    svc.clear_cache()
+    monkeypatch.setattr(svc, "get_raw_connection", fake_connection)
+    assert svc._person_names() == {"FE_FE_118": "Emmanuel Egbe"}
+    assert svc._person_names() == {"FE_FE_118": "Emmanuel Egbe"}
+    assert len(calls) == 1
+    svc.clear_cache()
+    svc._person_names()
+    assert len(calls) == 2
+    svc.clear_cache()
+
+
+def test_detail_service_passes_person_directory_to_handler_resolution(monkeypatch):
+    raw = _sample_detail()
+    raw["opEntities"].append({"opName": "Process", "operator": "FE_FE_999"})
+    svc.clear_cache()
+    monkeypatch.setattr(svc, "_post_json", lambda path, payload: raw)
+    monkeypatch.setattr(svc, "_person_names", lambda: {"FE_FE_999": "Grace Doe"})
+    detail = svc._get_detail(2798)
+    assert detail["processed_by"] == ["Emmanuel Egbe", "Grace Doe"]
+    svc.clear_cache()
+
+
+def test_detail_service_still_works_when_person_directory_unavailable(monkeypatch):
+    raw = _sample_detail()
+    raw["flowEntity"]["candidateOperatorRealName"] = "P:UNKNOWN_88"
+    for op in raw["opEntities"]:
+        op["candidateOperator"] = ""
+    raw["opEntities"][1]["operator"] = "UNKNOWN_99"
+    svc.clear_cache()
+    monkeypatch.setattr(svc, "_post_json", lambda path, payload: raw)
+
+    def broken_directory():
+        raise RuntimeError("person table unavailable")
+
+    monkeypatch.setattr(svc, "_person_names", broken_directory)
+    detail = svc._get_detail(2799)
+    assert detail["assigned_to"] == ["UNKNOWN_88"]
+    assert detail["processed_by"] == ["UNKNOWN_99"]
+    svc.clear_cache()
+
+
 def test_relation_becomes_row_with_site_reference_and_no_invented_fields():
     detail = norm._sanitize_detail(_sample_detail())
     row = norm._row_from_detail(detail, {}, _index())

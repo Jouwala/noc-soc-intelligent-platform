@@ -81,23 +81,73 @@ def _split_display(value: Any) -> list[str]:
     return out[:12]
 
 
-def _handlers(ops: list[Any], flow: dict, fallback: dict) -> tuple[list[str], list[str], str | None]:
-    """还原候选工程师和实际处理人；只使用候选人名称与工号映射。"""
-    names_by_id: dict[str, str] = {}
+_SYSTEM_PRINCIPALS = ("admin", "auto_robot")
+
+
+def _is_system_principal(value: Any) -> bool:
+    """系统账号不是人员，不能进入指派/处理人列。"""
+    return _text(value).casefold() in _SYSTEM_PRINCIPALS
+
+
+def _directory_names(names_by_id: Any) -> dict[str, str]:
+    """过滤人员目录：只认工号到真实姓名的映射，不把占位名当姓名。"""
+    if not isinstance(names_by_id, dict):
+        return {}
+    out: dict[str, str] = {}
+    for ident, raw_name in names_by_id.items():
+        key, name = _text(ident), _text(raw_name)
+        if (
+            not key or not name or key.casefold() == name.casefold()
+            or _is_system_principal(key) or _is_system_principal(name)
+        ):
+            continue
+        out[key] = name
+    return out
+
+
+def _handlers(
+    ops: list[Any], flow: dict, fallback: dict, person_names: Any = None,
+) -> tuple[list[str], list[str], str | None]:
+    """还原候选工程师和实际处理人。
+
+    优先使用同一响应 `candidateOperator` 中的真实姓名；该字段常把 `name`
+    回填成工号（实测 Process 节点如此），且实际处理人可能不在其他节点的
+    候选人名单里，因此再合并本机 `person` 人员目录（`objectid` → `name`）
+    兜底。目录与候选名单都没有可用姓名时才保留原始对象标识。
+    """
+    names_by_id = _directory_names(person_names)
     assigned: list[str] = []
+
+    def add_assigned(value: str) -> None:
+        if not value or _is_system_principal(value) or value in assigned:
+            return
+        assigned.append(value)
+
     for op in ops:
         if not isinstance(op, dict):
             continue
         for candidate in _candidate_list(op.get("candidateOperator")):
             cid, name = _text(candidate.get("id")), _text(candidate.get("name"))
             kind = _text(candidate.get("type")).lower()
-            if not cid or not name or cid == name or kind not in ("", "person"):
+            if (
+                not cid or kind not in ("", "person")
+                or _is_system_principal(cid)
+            ):
                 continue
-            names_by_id[cid] = name
-            if name not in assigned:
-                assigned.append(name)
+            display = ""
+            if name and name.casefold() != cid.casefold() and not _is_system_principal(name):
+                display = name
+            if not display:
+                display = names_by_id.get(cid, "")
+            if not display:
+                continue
+            names_by_id.setdefault(cid, display)
+            add_assigned(display)
     if not assigned:
-        assigned = _split_display(flow.get("candidateOperatorRealName") or fallback.get("candidateOperatorRealName"))
+        for token in _split_display(
+            flow.get("candidateOperatorRealName") or fallback.get("candidateOperatorRealName")
+        ):
+            add_assigned(names_by_id.get(token, token))
     processed: list[str] = []
     notes: list[str] = []
     for op in ops:
@@ -106,7 +156,7 @@ def _handlers(ops: list[Any], flow: dict, fallback: dict) -> tuple[list[str], li
         if _text(op.get("remark")) and op["remark"] not in notes:
             notes.append(_text(op["remark"]))
         operator = _text(op.get("operator"))
-        if operator and operator not in ("admin", "auto_robot"):
+        if operator and not _is_system_principal(operator):
             display = names_by_id.get(operator, operator)
             if display not in processed:
                 processed.append(display)
@@ -139,7 +189,7 @@ def _attachments(raw: Any) -> list[dict]:
     return out
 
 
-def _sanitize_detail(raw: dict) -> dict:
+def _sanitize_detail(raw: dict, person_names: Any = None) -> dict:
     raw_flow = raw.get("flowEntity")
     if not isinstance(raw_flow, dict):
         raise ValueError("eFlow Punchlist 明细结构异常")
@@ -155,7 +205,7 @@ def _sanitize_detail(raw: dict) -> dict:
     flow = {k: raw_flow.get(k) for k in flow_keys if raw_flow.get(k) is not None}
     asset_keys = ("assetId", "siteId", "assetName", "assetClass", "regionId", "circle")
     asset = {k: asset.get(k) for k in asset_keys if asset.get(k) not in (None, "")}
-    assigned, processed, action_note = _handlers(ops, raw_flow, asset)
+    assigned, processed, action_note = _handlers(ops, raw_flow, asset, person_names)
     relation_keys = (
         "id", "contentId", "itemNo", "contentName", "contentTypeName", "remark",
         "processRemark", "status", "result", "processResult", "severity", "review",
