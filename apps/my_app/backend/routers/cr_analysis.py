@@ -74,6 +74,10 @@ def drilldown(
     ),
     category: str = Query("", max_length=120, description="change_category，空表示全部"),
     sub_category: str = Query("", max_length=160, description="子类别，空表示全部"),
+    creator: str = Query(
+        "", max_length=160,
+        description="申请人（eflow_cr.creator），空表示全部；空值占位为 (未指定)",
+    ),
     month: str = Query("", max_length=7, description="登记月份 YYYY-MM，空表示全部"),
     status: str = Query(
         "", max_length=80,
@@ -95,14 +99,16 @@ def drilldown(
     picked = [c.strip() for c in (categories or "").split(",") if c.strip()][:200]
     try:
         return svc.build_drilldown(start, end, metric=metric, category=category,
-                                   sub_category=sub_category, month=month,
-                                   status=status, limit=limit, categories=picked)
+                                   sub_category=sub_category, creator=creator,
+                                   month=month, status=status, limit=limit,
+                                   categories=picked)
     except Exception as exc:  # noqa: BLE001
         logger.exception("[cr-analysis/drilldown] 失败: %s", exc)
         return {
             "meta": {"warnings": [f"load_failed: {exc}"], "metric": metric},
             "metric": metric, "category": category, "sub_category": sub_category,
-            "month": month, "status": status, "total": 0, "truncated": False,
+            "creator": creator, "month": month, "status": status,
+            "total": 0, "truncated": False,
             "rows": [], "columns": list(svc._DETAIL_COLUMNS),  # noqa: SLF001
         }
 

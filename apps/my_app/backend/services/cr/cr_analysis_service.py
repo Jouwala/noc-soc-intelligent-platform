@@ -38,6 +38,9 @@ TABLE = cal.TABLE
 MAX_DETAIL_ROWS = cal.MAX_DETAIL_ROWS
 DRILL_METRICS = cal.DRILL_METRICS
 UNCATEGORIZED = cal.UNCATEGORIZED
+# 申请人（eflow_cr.creator）空值 / 纯空白的统一占位：子类别聚合与下钻共用，
+# 前端 rowKey 与下钻过滤都按这个值传回来，后端再翻成「TRIM 后为空」的谓词。
+CREATOR_UNSPECIFIED = "(未指定)"
 
 # 计数类字段（各行相加得汇总，与 cr_caliber 的 bucket 键一致）
 _COUNT_FIELDS = ("total", "planned", "executed", "unexecuted", "on_time",
@@ -143,14 +146,18 @@ def build_overview(start: str, end: str, categories: list[str] | None = None) ->
         FROM {cal.TABLE} WHERE {where}
         GROUP BY 1 ORDER BY 1
     """
-    # 子类别 TOP（维度下钻的第二层）
+    # 子类别 TOP（维度下钻的第二层），按申请人（creator）再拆一行。
+    # GROUP BY 用第 3 列序号而不是原始 creator：SELECT 里做了 TRIM(COALESCE(...))，
+    # NULL / 空串 / 纯空白必须在分组阶段就归一成同一组，否则会出现多行同名占位，
+    # 与下钻（按归一后的值匹配）对不上。
     sub_sql = f"""
         SELECT TRIM(COALESCE({cal.CATEGORY_COL}, ''))   AS category,
                TRIM(COALESCE(sub_category, ''))         AS sub_category,
+               TRIM(COALESCE(creator, ''))              AS creator,
                COUNT(*)                                 AS total,
                {_case("executed")}
         FROM {cal.TABLE} WHERE {where}
-        GROUP BY 1, 2 ORDER BY total DESC
+        GROUP BY 1, 2, 3 ORDER BY total DESC
     """
 
     try:
@@ -178,6 +185,7 @@ def build_overview(start: str, end: str, categories: list[str] | None = None) ->
         for r in subs:
             r["category"] = r.get("category") or cal.UNCATEGORIZED
             r["sub_category"] = r.get("sub_category") or "(未分类)"
+            r["creator"] = r.get("creator") or CREATOR_UNSPECIFIED
             r["total"] = _num(r.get("total"))
             r["executed"] = _num(r.get("executed"))
     except Exception as exc:  # noqa: BLE001
@@ -242,14 +250,15 @@ def _merge_categories(raw_rows: list[dict]) -> list[dict]:
 
 
 def build_drilldown(start: str, end: str, metric: str, category: str = "",
-                    sub_category: str = "", month: str = "", status: str = "",
-                    limit: int = MAX_DETAIL_ROWS,
+                    sub_category: str = "", creator: str = "", month: str = "",
+                    status: str = "", limit: int = MAX_DETAIL_ROWS,
                     categories: list[str] | None = None) -> dict:
     """下钻明细。
 
     metric 决定筛选哪一批（见 `cr_caliber.bucket_expr`），category /
-    sub_category / month / status 是**叠加**在上面的维度过滤，与被点的那张
-    卡片的维度完全对应。
+    sub_category / creator / month / status 是**叠加**在上面的维度过滤，
+    与被点的那张卡片的维度完全对应。creator 或 sub_category 传空串表示不按
+    该维度过滤；子类别表下钻必须两个都传，才能与 GROUP BY 后的那一行对齐。
 
     `metric="status"` 时由 `status` 参数指定状态批次；其它 metric 忽略它。
 
@@ -267,9 +276,11 @@ def build_drilldown(start: str, end: str, metric: str, category: str = "",
         return {
             "meta": {"start": start_ts, "end": end_ts, "metric": metric,
                      "category": category, "sub_category": sub_category,
-                     "month": month, "status": status_key, "warnings": warnings},
+                     "creator": creator, "month": month, "status": status_key,
+                     "warnings": warnings},
             "metric": metric, "category": category, "sub_category": sub_category,
-            "month": month, "status": status_key, "total": total, "truncated": False,
+            "creator": creator, "month": month, "status": status_key,
+            "total": total, "truncated": False,
             "rows": [], "columns": list(cal.DETAIL_COLUMNS),
         }
 
@@ -291,6 +302,15 @@ def build_drilldown(start: str, end: str, metric: str, category: str = "",
     if sub_category:
         where = f"{where} AND TRIM(COALESCE(sub_category,'')) = ?"
         params.append(sub_category)
+
+    if creator:
+        # 与 sub_sql 的分组表达式保持一致：占位值匹配 NULL / 空串 / 纯空白，
+        # 其余值走占位符精确匹配（绝不拼进 SQL）。
+        if creator == CREATOR_UNSPECIFIED:
+            where = f"{where} AND TRIM(COALESCE(creator,'')) = ''"
+        else:
+            where = f"{where} AND TRIM(COALESCE(creator,'')) = ?"
+            params.append(creator)
 
     if month:
         # month 是 'YYYY-MM'，与 TIME_COL 的 'YYYY-MM-DD HH:MM:SS' 做前缀匹配。

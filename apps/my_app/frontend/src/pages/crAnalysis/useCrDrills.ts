@@ -58,12 +58,14 @@ export function useCrStatusDrill(win: Window) {
   const [metric, setMetric] = useState('')
 
   /**
+   * @param creator 子类别行的申请人（eflow_cr.creator，空值占位由后端归一）；
+   *   与 category / sub 一起传给后端，保证明细行数等于子类别表该行数字
    * @param statusKey metric='status' 时必传：后端归一后的大写状态值
    * @param titleStatus 状态展示名（仅用于标题；缺省则直接显示 key）
    */
   const openDrill = useCallback(async (
     m: Metric, category = '', sub = '', month = '',
-    at?: Pt, statusKey = '', titleStatus = '',
+    at?: Pt, creator = '', statusKey = '', titleStatus = '',
   ) => {
     setOpen(true)
     setAnchor(at || null)
@@ -79,6 +81,7 @@ export function useCrStatusDrill(win: Window) {
     if (statusKey) parts.push(titleStatus || statusKey)
     if (category) parts.push(category)
     if (sub) parts.push(sub)
+    if (creator) parts.push(creator)
     if (month) parts.push(month)
     setTitle(parts.join(' · '))
 
@@ -86,6 +89,7 @@ export function useCrStatusDrill(win: Window) {
       const params: Record<string, unknown> = { metric: m, ...dropEmpty(win) }
       if (category) params.category = category
       if (sub) params.sub_category = sub
+      if (creator) params.creator = creator
       if (month) params.month = month
       // 空状态那一桶要显式传 ''，故只在 status 批次上设置
       if (m === 'status') params.status = statusKey

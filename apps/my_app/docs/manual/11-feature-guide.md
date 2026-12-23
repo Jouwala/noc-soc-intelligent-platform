@@ -3747,8 +3747,26 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
 > 也可展开这两行，按钮变为「收起汇总 / Hide Summary」，再点收起；展开后卡片的下钻与悬浮口径正常可用。
 > 状态由 `CrChangeAnalysis.tsx` 的 `showSummaryRows`（默认 `false`）控制，按钮带 `aria-expanded` /
 > `aria-controls`。
-> 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。Workflow 里程碑卡片之间的箭头由
-> 11px 暗色放大为 24px 主色并加柔光，让流程方向更醒目（`CrWorkflowMilestones.tsx`）。
+> 隐藏只影响这两行的显示，不影响后端接口、口径与下方图表/表格。
+
+> **2026-12-23 界面调整（CR / PM Workflow 统一、删除按时占比卡、子类别加申请人）**：
+> - CR 与 PM 顶部 Workflow 统一为 WO 同款卡片式步骤条，共享组件
+>   `frontend/src/components/WorkflowStageStrip.tsx`（复用 `.wo-workflow` / `.wf-*`
+>   与 WO 既有阶段配色 class，不改 WO 既有语义）。主数字 = `waiting`、占比 =
+>   `waiting ÷ in_flight`（`in_flight <= 0` 显示 `—`）；`done` 与 `waiting_max_days`
+>   保留为可点明细 / 底部信息，瓶颈高亮与原有点击下钻（waiting / done / Closed）不变；
+>   7 个阶段宽屏一行，窄屏均衡折行；hover 说明与键盘可达与 WO 一致。
+>   `CrWorkflowMilestones.tsx` / `PmMilestones.tsx` 只保留各自的数据与 i18n 适配。
+> - 删除 CR 页原独立的 On-Time Share 卡片（`cr.chart.onTime.title`）及其
+>   `onTimeOption` / `onTimeChartOption` 引用与点击链路；图表行改为 Plan（`xl=14`）+ Status
+>   Distribution（`xl=10`）。`summary.on_time` 相关 KPI、按时率、类别表数据未删。
+> - CR 子类别 / 设备类型分布表新增「申请人 / Applicant」列，取 `eflow_cr.creator`；
+>   `cr_analysis_service.py` 的 `sub_sql` 按 category + sub_category +
+>   `TRIM(COALESCE(creator,''))` 分组，空值 / 空串 / 纯空白归一为 `(未指定)`（常量
+>   `CREATOR_UNSPECIFIED`）。`build_drilldown` 与 `/api/cr-analysis/drilldown` 新增
+>   `creator` 参数（Query `max_length=160`，SQL 用占位符），子类别行下钻同时带
+>   category / sub_category / creator，明细行数与卡片数字一致；回归见
+>   `apps/my_app/tests/test_cr_analysis_subcategory.py`。
 
 **类别显示名修复（2026-12-16）**：CR 列表直查接口的 `changeCategory` / `subCategory` 返回的是 eFlow
 选项编码（如 `1022006` / `1022604`），旧异步导出给的才是显示名（`RAN` / `ZTE_BTS`）。同步现在在写库前
@@ -3772,7 +3790,7 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
 - 前端页面：`frontend/src/pages/CrChangeAnalysis.tsx`（500 行）
 - 前端配套：`frontend/src/pages/crAnalysis/` 下 `crTypes.ts`（类型/常量/纯函数）、
   `crCharts.ts`（ECharts option）、`crColumns.tsx`（表格列定义）、
-  `CrWorkflowMilestones.tsx`（Workflow 里程碑条）、`CrWorkflowPanel.tsx`（审批流程面板）、
+  `CrWorkflowMilestones.tsx`（Workflow 里程碑条，薄适配器；复用 `components/WorkflowStageStrip.tsx`）、`CrWorkflowPanel.tsx`（审批流程面板）、
   `useCrDrills.ts`（两套下钻 hook）、`CrDrillModal.tsx` / `CrWorkflowDrillModal.tsx`
   （明细弹窗）
 

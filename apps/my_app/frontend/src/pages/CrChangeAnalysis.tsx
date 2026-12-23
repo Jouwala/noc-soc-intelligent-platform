@@ -12,7 +12,7 @@
  * （拆分原因：单文件曾达 897 行，超出 AGENTS.md 第三节 2 的 500 行上限。）
  *
  * 页面结构：① 筛选条 → ② Workflow 里程碑（对齐 eFlow queryAllSteps 顺序）
- *          → ③ KPI → ④ 比率卡 → ⑤ 图表（计划/按时/状态环形）
+ *          → ③ KPI → ④ 比率卡 → ⑤ 图表（计划柱图/状态环形）
  *          → ⑥ 流程耗时表+滞留图 → ⑦ 月度趋势 → ⑧ 类别表 → ⑨ 子类别表 → ⑩ 弹窗
  *
  * 里程碑放 KPI 之上：第一诉求是「现在卡在哪个审批口」（当下），
@@ -48,7 +48,7 @@ import {
 } from './crAnalysis/crTypes'
 import { categoryColumns, subCategoryColumns } from './crAnalysis/crColumns'
 import {
-  chartColors, planChartOption, onTimeChartOption, statusChartOption, monthChartOption,
+  chartColors, planChartOption, statusChartOption, monthChartOption,
   workflowChartOption,
 } from './crAnalysis/crCharts'
 
@@ -163,12 +163,6 @@ export default function CrChangeAnalysis() {
     executed: t('cr.legend.executed'), unexecuted: t('cr.legend.unexecuted'),
     total: t('cr.col.total'), rate: t('cr.kpi.completionRate'),
   }), [rows, isDark, C, t])
-
-  const onTimeOption = useMemo(() => onTimeChartOption(
-    summary.on_time, summary.delayed, summary.on_time_rate, isDark, C,
-    rateColor(summary.on_time_rate),
-    { onTime: t('cr.legend.onTime'), delayed: t('cr.legend.delayed') },
-  ), [summary, isDark, C, t])
 
   const statusOption = useMemo(
     () => statusChartOption(ov?.status_rows || [], isDark, C),
@@ -317,13 +311,12 @@ export default function CrChangeAnalysis() {
         milestones={workflow?.milestones || []}
         total={workflow?.total ?? summary.total}
         inFlight={workflow?.in_flight ?? 0}
-        C={C}
         onWaiting={(step, at) => void openWfDrill(step, 'current', at)}
         onDone={(step, at) => void openWfDrill(step, 'arrived', at)}
         onClosed={at => {
           // Closed 是终态，不在步骤表里 —— 走状态下钻（status_key 后端已归一）
           const row = (ov?.status_rows || []).find(r => r.status_key === 'CLOSED')
-          if (row) void openDrill('status', '', '', '', at, row.status_key, row.status)
+          if (row) void openDrill('status', '', '', '', at, '', row.status_key, row.status)
         }}
       />
 
@@ -368,7 +361,7 @@ export default function CrChangeAnalysis() {
         </div>
       </div>
 
-      {/* ⑤ 图表并排：三张卡同一 Row；Empty 说明和卡头 extra 会让内容高度不同，卡片要填满 Col 才能齐底 */}
+      {/* ⑤ 图表并排：两张卡同一 Row（Plan xl=14 + Status xl=10 = 24）；Empty 说明和卡头 extra 会让内容高度不同，卡片要填满 Col 才能齐底 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
           <CardBase
@@ -394,18 +387,7 @@ export default function CrChangeAnalysis() {
               : <Empty description={t('cr.empty')} />}
           </CardBase>
         </Col>
-        <Col xs={24} sm={12} xl={5}>
-          <CardBase style={{ height: '100%' }} title={t('cr.chart.onTime.title')}>
-            {summary.executed
-              ? <ReactECharts option={onTimeOption} style={{ height: 340 }} notMerge
-                onEvents={{
-                  click: (p: any) => chartDrill(
-                    p?.name === t('cr.legend.onTime') ? 'on_time' : 'delayed', '', '', p),
-                }} />
-              : <Empty description={t('cr.chart.onTime.noData')} />}
-          </CardBase>
-        </Col>
-        <Col xs={24} sm={12} xl={5}>
+        <Col xs={24} xl={10}>
           <CardBase
             style={{ height: '100%' }}
             title={t('cr.chart.status.title')}
@@ -424,7 +406,7 @@ export default function CrChangeAnalysis() {
                     if (!s) return
                     void openDrill('status', '', '', '',
                       { x: p?.event?.event?.clientX, y: p?.event?.event?.clientY },
-                      s.status_key, s.status)
+                      '', s.status_key, s.status)
                   },
                 }}
               />
@@ -515,12 +497,12 @@ export default function CrChangeAnalysis() {
         extra={<ExplainIcon text={t('cr.sub.hint')} placement="bottomLeft" icon="question" />}
       >
         <Table
-          rowKey={r => `${r.category}||${r.sub_category}`}
+          rowKey={r => `${r.category}||${r.sub_category}||${r.creator}`}
           columns={subColumns}
           dataSource={ov?.sub_categories || []}
           loading={loading}
           size="small"
-          scroll={{ x: 640 }}
+          scroll={{ x: 760 }}
           pagination={{ pageSize: 12, showSizeChanger: true, pageSizeOptions: ['12', '25', '50'] }}
         />
       </CardBase>

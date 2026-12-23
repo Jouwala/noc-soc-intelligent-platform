@@ -416,7 +416,6 @@ export default function PmExecutionAnalysis() {
         milestones={workflow?.milestones || []}
         total={workflow?.total ?? summary.total}
         inFlight={workflow?.in_flight ?? summary.open}
-        C={C}
         onWaiting={(key, at) => void openMsDrill(key, 'current', at)}
         onDone={(key, at) => void openMsDrill(key, 'arrived', at)}
         onClosed={at => void openMsDrill('closed', 'done', at)}

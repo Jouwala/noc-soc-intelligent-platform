@@ -80,37 +80,6 @@ export function planChartOption(
   }
 }
 
-/** 图②：按时率环形。中央写明比率，分母由调用方在卡头提示里说明 */
-export function onTimeChartOption(
-  onTime: number, delayed: number, rate: number | null,
-  isDark: boolean, C: ChartColors, color: string,
-  labels: { onTime: string; delayed: string },
-) {
-  const P = isDark ? DARK : LIGHT
-  return {
-    tooltip: { trigger: 'item', ...darkTooltip(isDark) },
-    legend: { bottom: 0, textStyle: { color: P.text } },
-    series: [{
-      type: 'pie', radius: ['52%', '72%'], center: ['50%', '44%'],
-      avoidLabelOverlap: true,
-      label: { show: true, color: P.text, fontSize: 11, formatter: '{b}\n{c} ({d}%)' },
-      labelLine: { lineStyle: { color: axisLine(isDark).lineStyle.color } },
-      data: [
-        { name: labels.onTime, value: onTime, itemStyle: { color: C.onTime } },
-        { name: labels.delayed, value: delayed, itemStyle: { color: C.delayed } },
-      ],
-    }],
-    // 中央写比率，避免「按时率 100%」在样本极小时被误读（分母见卡头提示）
-    graphic: rate == null ? [] : [{
-      type: 'text', left: 'center', top: '38%',
-      style: {
-        text: fmtRate(rate), fill: color,
-        fontSize: 22, fontWeight: 'bold', textAlign: 'center',
-      },
-    }],
-  }
-}
-
 /**
  * 状态语义配色 —— 状态卡与环形图共用同一张表。
  *

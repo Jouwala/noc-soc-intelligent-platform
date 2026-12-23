@@ -16,10 +16,12 @@ import type { ChartColors } from './crCharts'
 
 const { Text } = Typography
 
-/** 点击下钻的签名：metric + 类别 + 子类别 + 月份 + 鼠标坐标（用于弹窗定位） */
+/** 点击下钻的签名：metric + 类别 + 子类别 + 月份 + 鼠标坐标（弹窗定位）+ 申请人
+ *  creator 只在子类别表下钻时传（与概览子类别聚合的 GROUP BY 维度一致），
+ *  其余调用方省略即表示不按申请人收窄。 */
 export type OnDrill = (
   metric: Metric, category: string, sub: string, month: string,
-  at?: { x: number; y: number },
+  at?: { x: number; y: number }, creator?: string,
 ) => void
 
 /** 可点击的数字单元：整格可点，光标 + 悬停虚线下划线提示可交互 */
@@ -117,15 +119,20 @@ export function subCategoryColumns(
     {
       title: t('cr.col.subCategory'), dataIndex: 'sub_category',
       render: (v: string, r: SubRow) => (
-        <DrillNum value={v} hint={hint} onClick={e => onDrill('total', r.category, v, '', { x: e.clientX, y: e.clientY })} />
+        <DrillNum value={v} hint={hint}
+          onClick={e => onDrill('total', r.category, v, '', { x: e.clientX, y: e.clientY }, r.creator)} />
       ),
+    },
+    {
+      title: t('cr.col.applicant'), dataIndex: 'creator', width: 150, ellipsis: true,
+      render: (v: string) => <Text>{v}</Text>,
     },
     {
       title: t('cr.col.total'), dataIndex: 'total', align: 'right' as const, width: 100,
       sorter: (a: SubRow, b: SubRow) => a.total - b.total,
       render: (v: number, r: SubRow) => (
         <DrillNum value={v} hint={hint}
-          onClick={e => onDrill('total', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY })} />
+          onClick={e => onDrill('total', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY }, r.creator)} />
       ),
     },
     {
@@ -133,7 +140,7 @@ export function subCategoryColumns(
       sorter: (a: SubRow, b: SubRow) => a.executed - b.executed,
       render: (v: number, r: SubRow) => (
         <DrillNum value={v} color={C.executed} hint={hint}
-          onClick={e => onDrill('executed', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY })} />
+          onClick={e => onDrill('executed', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY }, r.creator)} />
       ),
     },
   ]
