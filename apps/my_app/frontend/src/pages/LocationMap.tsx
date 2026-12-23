@@ -43,7 +43,7 @@ import SubscriberDrawer from './location/SubscriberDrawer'
 import { useLocationData, type FiberLink } from './location/useLocationData'
 import { useNearestAround } from './location/useNearestAround'
 import { siteFromAnswer } from './location/answerSite'
-import { locationMapCardFlags, readLocationEmbedMode, locationInitialZoomDelta, locationShowsPhoneSearch, locationShowsSiteSearch } from './location/locationEmbed'
+import { locationMapCardFlags, readLocationEmbedMode, locationInitialZoomDelta, locationShowsMapSearch } from './location/locationEmbed'
 import {
   fmtKm, fmtLatLon, isValidLatLon, parseLatLon, type LatLon,
 } from './location/geo'
@@ -63,12 +63,12 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   /* 完整页 / maponly·coverage / locmap：见 locationEmbed.ts。只在首次挂载读 URL。 */
   const [mode] = useState(() => readLocationEmbedMode(window.location.search, forceMapOnly))
   const flags = locationMapCardFlags(mode)
-  /* CCH Location 页签（locmap）专属：全国取景 +1 级、地图左上补「搜索电话」。
+  /* CCH Location 页签（locmap）专属：全国取景 +1 级。
      判定在 location/locationEmbed.ts，其余入口（完整页 / coverage / maponly）保持原样。 */
   const initialZoomDelta = locationInitialZoomDelta(mode)
-  const showsPhoneSearch = locationShowsPhoneSearch(mode)
-  /* 地图左上角的站点搜索框（2026-12-09）：只挂完整页，判定见 locationEmbed.ts。 */
-  const showsSiteSearch = locationShowsSiteSearch(mode)
+  /* 地图左上角的统一搜索框（2026-12-23 起电话 / 站点 ID / 站名合并为一个浮层）：
+     完整页与 locmap 都挂同一个组件；maponly / coverage 原本没有搜索框，保持原样。 */
+  const showsMapSearch = locationShowsMapSearch(mode)
 
   /* ---------------- 位置与半径 ---------------- */
   const initial = useMemo<LatLon | null>(() => {
@@ -312,6 +312,13 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
     void sub.run(q)
   }, [sub])
 
+  /* 统一搜索框选中「号码」候选项：写入同一个订阅者输入框并触发同一条查询路径
+     （完整页侧栏仍读 sub.msisdn，locmap 没有侧栏则只由地图浮层展示状态与轨迹）。 */
+  const pickSearchPhone = useCallback((msisdn: string) => {
+    sub.setMsisdn(msisdn)
+    sub.run(msisdn)
+  }, [sub])
+
   /* 站点搜索框选中一个站点 → 当作位置点（与手输坐标 / 问答助手同一条路径）：
      写回 URL、右侧「最近一圈」与 MW / 光纤链路按新中心重算，地图由
      LocationCenterController 取景。只做定位，不打开站点抽屉 —— 用户要的是
@@ -331,28 +338,24 @@ export default function LocationMap({ forceMapOnly = false }: { forceMapOnly?: b
   /* canvasOnly（maponly / coverage / locmap）：只渲染地图卡，不渲染侧栏。
      bare / hideChrome 按 mode 分开传：maponly 是 bare+显示 LAYERS；locmap 与完整页一样 hideChrome，
      但 bare 铺满、无侧栏。完整页 bare=false、hideChrome=true。
-     `?locmap=1`（CCH Location 页签）额外两件事（2026-12-06 用户要求）：
-       · 全国取景再放大一级（initialZoomDelta=1，等价于点一次 +），这块画布只有约 730×410；
-       · 地图左上角补「搜索电话」浮层 —— 该形态不渲染左侧栏，完整页的
-         SubscriberSearchCard 不在，没有它就无法按号码查驻留小区。
-     两个行为只给 locmap，完整页 / Coverage&User / maponly 的取景与入口不变。 */
+     `?locmap=1`（CCH Location 页签）额外：全国取景再放大一级（initialZoomDelta=1，
+     等价于点一次 +），这块画布只有约 730×410。地图左上角的统一搜索框（电话 /
+     站点 ID / 站名）在完整页与 locmap 都挂；maponly / coverage 保持原本无搜索框。 */
   const renderMapCard = () => (
     <LocationMapCard
       bare={flags.bare}
       hideChrome={flags.hideChrome}
       initialZoomDelta={initialZoomDelta}
-      phoneSearch={showsPhoneSearch ? {
-        msisdn: sub.msisdn,
-        onMsisdnChange: sub.setMsisdn,
-        onSearch: submitSubscriber,
-        loading: sub.loading,
-        searched: sub.searched,
-        hasResult: !!sub.result,
+      mapSearch={showsMapSearch ? {
+        onPickSite: pickSearchSite,
+        onPickPhone: pickSearchPhone,
+        phoneLoading: sub.loading,
+        phoneSearched: sub.searched,
+        phoneHasResult: !!sub.result,
         cellCount: track.cells.length,
         missing: track.missing,
-        error: sub.error,
+        phoneError: sub.error,
       } : undefined}
-      siteSearch={showsSiteSearch ? { onPick: pickSearchSite } : undefined}
             center={location}
             radiusKm={ring.radiusKm}
             ringSites={ring.items}

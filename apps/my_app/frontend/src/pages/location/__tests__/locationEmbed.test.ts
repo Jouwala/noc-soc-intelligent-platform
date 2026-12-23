@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   locationInitialZoomDelta,
   locationMapCardFlags,
-  locationShowsPhoneSearch,
-  locationShowsSiteSearch,
+  locationShowsMapSearch,
   readLocationEmbedMode,
 } from '../locationEmbed'
 
@@ -68,18 +67,12 @@ describe('CCH Location (locmap) only extras', () => {
     expect(locationInitialZoomDelta('full')).toBe(0)
     expect(locationInitialZoomDelta('maponly')).toBe(0)
   })
-
-  it('shows the map phone-search overlay, and only for locmap', () => {
-    expect(locationShowsPhoneSearch('locmap')).toBe(true)
-    expect(locationShowsPhoneSearch('full')).toBe(false)
-    expect(locationShowsPhoneSearch('maponly')).toBe(false)
-  })
 })
 
-describe('full-page site search box (2026-12-09)', () => {
-  it('shows the site search box only on the full location page', () => {
-    expect(locationShowsSiteSearch('full')).toBe(true)
-    expect(locationShowsSiteSearch('maponly')).toBe(false)
-    expect(locationShowsSiteSearch('locmap')).toBe(false)
+describe('unified map search box (2026-12-23)', () => {
+  it('mounts the same search box on full and locmap, and never on maponly / coverage', () => {
+    expect(locationShowsMapSearch('full')).toBe(true)
+    expect(locationShowsMapSearch('locmap')).toBe(true)
+    expect(locationShowsMapSearch('maponly')).toBe(false)
   })
 })
