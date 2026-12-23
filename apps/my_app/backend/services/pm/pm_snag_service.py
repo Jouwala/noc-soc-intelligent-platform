@@ -26,7 +26,8 @@ from backend.services.eflow import eflow_api_client as eflow
 from backend.services.pm import pm_caliber as cal
 from backend.services.pm.pm_snag_normalize import (
     FILTER_FIELDS, _ATTACHMENT_ID, _image_mime, _matches_search, _positive_int,
-    _range_ms, _row_from_detail, _sanitize_detail, _search_row, _text,
+    _is_system_principal, _range_ms, _row_from_detail, _sanitize_detail,
+    _search_row, _text,
 )
 
 LIST_PATH = "/api/eflow-punchlist/v1/eflow-punchlist/base/list"
@@ -88,11 +89,45 @@ class _TTLCache:
 
 _LIST_CACHE = _TTLCache(30, 12)
 _DETAIL_CACHE = _TTLCache(300, 512)
+# 人员目录与明细缓存同寿命；clear_cache 一并失效，避免改名后仍回退旧工号。
+_PERSON_CACHE = _TTLCache(300, 2)
+_PERSON_CACHE_KEY = "person_directory"
 
 
 def clear_cache():
     _LIST_CACHE.clear()
     _DETAIL_CACHE.clear()
+    _PERSON_CACHE.clear()
+
+
+def _person_names() -> dict[str, str]:
+    """读取本机人员目录（person.objectid → 姓名），兼容 PG / SQLite。
+
+    目录可能尚未同步或暂不可用：查询失败由调用方降级处理，不阻断 Snag 列表。
+    `name` 与 `objectid` 相同的占位行不是真实姓名，不进入目录。
+    """
+    cached = _PERSON_CACHE.get(_PERSON_CACHE_KEY)
+    if cached is not None:
+        return cached
+    conn = get_raw_connection()
+    try:
+        rows = conn.cursor().execute("SELECT objectid, name FROM person").fetchall()
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+    out: dict[str, str] = {}
+    for ident, raw_name in rows:
+        key, name = _text(ident), _text(raw_name)
+        if (
+            not key or not name or key.casefold() == name.casefold()
+            or _is_system_principal(key) or _is_system_principal(name)
+        ):
+            continue
+        out[key] = name
+    _PERSON_CACHE.put(_PERSON_CACHE_KEY, out)
+    return out
 
 
 def _referer() -> str:
@@ -233,7 +268,11 @@ def _get_detail(wo_id: int | str) -> dict:
         raise SnagNotFoundError("无效的 Punchlist 工单")
     raw = _post_json(f"{DETAIL_PATH}?woId={key}", "")
     try:
-        detail = _sanitize_detail(raw)
+        try:
+            person_names = _person_names()
+        except Exception:  # noqa: BLE001 - 人员目录不可用时仍返回上游可读字段
+            person_names = {}
+        detail = _sanitize_detail(raw, person_names)
     except ValueError as exc:
         raise SnagUpstreamError("eFlow Punchlist 明细结构异常") from exc
     _DETAIL_CACHE.put(key, detail)
