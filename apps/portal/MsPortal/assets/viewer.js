@@ -703,6 +703,27 @@
     loading.style.display = 'none';
   });
 
+  /* ---- 侧栏角色门禁（2026-12-24）----
+     用户要求：admin 默认收起、可以点开；非 admin 侧栏和折叠按钮都不渲染。
+     viewer.html 里两者初始都带 hidden、body 初始带 sb-collapsed ——
+     鉴权回来前谁都不显示（不闪目录），确认 admin 后才移除 hidden；
+     非 admin（含未登录）始终 hidden。收起状态只在内存/本次文档里，
+     每次打开/刷新都回到默认收起，不写 localStorage。 */
+  function isAdminRole(role) { return role === 'admin'; }
+  function applySiderRole() {
+    var admin = !!(portalUser && isAdminRole(portalUser.role));
+    var sb = document.getElementById('sidebar');
+    var tg = document.getElementById('toggleSb');
+    if (admin) {
+      sb.removeAttribute('hidden');
+      tg.removeAttribute('hidden');
+    } else {
+      document.body.classList.add('sb-collapsed');
+      sb.setAttribute('hidden', '');
+      tg.setAttribute('hidden', '');
+    }
+  }
+
   document.getElementById('toggleSb').addEventListener('click', function () {
     document.body.classList.toggle('sb-collapsed');
   });
@@ -741,6 +762,7 @@
   resolveIdentity().then(function (idn) {
     authReady = true;
     portalUser = idn.authed ? idn.user : null;
+    applySiderRole();
 
     if (!idn.authed) { showAuthGate(); return; }
 

@@ -3986,6 +3986,23 @@ D0 / D1 / D7 序列分别乘以各 APP 的占比，而占比是独立分摊系�
 
 **风险与回滚。** 只读 my_app 现有摘要接口；不改 API、VMAX 数仓、nginx 配置或生产进程。2026-12-21 按用户要求将三个主门户静态资源同步到生产 alias，直接请求 JS / 字典 / CSS 均为 HTTP 200，无需重启服务。回滚时还原主门户与团队门户的六个静态资源文件，或 revert 合并提交。
 
+## 九之四十九、2026-12-24 MsPortal 查看器侧栏按角色显隐（admin 默认收起，非 admin 不渲染）
+
+**背景。** 用户从门户打开 `/MsPortal/viewer.html?no=90&gid=BO%20View&lang=en` 又看到左侧看板目录。
+调查发现这层目录是查看器自己的 `#sidebar`，原先对所有登录用户默认展开、折叠状态也不保存；
+而“非 admin 不显示目录”只做在 my_app `App.tsx`（`siderLocked = inFrame || role !== 'admin'`），
+对查看器外壳无效。
+
+**决策（用户明确口径）。** admin 默认收起、可点工具栏折叠按钮展开；非 admin 的侧栏与折叠按钮都不渲染。
+`viewer.html` 初始即给 `#sidebar`、`#toggleSb` 加 `hidden`、`body` 带 `sb-collapsed`，
+鉴权完成前不显示（避免非 admin 闪目录）；`viewer.js` 在 `resolveIdentity()` 拿到身份后调用
+`applySiderRole()`：仅 `portalUser.role === 'admin'` 时移除两处 `hidden`，否则保持 `hidden`
+（含未登录）。收起状态只在本次文档内存中，刷新/重开回到默认收起，不写 `localStorage`。
+回归用例登记在 `MsPortal/viewerSiderRole.test.ts` 并纳入 `apps/portal` 的 `npm test`。
+
+**风险与回滚。** 只改 MsPortal 静态壳与一个测试，不碰 my_app、后端、nginx 或数据库；
+回滚时还原 `viewer.html`、`assets/viewer.js`、`package.json` 并删除测试文件。
+
 ## 十、相关文档
 
 | 内容 | 去哪里 |
