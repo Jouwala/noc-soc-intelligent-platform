@@ -23,6 +23,8 @@ export interface Widget15 {
   error: string
   empty: boolean
   empty_reason: string
+  /** RNC 小时页签：avg=同一 RNC 下按对象取平均；max=取对象最大值 */
+  agg?: 'avg' | 'max' | ''
 }
 
 export interface Overview15 {
@@ -38,6 +40,12 @@ export interface Overview15 {
     elapsed_ms: number
     cached: boolean
     latest: string
+    kind?: 'rnc' | string
+    gr?: string
+    gr_name?: string
+    object_scope?: string
+    object_group?: string
+    window?: { start: string; end: string; days: number }
   }
   tech: string
   title: string
@@ -162,6 +170,92 @@ export function buildDayOption(w: Widget15, isDark: boolean): EChartsOption {
         data: cats.map((x) => lookup.get(`${x}\u0000${n}`) ?? null),
       }
     }),
+  }
+}
+
+/**
+ * RNC 小时页签：[YYYY-MM-DD HH:00, BSC/RNC, 值] → 最近 7 天多序列折线。
+ * 每条线是一个 BSC/RNC；横轴是完整时间戳（显示 MM-DD HH:00），缺数据留空不补 0。
+ */
+const WEEK_COLORS = [
+  '#2b8cff', '#08bd83', '#f5a623', '#ff5c8a', '#8e7dff',
+  '#00c2d1', '#e67e22', '#84cc16', '#d946ef', '#f43f5e',
+]
+
+export function buildWeekOption(w: Widget15, isDark: boolean): EChartsOption {
+  const cats: string[] = []
+  const seen = new Set<string>()
+  const lookup = new Map<string, number | null>()
+  const names: string[] = []
+  for (const r of w.rows) {
+    const x = String(r[0])
+    const me = String(r[1])
+    if (!me || me === 'null' || me === 'NULL' || me === 'undefined') continue
+    if (!seen.has(x)) { seen.add(x); cats.push(x) }
+    if (!names.includes(me)) names.push(me)
+    const raw = r[2]
+    const v = raw === null || raw === undefined || raw === ''
+      ? null
+      : (w.pct ? toNumber(raw) * 100 : toNumber(raw))
+    lookup.set(`${x}\u0000${me}`, v)
+  }
+  cats.sort()
+  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  const dense = cats.length > 120
+  const isPct = w.pct
+  const fmtValue = (v: unknown) => {
+    if (v === null || v === undefined || v === '') return '—'
+    const n = Number(v)
+    if (!Number.isFinite(n)) return String(v)
+    return isPct ? `${n.toFixed(2)}%` : n.toLocaleString('en-US', { maximumFractionDigits: 2 })
+  }
+  return {
+    tooltip: { ...darkTooltip(isDark), trigger: 'axis', valueFormatter: fmtValue },
+    legend: {
+      top: 2,
+      type: 'scroll',
+      icon: 'roundRect',
+      show: names.length > 0,
+      textStyle: { color: isDark ? '#aebbd4' : '#3f5468', fontSize: 10 },
+      itemWidth: 14,
+      itemHeight: 8,
+      itemGap: 10,
+      data: names,
+    },
+    grid: { left: 12, right: 16, top: 34, bottom: 24, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: cats,
+      boundaryGap: false,
+      axisLabel: {
+        ...axisLabel(isDark),
+        hideOverlap: true,
+        formatter: (v: string) => String(v).slice(5, 16),
+      },
+      axisLine: axisLine(isDark),
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitLine: { show: false },
+      axisLabel: {
+        ...axisLabel(isDark),
+        formatter: isPct ? (v: number) => `${Number(v).toFixed(2)}%` : undefined,
+      },
+    },
+    series: names.map((n, idx) => ({
+      name: n,
+      type: 'line' as const,
+      smooth: true,
+      showSymbol: false,
+      connectNulls: false,
+      sampling: dense ? ('lttb' as const) : undefined,
+      color: WEEK_COLORS[idx % WEEK_COLORS.length],
+      lineStyle: { width: 1.6 },
+      emphasis: { focus: 'series' as const },
+      data: cats.map((x) => lookup.get(`${x}\u0000${n}`) ?? null),
+    })),
   }
 }
 

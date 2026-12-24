@@ -5923,6 +5923,22 @@ TONE/TC/RTP、Used/Authorized、2G/3G/4G/5G、RG 组等维度**全部拆成独�
 | `frontend\src\pages\RanKpi15mins.tsx` | 页面主体（页签 / 卡片 / 导出） |
 | `frontend\src\pages\ranKpi15m\helpers.tsx` | ECharts option 与「今日 vs 昨日」工具 |
 | `frontend\src\api.ts` | `getRanKpi15minsOverview()` |
+
+#### 33f.5 RNC 小时页签（CPU / DSP / USP / EGPB，2026-12-24 新增）
+
+同一页面追加四个 RNC 页签，数据源与 RAN 四个页签独立：
+
+| 类别 | 模板 | 模板 id | 指标数 | 默认 Object Group（最细对象层） |
+| --- | --- | --- | --- | --- |
+| CPU | `MRNC_CPU_KPI_Monitor_NOC_Platform` | 1638004472779 | 2 | `me,urop.Rack,urop.Shelf,urop.Board,urop.Physical` |
+| DSP | `MRNC_DSP_KPI_Monitor_NOC_Platform` | 1638004472780 | 3 | `me,OMMR.SubSystem,OMMR.Unit,OMMR.UpSlaveSunit` |
+| USP | `MRNC_USP_KPI_Monitor_NOC_Platform` | 1638004472781 | 6 | `me,urop.Rack,urop.Shelf,urop.Board,urop.Physical` |
+| EGPB | `MRNC_EGPB_KPI_Monitor_NOC_Platform` | 1638004472782 | 2 | `me,OMMR.SubSystem,OMMR.Unit,OMMR.LogicalEthPort` |
+
+- **口径**：Object Scope=ALL（`filterlayer="all"`）；Object Group 取模板 detail 返回的默认 `grouplayer` 原样使用，不改成 `all`；GR=1 小时（`gr=3600`）；窗口为最近 7 天滚动。首轮/无水位回补 7 天，之后每轮从最新 `end_time` − 3 小时增量 upsert。
+- **同步任务**：`rnc_kpi_hourly_sync`（`27 * * * *`，u 组），入口 `RNC_KPI_15mins_service.run_rnc_kpi_hourly_sync` → 查询模块 `RNC_KPI_15mins_query.py`（模块名按需求保留 15mins，实际是小时粒度）。4 个模板并行查询/导出，按物理对象解析成 `(category, object_key, metric_key, begin_time)` 主键的 `ran_kpi_daily.sqlite3.rnc_kpi_hourly` 长表，分批串行写库。2026-12-24 实测 7 天：CPU 36,015 / DSP 85,248 / USP 13,776 / EGPB 47,642 行 xlsx，解析后长表共 505,714 行。
+- **页面读取**：`GET /api/ran-kpi-15mins/overview?tech=CPU|DSP|USP|EGPB` 由 `RNC_KPI_15mins_service.py` 读取；SQL 先按（指标、BSC/RNC、小时）同时算 `MAX(value)` 与 `AVG(value)`（避免原始明细超过远端单次 50,000 行上限），Python 按指标名选择：Max/Peak 取对象最大值，Mean/Utilization 取对象算术平均；接口返回 `[YYYY-MM-DD HH:00, BSC/RNC, 值]`，前端 `buildWeekOption` 画多序列折线，缺数据留空不补 0。
+- **相关文件**：`backend/services/ran_kpi_assurance/RNC_KPI_15mins_query.py`、`RNC_KPI_15mins_service.py`；入口分发在 `ran_kpi_15mins_service.py:get_overview`；前端同一 `RanKpi15mins.tsx`，导出 Excel 时 RNC 表按序列名（BSC/RNC）展开。
 | `backend\task_registry.py` | `ran_kpi_15mins_sync` 任务登记 |
 
 > 运维注意：改完后端必须重启 uvicorn；新任务首次上线要手动跑一次

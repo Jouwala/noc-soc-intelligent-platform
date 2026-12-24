@@ -544,6 +544,17 @@ TASK_SPECS = [
          description_en="RAN UME KPI sync at 15-minute granularity (four NOC Platform templates for 2G/3G/4G/5G, Object Group=all, gr=900), API write to remote ran_kpi_daily.sqlite3 table ran_kpi_15mins for the 15-minute Day0/Day1/Day7 board",
          default_cron="6,21,36,51 * * * *", category="ran_ume"),
 
+    # 11b-3. RNC 小时粒度 KPI 同步（每小时 :27，避开 RAN 15 分钟 :21~:25 与 CN 小时 :05）
+    #      4 个 MRNC NOC Platform 模板：CPU/DSP/USP/EGPB，Object Scope=ALL（filterlayer=all），
+    #      Object Group 取模板默认最细对象层（grouplayer 原样沿用，见 RNC_KPI_15mins_query.py），
+    #      gr=3600；首次/无水位回补最近 7 天，之后补最近 3 小时，upsert 到
+    #      ran_kpi_daily.sqlite3.rnc_kpi_hourly，供 ?page=ran_kpi_15mins 的 RNC 四个页签。
+    dict(task_id="rnc_kpi_hourly_sync", name="RNC KPI 小时同步", name_en="RNC KPI Hourly Sync",
+         loader=("backend.services.ran_kpi_assurance.RNC_KPI_15mins_service", "run_rnc_kpi_hourly_sync"),
+         description="RNC UME 小时粒度 KPI 同步（MRNC CPU/DSP/USP/EGPB 四个 NOC Platform 模板，Object Scope=ALL，Object Group 取模板默认最小对象层，gr=3600，首轮回补 7 天）；API 写入远端 ran_kpi_daily.sqlite3 的 rnc_kpi_hourly 长表，供 RNC KPI 看板的 CPU/DSP/USP/EGPB 页签按 RNC/BSC 分线展示最近 7 天",
+         description_en="RNC UME hourly KPI sync (four MRNC NOC Platform templates: CPU/DSP/USP/EGPB; Object Scope=ALL, default finest Object Group from the template, gr=3600, 7-day backfill); API write to remote ran_kpi_daily.sqlite3 table rnc_kpi_hourly for the CPU/DSP/USP/EGPB tabs of the RNC KPI board, per RNC/BSC over the last 7 days",
+         default_cron="27 * * * *", category="ran_ume"),
+
     # 11c. CN 小时粒度 KPI 同步（每天 06:20，与 11 的 06:00 错开 20 分钟）
     #      模板来自 UME「KPI 模板管理」导出件 KPI Template.xlsx（2026-11-17 新建一批），
     #      由 cn_kpl/cn_hourly_kpi_service.py 解析后交给既有 CNN 查询管线组包。

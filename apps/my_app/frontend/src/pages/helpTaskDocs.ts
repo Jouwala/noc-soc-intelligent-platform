@@ -1957,6 +1957,44 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'rnc_kpi_hourly_sync', group: 'u', cron: '27 * * * *',
+    script: 'services/ran_kpi_assurance/RNC_KPI_15mins_service.py → run_rnc_kpi_hourly_sync',
+    zh: {
+      name: 'RNC KPI 小时同步',
+      desc: '每小时 :27 从 RAN UME 取 MRNC 的 CPU / DSP / USP / EGPB 四个 NOC Platform 模板：Object Scope = ALL（filterlayer="all"），Object Group 取模板默认最细对象层（grouplayer 原样沿用），粒度 gr=3600（1 小时）。导出 xlsx 后按物理对象解析成长表，API upsert 进远端 ran_kpi_daily.sqlite3 的 rnc_kpi_hourly，供「RAN KPI 15分钟」看板的 CPU / DSP / USP / EGPB 四个页签画最近 7 天、按 BSC/RNC 分线的图',
+      flow: [
+        '登录 RAN UME（auth_manager + credential_store 的 zte_ume 共享会话）',
+        '每个类别先 GET /api/pm-model/v1/templates/detail?id=<模板id> 取模板指标与默认 grouplayer；模板 id：CPU 1638004472779 / DSP 1638004472780 / USP 1638004472781 / EGPB 1638004472782',
+        '4 个模板并行创建 history 查询（gr=3600、filterlayer=all、grouplayer=模板默认），轮询完成后导出 xlsx',
+        '按导出表头匹配模板指标，把每个物理对象每小时的多指标值解析成 (category, object_key, metric_key, begin_time) 为主键的长表；写库串行分批 upsert 到 ran_kpi_daily.sqlite3.rnc_kpi_hourly',
+      ],
+      maintain: [
+        '⚠ 首轮/无水位回补 7 天（RNC_KPI_HOURLY_LOOKBACK_DAYS 可调）；之后每轮从「最新 end_time − 3 小时」起（RNC_KPI_HOURLY_OVERLAP_HOURS 可调），最多回看 7 天。强制全量：run_rnc_kpi_hourly_sync(full_backfill=True) 或 RNC_KPI_HOURLY_FULL=1',
+        '⚠ Object Group 不要改成 all：本看板要按 BSC/RNC 分线，模板默认最细对象层才能返回 CPU/DSP/单元/端口明细；实测 2026-12-24 七天导出 CPU 36,015 / DSP 85,248 / USP 13,776 / EGPB 47,642 行',
+        '⚠ 是 1 小时粒度（gr=3600），模块名带 15mins 只是沿用需求文件名，表名是 rnc_kpi_hourly；百分比指标 datatypeshow 7/8 的导出值是 0~1 比例',
+        '⚠ 归 u 组：与其它 RAN UME 任务共用 zte_ume 单账号会话，同组串行避免互踢；cron :27 错开 RAN 15 分钟与 CN 小时任务。新增任务必须同时在 worker_watchdog.py 的 GROUP_TASK_MAP 登记',
+        '页面消费方：?page=ran_kpi_15mins 的 CPU / DSP / USP / EGPB 页签（routers/ran_kpi_15mins.py → ran_kpi_15mins_service.py → RNC_KPI_15mins_service.py）；每张卡按 BSC/RNC 分线显示最近 7 天，同一 RNC 下多个对象按指标名 Max/Peak 取最大、其余取平均',
+      ],
+    },
+    en: {
+      name: 'RNC KPI Hourly Sync',
+      desc: 'Every hour at :27, fetch four MRNC NOC Platform templates from RAN UME: CPU / DSP / USP / EGPB. Object Scope = ALL (filterlayer="all"), Object Group = the template default finest object layer (grouplayer kept as returned), granularity gr=3600 (1 hour). The exported xlsx is parsed per physical object into a long table and upserted into remote ran_kpi_daily.sqlite3.rnc_kpi_hourly for the CPU / DSP / USP / EGPB tabs of the RAN KPI 15-Minute board (last 7 days, one line per BSC/RNC)',
+      flow: [
+        'Log into RAN UME (shared session via auth_manager + credential_store key zte_ume)',
+        'For each category, GET /api/pm-model/v1/templates/detail?id=<template id> for the metric list and default grouplayer; template ids: CPU 1638004472779 / DSP 1638004472780 / USP 1638004472781 / EGPB 1638004472782',
+        'Create history queries for all four templates in parallel (gr=3600, filterlayer=all, grouplayer from the template), poll until done, then export xlsx',
+        'Match template metrics against the exported headers, parse each physical object per hour into a long table keyed by (category, object_key, metric_key, begin_time), and write in sequential chunks with upsert into ran_kpi_daily.sqlite3.rnc_kpi_hourly',
+      ],
+      maintain: [
+        'WARNING: the first run (or a table with no watermark) backfills 7 days (tunable via RNC_KPI_HOURLY_LOOKBACK_DAYS); later runs start from latest end_time minus 3 hours (RNC_KPI_HOURLY_OVERLAP_HOURS), capped at 7 days. Force a full backfill with run_rnc_kpi_hourly_sync(full_backfill=True) or RNC_KPI_HOURLY_FULL=1',
+        'WARNING: do not change Object Group to all: this board needs one line per BSC/RNC, so the template default finest object layer is required to return CPU/DSP/unit/port rows; measured 2026-12-24 for 7 days: CPU 36,015 / DSP 85,248 / USP 13,776 / EGPB 47,642 rows',
+        'WARNING: this is hourly (gr=3600); the 15mins module name only follows the requested filename, the table is rnc_kpi_hourly. Percentage metrics with datatypeshow 7/8 arrive as 0~1 fractions',
+        'WARNING: belongs to group u because it shares the zte_ume account and session with the other RAN UME tasks; cron :27 avoids the RAN 15-minute and CN hourly jobs. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)',
+        'Consumer: CPU / DSP / USP / EGPB tabs of ?page=ran_kpi_15mins (routers/ran_kpi_15mins.py -> ran_kpi_15mins_service.py -> RNC_KPI_15mins_service.py). Each card draws the last 7 days per BSC/RNC; objects inside one RNC are combined by MAX for Max/Peak metrics and AVG otherwise',
+      ],
+    },
+  },
+  {
     id: 'ngi_param_coverage_sync', group: 'u', cron: '0 2 * * sun',
     script: 'services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync',
     zh: {

@@ -32,13 +32,15 @@ import { useI18n } from '../i18n'
 import { formatDateTime } from '../datetime'
 import { useTheme } from '../theme'
 import {
-  buildDayOption, compareDay0Day1, dayColor, DAY_ORDER, fmtVsPct, titleWithUnit,
+  buildDayOption, buildWeekOption, compareDay0Day1, dayColor, DAY_ORDER, fmtVsPct, titleWithUnit,
   type Overview15, type Widget15,
 } from './ranKpi15m/helpers'
 
 const { Text } = Typography
-const TECHS = ['2G', '3G', '4G', '5G'] as const
+// 前四个是 RAN 15 分钟（Day0/Day1/Day7），后四个是 RNC 1 小时（最近 7 天按 BSC/RNC 分线）
+const TECHS = ['2G', '3G', '4G', '5G', 'CPU', 'DSP', 'USP', 'EGPB'] as const
 type Tech = (typeof TECHS)[number]
+const RNC_TECHS: readonly Tech[] = ['CPU', 'DSP', 'USP', 'EGPB']
 
 /** 日标签的 i18n key：必须显式 switch 返回字面量（动态拼 key 会被 check:i18n 拦下） */
 function dayLabelKey(day: string) {
@@ -55,15 +57,18 @@ function dayLabel(t: (k: string) => string, day: string) {
 }
 
 /** 单个指标卡：图表 / 空态 / 错误三种状态 */
-function WidgetCard({ w, height }: { w: Widget15; height: number }) {
+function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: boolean }) {
   const { isDark } = useTheme()
   const { t } = useI18n()
   const option = useMemo(
-    () => (w.empty || w.error || w.rows.length === 0 ? null : buildDayOption(w, isDark)),
-    [w, isDark],
+    () => (w.empty || w.error || w.rows.length === 0
+      ? null
+      : (rnc ? buildWeekOption(w, isDark) : buildDayOption(w, isDark))),
+    [w, isDark, rnc],
   )
   const vs = useMemo(() => (w.empty || w.error ? null : compareDay0Day1(w)), [w])
   const vsColor = vs?.pct != null && Math.abs(vs.pct) > 10 ? 'orange' : 'default'
+  const aggLabel = w.agg === 'max' ? t('ranKpi15.rnc.aggMax') : t('ranKpi15.rnc.aggAvg')
 
   return (
     <CardBase
@@ -84,13 +89,21 @@ function WidgetCard({ w, height }: { w: Widget15; height: number }) {
           )}
           text={[
             w.empty ? t('ranKpi15.explain.emptyCard', { reason: w.empty_reason || t('ranKpi15.noData') }) : '',
-            t('ranKpi15.explain.card', { name: w.metric_name }),
+            rnc
+              ? t('ranKpi15.explain.rncCard', { name: w.metric_name, agg: aggLabel })
+              : t('ranKpi15.explain.card', { name: w.metric_name }),
           ].filter(Boolean).join('\n')}
         />
       )}
       extra={(
         <Space size={4}>
-          {vs && (vs.pct != null ? (
+          {rnc ? (
+            <ExplainPopover placement="bottom" text={t('ranKpi15.rnc.explainAgg')}>
+              <Tag color="blue" style={{ marginInlineEnd: 0, fontSize: 11, cursor: 'help' }}>
+                {aggLabel}
+              </Tag>
+            </ExplainPopover>
+          ) : vs && (vs.pct != null ? (
             <ExplainPopover placement="bottom" text={[t('ranKpi15.vsDay1Hint', { time: vs.last0 }), t('ranKpi15.vsFrontend')].join('\n')}>
               <Tag color={vsColor} style={{ marginInlineEnd: 0, fontSize: 11, cursor: 'help' }}>
                 {t('ranKpi15.vsDay1', { pct: fmtVsPct(vs.pct) })}
@@ -184,6 +197,8 @@ export default function RanKpi15mins() {
   const data = dataByTech[tech]
   const loading = !!loadingByTech[tech]
   const err = errByTech[tech] ?? ''
+  const isRnc = RNC_TECHS.includes(tech)
+  const dataKind = isRnc || data?.meta?.kind === 'rnc'
   const widgets = data?.widgets ?? []
   const withData = widgets.filter((w) => !w.empty && !w.error).length
   const chartHeight = 300
@@ -200,7 +215,7 @@ export default function RanKpi15mins() {
     const stamp = dayjs().format('YYYYMMDD_HHmmss')
     const sheets: ReportSheetSpec[] = [{
       name: 'Overview',
-      title: `RAN_KPI_15mins_${tech}`,
+      title: `${isRnc ? 'RNC_KPI_Hourly' : 'RAN_KPI_15mins'}_${tech}`,
       subtitle: `${t('ranKpi15.exportSource')}: ${data.meta.db}.${data.meta.table} · ${data.meta.template}`,
       header: ['', ''],
       rows: [
@@ -220,7 +235,9 @@ export default function RanKpi15mins() {
 
     for (const w of widgets) {
       if (w.empty || w.error || w.rows.length === 0) continue
-      const days = DAY_ORDER.filter((d) => w.rows.some((r) => String(r[1]) === d))
+      const days = isRnc
+        ? Array.from(new Set(w.rows.map((r) => String(r[1])))).sort((a, b) => a.localeCompare(b))
+        : DAY_ORDER.filter((d) => w.rows.some((r) => String(r[1]) === d))
       const byTime = new Map<string, Record<string, number | null>>()
       const times: string[] = []
       for (const r of w.rows) {
@@ -231,7 +248,7 @@ export default function RanKpi15mins() {
           ? null
           : w.pct ? Math.round(Number(r[2]) * 1000000) / 10000 : Number(r[2])
       }
-      const hdr = [t('ranKpi15.time'), ...days.map((d) => `${dayLabel(t, d)} (${titleWithUnit(w)})`)]
+      const hdr = [t('ranKpi15.time'), ...days.map((d) => `${isRnc ? d : dayLabel(t, d)} (${titleWithUnit(w)})`)]
       const body = times.map((tt) => [tt, ...days.map((d) => byTime.get(tt)?.[d] ?? null)])
       sheets.push({
         name: w.id,
@@ -242,8 +259,8 @@ export default function RanKpi15mins() {
         columnWidths: [12, ...days.map(() => 22)],
       })
     }
-    void exportReport(sheets, `RAN_KPI_15mins_${tech}_${stamp}.xlsx`)
-  }, [data, tech, widgets, t])
+    void exportReport(sheets, `${isRnc ? 'RNC_KPI_Hourly' : 'RAN_KPI_15mins'}_${tech}_${stamp}.xlsx`)
+  }, [data, tech, widgets, t, isRnc])
 
   return (
     <div style={{ padding: 4 }}>
@@ -252,7 +269,7 @@ export default function RanKpi15mins() {
         <Row align="middle" justify="space-between" gutter={[12, 8]}>
           <Col>
             <Space size={10} wrap>
-              <ExplainPopover placement="bottom" text={[t('ranKpi15.legendHint'), t('ranKpi15.tip.summary', { ok: withData, total: widgets.length })].join('\n')}>
+              <ExplainPopover placement="bottom" text={[dataKind ? t('ranKpi15.rnc.legend') : t('ranKpi15.legendHint'), t('ranKpi15.tip.summary', { ok: withData, total: widgets.length })].join('\n')}>
                 <Tag icon={<InfoCircleOutlined />} color="blue" style={{ cursor: 'help' }}>
                   {t('ranKpi15.summary', { ok: withData, total: widgets.length })}
                 </Tag>
@@ -263,21 +280,34 @@ export default function RanKpi15mins() {
                 </ExplainPopover>
               )}
               {data?.meta?.latest && (
-                <ExplainPopover placement="bottom" text={t('ranKpi15.tip.latest')}>
+                <ExplainPopover placement="bottom" text={dataKind ? t('ranKpi15.tip.latestRnc') : t('ranKpi15.tip.latest')}>
                   <Tag color="green" style={{ cursor: 'help' }}>{t('ranKpi15.latest')}: {data.meta.latest}</Tag>
                 </ExplainPopover>
               )}
               <Space size={6} align="center" wrap>
-                {presentDays.map((d) => (
-                  <Space key={d} size={4} align="center">
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: dayColor(d, isDark) }} />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      {dayLabel(t, d)}{data?.meta?.days ? ` (${data.meta.days[d === 'Day0' ? 'd0' : d === 'Day1' ? 'd1' : 'd7']})` : ''}
-                    </Text>
-                  </Space>
-                ))}
-                {!presentDays.includes('Day7') && (
-                  <Text type="secondary" style={{ fontSize: 12 }}>{t('ranKpi15.day7Absent')}</Text>
+                {dataKind ? (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {data?.meta?.window
+                      ? t('ranKpi15.rnc.legendWindow', {
+                        start: data.meta.window.start,
+                        end: data.meta.window.end,
+                      })
+                      : t('ranKpi15.rnc.legend')}
+                  </Text>
+                ) : (
+                  <>
+                    {presentDays.map((d) => (
+                      <Space key={d} size={4} align="center">
+                        <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: dayColor(d, isDark) }} />
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {dayLabel(t, d)}{data?.meta?.days ? ` (${data.meta.days[d === 'Day0' ? 'd0' : d === 'Day1' ? 'd1' : 'd7']})` : ''}
+                        </Text>
+                      </Space>
+                    ))}
+                    {!presentDays.includes('Day7') && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>{t('ranKpi15.day7Absent')}</Text>
+                    )}
+                  </>
                 )}
               </Space>
               {/* 口径说明：不再单独占一行，并入工具条左侧末尾，只留问号（2026-12-05 全站统一）。
@@ -287,7 +317,24 @@ export default function RanKpi15mins() {
                 placement="bottomLeft"
                 style={{ display: 'inline-flex' }}
                 title={t('ranKpi15.note.title')}
-                sections={[
+                sections={dataKind ? [
+                  {
+                    title: t('ranKpi15.note.sec.source'),
+                    lines: [
+                      t('ranKpi15.note.rncSource', {
+                        template: data?.meta?.template || '',
+                        table: data?.meta?.table || 'rnc_kpi_hourly',
+                        group: data?.meta?.object_group || '',
+                      }),
+                      t('ranKpi15.note.rncScope'),
+                    ],
+                  },
+                  {
+                    title: t('ranKpi15.note.sec.window'),
+                    lines: [t('ranKpi15.note.rncWindow'), t('ranKpi15.note.rncAgg')],
+                  },
+                  { title: t('ranKpi15.note.sec.pct'), lines: [t('ranKpi15.note.rncPct')] },
+                ] : [
                   { title: t('ranKpi15.note.sec.source'), lines: [t('ranKpi15.note.source'), t('ranKpi15.note.templates')] },
                   { title: t('ranKpi15.note.sec.window'), lines: [t('ranKpi15.note.window'), t('ranKpi15.note.day7')] },
                   { title: t('ranKpi15.note.sec.pct'), lines: [t('ranKpi15.note.pct'), t('ranKpi15.note.scope')] },
@@ -313,7 +360,7 @@ export default function RanKpi15mins() {
           type="error"
           showIcon
           message={t('ranKpi15.loadFail')}
-          description={<Space direction="vertical" size={2}><Text>{err}</Text><Text type="secondary" style={{ fontSize: 12 }}>{t('ranKpi15.hint')}</Text></Space>}
+          description={<Space direction="vertical" size={2}><Text>{err}</Text><Text type="secondary" style={{ fontSize: 12 }}>{dataKind ? t('ranKpi15.hintRnc') : t('ranKpi15.hint')}</Text></Space>}
           style={{ marginBottom: 12 }}
         />
       )}
@@ -327,11 +374,13 @@ export default function RanKpi15mins() {
 
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
+      ) : widgets.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('ranKpi15.noData')} style={{ padding: 40 }} />
       ) : (
         <Row gutter={[12, 12]}>
           {widgets.map((w) => (
             <Col key={w.id} xs={24} md={12} xl={8}>
-              <WidgetCard w={w} height={chartHeight} />
+              <WidgetCard w={w} height={chartHeight} rnc={dataKind} />
             </Col>
           ))}
         </Row>

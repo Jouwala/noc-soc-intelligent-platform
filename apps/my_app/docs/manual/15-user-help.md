@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-23。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-24。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（93 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（94 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（93 个）
+### 3.3 全量任务清单（94 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -177,6 +177,7 @@
 | IPT 站点电源采集 | `ipt_power_collect` | `*/5 * * * *` | m | `services/ipt_data/ipt_power_collector.py → run_ipt_power_collect` |
 | RAN 网元管理表同步 | `ran_element_management_sync` | `0 23 * * *` | u | `services/RANElementManagement/ran_element_management_service.py → run_ran_element_management_sync` |
 | RAN KPI 15分钟同步 | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
+| RNC KPI 小时同步 | `rnc_kpi_hourly_sync` | `27 * * * *` | u | `services/ran_kpi_assurance/RNC_KPI_15mins_service.py → run_rnc_kpi_hourly_sync` |
 | NGI 工参与覆盖数据同步 | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | 综合评估（200 米）图层生成 | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
 | MW/IPRAN/DWDM 链路日利用率与流量日报 | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
@@ -1906,6 +1907,28 @@
 - ⚠ 导出 0 行视为空态跳过、不计失败（与 cnn_kpi_sync_5mins 同约定）
 - 页面消费方：?page=ran_kpi_15mins（routers/ran_kpi_15mins.py + services/ran_kpi_assurance/ran_kpi_15mins_service.py 读取侧）
 
+#### RNC KPI 小时同步（`rnc_kpi_hourly_sync`）
+
+- 默认 cron: `27 * * * *`　|　worker 组: **u**
+- 工作流脚本: `services/ran_kpi_assurance/RNC_KPI_15mins_service.py → run_rnc_kpi_hourly_sync`
+
+**功能**: 每小时 :27 从 RAN UME 取 MRNC 的 CPU / DSP / USP / EGPB 四个 NOC Platform 模板：Object Scope = ALL（filterlayer="all"），Object Group 取模板默认最细对象层（grouplayer 原样沿用），粒度 gr=3600（1 小时）。导出 xlsx 后按物理对象解析成长表，API upsert 进远端 ran_kpi_daily.sqlite3 的 rnc_kpi_hourly，供「RAN KPI 15分钟」看板的 CPU / DSP / USP / EGPB 四个页签画最近 7 天、按 BSC/RNC 分线的图
+
+**工作流与数据流**:
+
+1. 登录 RAN UME（auth_manager + credential_store 的 zte_ume 共享会话）
+1. 每个类别先 GET /api/pm-model/v1/templates/detail?id=<模板id> 取模板指标与默认 grouplayer；模板 id：CPU 1638004472779 / DSP 1638004472780 / USP 1638004472781 / EGPB 1638004472782
+1. 4 个模板并行创建 history 查询（gr=3600、filterlayer=all、grouplayer=模板默认），轮询完成后导出 xlsx
+1. 按导出表头匹配模板指标，把每个物理对象每小时的多指标值解析成 (category, object_key, metric_key, begin_time) 为主键的长表；写库串行分批 upsert 到 ran_kpi_daily.sqlite3.rnc_kpi_hourly
+
+**维护要点**:
+
+- ⚠ 首轮/无水位回补 7 天（RNC_KPI_HOURLY_LOOKBACK_DAYS 可调）；之后每轮从「最新 end_time − 3 小时」起（RNC_KPI_HOURLY_OVERLAP_HOURS 可调），最多回看 7 天。强制全量：run_rnc_kpi_hourly_sync(full_backfill=True) 或 RNC_KPI_HOURLY_FULL=1
+- ⚠ Object Group 不要改成 all：本看板要按 BSC/RNC 分线，模板默认最细对象层才能返回 CPU/DSP/单元/端口明细；实测 2026-12-24 七天导出 CPU 36,015 / DSP 85,248 / USP 13,776 / EGPB 47,642 行
+- ⚠ 是 1 小时粒度（gr=3600），模块名带 15mins 只是沿用需求文件名，表名是 rnc_kpi_hourly；百分比指标 datatypeshow 7/8 的导出值是 0~1 比例
+- ⚠ 归 u 组：与其它 RAN UME 任务共用 zte_ume 单账号会话，同组串行避免互踢；cron :27 错开 RAN 15 分钟与 CN 小时任务。新增任务必须同时在 worker_watchdog.py 的 GROUP_TASK_MAP 登记
+- 页面消费方：?page=ran_kpi_15mins 的 CPU / DSP / USP / EGPB 页签（routers/ran_kpi_15mins.py → ran_kpi_15mins_service.py → RNC_KPI_15mins_service.py）；每张卡按 BSC/RNC 分线显示最近 7 天，同一 RNC 下多个对象按指标名 Max/Peak 取最大、其余取平均
+
 #### NGI 工参与覆盖数据同步（`ngi_param_coverage_sync`）
 
 - 默认 cron: `0 2 * * sun`　|　worker 组: **u**
@@ -2757,7 +2780,7 @@ PS CN KPI 15 分钟看板：**只取 UME**，D0/D1/D7 三条曲线叠画，横�
 
 #### ran_kpi_15mins（`ran_kpi_15mins`）
 
-RAN KPI 15 分钟看板：2G / 3G / 4G / 5G 四个页签，每个页签下按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻（00:00 / 00:15 / …，一天 96 点）。数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），查询条件是 **Object Group = all（全网汇总）**、粒度 gr=900；写入远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表，页面经只读 SQL API 按页签取数。
+RAN KPI 15 分钟看板：前四个页签 2G / 3G / 4G / 5G 按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻；数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），Object Group = all（全网汇总）、gr=900，写远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表。2026-12-24 起同页新增 **CPU / DSP / USP / EGPB 四个 RNC 小时页签**：任务 rnc_kpi_hourly_sync 每小时 :27 从 RAN UME 取 MRNC 的 4 个 NOC Platform 模板，Object Scope=ALL、Object Group 取模板默认最细对象层、gr=3600（1 小时），写 rnc_kpi_hourly 长表；每张卡画最近 7 天，**每条线是一个 BSC/RNC**，同一 RNC 下多个物理对象按 Max/Peak 取最大、其余取平均。
 
 - 页签按制式切换（2G / 3G / 4G / 5G）；切到哪个制式才取哪个制式的数，来回切不重复拉，刷新与自动刷新只重取当前页签
 - 每张卡固定三条线：Day0 今天、Day1 昨天、Day7 七天前；颜色即日子（绿 / 蓝 / 青），横轴是时刻，同一横坐标即同一时刻
@@ -2765,6 +2788,8 @@ RAN KPI 15 分钟看板：2G / 3G / 4G / 5G 四个页签，每个页签下按模
 - 比率型指标（成功率、掉线率、利用率、可用率等，模板 datatypeshow=7）上游给 0~1 比例，页面 ×100 显示为百分比；其余指标按模板单位原样展示
 - 卡头 ⓘ 写明指标原名、粒度、Object Group 与源表；卡头「较昨日同时段」由前端按接口原始行现算（昨天截到今天最后时刻，同时长比较）
 - 「数据口径说明」默认收起（点标题展开）；「导出 Excel」总览 + 每个指标一张宽表（时刻 × D0/D1/D7），百分比列已 ×100
+- RNC 四个页签（CPU / DSP / USP / EGPB）：1 小时粒度、最近 7 天滚动窗口，每条线是一个 BSC/RNC（不是 Day0/Day1/Day7 三条线）；切换页签才取数，支持刷新、导出 Excel
+- RNC 卡头角标标明「取对象最大值 / 取对象平均」：Max/Peak 指标取同一 RNC 下对象最大值（如最忙 CPU 的小时峰值），Mean/Utilization 指标取对象算术平均；缺数据留空不补 0
 
 #### UME iMonitor 大屏（`imonitor`，iframe 页）
 
