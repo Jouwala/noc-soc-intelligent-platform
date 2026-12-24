@@ -2780,7 +2780,7 @@ PS CN KPI 15 分钟看板：**只取 UME**，D0/D1/D7 三条曲线叠画，横�
 
 #### ran_kpi_15mins（`ran_kpi_15mins`）
 
-RAN KPI 15 分钟看板：前四个页签 2G / 3G / 4G / 5G 按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻；数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），Object Group = all（全网汇总）、gr=900，写远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表。2026-12-24 起同页新增 **CPU / DSP / USP / EGPB 四个 RNC 小时页签**：任务 rnc_kpi_hourly_sync 每小时 :27 从 RAN UME 取 MRNC 的 4 个 NOC Platform 模板，Object Scope=ALL、Object Group 取模板默认最细对象层、gr=3600（1 小时），写 rnc_kpi_hourly 长表；每张卡画最近 7 天，**每条线是一个 BSC/RNC**，同一 RNC 下多个物理对象按 Max/Peak 取最大、其余取平均。
+RAN KPI 15 分钟看板：只有 2G / 3G / 4G / 5G 四个页签，按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻；数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），Object Group = all（全网汇总）、gr=900，写远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表。2026-12-24 起另设门户 **no=96「MRNC KPI 1Hour」入口**（?page=ran_kpi_15mins&tab=CPU）：只显示 **CPU / DSP / USP / EGPB 四个 RNC 小时页签**，不显示 2G/3G/4G/5G；任务 rnc_kpi_hourly_sync 每小时 :27 从 RAN UME 取 MRNC 的 4 个 NOC Platform 模板，Object Scope=ALL、Object Group 取模板默认最细对象层、gr=3600（1 小时），写 rnc_kpi_hourly 长表；每张卡画最近 7 天，**每条线是一个 BSC/RNC**，同一 RNC 下多个物理对象按 Max/Peak 取最大、其余取平均。
 
 - 页签按制式切换（2G / 3G / 4G / 5G）；切到哪个制式才取哪个制式的数，来回切不重复拉，刷新与自动刷新只重取当前页签
 - 每张卡固定三条线：Day0 今天、Day1 昨天、Day7 七天前；颜色即日子（绿 / 蓝 / 青），横轴是时刻，同一横坐标即同一时刻
@@ -2788,7 +2788,7 @@ RAN KPI 15 分钟看板：前四个页签 2G / 3G / 4G / 5G 按模板指标铺�
 - 比率型指标（成功率、掉线率、利用率、可用率等，模板 datatypeshow=7）上游给 0~1 比例，页面 ×100 显示为百分比；其余指标按模板单位原样展示
 - 卡头 ⓘ 写明指标原名、粒度、Object Group 与源表；卡头「较昨日同时段」由前端按接口原始行现算（昨天截到今天最后时刻，同时长比较）
 - 「数据口径说明」默认收起（点标题展开）；「导出 Excel」总览 + 每个指标一张宽表（时刻 × D0/D1/D7），百分比列已 ×100
-- RNC 四个页签（CPU / DSP / USP / EGPB）：1 小时粒度、最近 7 天滚动窗口，每条线是一个 BSC/RNC（不是 Day0/Day1/Day7 三条线）；切换页签才取数，支持刷新、导出 Excel
+- MRNC KPI 1Hour 入口（门户 no=96）：只有 RNC 四个页签（CPU / DSP / USP / EGPB），1 小时粒度、最近 7 天滚动窗口，每条线是一个 BSC/RNC（不是 Day0/Day1/Day7 三条线）；切换页签才取数，支持刷新、导出 Excel；no=90 入口仍只有 2G/3G/4G/5G
 - RNC 卡头角标标明「取对象最大值 / 取对象平均」：Max/Peak 指标取同一 RNC 下对象最大值（如最忙 CPU 的小时峰值），Mean/Utilization 指标取对象算术平均；缺数据留空不补 0
 
 #### UME iMonitor 大屏（`imonitor`，iframe 页）

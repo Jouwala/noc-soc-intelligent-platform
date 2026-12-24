@@ -1276,6 +1276,14 @@ function AppContent() {
     menuLayout.itemLabels?.[k] || t(PAGE_META[k].labelKey)
   , [menuLayout, t])
 
+  // MRNC 小时看板与 RAN 15 分钟看板共用 ?page=ran_kpi_15mins 组件，但页面标题按
+  // portal no=96 的深链（tab=CPU|DSP|USP|EGPB）区分；菜单项仍保留 RAN KPI 15分钟。
+  const rncKpiPage = currentPage === 'ran_kpi_15mins' && typeof window !== 'undefined'
+    && ['CPU', 'DSP', 'USP', 'EGPB'].includes(
+      (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase(),
+    )
+  const pageTitle = rncKpiPage ? t('nav.mrncKpi1Hour') : itemLabelText(currentPage)
+
   // 按当前布局展开的页面顺序（右键菜单兜底映射、页面标题、搜索都依赖它）
   const flatMenuItems = useMemo(
     () => menuLayout.groups.flatMap(g => g.items).map(k => ({ key: k, label: itemLabelText(k) })),
@@ -1702,11 +1710,10 @@ function AppContent() {
   }, [currentPage])
 
   useEffect(() => {
-    /* 走 itemLabelText 而不是 flatMenuItems：隐藏页（coverage / dwdm 这类门户下钻页）
-       不在侧栏菜单里，用 flatMenuItems 会退回「概览」，标题与真实页面不符。 */
-    const label = itemLabelText(currentPage)
-    if (label) document.title = `${label} - ${t('app.title')}`
-  }, [currentPage, locale, itemLabelText, t])
+    /* 走 pageTitle：它默认取 itemLabelText（隐藏页也能拿到真实页名），MRNC 深链时
+       覆盖为门户 no=96 要求的标题 MRNC KPI 1Hour。 */
+    if (pageTitle) document.title = `${pageTitle} - ${t('app.title')}`
+  }, [pageTitle, locale, t])
 
   const ctxItemBase: React.CSSProperties = {
     padding: 'var(--wh-space-xs) var(--wh-space-sm)',
@@ -2366,7 +2373,7 @@ function AppContent() {
                   }}
                 >
                   <span className="wh-header-title-notch-label">
-                    {itemLabelText(currentPage)}
+                    {pageTitle}
                   </span>
                 </h1>
                 {/* 口径图标挂在全局标题旁（不占内容行）。凹槽本体是 pointer-events: none，
