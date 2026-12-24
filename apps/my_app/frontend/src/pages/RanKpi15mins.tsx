@@ -42,6 +42,16 @@ const TECHS = ['2G', '3G', '4G', '5G', 'CPU', 'DSP', 'USP', 'EGPB'] as const
 type Tech = (typeof TECHS)[number]
 const RNC_TECHS: readonly Tech[] = ['CPU', 'DSP', 'USP', 'EGPB']
 
+/**
+ * 门户 BO View → RAN 组的 RNC 卡片用 ?page=ran_kpi_15mins&tab=CPU 深链到 RNC 页签；
+ * 没有 tab 或值不在白名单时仍默认 2G（保持旧入口行为）。
+ */
+function initialTech(): Tech {
+  if (typeof window === 'undefined') return '2G'
+  const requested = (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase()
+  return (TECHS as readonly string[]).includes(requested) ? (requested as Tech) : '2G'
+}
+
 /** 日标签的 i18n key：必须显式 switch 返回字面量（动态拼 key 会被 check:i18n 拦下） */
 function dayLabelKey(day: string) {
   switch (day) {
@@ -142,7 +152,7 @@ function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: bool
 export default function RanKpi15mins() {
   const { t } = useI18n()
   const { isDark } = useTheme()
-  const [tech, setTech] = useState<Tech>('2G')
+  const [tech, setTech] = useState<Tech>(initialTech)
   const [dataByTech, setDataByTech] = useState<Partial<Record<Tech, Overview15>>>({})
   const [loadingByTech, setLoadingByTech] = useState<Partial<Record<Tech, boolean>>>({})
   const [errByTech, setErrByTech] = useState<Partial<Record<Tech, string>>>({})
