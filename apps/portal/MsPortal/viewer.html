@@ -120,6 +120,11 @@
     border-right: 1px solid var(--border); display: flex; flex-direction: column;
     height: 100%; transition: margin-left .22s ease;
   }
+  /* 侧栏角色门禁（2026-12-24）：HTML 初始就带 hidden，鉴权回来之前不显示，
+     避免非 admin 先闪一下目录。JS 只在确认 admin 后移除 hidden；非 admin 保持
+     hidden（display:none，不占位也不渲染）。#sidebar 的 display:flex 会盖过
+     hidden 的浏览器默认样式，所以这里必须显式 !important。 */
+  #sidebar[hidden], #toggleSb[hidden] { display: none !important; }
   body.sb-collapsed #sidebar { margin-left: calc(-1 * var(--sb-w)); }
   .sb-head {
     padding: 14px 16px 12px; border-bottom: 1px solid var(--border);
@@ -211,8 +216,8 @@
   .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 13px; pointer-events: none; }
 </style>
 </head>
-<body>
-  <aside id="sidebar">
+<body class="sb-collapsed">
+  <aside id="sidebar" hidden>
     <div class="sb-head">
       <div class="grp"><i class="ph ph-squares-four" aria-hidden="true"></i><span id="grpName">MS View</span></div>
       <div class="sub" id="grpSub"></div>
@@ -226,7 +231,7 @@
 
   <div id="main">
     <div id="topbar">
-      <button class="iconbtn" id="toggleSb" title="收起/展开侧栏"><i class="ph ph-list" aria-hidden="true"></i></button>
+      <button class="iconbtn" id="toggleSb" title="收起/展开侧栏" hidden><i class="ph ph-list" aria-hidden="true"></i></button>
       <div class="title" id="curTitle"></div>
       <button class="iconbtn" id="reloadBtn" title="重新加载"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i></button>
       <button class="iconbtn" id="openBtn" title="在新窗口打开"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></button>
