@@ -1,9 +1,11 @@
 /* ============================================================================
    team-layout.js —— 团队门户可调布局 P1 MVP（2026-11-03 加；2026-11-04 重做）
    ----------------------------------------------------------------------------
-   目标：每个组件/卡片可调 —— 拖动排序、边框手柄缩放、编辑态显隐开关。
-     · 区块级：#main 下各大块（band/kpi/views6/maprow/qarow/esc/aux/arch）
-       按 data-tl 标识排序 + 显隐 + 高度；
+   目标：每个组件/卡片可调 —— 拖动排序、编辑态显隐开关；高度由内容自适应。
+     · 区块级：#main 下各大块（band/keybiz/kpi/views6/maprow/qarow/esc/aux/arch）
+       按 data-tl 标识排序 + 显隐；2026-12-24 退役像素高度持久化。
+      旧 ↕ 把手柄高度写进 localStorage / 团队默认，字体、缩放或数据条数变化后，
+      残留的 min-height 只撑空白不缩回。旧数据的 heights 读取时丢弃，不再写回。
      · 卡片级：所有内部容器统一走 [data-tl-sort] 拖序 —
        #band .qc-grid（data-qc）/ #kpi 各 .qc-grid 内组（data-grp）/
        .qc-group-b 内卡（指纹键）/ #views6 .v6-grid 列（data-gid）/
@@ -20,8 +22,8 @@
        手柄（z-index 同层）。新版：手柄改 sticky 收进块内右上（随块内滚动吸顶，
        不再被裁）、区块自建层叠上下文 + 悬停提 z-index、标题让位 padding。
        另：原生 resize 要求 overflow 非 visible —— 与“不裁手柄”天然互斥，
-       故本版起**弃用原生 resize**，改用手柄上的 ↕ 高度拖柄（JS 改 minHeight），
-       区块全程 overflow:visible，手柄永不被裁。
+       故本版起**弃用原生 resize**；旧 ↕ 高度拖柄也于 2026-12-24 退役，
+       区块全程 overflow:visible，手柄只保留拖动排序与显隐。
      · 拖不动根因：旧版只给 #band .qc-grid 接了拖拽，#kpi/#views6/#ossSlot/#aux
        全无 handlers，且 <a> 卡一点就跳走（拖后 click 照常触发导航）。
        新版所有内部容器统一走 makeSortable + 拖后 click 压制。
@@ -60,15 +62,24 @@
       if (!raw) return null;
       var d = JSON.parse(raw);
       if (!d || typeof d !== 'object') return null;
+      /* 旧布局的固定像素高度会压住自适应内容：读取时顺手迁移掉。 */
+      if (Object.prototype.hasOwnProperty.call(d, 'heights')) {
+        delete d.heights;
+        writeLocal(d);
+      }
       return d;
     } catch (e) { return null; }
   }
   function writeLocal(d) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (e) { /* ignore */ }
+    try {
+      var clean = d && typeof d === 'object' ? Object.assign({}, d) : d;
+      if (clean && typeof clean === 'object') delete clean.heights;
+      localStorage.setItem(LS_KEY, JSON.stringify(clean));
+    } catch (e) { /* ignore */ }
   }
   function blankLayout() {
     return {
-      order: [], hidden: {}, heights: {},
+      order: [], hidden: {},
       qcOrder: [], v6Order: [], v6ItemOrder: {},
       kpiGroupOrder: [], kpiItemOrder: {},
       ossOrder: [], auxOrder: {}
@@ -167,18 +178,12 @@
     BLOCKS.forEach(function (id) {
       var el = blockEl(id);
       if (!el) return;
+      /* 清理旧脚本可能留在行内的 min-height，避免它继续撑出空白。 */
+      el.style.removeProperty('min-height');
       if (d.hidden && d.hidden[id]) { el.style.display = 'none'; el.setAttribute('data-tl-off', '1'); }
       else { el.style.display = ''; el.removeAttribute('data-tl-off'); }
     });
-    /* 3) 高度：纵向缩放持久化（本版起由 ↕ 拖柄写 minHeight）。 */
-    if (d.heights) {
-      Object.keys(d.heights).forEach(function (id) {
-        var el = blockEl(id);
-        var h = parseInt(d.heights[id], 10);
-        if (el && h >= 80 && h <= 3000) el.style.minHeight = h + 'px';
-      });
-    }
-    /* 4) 内部条目排序：各 apply 自带“容器/条目缺失就跳过”，重渲染后由
+    /* 3) 内部条目排序：各 apply 自带“容器/条目缺失就跳过”，重渲染后由
        MutationObserver 再次重排（见 wireMainObserver），这里先排一次。 */
     applyQcOrder(d.qcOrder);
     applyV6Order(d.v6Order);
@@ -193,7 +198,6 @@
     var d = readLocal() || blankLayout();
     if (!Array.isArray(d.order)) d.order = [];
     if (!d.hidden || typeof d.hidden !== 'object') d.hidden = {};
-    if (!d.heights || typeof d.heights !== 'object') d.heights = {};
     if (!Array.isArray(d.qcOrder)) d.qcOrder = [];
     if (!Array.isArray(d.v6Order)) d.v6Order = [];
     if (!d.v6ItemOrder || typeof d.v6ItemOrder !== 'object') d.v6ItemOrder = {};
@@ -425,7 +429,7 @@
     if (edit) {
       var s = edit.querySelector('span');
       if (s) s.textContent = isEdit() ? (en ? 'Done' : '完成布局') : (en ? 'Customize layout' : '调整布局');
-      edit.title = en ? 'Drag to reorder, resize, show/hide blocks' : '拖动排序、缩放、显隐区块';
+      edit.title = en ? 'Drag to reorder, show or hide blocks' : '拖动排序、显隐区块';
     }
     var save = document.getElementById('tlSaveBtn');
     if (save) {
@@ -448,8 +452,8 @@
      已经监听它并调 paintMenuText() —— 把手柄重绘挂在同一出口即可。 */
   function handleText() {
     return langIsEn()
-      ? { grip: 'Drag to reorder', hide: 'Show / hide', hideBtn: 'Hide', size: 'Drag to resize height' }
-      : { grip: '拖动排序', hide: '显示 / 隐藏', hideBtn: '显隐', size: '拖动调整高度' };
+      ? { grip: 'Drag to reorder', hide: 'Show / hide', hideBtn: 'Hide' }
+      : { grip: '拖动排序', hide: '显示 / 隐藏', hideBtn: '显隐' };
   }
   function paintHandles() {
     var s = handleText();
@@ -457,7 +461,6 @@
       var grip = h.querySelector('.tl-grip'); if (grip) grip.title = s.grip;
       var hide = h.querySelector('[data-tl-hide]');
       if (hide) { hide.title = s.hide; hide.textContent = s.hideBtn; }
-      var size = h.querySelector('.tl-size'); if (size) size.title = s.size;
     });
   }
   function closeViaOlbr() {
@@ -537,8 +540,7 @@
       var ht = handleText();
       h.innerHTML = '<span class="tl-grip" title="' + ht.grip + '">⠿</span>' +
         '<span class="tl-name">' + id + '</span>' +
-        '<button type="button" data-tl-hide="' + id + '" title="' + ht.hide + '">' + ht.hideBtn + '</button>' +
-        '<span class="tl-size" title="' + ht.size + '">↕</span>';
+        '<button type="button" data-tl-hide="' + id + '" title="' + ht.hide + '">' + ht.hideBtn + '</button>';
       /* ⚠️ 手柄必须**绝对定位**，不能当普通流内子节点：
          .maprow / .qarow / .aux 都是 display:grid，手柄若留在流里，
          它就是栅格的第 3 个 grid item —— 整行被撑成三列，页面全乱
@@ -596,39 +598,8 @@
         saveLayout(d);
         applyLayout(d);
       });
-      wireSizeGrip(h.querySelector('.tl-size'), el, id);
     });
     wireNewSortables();
-  }
-
-  /* 高度拖柄：mousedown 起算，mousemove 改 minHeight，mouseup 落盘。
-     取代原生 resize —— 原生要求 overflow 非 visible，会把手柄裁掉。 */
-  function wireSizeGrip(grip, el, id) {
-    if (!grip || grip.getAttribute('data-tl-size') === '1') return;
-    grip.setAttribute('data-tl-size', '1');
-    grip.addEventListener('mousedown', function (e) {
-      if (!isEdit()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      var startY = e.clientY;
-      var startH = el.getBoundingClientRect().height;
-      function mv(ev) {
-        var h = Math.round(startH + (ev.clientY - startY));
-        if (h < 80) h = 80;
-        if (h > 3000) h = 3000;
-        el.style.minHeight = h + 'px';
-      }
-      function up() {
-        document.removeEventListener('mousemove', mv);
-        document.removeEventListener('mouseup', up);
-        var d = currentLayout();
-        d.heights = d.heights || {};
-        var h = Math.round(el.getBoundingClientRect().height);
-        if (h >= 80 && h <= 3000) { d.heights[id] = h; saveLayout(d); }
-      }
-      document.addEventListener('mousemove', mv);
-      document.addEventListener('mouseup', up);
-    });
   }
 
   function clearDropMarks() {
@@ -957,7 +928,7 @@
   }
   function saveAsTeamDefault(btn) {
     var d = currentLayout();
-    /* 把当前 DOM 顺序/显隐/高度一次性收敛进要保存的布局。 */
+    /* 把当前 DOM 顺序/显隐一次性收敛进要保存的布局；高度始终自适应，不保存。 */
     persistOrderInto(d);
     var posts = layoutPostPaths();
     var pi = 0;
@@ -1016,13 +987,12 @@
       if (order.length) d.order = order;
     }
     d.hidden = d.hidden || {};
-    d.heights = d.heights || {};
+    /* 旧版本地/远端布局可能带 heights；不再迁移像素高度。 */
+    delete d.heights;
     BLOCKS.forEach(function (id) {
       var el = blockEl(id);
       if (!el) return;
       if (el.style.display === 'none') d.hidden[id] = true;
-      var h = parseInt(el.style.minHeight, 10) || 0;
-      if (h >= 80) d.heights[id] = h;
     });
     d.qcOrder = collectQcOrder();
     d.v6Order = collectV6Order();

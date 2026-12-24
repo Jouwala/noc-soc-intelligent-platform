@@ -3772,6 +3772,14 @@ tooltip 的「受影响站点」是**该区域内 site_id 去重数**（`:481-48
 >   把 creator 工号映射成自然姓名展示（`creator_name` 字段）；目录查不到时回退
 >   creator 原值。分组键、rowKey 与下钻过滤仍用 `creator` 原值，避免显示名与
 >   明细过滤口径混用。
+> - **2026-12-24 列宽与检索**：子类别表五列均给出像素宽度（类别 220、设备类型 240、
+>   申请人 280、Total CRs 130、Executed 130，`scroll.x = 1000`），剩余空间按列宽比例
+>   分配，不再全落到没有 `width` 的 `Sub Category / NE Type` 列。表格上方提供全量
+>   模糊搜索（复用 `pages/pmAnalysis/pmTableSearch.ts`，跨列、按空白分词取 AND），
+>   设备类型/申请人列头分别提供包含与候选过滤；先过滤再分页，修改条件回第 1 页，
+>   申请人候选按当前搜索结果显示，匹配行内姓名或原始 `creator`。列定义在
+>   `pages/crAnalysis/crColumns.tsx`，表格编排在 `pages/crAnalysis/CrSubCategoryTable.tsx`，
+>   纯过滤函数在 `pages/crAnalysis/crSubTable.ts`（单测 `crSubTable.test.ts`）。
 
 **类别显示名修复（2026-12-16）**：CR 列表直查接口的 `changeCategory` / `subCategory` 返回的是 eFlow
 选项编码（如 `1022006` / `1022604`），旧异步导出给的才是显示名（`RAN` / `ZTE_BTS`）。同步现在在写库前
