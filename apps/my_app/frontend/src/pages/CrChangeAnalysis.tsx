@@ -46,7 +46,8 @@ import {
   fmtRate, rateColor, rateLevel, summarize, COUNT_FIELDS,
   type Filters, type Metric, type Overview, type Workflow,
 } from './crAnalysis/crTypes'
-import { categoryColumns, subCategoryColumns } from './crAnalysis/crColumns'
+import { categoryColumns } from './crAnalysis/crColumns'
+import CrSubCategoryTable from './crAnalysis/CrSubCategoryTable'
 import {
   chartColors, planChartOption, statusChartOption, monthChartOption,
   workflowChartOption,
@@ -225,7 +226,6 @@ export default function CrChangeAnalysis() {
 
   /* ---- 表格列（定义在 crColumns.tsx，每个数字都可点下钻）---- */
   const columns = useMemo(() => categoryColumns(t, openDrill, C), [t, openDrill, C])
-  const subColumns = useMemo(() => subCategoryColumns(t, openDrill, C), [t, openDrill, C])
 
   const warningText = fmtWarnings(ov?.meta?.warnings, t, '; ')
 
@@ -496,15 +496,7 @@ export default function CrChangeAnalysis() {
         title={t('cr.sub.title')}
         extra={<ExplainIcon text={t('cr.sub.hint')} placement="bottomLeft" icon="question" />}
       >
-        <Table
-          rowKey={r => `${r.category}||${r.sub_category}||${r.creator}`}
-          columns={subColumns}
-          dataSource={ov?.sub_categories || []}
-          loading={loading}
-          size="small"
-          scroll={{ x: 760 }}
-          pagination={{ pageSize: 12, showSizeChanger: true, pageSizeOptions: ['12', '25', '50'] }}
-        />
+        <CrSubCategoryTable rows={ov?.sub_categories || []} loading={loading} onDrill={openDrill} C={C} />
       </CardBase>
 
       {/* ⑩ 下钻弹窗：类别/状态明细 + 审批步骤明细 */}

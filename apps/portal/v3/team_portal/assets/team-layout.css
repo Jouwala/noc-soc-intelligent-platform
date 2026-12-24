@@ -2,7 +2,7 @@
    team-layout.css —— 团队门户可调布局（P1 MVP，2026-11-03 加；2026-11-04 重做）
    ----------------------------------------------------------------------------
    只在 <html data-team-layout="edit"> 编辑态下生效：
-     · 区块描边 + 区块工具条（拖动排序 / 隐藏开关 / 高度手柄提示）
+     · 区块描边 + 区块工具条（拖动排序 / 隐藏开关）
      · 组件内部条目拖序（QC 卡 / KPI 组与卡 / 视图列与行 / OSS 卡 / 辅助链接）
      · 入口在头像下拉菜单（#userMenuPanel 里的 #tlEditBtn/#tlSaveBtn/#tlResetBtn），
        复用 .mp-user-action 样式，本文件不再另起悬浮条
@@ -48,8 +48,8 @@ html[data-team-layout="edit"] #main > div[data-tl] {
   min-height: 80px;
   padding-top: 44px;
   /* 刻意不用 resize/overflow:auto：原生 resize 要求 overflow 非 visible，
-     一开就会建滚动裁剪语境，手柄一律被裁（旧版遮挡的根因①）。高度改走
-     手柄上的 ↕ 拖柄（team-layout.js wireSizeGrip），JS 写 minHeight。 */
+     一开就会建滚动裁剪语境，手柄一律被裁（旧版遮挡的根因①）。
+     高度不提供持久化像素设定：2026-12-24 退役 ↕，统一由内容自适应。 */
   overflow: visible;
 }
 html[data-team-layout="edit"] #main > section[data-tl]:hover,
@@ -99,15 +99,6 @@ html[data-team-layout="edit"] .tl-handle { display: inline-flex; }
 .tl-handle button[aria-pressed="true"] {
   background: var(--b, #3b82f6); border-color: var(--b, #3b82f6); color: #fff;
 }
-/* 高度拖柄 ↕：mousedown 后纵向拖改 minHeight（见 wireSizeGrip）。
-   单独的可拖命中区，区别于排序抓手 ⠿ 与显隐按钮。 */
-.tl-handle .tl-size {
-  cursor: ns-resize; font-size: 13px; padding: 0 4px; color: var(--t2, #666);
-  border: 1px dashed var(--line-2, #e5e7eb); border-radius: 6px; line-height: 20px;
-  touch-action: none;
-}
-.tl-handle .tl-size:hover { border-color: var(--b-line, #93c5fd); color: var(--b-ink, #1d4ed8); }
-
 /* 被用户隐藏的区块在编辑态给一个占位提示（否则藏完就找不回来，只能靠“重置”）。 */
 html[data-team-layout="edit"] [data-tl][data-tl-off] {
   display: block !important; min-height: 56px;

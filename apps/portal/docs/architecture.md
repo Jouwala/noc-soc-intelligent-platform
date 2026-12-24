@@ -2158,6 +2158,15 @@ OSS = 10 项，Auto Report = 10 份）；同会话 fetch `/v3/bo_portal/` → **
 前端 `team-layout.js` 按“本地 `localStorage` → 服务端默认 → 空布局”回落；
 无 SQLite / 未登录 / 没存过默认时回 null，行为与“没设过默认”一致。
 
+**2026-12-24 高度自适应修复（`team-layout.js`）**：退役区块像素高度持久化与
+`↕` 高度拖柄。旧版本把 `heights` 写成行内 `min-height`，内容因数据、字体或
+缩放变矮后不会收回；SMC 实测 `kpi` 内容约 314px、旧配置却保留 668px，导致
+Network Status 卡片下方出现三百多像素空白。现在 `readLocal` / `writeLocal`
+会丢弃旧 `heights`（顺序、显隐等其它字段不动），`applyLayout` 清掉旧行内
+`min-height`，保存团队默认也不再写高度。区块由 CSS 内容高度决定；窄屏由
+既有媒体查询改为分行，因此无需维护第二份自适应尺寸表。`sanitizeLayout` 仍能
+读取历史 JSON 中的 `heights` 以免管理端旧记录反序列化失败，但前端不再消费。
+
 ### 十一、团队门户「同页登录」（2026-11-04 追加）
 
 **起因（用户原话）**：「用户访问直接在这个页面登录就行，为什么要取其他地方登录呢。」
