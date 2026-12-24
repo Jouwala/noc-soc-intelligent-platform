@@ -320,7 +320,9 @@ GROUP_TASK_MAP = {
         # ran_kpi_15mins_sync 2026-11-22 注册：RAN UME 2G/3G/4G/5G 15 分钟 KPI 同步。
         # 归 u 组：与 ran_ume_daily / main_kpi_sync 共用 zte_ume 单账号会话，
         # 15 分钟节拍，必须与其它 RAN UME 任务串行，不能并发登录互踢。
-        "ran_element_management_sync,ran_kpi_15mins_sync,"
+        # rnc_kpi_hourly_sync 2026-12-24 注册：RNC CPU/DSP/USP/EGPB 小时 KPI 同步。
+        # 同样走 zte_ume 账号与共享会话，归 u 组串行，每小时 :27 错峰。
+        "ran_element_management_sync,ran_kpi_15mins_sync,rnc_kpi_hourly_sync,"
         # ngi_param_coverage_sync 2026-11-24 注册：NGI 规划平台(10.100.29.17:28001)
         # 工参 + 覆盖网格导出，每周日 02:00 落 PG app.ngi_* 四张表。
         # 归 u 组的理由：属 RAN 侧取数域，与 02:00 的 ran_ume_daily 同档排队；

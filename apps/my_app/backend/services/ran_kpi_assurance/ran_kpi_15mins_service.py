@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """RAN KPI 15 分钟看板数据服务（?page=ran_kpi_15mins）
 
+2026-12-24 起本模块同时是看板入口：CPU / DSP / USP / EGPB 四个 RNC 小时页签
+路由到 `RNC_KPI_15mins_service.get_overview`（读 `rnc_kpi_hourly`，最近 7 天），
+原 2G / 3G / 4G / 5G 的 RAN 15 分钟口径保持不变。
+
 =========================== 这个服务是什么 ===========================
 
 从 **RAN UME** 取 4 个 NOC Platform 模板的 **15 分钟粒度、Object Group = all
@@ -175,6 +179,12 @@ _flight: Dict[str, dict] = {}
 
 def get_overview(tech: str, force: bool = False) -> Dict[str, Any]:
     """单个制式的整页数据。支持 TTL 缓存与单飞（同制式只跑一轮查询）。"""
+    # RNC 设备级小时看板：CPU/DSP/USP/EGPB 四个页签复用同一个 API，但数据源、
+    # 粒度与图表形状不同，交给独立服务；这里只做入口分发。
+    from backend.services.ran_kpi_assurance import RNC_KPI_15mins_query as _rnc_q
+    if tech in _rnc_q.TEMPLATES:
+        from backend.services.ran_kpi_assurance import RNC_KPI_15mins_service as _rnc_svc
+        return _rnc_svc.get_overview(tech, force=force)
     if tech not in q.TEMPLATES:
         raise ValueError(f"不支持的制式：{tech}")
     now = time.time()

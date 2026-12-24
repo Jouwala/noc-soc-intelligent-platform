@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-23.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-24.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (93 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (94 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (93 tasks)
+### 3.3 Full task catalog (94 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -177,6 +177,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | IPT Site Power Collect | `ipt_power_collect` | `*/5 * * * *` | m | `services/ipt_data/ipt_power_collector.py → run_ipt_power_collect` |
 | RAN Element Management Sync | `ran_element_management_sync` | `0 23 * * *` | u | `services/RANElementManagement/ran_element_management_service.py → run_ran_element_management_sync` |
 | RAN KPI 15-Min Sync | `ran_kpi_15mins_sync` | `6,21,36,51 * * * *` | u | `services/ran_kpi_assurance/ran_kpi_15mins_service.py → run_ran_kpi_15mins_sync` |
+| RNC KPI Hourly Sync | `rnc_kpi_hourly_sync` | `27 * * * *` | u | `services/ran_kpi_assurance/RNC_KPI_15mins_service.py → run_rnc_kpi_hourly_sync` |
 | NGI Parameter & Coverage Sync | `ngi_param_coverage_sync` | `0 2 * * sun` | u | `services/ngi_data/ngi_sync_service.py → run_ngi_param_coverage_sync` |
 | Composite Assessment 200 m Layer Build | `ngi_composite_build` | `0 4 * * sun` | u | `services/ngi_data/ngi_composite.py → run_ngi_composite` |
 | MW/IPRAN/DWDM Link Daily Utilization & Traffic Report | `transmission_link_daily_email` | `0 8 * * *` | m | `services/transmission_link_report/task.py → run_transmission_link_daily_email` |
@@ -1905,6 +1906,28 @@ Workflow & maintenance notes per task:
 - WARNING: an export with 0 rows is treated as an empty state and skipped, not failed (same convention as cnn_kpi_sync_5mins)
 - The only consumer is ?page=ran_kpi_15mins (routers/ran_kpi_15mins.py + the read side of services/ran_kpi_assurance/ran_kpi_15mins_service.py)
 
+#### RNC KPI Hourly Sync（`rnc_kpi_hourly_sync`）
+
+- Default cron: `27 * * * *`　|　worker group: **u**
+- Workflow script: `services/ran_kpi_assurance/RNC_KPI_15mins_service.py → run_rnc_kpi_hourly_sync`
+
+**What it does**: Every hour at :27, fetch four MRNC NOC Platform templates from RAN UME: CPU / DSP / USP / EGPB. Object Scope = ALL (filterlayer="all"), Object Group = the template default finest object layer (grouplayer kept as returned), granularity gr=3600 (1 hour). The exported xlsx is parsed per physical object into a long table and upserted into remote ran_kpi_daily.sqlite3.rnc_kpi_hourly for the CPU / DSP / USP / EGPB tabs of the RAN KPI 15-Minute board (last 7 days, one line per BSC/RNC)
+
+**Workflow & data flow**:
+
+1. Log into RAN UME (shared session via auth_manager + credential_store key zte_ume)
+1. For each category, GET /api/pm-model/v1/templates/detail?id=<template id> for the metric list and default grouplayer; template ids: CPU 1638004472779 / DSP 1638004472780 / USP 1638004472781 / EGPB 1638004472782
+1. Create history queries for all four templates in parallel (gr=3600, filterlayer=all, grouplayer from the template), poll until done, then export xlsx
+1. Match template metrics against the exported headers, parse each physical object per hour into a long table keyed by (category, object_key, metric_key, begin_time), and write in sequential chunks with upsert into ran_kpi_daily.sqlite3.rnc_kpi_hourly
+
+**Maintenance**:
+
+- WARNING: the first run (or a table with no watermark) backfills 7 days (tunable via RNC_KPI_HOURLY_LOOKBACK_DAYS); later runs start from latest end_time minus 3 hours (RNC_KPI_HOURLY_OVERLAP_HOURS), capped at 7 days. Force a full backfill with run_rnc_kpi_hourly_sync(full_backfill=True) or RNC_KPI_HOURLY_FULL=1
+- WARNING: do not change Object Group to all: this board needs one line per BSC/RNC, so the template default finest object layer is required to return CPU/DSP/unit/port rows; measured 2026-12-24 for 7 days: CPU 36,015 / DSP 85,248 / USP 13,776 / EGPB 47,642 rows
+- WARNING: this is hourly (gr=3600); the 15mins module name only follows the requested filename, the table is rnc_kpi_hourly. Percentage metrics with datatypeshow 7/8 arrive as 0~1 fractions
+- WARNING: belongs to group u because it shares the zte_ume account and session with the other RAN UME tasks; cron :27 avoids the RAN 15-minute and CN hourly jobs. A new task MUST also be registered in GROUP_TASK_MAP (worker_watchdog.py)
+- Consumer: CPU / DSP / USP / EGPB tabs of ?page=ran_kpi_15mins (routers/ran_kpi_15mins.py -> ran_kpi_15mins_service.py -> RNC_KPI_15mins_service.py). Each card draws the last 7 days per BSC/RNC; objects inside one RNC are combined by MAX for Max/Peak metrics and AVG otherwise
+
 #### NGI Parameter & Coverage Sync（`ngi_param_coverage_sync`）
 
 - Default cron: `0 2 * * sun`　|　worker group: **u**
@@ -2756,7 +2779,7 @@ PS CN KPI 15-minute board: **UME only**, overlaying D0/D1/D7 on a 15-minute axis
 
 #### ran_kpi_15mins（`ran_kpi_15mins`）
 
-RAN KPI 15-minute board: four tabs (2G / 3G / 4G / 5G). Each tab lays out one card per template metric, and every card overlays **today (D0) / yesterday (D1) / seven days ago (D7, same weekday)** on a 15-minute clock axis (00:00 / 00:15 / ..., 96 points a day). A task, ran_kpi_15mins_sync, fetches four NOC Platform templates (*_NW_KPI_Monitor_NOC_Platform) from RAN UME every 15 minutes with **Object Group = all (whole network)** and gr=900, writes the long table ran_kpi_15mins in the remote ran_kpi_daily.sqlite3, and the page reads it through the read-only SQL API per tab.
+RAN KPI 15-minute board: the first four tabs 2G / 3G / 4G / 5G lay out one card per template metric, each overlaying **today (D0) / yesterday (D1) / seven days ago (D7, same weekday)** on a 15-minute clock axis; task ran_kpi_15mins_sync fetches four NOC Platform templates (*_NW_KPI_Monitor_NOC_Platform) from RAN UME every 15 minutes with Object Group = all and gr=900 into remote ran_kpi_daily.sqlite3.ran_kpi_15mins. Since 2026-12-24 the same page also has **four RNC hourly tabs: CPU / DSP / USP / EGPB**. Task rnc_kpi_hourly_sync fetches the four MRNC NOC Platform templates every hour at :27 with Object Scope=ALL, Object Group = the template default finest object layer and gr=3600 (1 hour), writing the rnc_kpi_hourly table. Each card plots the last 7 days with **one line per BSC/RNC**; objects inside one RNC are combined by MAX for Max/Peak metrics and by AVG otherwise.
 
 - Tabs switch by technology (2G / 3G / 4G / 5G); a tab is fetched only when opened, revisiting it does not refetch, and refresh / auto refresh only refetches the active tab
 - Every card has exactly three lines: Day0 today, Day1 yesterday and Day7 seven days ago; colour is the day (green / blue / cyan) and the x axis is clock time, so the same x value is the same time of day
@@ -2764,6 +2787,8 @@ RAN KPI 15-minute board: four tabs (2G / 3G / 4G / 5G). Each tab lays out one ca
 - Ratio metrics (success/drop/utilization/availability rates, template datatypeshow=7) arrive as 0~1 fractions and are multiplied by 100 for display; every other metric keeps the template unit
 - The card ⓘ states the original metric name, granularity, Object Group and source table; the "vs yesterday" tag is computed in the frontend from raw API rows (yesterday truncated to today's last slot, same-length comparison)
 - "Data caliber notes" is collapsed by default (click to expand); "Export Excel" writes an overview plus one wide sheet per metric (time x D0/D1/D7) with percentages already multiplied by 100
+- RNC tabs (CPU / DSP / USP / EGPB): 1-hour granularity over a rolling 7-day window, one line per BSC/RNC (not the three Day0/Day1/Day7 lines); a tab is fetched only when opened and supports refresh and Excel export
+- RNC card badges say "Max across objects" or "Avg across objects": Max/Peak metrics take the maximum object value inside the same RNC (e.g. the busiest CPU hourly peak); Mean/Utilization metrics take the arithmetic mean across objects. Missing hours stay empty and are never filled with 0
 
 #### UME iMonitor Screen（`imonitor`, iframe page）
 

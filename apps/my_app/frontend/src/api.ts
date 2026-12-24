@@ -514,7 +514,10 @@ export function getCnKpi5minsOverview(params?: { force?: boolean }) {
 // 数据源：任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 2G/3G/4G/5G 四个
 // NOC Platform 模板（Object Group=all，gr=900），写远端 ran_kpi_daily.sqlite3
 // 的 ran_kpi_15mins 长表。窗口固定「今天 + 昨天 + 7 天前」，四个页签按需取数。
-// params: tech=2G|3G|4G|5G；force=true 跳过后端 300s 缓存
+// 2026-12-24 起同一入口也服务 RNC 四个小时页签：tech=CPU|DSP|USP|EGPB
+//（任务 rnc_kpi_hourly_sync 写 ran_kpi_daily.sqlite3.rnc_kpi_hourly，gr=3600，
+//  读最近 7 天；每条线是一个 BSC/RNC，数据形状仍是 [时间, 序列名, 值]）。
+// params: tech=2G|3G|4G|5G|CPU|DSP|USP|EGPB；force=true 跳过后端 300s 缓存
 export function getRanKpi15minsOverview(params: { tech: string; force?: boolean }) {
   const q: Record<string, string | number> = { tech: params.tech }
   if (params.force) q.force = 1
