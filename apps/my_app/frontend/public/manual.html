@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-24<br>含 13 章 · 156 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-25<br>含 13 章 · 156 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -829,7 +829,7 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 <tr>
 <td><code>ran_kpi_daily.sqlite3</code></td>
 <td><code>ran_kpi</code></td>
-<td>RAN 15 分钟长表 <code>ran_kpi_15mins</code>（另含 4 张 OLIB 日表）</td>
+<td>RAN 15 分钟长表 <code>ran_kpi_15mins</code>、RNC 小时长表 <code>rnc_kpi_hourly</code>（另含 4 张 OLIB 日表）</td>
 </tr>
 <tr>
 <td><code>db.sqlite3</code></td>
@@ -10483,6 +10483,7 @@ Top10 的<strong>筛选、排序、截断都在前端</strong>做（接口下发
 <p>不写 SQL 就能翻任意表、看字段画像、导文件。<strong>最常用的兜底工具</strong>。</p>
 <ul>
 <li>表下拉（:366）→ <code>GET /api/tables</code>；数据分页 <code>GET /api/tables/{t}/data</code>（:207，带取消请求）。</li>
+<li><strong>PG 模式表来源</strong>：<code>GET /api/tables</code> 与 <code>database.list_tables()</code> 按默认 <code>search_path</code>（<code>database._PsycopgRaw._SEARCH_PATH</code>，含 <code>app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,ran_kpi,cn_kpi,native_db,public</code>）枚举全部可见 schema 的基表（同名表按 search_path 顺序去重）。pg_mirror 镜像的 <code>ran_kpi.rnc_kpi_hourly</code>、<code>ran_kpi.ran_kpi_15mins</code>、<code>cn_kpi.*</code> 因此也在 <code>?page=tables</code> 下拉里可见、可筛选/画像/导出（2026-12-25 修复：此前只列 <code>app</code> schema）。</li>
 <li><strong>关键字搜索</strong>防抖（:376,251）。默认扫全列（最多前 200 列）。⚠️ 2026-11-11 起<strong>不区分大小写</strong>：<code>tables.py::_build_search_clause</code> 两侧先 <code>LOWER</code>——PG 的 <code>LIKE</code> 大小写敏感，此前搜 <code>totota</code> 找不到 <code>Totota</code>（SQLite 默认只有 ASCII 不敏感，双模行为也曾不一致）。搜索词里的 <code>%</code> / <code>_</code> 用 <code>ESCAPE '!'</code> 当字面量，不再被当通配符。<strong>例外（2026-12-02）</strong>：<code>master_site_db</code>（含门户内嵌 <code>?table=master_site_db</code>）的搜索框<strong>只匹配 <code>site_id</code> 与 <code>site_name</code></strong>，不再扫电话、地址、备注等其它列；那些列仍可用列头漏斗单独筛。白名单列若整表都不存在，搜索返回空结果，不会退回全列。</li>
 <li><strong>列头筛选</strong>：每个列名右侧漏斗 → 包含 / 等于 / 选值 / 仅空值。<code>col_filters</code>（JSON）随 <code>GET /api/tables/{t}/data</code> 与 <code>/export</code> 下发，服务端以 AND 叠加到全局搜索上；<strong>刻意不用 antd 的本地 <code>onFilter</code></strong>——那是服务端分页，本地过滤只筛当前页 20 行，翻页就会漏。候选值走 <code>GET /api/tables/{t}/column-values</code>（全表去重、按出现次数取前 200，不受页内搜索影响）。已启用的筛选在表格上方常驻成标签，可单个关闭或一键清空；面板里的「隐藏此列」改的是显示列，不是数据过滤。</li>
 <li><strong>导出</strong> xlsx / CSV（:402 → <code>GET /api/tables/{t}/export</code>，:284）：与分页共用同一套 <code>_build_where</code>，所以导出内容 = 当前搜索 + 列筛选后的结果。</li>
@@ -24207,7 +24208,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-24 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-25 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>

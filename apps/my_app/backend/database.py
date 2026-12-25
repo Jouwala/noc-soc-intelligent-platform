@@ -563,47 +563,21 @@ def list_tables():
     # 与 _PsycopgRaw 的默认 search_path 保持同一口径。此前只列 schema="app"，
     # 导致 pg_mirror 写入的 ran_kpi / cn_kpi 镜像表在表格浏览器不可见。
     # 同名表跨 schema（如 2G_OLIB_Network_KPIs 在 ran_ume/ran_ume_ro/ran_kpi）
-    # 按 search_path 顺序去重，只保留第一个（与未限定 schema 的 SELECT 命中一致）；
-    # 其余同名表可通过 schema 前缀访问（见 LAN_KPI_SCHEMAS 注释）。
+    # 按 _PsycopgRaw._SEARCH_PATH 的声明顺序去重，只保留第一个（与未限定
+    # schema 的 SELECT 命中一致）；某个 schema 不存在/无权限则跳过。
     seen: set = set()
     out: list = []
-    visible = insp_pg_visible_schemas()
-    for schema in visible:
-        for name in insp.get_table_names(schema=schema):
-            if name.startswith('pg_') or name == 'information_schema':
-                continue
-            if name in seen:
-                continue
-            seen.add(name)
-            out.append(name)
-    # 额外：SQLAlchemy inspect(engine) 走的是 engine 自己的连接（默认 search_path
-    # 来自 DATABASE_URL，未含 ran_kpi/cn_kpi/native_db）；而表格浏览器实际读写用的是
-    # _PsycopgRaw（默认 search_path 已加 ran_kpi,cn_kpi,native_db）。为免两处再漂移，
-    # 这里同样把 _PsycopgRaw 的默认路径 schema 全部纳入。
     for schema in _PsycopgRaw._SEARCH_PATH.split(","):
         schema = schema.strip()
-        if not schema or schema in visible:
+        if not schema:
             continue
         try:
             names = insp.get_table_names(schema=schema)
         except Exception:  # noqa: BLE001 — 某 schema 无权限/不存在就跳过
             continue
         for name in names:
-            if name.startswith('pg_') or name in seen:
+            if name.startswith('pg_') or name == 'information_schema' or name in seen:
                 continue
             seen.add(name)
             out.append(name)
     return out
-
-
-def insp_pg_visible_schemas() -> list:
-    """PG 当前连接可见 schema 列表（按 search_path 顺序；不含系统 schema）。
-
-    用一条只读 `SELECT current_schemas(false)` 拿到与 `_PsycopgRaw` 完全同序的
-    列表，避免再维护一份静态 schema 常量；SQLite 返回空列表，调用方只在 PG 分支用。
-    """
-    with engine.connect() as conn:
-        rows = conn.execute(text("SELECT current_schemas(false)")).fetchone()
-    if not rows or not rows[0]:
-        return []
-    return [str(s) for s in rows[0] if s and s not in ("information_schema", "pg_catalog")]
