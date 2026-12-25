@@ -211,6 +211,37 @@ class DbWriterClient:
         if pk_columns:
             payload["pk_columns"] = pk_columns
 
+        # 先写本机 PG，再写远程。远程超时不会把本机这次写入回滚。
+        # KPI_REMOTE_WRITE=0 时只留本机（对账完成后再开，默认仍双写）。
+        # 本机直写这一整段都包在 try 里：import/连 PG 失败只让本机这次没写成，
+        # 不能拖死远程写入（Muse 1 预审阻断 1）。
+        remote_ok = True
+        try:
+            from backend.services.db.local_kpi_write import remote_write_enabled, write_rows
+            remote_ok = remote_write_enabled()
+            local = write_rows(db, table, columns, rows, pk_columns, mode)
+        except Exception as exc:  # noqa: BLE001 - 本机直写绝不能阻断远程路径
+            local = {"ok": False, "error": str(exc), "rows_written": 0}
+        if local.get("ok") and not local.get("skipped"):
+            print(f"[DbWriter] 本机 {local.get('schema')}.{table}: {local.get('rows_written', 0)} 行")
+        elif local.get("skipped"):
+            print(f"[DbWriter] 本机跳过 {db}/{table}: {local.get('skipped')}")
+        else:
+            print(f"[DbWriter] 本机写入未完成 {db}/{table}: {local.get('error')}")
+        if not remote_ok:
+            # handled-elsewhere：调用方在本机别处已经写了（cm_data 的 app schema），
+            # 关远程后这种情况算本机已完成，不能当失败（Muse 1 预审阻断 4）。
+            local_done = local.get("ok") and (
+                not local.get("skipped") or local.get("skipped") == "handled-elsewhere")
+            if not local_done:
+                raise RuntimeError(f"远程写入已关闭，本机写入未完成: {local}")
+            return {
+                "success": True,
+                "rows_written": local.get("rows_written", 0),
+                "local_only": True,
+                "local": local,
+            }
+
         data = json.dumps(payload, ensure_ascii=False, default=str).encode('utf-8')
         print(f"[DbWriter] 写入 {db}/{table}: {len(rows)} 行, mode={mode}")
 
@@ -230,6 +261,8 @@ class DbWriterClient:
                 max_retries=1 if mode == "upsert" else MAX_RETRIES,
             )
         print(f"[DbWriter] 完成: {result.get('rows_written', 0)} 行已写入")
+        if isinstance(result, dict):
+            result["local"] = local
         return result
 
     def get_latest_value(self, db: str, table: str, column: str):

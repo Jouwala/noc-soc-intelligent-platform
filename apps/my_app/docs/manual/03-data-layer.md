@@ -273,6 +273,33 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 | `PG_MIRROR_OVERLAP_HOURS` | `24` | 增量重叠窗口 |
 | `PG_MIRROR_FULL_HOURS` | `6` | EMS/1month 整表刷新间隔 |
 | `PG_READ_TIMEOUT_MS` | `60000` | 单条 PG 查询 statement_timeout |
+| `LOCAL_KPI_DIRECT_WRITE` | `1` | 采集经 `DbWriterClient.write_data` 时先写本机 PG（`local_kpi_write.py`）。`0` 恢复只写远程 |
+| `KPI_REMOTE_WRITE` | `1` | 对账完成前保持双写。设为 `0` 后不再 POST `.19:8765/api/write`，只留本机 |
+
+### 采集直写本机（2026-12-25，双写，远程尚未关闭）
+
+`DbWriterClient.write_data` 在 POST `.19:8765/api/write` 之前，先按逻辑库名写入本机
+PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致：
+`db_ps_cs_cn.sqlite3` → `cn_kpi`，`ran_kpi_daily.sqlite3` → `ran_kpi`，
+`db.sqlite3` → `native_db`，`ipran_ume_kpi.sqlite3` → `ipran_ume`，
+`ran_kpi_daily_202606.sqlite3` → `ran_ume`，`lbr_ms_sla_kpi.sqlite3` → `ms_sla`。
+没有唯一键的表跳过，避免把无主键日表写成重复行。Excel 上传
+（`main_kpi_sync` 的 `/api/upload_excel`）这一轮仍只写远程，站点/分组日表继续靠
+镜像守护同步。对上一轮之后才把 `KPI_REMOTE_WRITE` 设为 `0`。
+
+对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：
+
+```powershell
+cd D:\\02_olbr_portal\\apps\\my_app
+python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3
+```
+
+默认只比**覆盖清单**（本机 schema 已有且远端也有的表），本机没有的远端表不参与；
+逐表比 COUNT、MIN、MAX 与覆盖天数。全部表 `verdict=ok` 且退出码 0 才算对上；
+`lag` 是本机落后、`extra` 是本机多出、`diff` 是行数相同但 MIN/MAX 不同、`gap` 是行数
+与水位相同但覆盖天数不同、`error` 是读取失败。被本地直写跳过、没有唯一键的表保持镜像
+守护同步，不在这一步的判定范围内。部署后“对上一轮”用 `--since '<部署时间>'` 只比新写入的切片，
+避开历史遗留差异（如 Orange 库旧时间格式造成的重复行）。
 
 ### 已知边界（写进页面口径说明，不要当 bug）
 
