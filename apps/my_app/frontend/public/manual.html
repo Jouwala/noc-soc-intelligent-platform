@@ -6868,6 +6868,7 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 <li>与日粒度页的区别仅此而已：拓扑骨架、风险榜、抽屉、趋势图逻辑完全一致。</li>
 <li><strong>门户 GIS Map 的 MW 页签</strong>（2026-11-10）：外层带 <code>mwembed=1</code>，<code>LegacyToolFrame</code> 把它和 <code>theme</code> 传进内层 <code>mw_real_time.html</code>。内层因此藏掉标题栏、KPI、右栏和底栏，地图铺满，跟 Alarm / Person / IP 一样只留地图；点链路的抽屉仍在。直开不带 <code>mwembed</code> 时仍是完整看板。</li>
 <li><strong>默认取景与图例</strong>（2026-11-16）：<code>/v3/olbrportal/</code> 的 MW 页签打开后由门户自动再放大一级（内层 <code>fitAllSites()</code> 落 zoom 7 → 8，见门户 <code>MAP_ZOOM_IN_BY_PAGE.mwRealTime</code>）；地图左下角新增健康度图例（Healthy / Minor / Major / Critical / Unknown + 县界，颜色取同一套 <code>--vmax-lvl-*</code> 令牌，Unknown 与县界为虚线）。图例做在 <code>mw_real_time.html</code> 的 Leaflet 控件里，所以直开本页也能看到；地图容器窄于 560px 时隐藏，避免遮挡链路。门户自动放大只发生在 v3 的 MW 页签，直开本页不套门户逻辑。</li>
+<li><strong>图表卡工具（2026-12-25）</strong>：<code>Network Utilization Trend</code> 与 <code>Link Health Distribution</code> 两张卡标题行最右侧各有最大化、复制图表图片两个按钮（<code>mw_real_time.html:611-632</code>、<code>:2814-2983</code>）。最大化把单张卡铺满 iframe 可视区域，再点或按 Esc 还原，两张图表与拓扑最大化互斥；复制把当前图表按 PNG 写入剪贴板（使用当前主题的不透明卡片底色，窄卡自动提升到至少约 1200px 宽），成功/失败都在按钮下方给出中英文反馈；浏览器不支持 <code>ClipboardItem</code> 或剪贴板被拒时提示「复制失败，请重试」，不改动图表数据。趋势图图例居中、轴名仅在最大化且非移动端显示，避免窄卡片叠字（<code>:2741-2760</code>）。</li>
 </ul>
 <p><a id="ch-11-s22"></a></p>
 <h3>10 / 11. GIS 地图 与 实时告警地图（<code>?page=gis</code> / <code>?page=realtime_alarm</code>）</h3>
