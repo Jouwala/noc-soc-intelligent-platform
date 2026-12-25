@@ -336,6 +336,26 @@ class DbWriterClient:
         """
         print(f"[DbWriter] 上传 {filename} ({len(file_bytes) / 1024:.1f} KB) -> {db}/{table}")
 
+        # 先写本机 PG（main_kpi 的 Site/Group 日表）；失败不阻断远程上传（与 write_data 同原则）。
+        remote_ok = True
+        try:
+            from backend.services.db.local_kpi_write import remote_write_enabled, write_excel_upload_local
+            remote_ok = remote_write_enabled()
+            local = write_excel_upload_local(db, table, file_bytes, add_group_column, group_value)
+        except Exception as exc:  # noqa: BLE001
+            local = {"ok": False, "error": str(exc), "rows_written": 0}
+        if local.get("ok") and not local.get("skipped"):
+            print(f"[DbWriter] 本机 Excel {local.get('schema')}.{table}: {local.get('rows_written', 0)} 行")
+        elif local.get("skipped"):
+            print(f"[DbWriter] 本机 Excel 跳过 {db}/{table}: {local.get('skipped')}")
+        else:
+            print(f"[DbWriter] 本机 Excel 写入未完成 {db}/{table}: {local.get('error')}")
+        if not remote_ok:
+            if local.get("ok"):
+                return {"success": True, "rows_written": local.get("rows_written", 0),
+                        "local_only": True, "local": local}
+            raise RuntimeError(f"远程写入已关闭，本机 Excel 写入未完成: {local}")
+
         boundary = f"----DbWriter{uuid.uuid4().hex}"
         body_parts = []
 
@@ -371,6 +391,8 @@ class DbWriterClient:
             content_type=f"multipart/form-data; boundary={boundary}",
         )
         print(f"[DbWriter] 完成: {result.get('rows_written', 0)} 行已写入")
+        if isinstance(result, dict):
+            result["local"] = local
         return result
 
     def list_tables(self, db: str) -> dict:

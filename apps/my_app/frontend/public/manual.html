@@ -994,7 +994,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tr>
 <td><code>KPI_REMOTE_WRITE</code></td>
 <td><code>1</code></td>
-<td>对账完成前保持双写。设为 <code>0</code> 后不再 POST <code>.19:8765/api/write</code>，只留本机</td>
+<td>对账完成前保持双写。设为 <code>0</code> 后 <code>write_data</code> 与 <code>upload_excel_bytes</code> 都不再 POST <code>.19:8765</code>，只留本机</td>
 </tr>
 </tbody>
 </table>
@@ -1005,9 +1005,12 @@ PG（<code>backend/services/db/local_kpi_write.py</code>）。映射与读侧镜
 <code>db_ps_cs_cn.sqlite3</code> → <code>cn_kpi</code>，<code>ran_kpi_daily.sqlite3</code> → <code>ran_kpi</code>，
 <code>db.sqlite3</code> → <code>native_db</code>，<code>ipran_ume_kpi.sqlite3</code> → <code>ipran_ume</code>，
 <code>ran_kpi_daily_202606.sqlite3</code> → <code>ran_ume</code>，<code>lbr_ms_sla_kpi.sqlite3</code> → <code>ms_sla</code>。
-没有唯一键的表跳过，避免把无主键日表写成重复行。Excel 上传
-（<code>main_kpi_sync</code> 的 <code>/api/upload_excel</code>）这一轮仍只写远程，站点/分组日表继续靠
-镜像守护同步。对上一轮之后才把 <code>KPI_REMOTE_WRITE</code> 设为 <code>0</code>。</p>
+没有唯一键的表跳过，避免把无主键日表写成重复行。<code>main_kpi_sync</code> 的 Excel 上传
+（<code>DbWriterClient.upload_excel_bytes</code>）也先写本机 <code>native_db</code>：看板在用的 6 张
+<code>*_Main_Kpi_Site_Daily</code> / <code>*_Main_Kpi_group_Daily</code> 解析 xlsx 后在同一个事务里做切片替换
+（Site 日表按 <code>Begin Time</code>，Group/NW 日表按 <code>(Begin Time, Group)</code>，同批同键保末行，
+不加/不重建唯一索引）；3 张 <code>*_Main_Kpi_Cell_Daily</code> 本机仍无宿主表，返回
+skipped=<code>cell-table-not-local</code>，仍只走远程。对上一轮之后才把 <code>KPI_REMOTE_WRITE</code> 设为 <code>0</code>。</p>
 <p>对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：</p>
 <pre><code class="language-powershell">cd D:\\02_olbr_portal\\apps\\my_app
 python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3

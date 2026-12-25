@@ -206,6 +206,94 @@ def test_write_data_remote_off_handled_elsewhere_is_success(monkeypatch):
     assert result["rows_written"] == 1
 
 
+def _make_xlsx(headers, rows):
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_parse_excel_upload_and_slice_cols():
+    from backend.services.db.local_kpi_write import (
+        _parse_excel_upload, excel_slice_cols,
+    )
+
+    data = _make_xlsx(
+        ["Begin Time", "SITE ID", "SITE Name", "Metric"],
+        [["2026-12-24 00:00:00", "1", "A", 1.5],
+         ["2026-12-24 00:00:00", "2", "B", None]],
+    )
+    heads, rows = _parse_excel_upload(data, False, "NW")
+    assert heads == ["Begin Time", "SITE ID", "SITE Name", "Metric"]
+    assert rows[0][0] == "2026-12-24 00:00:00"
+    assert rows[1][3] is None
+    assert excel_slice_cols("2G_Main_Kpi_Site_Daily", heads) == ["Begin Time", "SITE ID"]
+    assert excel_slice_cols("2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == [
+        "Begin Time", "Group"]
+    assert excel_slice_cols("2G_Main_Kpi_Cell_Daily", heads) == []
+
+    # NW 层上传要补 Group 列
+    heads2, rows2 = _parse_excel_upload(data, True, "NW")
+    assert heads2[-1] == "Group" and rows2[0][-1] == "NW" and rows2[1][-1] == "NW"
+    assert excel_slice_cols("2G_Main_Kpi_group_Daily", heads2) == ["Begin Time", "Group"]
+
+
+def test_excel_write_skips_cell_and_unknown_without_pg():
+    from backend.services.db import local_kpi_write as mod
+
+    out = mod.write_excel_upload_local("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
+    assert out["skipped"] == "cell-table-not-local"
+    out = mod.write_excel_upload_local("db.sqlite3", "some_other_table", b"x")
+    assert out["skipped"] == "excel-not-local"
+
+
+def test_upload_excel_local_only_when_remote_off(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: {"ok": True, "rows_written": 7, "schema": "native_db"},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
+    assert result["success"] is True and result["local_only"] is True
+    assert result["rows_written"] == 7
+
+
+def test_upload_excel_local_exception_still_posts_remote(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: (_ for _ in ()).throw(ConnectionError("PG down")),
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: True)
+    calls = []
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda self, method, path, data=None, **kw: (
+            calls.append(path) or {"success": True, "rows_written": 1}))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
+    assert calls == ["/api/upload_excel"]
+    assert result["rows_written"] == 1
+    assert result["local"]["ok"] is False
+
+
 def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):
     from backend.services.db import db_writer_client as dw
 

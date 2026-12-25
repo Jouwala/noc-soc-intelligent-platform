@@ -239,3 +239,172 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
                 except Exception:
                     logger.warning("释放镜像锁失败", exc_info=True)
             conn.close()
+
+
+# ============================================================================
+# main_kpi_sync 的 Excel 上传（2026-12-25，第二步）
+# ============================================================================
+EXCEL_SITE_SUFFIX = "_Main_Kpi_Site_Daily"
+EXCEL_GROUP_SUFFIX = "_Main_Kpi_group_Daily"
+
+
+def _excel_cell_text(v):
+    from datetime import date, datetime
+
+    if v is None:
+        return None
+    if isinstance(v, float) and v != v:  # NaN
+        return None
+    if isinstance(v, datetime):
+        return v.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(v, date):
+        return v.strftime("%Y-%m-%d") + " 00:00:00"
+    if isinstance(v, str):
+        return v
+    return str(v)
+
+
+def _parse_excel_upload(file_bytes: bytes, add_group_column: bool, group_value: str):
+    """读 xlsx 第一个表：表头 + 非空数据行；需要时补 Group 列。返回 (headers, rows)。"""
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    try:
+        ws = wb.active
+        it = ws.iter_rows(values_only=True)
+        try:
+            head = next(it)
+        except StopIteration:
+            return [], []
+        headers = [str(c).strip() if c is not None else f"col_{i}"
+                   for i, c in enumerate(head)]
+        n = len(headers)
+        rows = []
+        for r in it:
+            vals = list(r) + [None] * (n - len(r))
+            if all(v is None or str(v).strip() == "" for v in vals[:n]):
+                continue
+            rows.append([_excel_cell_text(v) for v in vals[:n]])
+    finally:
+        wb.close()
+    if add_group_column:
+        if "Group" in headers:
+            gi = headers.index("Group")
+            for r in rows:
+                r[gi] = str(group_value)
+        else:
+            headers.append("Group")
+            for r in rows:
+                r.append(str(group_value))
+    return headers, rows
+
+
+def excel_slice_cols(table: str, headers: Sequence[str]):
+    """Excel 本机写入的切片键：Site 日表按 (Begin Time, 站点 ID)，Group 日表按 (Begin Time, Group)。"""
+    if table.endswith(EXCEL_GROUP_SUFFIX):
+        if "Begin Time" in headers and "Group" in headers:
+            return ["Begin Time", "Group"]
+        return []
+    if table.endswith(EXCEL_SITE_SUFFIX):
+        idcol = next((c for c in ("SITE ID", "NodeB ID", "eNodeB ID") if c in headers), "")
+        if "Begin Time" in headers and idcol:
+            return ["Begin Time", idcol]
+        return []
+    return []
+
+
+def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
+                             add_group_column: bool = False, group_value: str = "NW") -> Dict[str, Any]:
+    """main_kpi 的 Excel 上传先写本机 native_db。
+
+    只处理看板在用的 6 张 Site/Group 日表；Cell 日表本机没有宿主表，返回
+    skipped=cell-table-not-local（仍由远程接收）。Site 日表一次上传是整天全量，
+    按 Begin Time 删同一天再插；Group/NW 两路上写同一张表，必须按
+    (Begin Time, Group) 精确删，不能按天删（否则 NW 会冲掉 Group 或反之）。
+    """
+    if not direct_write_enabled():
+        return {"ok": True, "skipped": "disabled", "rows_written": 0}
+    schema = schema_for(db)
+    if not schema:
+        return {"ok": True, "skipped": "unmapped", "rows_written": 0, "db": db}
+    if table.endswith("_Main_Kpi_Cell_Daily"):
+        return {"ok": True, "skipped": "cell-table-not-local", "rows_written": 0, "schema": schema}
+    if not (table.endswith(EXCEL_SITE_SUFFIX) or table.endswith(EXCEL_GROUP_SUFFIX)):
+        return {"ok": True, "skipped": "excel-not-local", "rows_written": 0, "schema": schema}
+
+    conn = None
+    cur = None
+    locked = False
+    try:
+        from backend.services.db.pg_mirror import (
+            MIRROR_LOCK_KEY, _connect, _ensure_schema, _ensure_table, _q, _upsert,
+        )
+
+        headers, rows = _parse_excel_upload(file_bytes, add_group_column, group_value)
+        if not headers or not rows:
+            return {"ok": True, "skipped": "empty", "rows_written": 0, "schema": schema}
+        slice_cols = excel_slice_cols(table, headers)
+        if not slice_cols:
+            return {"ok": False, "error": "无法确定切片键", "rows_written": 0, "schema": schema}
+
+        conn = _connect()
+        cur = conn.cursor()
+        cur.execute("SET lock_timeout = '120s'")
+        cur.execute("SET statement_timeout = '300s'")
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
+        if not cur.fetchone()[0]:
+            conn.rollback()
+            return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
+        locked = True
+        _ensure_schema(cur, schema)
+        existing = _table_columns(cur, schema, table)
+        aligned = align_columns(existing, headers) if existing else list(headers)
+        # 已有表有历史重复行，不能建唯一索引；用切片替换，不依赖索引。
+        _ensure_table(cur, schema, table, aligned, [])
+        key_targets = []
+        for sc in slice_cols:
+            pos = list(headers).index(sc)
+            key_targets.append(aligned[pos])
+        ki = [list(headers).index(sc) for sc in slice_cols]
+        # 同批同键保末行
+        dedup: Dict[tuple, list] = {}
+        for r in rows:
+            dedup[tuple(r[i] for i in ki)] = r
+        final_rows = list(dedup.values())
+        # Delete existing rows for keys present in this file.
+        if len(ki) == 1:
+            vals = sorted({r[ki[0]] for r in final_rows})
+            cur.execute(
+                f"DELETE FROM {_q(schema)}.{_q(table)} WHERE {_q(key_targets[0])} = ANY(%s)",
+                (vals,))
+        else:
+            day_groups: Dict[Any, set] = {}
+            for r in final_rows:
+                day_groups.setdefault(r[ki[0]], set()).add(r[ki[1]])
+            for day, groups in day_groups.items():
+                cur.execute(
+                    f"DELETE FROM {_q(schema)}.{_q(table)} "
+                    f"WHERE {_q(key_targets[0])} = %s AND {_q(key_targets[1])} = ANY(%s)",
+                    (day, sorted(groups)))
+        written = _upsert(cur, schema, table, aligned, [], final_rows)
+        conn.commit()
+        return {"ok": True, "rows_written": written, "schema": schema,
+                "table": table, "mode": "excel-slice-replace"}
+    except Exception as exc:
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            logger.debug("回滚失败", exc_info=True)
+        logger.warning("Excel 本机写入失败 %s/%s: %s", db, table, exc)
+        return {"ok": False, "error": str(exc), "rows_written": 0, "schema": schema}
+    finally:
+        if conn is not None:
+            if locked and cur is not None:
+                try:
+                    cur.execute("SELECT pg_advisory_unlock(%s)", (MIRROR_LOCK_KEY,))
+                except Exception:
+                    logger.warning("释放镜像锁失败", exc_info=True)
+            conn.close()
