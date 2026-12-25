@@ -5926,7 +5926,7 @@ TONE/TC/RTP、Used/Authorized、2G/3G/4G/5G、RG 组等维度**全部拆成独�
 
 #### 33f.5 RNC 小时页签（CPU / DSP / USP / EGPB，2026-12-24 新增）
 
-同一页面追加四个 RNC 页签，数据源与 RAN 四个页签独立：
+2026-12-24 起另设门户 **no=96「MRNC KPI 1Hour」**入口（`?page=ran_kpi_15mins&tab=CPU`）：该入口只显示 **CPU / DSP / USP / EGPB** 四个 RNC 页签，不显示 2G/3G/4G/5G；门户 **no=90「RAN KPI 15分钟」**（`?page=ran_kpi_15mins`）只显示 2G/3G/4G/5G。两套数据源与页签集合相互独立：
 
 | 类别 | 模板 | 模板 id | 指标数 | 默认 Object Group（最细对象层） |
 | --- | --- | --- | --- | --- |

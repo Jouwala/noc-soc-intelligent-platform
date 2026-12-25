@@ -898,6 +898,9 @@ function AppContent() {
       : p
     return key && (VALID_PAGES as string[]).includes(key) ? (key as PageKey) : 'sync'
   })
+  // 同页二次菜单导航（最典型：从门户 no=96 的 RNC 深链点侧栏回到 RAN KPI 15分钟）
+  // 需要重新挂载页面组件，让初始页签/页签集合重新按清理后的 URL 求值。
+  const [navTick, setNavTick] = useState(0)
   // 嵌入模式初值随 URL 一次性求值；浏览器前进/后退（popstate）时重新求值（见下方 onPopState）
   const [embedMode, setEmbedMode] = useState<boolean>(readEmbedMode)
   // 直链 bare（仅模块）模式：URL 首次加载带 ?bare=1 / ?layout=bare 即隐藏外壳
@@ -1087,12 +1090,21 @@ function AppContent() {
     // 避免点菜单把外壳隐藏掉（bare 只在首次加载的 URL 带 ?page= 时进入）。
     setBareModule(false)
     setCurrentPage(page)
+    // 仅同页导航需要靠 revision 重挂载；跨页由 currentPage 变化天然重挂载。
+    if (page === currentPage) setNavTick((n) => n + 1)
     const url = new URL(window.location.href)
-    // 同一页面重复点击不产生历史记录，避免后退键要按很多次
-    if (url.searchParams.get('page') === page) return
+    // 应用内菜单导航一律是默认视图：清掉 RNC 深链的 tab（门户 no=96 专用），
+    // 否则从 RNC 模式点侧栏「RAN KPI 15分钟」仍会停在 MRNC 标题和 RNC 四页签。
+    url.searchParams.delete('tab')
+    // 同一页面重复点击不产生历史记录，避免后退键要按很多次；
+    // 但同页切换模式仍需把清理后的 URL 写回（replaceState 不新增历史）。
+    if (url.searchParams.get('page') === page) {
+      window.history.replaceState({ page }, '', url)
+      return
+    }
     url.searchParams.set('page', page)
     window.history.pushState({ page }, '', url)
-  }, [])
+  }, [currentPage])
   const { t, locale, toggleLocale } = useI18n()
   /**
    * antd 语言包只加载当前语言（2026-11-12 首屏瘦身）：
@@ -1275,6 +1287,14 @@ function AppContent() {
   const itemLabelText = useCallback((k: PageKey) =>
     menuLayout.itemLabels?.[k] || t(PAGE_META[k].labelKey)
   , [menuLayout, t])
+
+  // MRNC 小时看板与 RAN 15 分钟看板共用 ?page=ran_kpi_15mins 组件，但页面标题按
+  // portal no=96 的深链（tab=CPU|DSP|USP|EGPB）区分；菜单项仍保留 RAN KPI 15分钟。
+  const rncKpiPage = currentPage === 'ran_kpi_15mins' && typeof window !== 'undefined'
+    && ['CPU', 'DSP', 'USP', 'EGPB'].includes(
+      (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase(),
+    )
+  const pageTitle = rncKpiPage ? t('nav.mrncKpi1Hour') : itemLabelText(currentPage)
 
   // 按当前布局展开的页面顺序（右键菜单兜底映射、页面标题、搜索都依赖它）
   const flatMenuItems = useMemo(
@@ -1702,11 +1722,10 @@ function AppContent() {
   }, [currentPage])
 
   useEffect(() => {
-    /* 走 itemLabelText 而不是 flatMenuItems：隐藏页（coverage / dwdm 这类门户下钻页）
-       不在侧栏菜单里，用 flatMenuItems 会退回「概览」，标题与真实页面不符。 */
-    const label = itemLabelText(currentPage)
-    if (label) document.title = `${label} - ${t('app.title')}`
-  }, [currentPage, locale, itemLabelText, t])
+    /* 走 pageTitle：它默认取 itemLabelText（隐藏页也能拿到真实页名），MRNC 深链时
+       覆盖为门户 no=96 要求的标题 MRNC KPI 1Hour。 */
+    if (pageTitle) document.title = `${pageTitle} - ${t('app.title')}`
+  }, [pageTitle, locale, t])
 
   const ctxItemBase: React.CSSProperties = {
     padding: 'var(--wh-space-xs) var(--wh-space-sm)',
@@ -2366,7 +2385,7 @@ function AppContent() {
                   }}
                 >
                   <span className="wh-header-title-notch-label">
-                    {itemLabelText(currentPage)}
+                    {pageTitle}
                   </span>
                 </h1>
                 {/* 口径图标挂在全局标题旁（不占内容行）。凹槽本体是 pointer-events: none，
@@ -2433,7 +2452,7 @@ function AppContent() {
                   bootDone 之前 / 未登录（authGate）时不挂载页面：避免页面在会话 Cookie
                   落地前抢跑数据接口拿到 401（首屏「Failed to load data」的根因） */}
               <PageErrorBoundary
-                key={`${currentPage}-${refreshTick}`}
+                key={`${currentPage}-${refreshTick}-${navTick}`}
                 title={t('pageError.title')}
                 desc={t('pageError.desc')}
                 reloadLabel={t('pageError.reload')}

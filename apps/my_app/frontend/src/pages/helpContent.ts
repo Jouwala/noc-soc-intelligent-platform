@@ -791,7 +791,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     ran_kpi_15mins: {
-      desc: 'RAN KPI 15 分钟看板：前四个页签 2G / 3G / 4G / 5G 按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻；数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），Object Group = all（全网汇总）、gr=900，写远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表。2026-12-24 起同页新增 **CPU / DSP / USP / EGPB 四个 RNC 小时页签**：任务 rnc_kpi_hourly_sync 每小时 :27 从 RAN UME 取 MRNC 的 4 个 NOC Platform 模板，Object Scope=ALL、Object Group 取模板默认最细对象层、gr=3600（1 小时），写 rnc_kpi_hourly 长表；每张卡画最近 7 天，**每条线是一个 BSC/RNC**，同一 RNC 下多个物理对象按 Max/Peak 取最大、其余取平均。',
+      desc: 'RAN KPI 15 分钟看板：只有 2G / 3G / 4G / 5G 四个页签，按模板指标铺卡片，每张卡把**今天（D0）/ 昨天（D1）/ 7 天前（D7，同一星期几）**三条曲线叠在同一张图上，横轴为 15 分钟时刻；数据由任务 ran_kpi_15mins_sync 每 15 分钟从 RAN UME 取 4 个 NOC Platform 模板（*_NW_KPI_Monitor_NOC_Platform），Object Group = all（全网汇总）、gr=900，写远端 ran_kpi_daily.sqlite3 的 ran_kpi_15mins 长表。2026-12-24 起另设门户 **no=96「MRNC KPI 1Hour」入口**（?page=ran_kpi_15mins&tab=CPU）：只显示 **CPU / DSP / USP / EGPB 四个 RNC 小时页签**，不显示 2G/3G/4G/5G；任务 rnc_kpi_hourly_sync 每小时 :27 从 RAN UME 取 MRNC 的 4 个 NOC Platform 模板，Object Scope=ALL、Object Group 取模板默认最细对象层、gr=3600（1 小时），写 rnc_kpi_hourly 长表；每张卡画最近 7 天，**每条线是一个 BSC/RNC**，同一 RNC 下多个物理对象按 Max/Peak 取最大、其余取平均。',
       usage: [
         '页签按制式切换（2G / 3G / 4G / 5G）；切到哪个制式才取哪个制式的数，来回切不重复拉，刷新与自动刷新只重取当前页签',
         '每张卡固定三条线：Day0 今天、Day1 昨天、Day7 七天前；颜色即日子（绿 / 蓝 / 青），横轴是时刻，同一横坐标即同一时刻',
@@ -799,7 +799,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         '比率型指标（成功率、掉线率、利用率、可用率等，模板 datatypeshow=7）上游给 0~1 比例，页面 ×100 显示为百分比；其余指标按模板单位原样展示',
         '卡头 ⓘ 写明指标原名、粒度、Object Group 与源表；卡头「较昨日同时段」由前端按接口原始行现算（昨天截到今天最后时刻，同时长比较）',
         '「数据口径说明」默认收起（点标题展开）；「导出 Excel」总览 + 每个指标一张宽表（时刻 × D0/D1/D7），百分比列已 ×100',
-        'RNC 四个页签（CPU / DSP / USP / EGPB）：1 小时粒度、最近 7 天滚动窗口，每条线是一个 BSC/RNC（不是 Day0/Day1/Day7 三条线）；切换页签才取数，支持刷新、导出 Excel',
+        'MRNC KPI 1Hour 入口（门户 no=96）：只有 RNC 四个页签（CPU / DSP / USP / EGPB），1 小时粒度、最近 7 天滚动窗口，每条线是一个 BSC/RNC（不是 Day0/Day1/Day7 三条线）；切换页签才取数，支持刷新、导出 Excel；no=90 入口仍只有 2G/3G/4G/5G',
         'RNC 卡头角标标明「取对象最大值 / 取对象平均」：Max/Peak 指标取同一 RNC 下对象最大值（如最忙 CPU 的小时峰值），Mean/Utilization 指标取对象算术平均；缺数据留空不补 0',
       ],
     },
@@ -1756,7 +1756,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     ran_kpi_15mins: {
-      desc: 'RAN KPI 15-minute board: the first four tabs 2G / 3G / 4G / 5G lay out one card per template metric, each overlaying **today (D0) / yesterday (D1) / seven days ago (D7, same weekday)** on a 15-minute clock axis; task ran_kpi_15mins_sync fetches four NOC Platform templates (*_NW_KPI_Monitor_NOC_Platform) from RAN UME every 15 minutes with Object Group = all and gr=900 into remote ran_kpi_daily.sqlite3.ran_kpi_15mins. Since 2026-12-24 the same page also has **four RNC hourly tabs: CPU / DSP / USP / EGPB**. Task rnc_kpi_hourly_sync fetches the four MRNC NOC Platform templates every hour at :27 with Object Scope=ALL, Object Group = the template default finest object layer and gr=3600 (1 hour), writing the rnc_kpi_hourly table. Each card plots the last 7 days with **one line per BSC/RNC**; objects inside one RNC are combined by MAX for Max/Peak metrics and by AVG otherwise.',
+      desc: 'RAN KPI 15-minute board: only the four tabs 2G / 3G / 4G / 5G, each laying out one card per template metric and overlaying **today (D0) / yesterday (D1) / seven days ago (D7, same weekday)** on a 15-minute clock axis; task ran_kpi_15mins_sync fetches four NOC Platform templates (*_NW_KPI_Monitor_NOC_Platform) from RAN UME every 15 minutes with Object Group = all and gr=900 into remote ran_kpi_daily.sqlite3.ran_kpi_15mins. Since 2026-12-24 there is a separate portal entry **no=96 "MRNC KPI 1Hour"** (?page=ran_kpi_15mins&tab=CPU) showing **only the four RNC hourly tabs: CPU / DSP / USP / EGPB** and no 2G/3G/4G/5G. Task rnc_kpi_hourly_sync fetches the four MRNC NOC Platform templates every hour at :27 with Object Scope=ALL, Object Group = the template default finest object layer and gr=3600 (1 hour), writing the rnc_kpi_hourly table. Each card plots the last 7 days with **one line per BSC/RNC**; objects inside one RNC are combined by MAX for Max/Peak metrics and by AVG otherwise.',
       usage: [
         'Tabs switch by technology (2G / 3G / 4G / 5G); a tab is fetched only when opened, revisiting it does not refetch, and refresh / auto refresh only refetches the active tab',
         'Every card has exactly three lines: Day0 today, Day1 yesterday and Day7 seven days ago; colour is the day (green / blue / cyan) and the x axis is clock time, so the same x value is the same time of day',
@@ -1764,7 +1764,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'Ratio metrics (success/drop/utilization/availability rates, template datatypeshow=7) arrive as 0~1 fractions and are multiplied by 100 for display; every other metric keeps the template unit',
         'The card ⓘ states the original metric name, granularity, Object Group and source table; the "vs yesterday" tag is computed in the frontend from raw API rows (yesterday truncated to today\'s last slot, same-length comparison)',
         '"Data caliber notes" is collapsed by default (click to expand); "Export Excel" writes an overview plus one wide sheet per metric (time x D0/D1/D7) with percentages already multiplied by 100',
-        'RNC tabs (CPU / DSP / USP / EGPB): 1-hour granularity over a rolling 7-day window, one line per BSC/RNC (not the three Day0/Day1/Day7 lines); a tab is fetched only when opened and supports refresh and Excel export',
+        'MRNC KPI 1Hour entry (portal no=96): only the four RNC tabs (CPU / DSP / USP / EGPB), 1-hour granularity over a rolling 7-day window, one line per BSC/RNC (not the three Day0/Day1/Day7 lines); a tab is fetched only when opened and supports refresh and Excel export. The no=90 entry still shows only 2G/3G/4G/5G',
         'RNC card badges say "Max across objects" or "Avg across objects": Max/Peak metrics take the maximum object value inside the same RNC (e.g. the busiest CPU hourly peak); Mean/Utilization metrics take the arithmetic mean across objects. Missing hours stay empty and are never filled with 0',
       ],
     },

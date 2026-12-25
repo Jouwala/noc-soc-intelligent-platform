@@ -37,19 +37,31 @@ import {
 } from './ranKpi15m/helpers'
 
 const { Text } = Typography
-// 前四个是 RAN 15 分钟（Day0/Day1/Day7），后四个是 RNC 1 小时（最近 7 天按 BSC/RNC 分线）
-const TECHS = ['2G', '3G', '4G', '5G', 'CPU', 'DSP', 'USP', 'EGPB'] as const
-type Tech = (typeof TECHS)[number]
-const RNC_TECHS: readonly Tech[] = ['CPU', 'DSP', 'USP', 'EGPB']
+// 两种页面共用本组件，但页签严格按入口区分：
+//   ?page=ran_kpi_15mins           → 只有 RAN 2G/3G/4G/5G（门户 no=90）
+//   ?page=ran_kpi_15mins&tab=RNC   → 只有 RNC CPU/DSP/USP/EGPB（门户 no=96）
+const RAN_TECHS = ['2G', '3G', '4G', '5G'] as const
+const RNC_TECHS = ['CPU', 'DSP', 'USP', 'EGPB'] as const
+type Tech = (typeof RAN_TECHS)[number] | (typeof RNC_TECHS)[number]
 
 /**
- * 门户 BO View → RAN 组的 RNC 卡片用 ?page=ran_kpi_15mins&tab=CPU 深链到 RNC 页签；
- * 没有 tab 或值不在白名单时仍默认 2G（保持旧入口行为）。
+ * 门户 BO View → RAN 组的 RNC 卡片用 ?page=ran_kpi_15mins&tab=CPU 深链到 MRNC 页面；
+ * tab 是 RNC 四个类别之一时进入 RNC 模式，其余（无 tab / 2G..5G / 非法值）都是 RAN 模式。
  */
+function requestedTab(): string {
+  if (typeof window === 'undefined') return ''
+  return (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase()
+}
+
+function isRncMode(): boolean {
+  return (RNC_TECHS as readonly string[]).includes(requestedTab())
+}
+
 function initialTech(): Tech {
-  if (typeof window === 'undefined') return '2G'
-  const requested = (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase()
-  return (TECHS as readonly string[]).includes(requested) ? (requested as Tech) : '2G'
+  const requested = requestedTab()
+  if ((RNC_TECHS as readonly string[]).includes(requested)) return requested as Tech
+  if ((RAN_TECHS as readonly string[]).includes(requested)) return requested as Tech
+  return '2G'
 }
 
 /** 日标签的 i18n key：必须显式 switch 返回字面量（动态拼 key 会被 check:i18n 拦下） */
@@ -152,6 +164,8 @@ function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: bool
 export default function RanKpi15mins() {
   const { t } = useI18n()
   const { isDark } = useTheme()
+  const isRnc = isRncMode()
+  const visibleTabs: readonly Tech[] = isRnc ? RNC_TECHS : RAN_TECHS
   const [tech, setTech] = useState<Tech>(initialTech)
   const [dataByTech, setDataByTech] = useState<Partial<Record<Tech, Overview15>>>({})
   const [loadingByTech, setLoadingByTech] = useState<Partial<Record<Tech, boolean>>>({})
@@ -207,7 +221,6 @@ export default function RanKpi15mins() {
   const data = dataByTech[tech]
   const loading = !!loadingByTech[tech]
   const err = errByTech[tech] ?? ''
-  const isRnc = RNC_TECHS.includes(tech)
   const dataKind = isRnc || data?.meta?.kind === 'rnc'
   const widgets = data?.widgets ?? []
   const withData = widgets.filter((w) => !w.empty && !w.error).length
@@ -378,7 +391,7 @@ export default function RanKpi15mins() {
       <Tabs
         activeKey={tech}
         onChange={(k) => setTech(k as Tech)}
-        items={TECHS.map((x) => ({ key: x, label: `${x}` }))}
+        items={visibleTabs.map((x) => ({ key: x, label: `${x}` }))}
         style={{ marginBottom: 0 }}
       />
 
