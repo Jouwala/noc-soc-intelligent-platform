@@ -56,8 +56,18 @@ def _time_col(pg_cols: Sequence[str]) -> str:
     return ""
 
 
-def compare_table(db: str, table: str) -> Dict[str, Any]:
-    """对一张表做本机 / 远程只读比对。失败不抛，放在 error 里。"""
+def _since_where(tcol: str, since: str) -> str:
+    if not since:
+        return ""
+    safe = since.replace("'", "''")
+    return f' WHERE "{tcol}" >= \'{safe}\''
+
+
+def compare_table(db: str, table: str, since: str = "") -> Dict[str, Any]:
+    """对一张表做本机 / 远程只读比对。失败不抛，放在 error 里。
+
+    ``since`` 非空时只比该时间点之后的切片（部署后对上一轮用，避开历史遗留差异）。
+    """
     from backend.services.db.pg_mirror import _connect, _q
     from backend.services.cn.cn_kpi_service import query_remote
     from backend.services.db.local_kpi_write import schema_for
@@ -79,10 +89,14 @@ def compare_table(db: str, table: str) -> Dict[str, Any]:
                 out["error"] = "本机无此表"
                 return out
             tcol = _time_col(cols)
+            if since and not tcol:
+                out["error"] = "该表无时间列，不能按 since 过滤"
+                return out
+            where = _since_where(tcol, since) if tcol else ""
             if tcol:
                 cur.execute(
                     f"SELECT COUNT(*), MIN({_q(tcol)})::text, MAX({_q(tcol)})::text "
-                    f"FROM {_q(schema)}.{_q(table)}")
+                    f"FROM {_q(schema)}.{_q(table)}{where}")
             else:
                 cur.execute(f"SELECT COUNT(*), NULL, NULL FROM {_q(schema)}.{_q(table)}")
             local_n, local_min, local_max = cur.fetchone()
@@ -94,9 +108,10 @@ def compare_table(db: str, table: str) -> Dict[str, Any]:
 
     try:
         rtcol = tcol
+        rwhere = _since_where(rtcol, since) if rtcol else ""
         if rtcol:
             sql = (f'SELECT COUNT(*), MIN("{rtcol}"), MAX("{rtcol}") '
-                   f'FROM "{table}"')
+                   f'FROM "{table}"{rwhere}')
         else:
             sql = f'SELECT COUNT(*), NULL, NULL FROM "{table}"'
         res = query_remote(sql, db=db, limit=1, timeout=120)
@@ -132,9 +147,10 @@ def remote_tables(db: str) -> List[str]:
             if not str(r[0]).startswith("sqlite_") and str(r[0]) not in _SKIP_TABLES]
 
 
-def compare_db(db: str, tables: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
+def compare_db(db: str, tables: Optional[Sequence[str]] = None,
+               since: str = "") -> List[Dict[str, Any]]:
     names = list(tables) if tables else remote_tables(db)
-    return [compare_table(db, t) for t in names]
+    return [compare_table(db, t, since) for t in names]
 
 
 def summary(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
@@ -163,6 +179,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="本机 PG vs 远程 .19 只读对账")
     parser.add_argument("--db", default="", help=f"逻辑库名，缺省=全部 {list(DEFAULT_COMPARE_DBS)}")
     parser.add_argument("--table", default="", help="只比一张表")
+    parser.add_argument("--since", default="",
+                        help="只比该时间之后的切片，如 2026-12-25 11:00:00（部署后对上一轮用）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
@@ -171,7 +189,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     all_rows: List[Dict[str, Any]] = []
     for db in dbs:
         tables = [args.table] if args.table else None
-        all_rows.extend(compare_db(db, tables))
+        all_rows.extend(compare_db(db, tables, since=args.since))
     if args.json:
         print(json.dumps({"rows": all_rows, "summary": summary(all_rows)},
                          ensure_ascii=False, default=str))

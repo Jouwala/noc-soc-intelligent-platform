@@ -127,6 +127,15 @@ def test_compare_verdict_and_summary():
     assert "t1" in text and "ERROR" in text
 
 
+def test_since_where_slices_only_new_window():
+    from backend.services.db.local_kpi_compare import _since_where
+
+    assert _since_where("Begin Time", "") == ""
+    assert _since_where("Begin Time", "2026-12-25 11:00:00") == (
+        ' WHERE "Begin Time" >= \'2026-12-25 11:00:00\'')
+    assert "''" in _since_where("Begin Time", "x'y")
+
+
 def test_compare_does_not_include_localized_fw():
     from backend.services.db.local_kpi_compare import DEFAULT_COMPARE_DBS
 
