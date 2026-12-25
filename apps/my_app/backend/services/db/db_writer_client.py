@@ -351,7 +351,9 @@ class DbWriterClient:
         else:
             print(f"[DbWriter] 本机 Excel 写入未完成 {db}/{table}: {local.get('error')}")
         if not remote_ok:
-            if local.get("ok"):
+            # 与 write_data 同口径：skipped（含 cell-table-not-local / mirror-busy）
+            # 都不算本机写入完成，远程关闭时必须抛错，不能假成功整批丢弃。
+            if local.get("ok") and not local.get("skipped"):
                 return {"success": True, "rows_written": local.get("rows_written", 0),
                         "local_only": True, "local": local}
             raise RuntimeError(f"远程写入已关闭，本机 Excel 写入未完成: {local}")

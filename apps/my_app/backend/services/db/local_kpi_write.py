@@ -302,7 +302,13 @@ def _parse_excel_upload(file_bytes: bytes, add_group_column: bool, group_value: 
 
 
 def excel_slice_cols(table: str, headers: Sequence[str]):
-    """Excel 本机写入的切片键：Site 日表按 (Begin Time, 站点 ID)，Group 日表按 (Begin Time, Group)。"""
+    """Excel 本机写入的切片键。
+
+    Group 日表：``(Begin Time, Group)``（Group 层与 NW 层同表，必须带 Group）。
+    Site 日表：``(Begin Time, Group, 站点 ID)`` —— 同一站同一天可能出现在多个 Group
+    的行里，不能只按 (Begin Time, 站点 ID) 去重/删除，否则会把其它 Group 的行压掉。
+    文件没有 Group 列时退化为 ``(Begin Time, 站点 ID)``。
+    """
     if table.endswith(EXCEL_GROUP_SUFFIX):
         if "Begin Time" in headers and "Group" in headers:
             return ["Begin Time", "Group"]
@@ -310,6 +316,8 @@ def excel_slice_cols(table: str, headers: Sequence[str]):
     if table.endswith(EXCEL_SITE_SUFFIX):
         idcol = next((c for c in ("SITE ID", "NodeB ID", "eNodeB ID") if c in headers), "")
         if "Begin Time" in headers and idcol:
+            if "Group" in headers:
+                return ["Begin Time", "Group", idcol]
             return ["Begin Time", idcol]
         return []
     return []
@@ -320,9 +328,9 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
     """main_kpi 的 Excel 上传先写本机 native_db。
 
     只处理看板在用的 6 张 Site/Group 日表；Cell 日表本机没有宿主表，返回
-    skipped=cell-table-not-local（仍由远程接收）。Site 日表一次上传是整天全量，
-    按 Begin Time 删同一天再插；Group/NW 两路上写同一张表，必须按
-    (Begin Time, Group) 精确删，不能按天删（否则 NW 会冲掉 Group 或反之）。
+    skipped=cell-table-not-local（仍由远程接收）。删除按本文件出现的精确键元组做
+    （Site: (Begin Time, Group, 站点 ID)；Group/NW: (Begin Time, Group)），
+    不按整天删：同站同日的多 Group 行、以及 Group/NW 两层同表互不覆盖。
     """
     if not direct_write_enabled():
         return {"ok": True, "skipped": "disabled", "rows_written": 0}
@@ -373,21 +381,18 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         for r in rows:
             dedup[tuple(r[i] for i in ki)] = r
         final_rows = list(dedup.values())
-        # Delete existing rows for keys present in this file.
-        if len(ki) == 1:
-            vals = sorted({r[ki[0]] for r in final_rows})
-            cur.execute(
-                f"DELETE FROM {_q(schema)}.{_q(table)} WHERE {_q(key_targets[0])} = ANY(%s)",
-                (vals,))
-        else:
-            day_groups: Dict[Any, set] = {}
-            for r in final_rows:
-                day_groups.setdefault(r[ki[0]], set()).add(r[ki[1]])
-            for day, groups in day_groups.items():
-                cur.execute(
-                    f"DELETE FROM {_q(schema)}.{_q(table)} "
-                    f"WHERE {_q(key_targets[0])} = %s AND {_q(key_targets[1])} = ANY(%s)",
-                    (day, sorted(groups)))
+        # 按本文件出现的精确键元组删除旧行（2 或 3 列，一条 DELETE USING VALUES）。
+        from psycopg2.extras import execute_values
+
+        key_tuples = [tuple(r[i] for i in ki) for r in final_rows]
+        alias = ", ".join(f"k{j}" for j in range(len(ki)))
+        cond = " AND ".join(
+            f"t.{_q(key_targets[j])} = v.k{j}" for j in range(len(ki)))
+        del_sql = (
+            f"DELETE FROM {_q(schema)}.{_q(table)} AS t "
+            f"USING (VALUES %s) AS v({alias}) WHERE {cond}")
+        execute_values(cur, del_sql, key_tuples,
+                       page_size=max(1, min(len(key_tuples), 1000)))
         written = _upsert(cur, schema, table, aligned, [], final_rows)
         conn.commit()
         return {"ok": True, "rows_written": written, "schema": schema,

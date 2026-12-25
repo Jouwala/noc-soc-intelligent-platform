@@ -236,6 +236,10 @@ def test_parse_excel_upload_and_slice_cols():
     assert rows[0][0] == "2026-12-24 00:00:00"
     assert rows[1][3] is None
     assert excel_slice_cols("2G_Main_Kpi_Site_Daily", heads) == ["Begin Time", "SITE ID"]
+    # 带 Group 列的 Site 日表：同站同日可能多 Group，键必须带 Group
+    heads_g = ["Begin Time", "Group", "SITE ID", "SITE Name"]
+    assert excel_slice_cols("2G_Main_Kpi_Site_Daily", heads_g) == [
+        "Begin Time", "Group", "SITE ID"]
     assert excel_slice_cols("2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == [
         "Begin Time", "Group"]
     assert excel_slice_cols("2G_Main_Kpi_Cell_Daily", heads) == []
@@ -271,6 +275,26 @@ def test_upload_excel_local_only_when_remote_off(monkeypatch):
     result = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
     assert result["success"] is True and result["local_only"] is True
     assert result["rows_written"] == 7
+
+
+def test_upload_excel_remote_off_fails_on_skipped(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    # Cell 未本地化：不能假成功
+    with pytest.raises(RuntimeError, match="本机 Excel 写入未完成"):
+        client.upload_excel_bytes("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
+    # mirror-busy：也不能假成功
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: {"ok": True, "skipped": "mirror-busy", "rows_written": 0})
+    with pytest.raises(RuntimeError, match="本机 Excel 写入未完成"):
+        client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
 
 
 def test_upload_excel_local_exception_still_posts_remote(monkeypatch):
