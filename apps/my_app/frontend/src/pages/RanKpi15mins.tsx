@@ -90,7 +90,11 @@ function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: bool
   )
   const vs = useMemo(() => (w.empty || w.error ? null : compareDay0Day1(w)), [w])
   const vsColor = vs?.pct != null && Math.abs(vs.pct) > 10 ? 'orange' : 'default'
-  const aggLabel = w.agg === 'max' ? t('ranKpi15.rnc.aggMax') : t('ranKpi15.rnc.aggAvg')
+  const aggLabel = w.agg === 'max'
+    ? t('ranKpi15.rnc.aggMax')
+    : w.agg === 'sum'
+      ? t('ranKpi15.rnc.aggSum')
+      : t('ranKpi15.rnc.aggAvg')
 
   return (
     <CardBase

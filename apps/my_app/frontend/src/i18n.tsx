@@ -6911,7 +6911,8 @@ const translations: Record<Locale, Record<string, string>> = {
     // --- RNC 小时页签（CPU / DSP / USP / EGPB，最近 7 天，按 BSC/RNC 分线）---
     'ranKpi15.rnc.aggMax': '取对象最大值',
     'ranKpi15.rnc.aggAvg': '取对象平均',
-    'ranKpi15.rnc.explainAgg': '同一 BSC/RNC 下该类别可能有多个物理对象。Max/Peak 指标取这些对象的**最大值**（最忙的那个）；Mean/Utilization 指标取**算术平均**。缺数据留空，不补 0。',
+    'ranKpi15.rnc.aggSum': '按 OMMR.Unit 求和',
+    'ranKpi15.rnc.explainAgg': '同一 BSC/RNC 下该类别可能有多个物理对象。Max/Peak 指标取这些对象的**最大值**（最忙的那个）；EGPB 页签按 object_label 的 **OMMR.Unit** 分组，把同一 Unit 下各 LogicalEthPort 的值**求和**（不按整个 RNC 汇总）；其余 Mean/Utilization 指标取**算术平均**。缺数据留空，不补 0。',
     'ranKpi15.rnc.legend': 'RNC 小时页签：1 小时粒度，最近 7 天，每条线是一个 BSC/RNC；缺数据留空不补 0。',
     'ranKpi15.rnc.legendWindow': '1 小时粒度 · 最近 7 天（{{start}} ~ {{end}}）· 每条线是一个 BSC/RNC',
     'ranKpi15.explain.rncCard': '指标：{{name}}。粒度 1 小时，最近 7 天；每条线是一个 BSC/RNC；聚合方式：{{agg}}（同 RNC 下多个对象按 MAX 或 AVG 汇总）；Object Scope = ALL；Object Group = 模板默认最细对象层；源表 rnc_kpi_hourly。',
@@ -6920,7 +6921,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'ranKpi15.note.rncSource': 'RNC 模板：{{template}}；任务 rnc_kpi_hourly_sync 每小时从 RAN UME 取数（Object Scope = ALL，payload filterlayer="all"），Object Group 取模板默认最细对象层：{{group}}；粒度 gr=3600（1 hour）。结果写入 {{table}} 长表。',
     'ranKpi15.note.rncScope': '与 RAN 15 分钟页的全网汇总不同：本页每个物理对象每小时一行（CPU/DSP/单元/端口），页面按 BSC/RNC 聚合成多条线；模板指标名每轮从 UME 模板详情读取。',
     'ranKpi15.note.rncWindow': '窗口为最近 7 天（滚动）；首轮同步回补 7 天，之后每小时从「最新 end_time − 3 小时」增量 upsert，历史累积。每个 BSC/RNC 每个整点最多一个值，缺数据留空。',
-    'ranKpi15.note.rncAgg': '聚合：指标名以 Max/Peak 开头或含 Max 的，对同一 BSC/RNC 下的对象取**最大值**（如最忙 CPU 的小时峰值）；Mean/Utilization 指标取**算术平均**。由后端按原始对象行计算，不补 0。',
+    'ranKpi15.note.rncAgg': '聚合：指标名以 Max/Peak 开头或含 Max 的，对同一 BSC/RNC 下的对象取**最大值**（如最忙 CPU 的小时峰值）；EGPB 页签按 object_label 的 **OMMR.Unit** 分组求和（同一 OMMR.Unit 下各端口相加，不按整个 RNC 汇总，每条线是一个 RNC+SubSystem+OMMR.Unit）；其余 Mean/Utilization 指标取**算术平均**。由后端按原始对象行计算，不补 0。',
     'ranKpi15.note.rncPct': '模板 datatypeshow 为 7 或 8 的利用率/占比指标，UME 导出的是 **0~1 比例**（如 0.25 = 25%），页面统一 ×100 显示为百分比；其余按原单位展示。',
 
     // ===== Meta 基准报告（ORANGE vs MTN 速率 PK + FDD 网络侧 KPI）=====
@@ -15657,7 +15658,8 @@ const translations: Record<Locale, Record<string, string>> = {
     // --- RNC hourly tabs (CPU / DSP / USP / EGPB, last 7 days, one line per BSC/RNC) ---
     'ranKpi15.rnc.aggMax': 'Max across objects',
     'ranKpi15.rnc.aggAvg': 'Avg across objects',
-    'ranKpi15.rnc.explainAgg': 'A BSC/RNC can contain several physical objects of the same category. Max/Peak metrics take the **maximum** across those objects (the busiest one); Mean/Utilization metrics take the **arithmetic mean**. Missing hours stay empty and are never filled with 0.',
+    'ranKpi15.rnc.aggSum': 'Sum by OMMR.Unit',
+    'ranKpi15.rnc.explainAgg': 'A BSC/RNC can contain several physical objects of the same category. Max/Peak metrics take the **maximum** across those objects (the busiest one); the EGPB tab groups by **OMMR.Unit** in object_label and **sums** the LogicalEthPort values inside the same Unit (not the whole RNC); other Mean/Utilization metrics take the **arithmetic mean**. Missing hours stay empty and are never filled with 0.',
     'ranKpi15.rnc.legend': 'RNC hourly tabs: 1-hour granularity, last 7 days, one line per BSC/RNC; missing hours stay empty rather than 0.',
     'ranKpi15.rnc.legendWindow': '1-hour granularity · last 7 days ({{start}} ~ {{end}}) · one line per BSC/RNC',
     'ranKpi15.explain.rncCard': 'Metric: {{name}}. Granularity 1 hour, last 7 days; one line per BSC/RNC; aggregation: {{agg}} (objects inside the same RNC combined by MAX or AVG); Object Scope = ALL; Object Group = the template default finest object layer; source table rnc_kpi_hourly.',
@@ -15666,7 +15668,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'ranKpi15.note.rncSource': 'RNC template: {{template}}; task rnc_kpi_hourly_sync fetches from RAN UME every hour (Object Scope = ALL, payload filterlayer="all") with Object Group set to the template default finest object layer: {{group}}; gr=3600 (1 hour). Results go to the {{table}} long table.',
     'ranKpi15.note.rncScope': 'Unlike the whole-network RAN 15-minute tabs, each physical object (CPU/DSP/unit/port) is stored once per hour; this page aggregates them into one line per BSC/RNC. Metric names follow the UME template detail each round.',
     'ranKpi15.note.rncWindow': 'Window: rolling last 7 days. The first sync backfills 7 days; every hour afterwards upserts from latest end_time minus 3 hours, accumulating history. Each BSC/RNC has at most one value per hour; missing slots stay empty.',
-    'ranKpi15.note.rncAgg': 'Aggregation: metrics whose names start with Max/Peak or contain Max take the **maximum** across objects inside the same BSC/RNC (e.g. the busiest CPU hourly peak); Mean/Utilization metrics take the **arithmetic mean**. Computed by the backend from raw object rows; no zero filling.',
+    'ranKpi15.note.rncAgg': 'Aggregation: metrics whose names start with Max/Peak or contain Max take the **maximum** across objects inside the same BSC/RNC (e.g. the busiest CPU hourly peak); the EGPB tab groups by **OMMR.Unit** in object_label and **sums** LogicalEthPort values inside the same Unit (not the whole RNC; each line is one RNC+SubSystem+OMMR.Unit); other Mean/Utilization metrics take the **arithmetic mean**. Computed by the backend from raw object rows; no zero filling.',
     'ranKpi15.note.rncPct': 'Utilization/share metrics with template datatypeshow 7 or 8 are exported by UME as **0~1 fractions** (e.g. 0.25 = 25%); the page multiplies by 100 to show percentages. Other metrics keep their original unit.',
 
     // ===== Meta Benchmark Report (ORANGE vs MTN speed PK + FDD network KPIs) =====

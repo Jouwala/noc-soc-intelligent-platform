@@ -23,8 +23,8 @@ export interface Widget15 {
   error: string
   empty: boolean
   empty_reason: string
-  /** RNC 小时页签：avg=同一 RNC 下按对象取平均；max=取对象最大值 */
-  agg?: 'avg' | 'max' | ''
+  /** RNC 小时页签：avg=同一 RNC 下按对象取平均；max=取对象最大值；sum=EGPB 按对象求和 */
+  agg?: 'avg' | 'max' | 'sum' | ''
 }
 
 export interface Overview15 {
