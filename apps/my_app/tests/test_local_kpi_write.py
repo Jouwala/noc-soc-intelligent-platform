@@ -101,6 +101,15 @@ def test_write_data_local_only_when_remote_off(monkeypatch):
     assert result["rows_written"] == 2
 
 
+def test_cm_tables_are_skipped_because_written_to_app(monkeypatch):
+    from backend.services.db import local_kpi_write as mod
+
+    monkeypatch.setenv("LOCAL_KPI_DIRECT_WRITE", "1")
+    out = mod.write_rows("db.sqlite3", "cm_cell_data", ["Site"], [["x"]])
+    assert out["skipped"] == "handled-elsewhere"
+    assert ("db.sqlite3", "cm_site_summary") in mod.LOCAL_HANDLED_ELSEWHERE
+
+
 def test_compare_verdict_and_summary():
     from backend.services.db.local_kpi_compare import format_report, summary, verdict
 

@@ -34,6 +34,10 @@ SCHEMA_BY_DB = {
 
 _FALSE = ("0", "false", "no", "off")
 
+# 这两张表由 cm_data_export._write_app_db 无条件直写本机 app schema（与远程成败无关），
+# 不再复制一份到 native_db，避免同一份小区明细存两遍。
+LOCAL_HANDLED_ELSEWHERE = {("db.sqlite3", "cm_cell_data"), ("db.sqlite3", "cm_site_summary")}
+
 
 def direct_write_enabled() -> bool:
     """本机直写。默认开。LOCAL_KPI_DIRECT_WRITE=0 可关，远程行为不变。"""
@@ -144,6 +148,8 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
         return {"ok": True, "skipped": "unmapped", "rows_written": 0, "db": db}
     if not table or not columns:
         return {"ok": False, "error": "缺少表名或列", "rows_written": 0}
+    if ((db or "").strip(), table) in LOCAL_HANDLED_ELSEWHERE:
+        return {"ok": True, "skipped": "handled-elsewhere", "rows_written": 0, "schema": schema}
     # 空的 full_replace 会把已有表清空。调用方没带行就不动表。
     if not rows:
         return {"ok": True, "skipped": "empty", "rows_written": 0, "schema": schema}
