@@ -5,6 +5,7 @@
     <!-- 深色档 vmax 令牌（唯一真相源，见文件头注释）。浅色档仍由下方
          [data-theme="light"] 定义，本文件不介入。 -->
     <link rel="stylesheet" href="./legacy-vmax-theme.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -1085,6 +1086,20 @@ window.addEventListener('load', function(){
   } catch(e){ console.warn('auto refresh install', e); }
 });
 
+</script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏：Service / Network / Summary / Health 各视图里的 ECharts 卡片，
+ * 包括 ind-box 指标卡（.t 标题）与按视图动态重建的趋势 / 指标 / 地图卡。 */
+(function(){
+  if(!window.LegacyChartTools) return;
+  LegacyChartTools.observeECharts({
+    container: function(dom){ return dom.closest('.ind-box') || dom.closest('.card'); },
+    header: function(container){
+      return container.querySelector('.t') || container.querySelector('h3');
+    }
+  });
+})();
 </script>
 </body>
 </html>

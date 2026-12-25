@@ -34,7 +34,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { useTheme } from '../theme'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import { exportAoaReport } from '../utils/excelReport'
 import { fmtWarnings } from '../utils/warnCodes'
 import {
@@ -446,7 +446,7 @@ export default function PmExecutionAnalysis() {
       {/* ④ 图表并排 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
-          <CardBase
+          <ChartCard
             title={t('pm.chart.plan.title')}
             extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.chart.plan.hint')}</Text>}
           >
@@ -467,10 +467,10 @@ export default function PmExecutionAnalysis() {
                 }}
               />
               : <Empty description={t('pm.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} sm={12} xl={5}>
-          <CardBase
+          <ChartCard
             title={t('pm.chart.overdue.title')}
             extra={<Text type="secondary" style={{ fontSize: 11 }}>{t('pm.chart.overdue.hint')}</Text>}
           >
@@ -481,10 +481,10 @@ export default function PmExecutionAnalysis() {
                     p?.name === t('pm.legend.overdue') ? 'overdue' : 'on_time', {}, p),
                 }} />
               : <Empty description={t('pm.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} sm={12} xl={5}>
-          <CardBase
+          <ChartCard
             title={t('pm.chart.status.title')}
             extra={<Text type="secondary" style={{ fontSize: 11 }}>{t('pm.chart.status.hint')}</Text>}
           >
@@ -494,12 +494,12 @@ export default function PmExecutionAnalysis() {
                   click: (p: any) => chartDrill('total', { status: p?.name }, p),
                 }} />
               : <Empty description={t('pm.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
       </Row>
 
       {/* ⑤ 月度趋势 */}
-      <CardBase
+      <ChartCard
         title={t('pm.chart.month.title')}
         extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.chart.month.hint')}</Text>}
       >
@@ -519,22 +519,22 @@ export default function PmExecutionAnalysis() {
             }}
           />
           : <Empty description={t('pm.empty')} />}
-      </CardBase>
+      </ChartCard>
 
       {/* ⑥ 流程漏斗 + 超期站点：一个看流程卡在哪，一个看该抓哪些站 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={10}>
-          <CardBase
+          <ChartCard
             title={t('pm.chart.funnel.title')}
             extra={<Text type="secondary" style={{ fontSize: 11 }}>{t('pm.chart.funnel.hint')}</Text>}
           >
             {ov?.steps?.length
               ? <ReactECharts option={funnelOption} style={{ height: 300 }} notMerge />
               : <Empty description={t('pm.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} xl={14}>
-          <CardBase
+          <ChartCard
             title={t('pm.chart.site.title')}
             extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('pm.chart.site.hint')}</Text>}
           >
@@ -555,7 +555,7 @@ export default function PmExecutionAnalysis() {
                 }}
               />
               : <Empty description={t('pm.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
       </Row>
 

@@ -7,6 +7,7 @@ import { useI18n, numLocale } from '../i18n'
 import { ExplainIcon } from '../components/MetricExplain'
 import { useDataTimestamps } from '../useDataTimestamps'
 import { WH, WH_COLORS, LIGHT_COLORS, useTheme, darkTooltip, axisLabel, axisLine, splitLine, cardStyle, controlCardStyle, pageWrap } from '../theme'
+import { ChartCard } from '../components/cards'
 
 interface ChartData {
   type: string
@@ -297,7 +298,7 @@ export default function Dashboard() {
 
     return (
       <Col xs={24} sm={12} key={idx}>
-        <Card
+        <ChartCard
           size="small"
           className="wh-card-interactive"
           style={{ ...cardStyle, borderColor: highlighted ? WH.teal : WH.cardBorder, boxShadow: highlighted ? `0 0 1rem var(--wh-teal-27)` : cardStyle.boxShadow }}
@@ -313,7 +314,7 @@ export default function Dashboard() {
             style={{ height: '18.75rem' }}
             onEvents={onEvents}
           />
-        </Card>
+        </ChartCard>
       </Col>
     )
   }

@@ -17,6 +17,7 @@ import DraggableClickModal from '../components/DraggableClickModal'
 import { SearchableExportTable } from '../components/SearchableExportTable'
 // 数字悬浮口径说明（AGENTS.md 三.3c）：概览卡与资源卡的数字此前只能看到「下钻提示」，看不到算法。
 import { ExplainPopover } from '../components/MetricExplain'
+import { ChartCard } from '../components/cards'
 
 const { Text, Title } = Typography
 
@@ -1958,7 +1959,7 @@ export default function UmeInKpi() {
 
             {/* ---------- 图表：失败率构成 + 成功率趋势（均可点击下钻） ---------- */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 'var(--wh-space-md)', marginBottom: 'var(--wh-space-md)' }}>
-              <Card
+              <ChartCard
                 title={<Text strong style={{ color: WH.text }}>{t('uk.chart.failTitle')}</Text>}
                 extra={<Text style={{ color: WH.textDim, fontSize: 11 }}>{t('uk.chart.drillHint')}</Text>}
                 style={cardStyle}
@@ -1971,8 +1972,8 @@ export default function UmeInKpi() {
                     />
                   )
                   : <Empty description={t('uk.chart.noFail')} />}
-              </Card>
-              <Card
+              </ChartCard>
+              <ChartCard
                 title={<Text strong style={{ color: WH.text }}>{t('uk.chart.trendTitle')}</Text>}
                 extra={<Text style={{ color: WH.textDim, fontSize: 11 }}>{t('uk.chart.drillHint')}</Text>}
                 style={cardStyle}
@@ -1985,11 +1986,11 @@ export default function UmeInKpi() {
                     />
                   )
                   : <Empty description={t('uk.noData')} />}
-              </Card>
+              </ChartCard>
             </div>
 
             {/* ---------- 资源利用率（图表与表格均可点击下钻） ---------- */}
-            <Card
+            <ChartCard
               title={<Text strong style={{ color: WH.text }}>{t('uk.res.title')}</Text>}
               extra={
                 <Space size={12} wrap>
@@ -2039,7 +2040,7 @@ export default function UmeInKpi() {
                   />
                 </div>
               ))}
-            </Card>
+            </ChartCard>
 
             {/* ---------- 分析提示（用户侧失败为主，非故障；点击可下钻核对归因） ---------- */}
             {infoAlerts.length > 0 && (

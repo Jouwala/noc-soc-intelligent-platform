@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Card, Table, Input, Button, Tag, Modal, Descriptions, Space, Popconfirm, message, List, Collapse } from 'antd'
 import { SearchOutlined, EyeOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
+import { ChartCard } from '../components/cards'
 import api from '../api'
 import { formatDateTime } from '../datetime'
 import { useI18n } from '../i18n'
@@ -175,7 +176,10 @@ export default function ArchiveList() {
 
       return (
         <div key={idx} style={{ flex: '1 1 calc(50% - var(--wh-space-sm))', minWidth: '16rem' }}>
-          <ReactECharts option={option} style={{ height: '17.5rem' }} />
+          {/* 图表 option.title 已画出标题，卡头不再重复显示；工具栏仍需要 chartLabel 做无障碍名称。 */}
+          <ChartCard chartLabel={translateChartTitle(chart) || t('archive.chartSnapshot')}>
+            <ReactECharts option={option} style={{ height: '17.5rem' }} />
+          </ChartCard>
         </div>
       )
     })

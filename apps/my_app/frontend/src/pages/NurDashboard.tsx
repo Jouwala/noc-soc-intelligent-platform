@@ -3,6 +3,7 @@ import {
   Card, Table, Select, DatePicker, Button, Space, Spin, Alert, Tag, Tooltip, Typography, Input,
 } from 'antd'
 import ReactECharts from '../components/ECharts'
+import { ChartCard } from '../components/cards'
 import { ReloadOutlined, SearchOutlined, DownloadOutlined } from '@ant-design/icons'
 import { exportAoaReport, exportReport, type ReportSheetSpec } from '../utils/excelReport'
 import dayjs, { Dayjs } from 'dayjs'
@@ -848,11 +849,11 @@ export default function NurDashboard({ only }: { only?: 'nur' | 'sla' } = {}) {
                 <NurTable rows={data?.nur?.[g] || []}
                   onDrill={(e, tech, period) => handleNurDrill(e, g, tech, period)} />
               </Card>
-              <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-xs)' } }}
+              <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-xs)' } }}
                 title={`NUR Trend ${granTitle[g]}`}>
                 <NurTrendChart rows={data?.nur?.[g] || []} gran={g}
                   onDrill={(e, tech, period) => handleNurDrill(e, g, tech, period)} />
-              </Card>
+              </ChartCard>
             </div>
           ))}
           {showSla && GRANS.map(g => (
@@ -862,11 +863,11 @@ export default function NurDashboard({ only }: { only?: 'nur' | 'sla' } = {}) {
                 <SlaTable rows={data?.sla?.[g] || []}
                   onDrill={(e, sev, item, period) => handleSlaDrill(e, g, sev, item, period)} />
               </Card>
-              <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-xs)' } }}
+              <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-xs)' } }}
                 title={`SLA Trend ${granTitle[g]}`}>
                 <SlaTrendChart rows={data?.sla?.[g] || []} gran={g}
                   onDrill={(e, sev, item, period) => handleSlaDrill(e, g, sev, item, period)} />
-              </Card>
+              </ChartCard>
             </div>
           ))}
         </div>

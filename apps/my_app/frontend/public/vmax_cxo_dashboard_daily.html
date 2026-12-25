@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <link rel="stylesheet" href="./legacy-glass-baseline.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -543,6 +544,13 @@ if(window.echarts){
    * 自动刷新默认关闭（顶栏按页开启），本页不再有 refreshMs 默认兜底。 */
   try{ MyAppRefresh.install({ onRefresh: function(){ load(); } }); }catch(e){}
 }else{setStatus(t('status.noecharts'),false)}
+})();
+</script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏：本页所有 .panel 内 ECharts 卡片（含动态日期重绘的面板）。 */
+(function(){
+  if(window.LegacyChartTools) LegacyChartTools.observeECharts();
 })();
 </script>
 </body>

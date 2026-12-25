@@ -18,6 +18,7 @@
 import { useMemo } from 'react'
 import { Empty } from 'antd'
 import ReactECharts from '../components/ECharts'
+import { ChartCard } from '../components/cards'
 
 import { useI18n } from '../i18n'
 import { axisLabel, axisLine, darkTooltip, splitLine, useTheme } from '../theme'
@@ -50,11 +51,13 @@ interface Props {
   emptyText: string
   /** 图下口语义：电话里说的"这条线是什么" */
   ariaText: string
+  /** 是否自带 ChartCard；调用方外层已有 ChartCard 时传 false，避免卡中卡。 */
+  withCard?: boolean
 }
 
 export default function AvailTrend({
   categories, series, thresholdPct, labelOf, onPoint, height = 230, emptyText, ariaText,
-  fracFormatter, footText,
+  fracFormatter, footText, withCard = true,
 }: Props) {
   const { t } = useI18n()
   const { isDark, palette, colors } = useTheme()
@@ -151,23 +154,26 @@ export default function AvailTrend({
 
   if (!series.length || !categories.length) return <Empty description={emptyText} />
 
-  return (
-    <div role="img" aria-label={ariaText}>
-      <ReactECharts
-        option={option}
-        style={{ height }}
-        notMerge
-        onEvents={onPoint
-          ? {
-            click: (p: any) => {
-              const s: TrendSeries | undefined = series[p?.seriesIndex]
-              const v = categories[p?.dataIndex]
-              // 只响应数据点：点空白/图例时不触发（否则会弹出无意义的"下钻"）
-              if (s && v && s.values[p.dataIndex] != null) onPoint(s.key, v)
-            },
-          }
-          : undefined}
-      />
-    </div>
+  const chart = (
+      <div role="img" aria-label={ariaText}>
+        <ReactECharts
+          option={option}
+          style={{ height }}
+          notMerge
+          onEvents={onPoint
+            ? {
+              click: (p: any) => {
+                const s: TrendSeries | undefined = series[p?.seriesIndex]
+                const v = categories[p?.dataIndex]
+                // 只响应数据点：点空白/图例时不触发（否则会弹出无意义的"下钻"）
+                if (s && v && s.values[p.dataIndex] != null) onPoint(s.key, v)
+              },
+            }
+            : undefined}
+        />
+      </div>
   )
+  return withCard
+    ? <ChartCard title={t('availFlm.trendTitle')} chartLabel={ariaText}>{chart}</ChartCard>
+    : chart
 }

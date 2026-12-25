@@ -3,6 +3,7 @@
 <head>
     <link rel="stylesheet" href="./legacy-glass-baseline.css">
     <link rel="stylesheet" href="./soc_trend_dashboard.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SOC 多维趋势组合看板</title>
@@ -85,5 +86,20 @@
  </div>
 </main>
 <script src="./soc_trend_dashboard.js"></script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏：主趋势图（trendPanel）与动态重建的雷达 sparkline 各自所在卡。
+ * 雷达卡点击会下钻，工具按钮已阻止事件冒泡。 */
+(function(){
+  if(!window.LegacyChartTools) return;
+  LegacyChartTools.observeECharts({
+    container: function(dom){ return dom.closest('.radar-item') || dom.closest('.panel'); },
+    header: function(container){
+      return container.classList.contains('radar-item')
+        ? container.querySelector('.r-head') : container.querySelector('.p-head, .panel-title');
+    }
+  });
+})();
+</script>
 </body>
 </html>

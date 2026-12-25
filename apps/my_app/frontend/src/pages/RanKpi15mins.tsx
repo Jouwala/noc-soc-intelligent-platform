@@ -23,7 +23,7 @@ import { Alert, Button, Col, Empty, Row, Space, Spin, Tabs, Tag, Typography } fr
 import { DownloadOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import ReactECharts from '../components/ECharts'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import CalcChainNote from '../components/CalcChainNote'
 import { ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import { exportReport, type ReportSheetSpec } from '../utils/excelReport'
@@ -97,7 +97,7 @@ function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: bool
       : t('ranKpi15.rnc.aggAvg')
 
   return (
-    <CardBase
+    <ChartCard
       size="small"
       style={{ height, display: 'flex', flexDirection: 'column' }}
       bodyStyle={{ flex: 1, minHeight: 0, padding: 8, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
@@ -161,7 +161,7 @@ function WidgetCard({ w, height, rnc }: { w: Widget15; height: number; rnc: bool
           <ReactECharts option={option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
         </div>
       )}
-    </CardBase>
+    </ChartCard>
   )
 }
 

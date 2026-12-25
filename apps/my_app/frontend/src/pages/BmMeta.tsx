@@ -34,7 +34,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { WH, useTheme, cardStyle, axisLabel, axisLine, darkTooltip, splitLine } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 // 数字悬浮说明（AGENTS.md 三.3c）：ⓘ 讲这一项的算法，气泡讲这一格的构成（一律取接口既有字段）
 import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import CalcChainNote from '../components/CalcChainNote'
@@ -973,7 +973,7 @@ export default function BmMeta() {
       </CardBase>
 
       {/* ④ 趋势图：切指标（两家 PK / 网络侧 KPI）与滚动均值窗口 */}
-      <CardBase
+      <ChartCard
         title={<ExplainLabel label={t('bmm.card.trend')} text={t('bmm.explain.trend', { n: maWindow })} />}
         style={{ marginBottom: 12 }}
         extra={
@@ -1012,7 +1012,7 @@ export default function BmMeta() {
             showLoading={trendLoading}
           />
         )}
-      </CardBase>
+      </ChartCard>
 
       {/* ⑤ 月度对比表（按月聚合，逐日派生） */}
       <CardBase title={t('bmm.card.monthly')} style={{ marginBottom: 12 }}>

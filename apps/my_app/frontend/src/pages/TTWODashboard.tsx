@@ -23,7 +23,7 @@ import { useDataTimestamps } from '../useDataTimestamps'
 import DraggableClickModal from '../components/DraggableClickModal'
 // 统计数字卡片走项目统一卡片组件（AGENTS.md 第三节第 3 条：卡片必须用 components/cards，
 // 不要在页面里自造卡片样式）
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { WH, WH_COLORS, LIGHT_COLORS, DARK, LIGHT, useTheme, darkTooltip, axisLabel, axisLine, splitLine, cardStyle, controlCardStyle, pageWrap } from '../theme'
 
@@ -1686,7 +1686,7 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
           const has = (bySev[sev]?.length ?? 0) > 0
           return (
             <Col xs={24} lg={12} key={sev}>
-              <Card
+              <ChartCard
                 size="small"
                 title={<span style={cardTitleStyle}>{t('ttwo.mttrBySeverity', { sev })} <ExplainIcon text={t('ttwo.explain.mttrBySeverity')} /></span>}
                 style={cardStyle}
@@ -1708,7 +1708,7 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
                     {t('ttwo.noTicketsInRange', { sev })}
                   </div>
                 )}
-              </Card>
+              </ChartCard>
             </Col>
           )
         })}
@@ -1939,28 +1939,28 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
       <SectionTitle icon={<PieChartOutlined />} title={t('ttwo.domainRootCause')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
-          <Card title={<span style={cardTitleStyle}>{t('ttwo.ttByDomain')}</span>} size="small" style={cardStyle}>
+          <ChartCard title={<span style={cardTitleStyle}>{t('ttwo.ttByDomain')}</span>} size="small" style={cardStyle}>
             <div role="img" aria-label="TT by Domain chart">
               <ReactECharts option={domainOption} style={{ height: CHART_HEIGHT }}
                 onEvents={onChartClick('domain')} />
             </div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={12} lg={7}>
-          <Card title={<span style={cardTitleStyle}>{t('ttwo.rootCauseMain')} <ExplainIcon text={t('ttwo.explain.rootCause')} /></span>} size="small" style={cardStyle}>
+          <ChartCard title={<span style={cardTitleStyle}>{t('ttwo.rootCauseMain')} <ExplainIcon text={t('ttwo.explain.rootCause')} /></span>} size="small" style={cardStyle}>
             <div role="img" aria-label="Root Cause Main chart">
               <ReactECharts option={rcMainOption} style={{ height: CHART_HEIGHT }}
                 onEvents={onChartClick('rc_main')} />
             </div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={12} lg={7}>
-          <Card title={<span style={cardTitleStyle}>{t('ttwo.rootCauseSub')} <ExplainIcon text={t('ttwo.explain.rootCause')} /></span>} size="small" style={cardStyle}>
+          <ChartCard title={<span style={cardTitleStyle}>{t('ttwo.rootCauseSub')} <ExplainIcon text={t('ttwo.explain.rootCause')} /></span>} size="small" style={cardStyle}>
             <div role="img" aria-label="Root Cause Sub chart">
               <ReactECharts option={rcSubOption} style={{ height: CHART_HEIGHT }}
                 onEvents={onChartClick('rc_sub')} />
             </div>
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
       </>}
@@ -1973,20 +1973,20 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
         <SectionTitle icon={<TagsOutlined />} title={t('ttwo.woAnalytics')} />
         <Row gutter={[12, 12]}>
           <Col xs={24} md={12}>
-            <Card title={<span style={cardTitleStyle}>{t('ttwo.woBySource')}</span>} size="small" style={cardStyle}>
+            <ChartCard title={<span style={cardTitleStyle}>{t('ttwo.woBySource')}</span>} size="small" style={cardStyle}>
               <div role="img" aria-label="WO by Source chart">
                 <ReactECharts option={woSourceOption} style={{ height: CHART_HEIGHT }}
                   onEvents={onChartClick('wo_source')} />
               </div>
-            </Card>
+            </ChartCard>
           </Col>
           <Col xs={24} md={12}>
-            <Card title={<span style={cardTitleStyle}>{t('ttwo.woByStatus')}</span>} size="small" style={cardStyle}>
+            <ChartCard title={<span style={cardTitleStyle}>{t('ttwo.woByStatus')}</span>} size="small" style={cardStyle}>
               <div role="img" aria-label="WO by Status chart">
                 <ReactECharts option={woStatusOption} style={{ height: CHART_HEIGHT }}
                   onEvents={onChartClick('wo_status')} />
               </div>
-            </Card>
+            </ChartCard>
           </Col>
         </Row>
       </>}
@@ -1999,7 +1999,7 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
       <Row gutter={[12, 12]}>
         {Object.entries(data.site_stats || {}).filter(([, v]) => v && Object.keys(v as any).length > 0).map(([key, stats]) => (
           <Col xs={24} sm={12} lg={8} key={key}>
-            <Card title={<span style={cardTitleStyle}>{key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</span>} size="small" style={cardStyle}>
+            <ChartCard title={<span style={cardTitleStyle}>{key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</span>} size="small" style={cardStyle}>
               <ReactECharts option={{
                 tooltip: { ...tooltipStyle, trigger: 'axis' },
                 grid: { left: 100, right: 30, top: 10, bottom: 10 },
@@ -2007,7 +2007,7 @@ export default function TTWODashboard({ only, source }: { only?: TTWOOnly; sourc
                 yAxis: { type: 'category', data: Object.entries(stats as Record<string, number>).sort((a: any, b: any) => b[1] - a[1]).slice(0, 10).map(e => e[0]), axisLabel: { ...axisLabel(isDark), color: cText } },
                 series: [{ type: 'bar', barMaxWidth: 18, data: Object.entries(stats as Record<string, number>).sort((a: any, b: any) => b[1] - a[1]).slice(0, 10).map((e: any, i: number) => ({ value: e[1], itemStyle: { color: cPalette[i % cPalette.length], borderRadius: [0, 4, 4, 0] } })), label: { show: true, position: 'right', fontSize: 9, color: cTextMuted } }],
               }} style={{ height: CHART_HEIGHT }} onEvents={onChartClick(key)} />
-            </Card>
+            </ChartCard>
           </Col>
         ))}
       </Row>

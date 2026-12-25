@@ -9,6 +9,7 @@
          :root 逐条对应）。必须排在下面 tailwind-config 之前 —— Tailwind 侧通过
          rgb(var(--vmax-*-rgb) / <alpha-value>) 直接引用这里的令牌。 -->
     <link rel="stylesheet" href="./legacy-vmax-theme.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
     <script>
     /* ============ theme（在首次绘制前钉住 data-theme，避免先闪一档）============
@@ -3743,6 +3744,64 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+</script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏（自绘 SVG 图表）：延迟频谱与逐跳延迟卡。记录最近一次绘制数据，
+ * 最大化/还原时在原容器上重绘（SVG 读取新的 offsetWidth/offsetHeight）；复制时把
+ * SVG、HTML 轴标签/图例/统计值按原位合成不透明 PNG。 */
+(function(){
+  function init(){
+    if(!window.LegacyChartTools || !window.chart) return;
+    var LCT = window.LegacyChartTools;
+  var last = { hops:null, ping:null };
+  var origLat = window.chart.updateLatencyChart;
+  var origHop = window.chart.updateHopTimeChart;
+  window.chart.updateLatencyChart = function(hops, pingData){
+    if(hops) last.hops = hops;
+    if(pingData) last.ping = pingData;
+    return origLat.apply(this, arguments);
+  };
+  window.chart.updateHopTimeChart = function(hops, pingData){
+    if(hops) last.hops = hops;
+    if(pingData) last.ping = pingData;
+    return origHop.apply(this, arguments);
+  };
+  var latRoot = document.getElementById('latencySidebar');
+  var latChart = document.getElementById('latencyChart');
+  var hopRoot = document.getElementById('hopTimeChartContainer');
+  var hopChart = document.getElementById('hopTimeChart');
+  var zh = (document.documentElement.lang || '').toLowerCase().indexOf('zh') === 0;
+  function bg(root){
+    var c = getComputedStyle(root).backgroundColor;
+    return c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent' ? c : LCT.defaultBackground(root);
+  }
+  if(latRoot && latChart){
+    LCT.attach({
+      chartDom: latChart, container: latRoot, header: latRoot.querySelector('h3'),
+      title: zh ? '延迟频谱 (ms)' : 'Latency Spectrum (ms)',
+      getDataUrl: function(){
+        if(!latChart.querySelector('svg')) return Promise.reject(new Error('no latency chart data'));
+        return LCT.captureDomToPng(latRoot, { background: bg(latRoot), colorSelector: '#latencyChart div[data-hop] > div' });
+      },
+      onResize: function(){ if(last.hops) origLat(last.hops, last.ping || {}); }
+    });
+  }
+  if(hopRoot && hopChart){
+    LCT.attach({
+      chartDom: hopChart, container: hopRoot, header: hopRoot.querySelector('h3'),
+      title: zh ? '逐跳延迟' : 'Hop Latency',
+      getDataUrl: function(){
+        if(!hopChart.querySelector('svg')) return Promise.reject(new Error('no hop-time chart data'));
+        return LCT.captureDomToPng(hopRoot, { background: bg(hopRoot) });
+      },
+      onResize: function(){ if(last.hops) origHop(last.hops, last.ping || {}); }
+    });
+    }
+  }
+  if(document.readyState === 'complete') init();
+  else window.addEventListener('load', init, { once: true });
+})();
 </script>
 </body>
 </html>

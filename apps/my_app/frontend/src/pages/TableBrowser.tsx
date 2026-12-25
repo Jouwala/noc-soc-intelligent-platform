@@ -13,6 +13,7 @@ import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import DataAgentBar from '../components/DataAgentBar'
 import ExcludeListUpload from '../components/ExcludeListUpload'
 import { readParam, writeParams } from '../urlState'
+import { ChartCard } from '../components/cards'
 
 interface TableInfo {
   name: string
@@ -1438,14 +1439,14 @@ function ProfilePanel({ profile, onLoad }: { profile: ProfileResult; onLoad: () 
 
       <Row gutter={[16, 16]} style={{ marginTop: 'var(--wh-space-md)' }}>
         <Col xs={24} lg={16}>
-          <Card title={t('table.nullRateDist')} style={cardStyle}>
+          <ChartCard title={t('table.nullRateDist')} style={cardStyle}>
             <ReactECharts option={nullRateOption} style={{ height: 'clamp(14rem, 28vw, 19rem)' }} />
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title={t('table.typeDist')} style={cardStyle}>
+          <ChartCard title={t('table.typeDist')} style={cardStyle}>
             <ReactECharts option={typePieOption} style={{ height: 'clamp(14rem, 28vw, 19rem)' }} />
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
 

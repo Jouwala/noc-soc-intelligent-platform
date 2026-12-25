@@ -70,7 +70,7 @@ import {
 } from '../api'
 import { useI18n, numLocale } from '../i18n'
 import DraggableClickModal from '../components/DraggableClickModal'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import { exportAoaReport } from '../utils/excelReport'
 import {
   segTextFromZh, nodeTextFromZh, devTextFromZh, ownerTextFromZh,
@@ -2710,20 +2710,20 @@ export default function NocAnalyst() {
                     {/* ---- 图表：占时比例 + 偏离分布 ---- */}
                     <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
                       <Col xs={24} xl={12}>
-                        <CardBase>
+                        <ChartCard>
                           <Text strong style={{ color: WH.text }}>{t('noc.chartSegTitle')}</Text>
                           {segChartOption
                             ? <ReactECharts option={segChartOption} style={{ height: 240 }} notMerge lazyUpdate />
                             : <Empty description={t('noc.segNoData')} />}
-                        </CardBase>
+                        </ChartCard>
                       </Col>
                       <Col xs={24} xl={12}>
-                        <CardBase>
+                        <ChartCard>
                           <Text strong style={{ color: WH.text }}>{t('noc.chartDevTitle')}</Text>
                           {devChartOption
                             ? <ReactECharts option={devChartOption} style={{ height: 240 }} notMerge lazyUpdate />
                             : <Empty description={t('noc.devNone')} />}
-                        </CardBase>
+                        </ChartCard>
                       </Col>
                     </Row>
 
@@ -2924,7 +2924,7 @@ export default function NocAnalyst() {
 
               {/* ====== 指标对比图（点柱子下钻） ====== */}
               {chartOption && (
-                <CardBase
+                <ChartCard
                   title={t('noc.chartTitle')}
                   extra={<Text type="secondary" style={{ fontSize: '0.6875rem' }}>{t('noc.chartHint')}</Text>}
                 >
@@ -2941,7 +2941,7 @@ export default function NocAnalyst() {
                       },
                     }}
                   />
-                </CardBase>
+                </ChartCard>
               )}
 
               {/* ====== 排名表（每列可下钻） ====== */}

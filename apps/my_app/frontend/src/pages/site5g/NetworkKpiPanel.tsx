@@ -11,7 +11,7 @@
 import { useMemo, useState, type MouseEvent } from 'react'
 import { Alert, Col, Empty, Row, Space, Tag, Typography } from 'antd'
 import ReactECharts from '../../components/ECharts'
-import { CardBase, StatCard } from '../../components/cards'
+import { ChartCard, CardBase, StatCard } from '../../components/cards'
 import { ExplainLabel, ExplainPopover } from '../../components/MetricExplain'
 import { useI18n } from '../../i18n'
 import { useTheme } from '../../theme'
@@ -124,7 +124,7 @@ export default function NetworkKpiPanel({
             const vsColor = vs?.pct != null && Math.abs(vs.pct) > 10 ? 'orange' : 'default'
             return (
               <Col key={def.key} xs={24} lg={12}>
-                <CardBase
+                <ChartCard
                   size="small"
                   title={(
                     <ExplainLabel
@@ -161,7 +161,7 @@ export default function NetworkKpiPanel({
                       />
                     )}
                   </div>
-                </CardBase>
+                </ChartCard>
               </Col>
             )
           })}

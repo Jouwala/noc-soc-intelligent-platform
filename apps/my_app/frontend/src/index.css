@@ -786,12 +786,30 @@ dialog.wh-chart-dialog::backdrop {
 }
 .wh-chart-card--maximized > .ant-card-head { flex: 0 0 auto; }
 .wh-chart-card--maximized > .ant-card-body {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   height: auto !important;
   overflow: hidden;
 }
 .wh-chart-card--maximized .ant-card-body > * { min-height: 0; }
+/* 旧页面的图表根节点常带内联像素高度（style={{height:340}}），最大化时让包在
+ * 图表外面的普通 div 与 ReactECharts 根节点一起吃掉卡体剩余高度；不依赖每页改样式。 */
+.wh-chart-card--maximized .ant-card-body :is(div, section):has(.wh-chart-echarts) {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+.wh-chart-card--maximized .ant-card-body .wh-chart-echarts {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
 @media (max-width: 768px) {
   dialog.wh-chart-dialog {
     width: calc(100vw - 16px);

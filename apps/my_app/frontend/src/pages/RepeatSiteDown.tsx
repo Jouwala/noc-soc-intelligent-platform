@@ -11,7 +11,7 @@ import DraggableClickModal from '../components/DraggableClickModal'
 // 本页原先只有 counting_rule 的原生 Tooltip（不可复制、不受主题管），已整体换掉。
 import CalcChainNote from '../components/CalcChainNote'
 import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import { WH } from '../theme'
 
 const { Text } = Typography
@@ -174,14 +174,14 @@ const exportRows = (rows: any[], name: string) => {
         </Col>
       </Row>
 
-      <CardBase
+      <ChartCard
         title={<ExplainLabel label={t('rsd.chart.title')} text={data ? t('rsd.explain.chart', { occur: occurCol }) : ''} />}
         extra={<Text type="secondary">{t('rsd.hint.clickDay')}</Text>}
       >
         {data?.daily?.length
           ? <ReactECharts option={chart} onEvents={onChartEvents} style={{ height: 340 }} notMerge />
           : <Empty description={t('rsd.empty.outage')} />}
-      </CardBase>
+      </ChartCard>
 
       <CardBase
         title={(

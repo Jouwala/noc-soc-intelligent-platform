@@ -16,6 +16,7 @@ import { Alert, Drawer, Empty, Progress, Spin, Tag, Typography } from 'antd'
 import { siteKpiRtJob, siteKpiRtQuery, siteKpiRtSites } from '../../api'
 import { useI18n } from '../../i18n'
 import { axisLabel, axisLine, darkTooltip, useTheme } from '../../theme'
+import { ChartCard } from '../../components/cards'
 import { siteKpiPageUrl, type SectorTarget } from '../siteKpiJump'
 import { cellColorMap } from '../siteKpiRt/chart'
 
@@ -249,10 +250,14 @@ export default function SectorKpiDrawer({
             <Empty description={t('loc.sectorKpi.noPrb')} />
           )}
           {result && prb.map((m) => (
-            <div key={m.key}>
-              <Text style={{ fontSize: 12 }}>
-                {t(prbLabelKey(m.key))}{m.unit ? ` (${m.unit})` : ''}
-              </Text>
+            <ChartCard
+              key={m.key}
+              title={(
+                <span style={{ fontSize: 12 }}>
+                  {t(prbLabelKey(m.key))}{m.unit ? ` (${m.unit})` : ''}
+                </span>
+              )}
+            >
               <Suspense fallback={<div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>}>
                 <ReactECharts
                   option={chartOption(m, cells, result, isDark, colorOf)}
@@ -261,7 +266,7 @@ export default function SectorKpiDrawer({
                   opts={{ renderer: 'canvas' }}
                 />
               </Suspense>
-            </div>
+            </ChartCard>
           ))}
           {!!result?.warnings?.length && (
             <Alert

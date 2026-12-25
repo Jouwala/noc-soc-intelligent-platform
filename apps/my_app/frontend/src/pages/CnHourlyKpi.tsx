@@ -21,7 +21,7 @@ import { Alert, Button, Col, DatePicker, Empty, Row, Space, Spin, Tag, Typograph
 import { DownloadOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import ReactECharts from '../components/ECharts'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import CalcChainNote from '../components/CalcChainNote'
 import { ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import { exportReport, type ReportSheetSpec } from '../utils/excelReport'
@@ -194,7 +194,7 @@ function WidgetCard({ w, height }: { w: HourlyWidget; height: number }) {
     return buildHourOption(w, isDark, t)
   }, [w, isDark, t])
   return (
-    <CardBase
+    <ChartCard
       size="small"
       // 与 CnKpi5mins 同款：flex 列 + body flex:1，否则 canvas 底部被卡片裁掉
       style={{ height, display: 'flex', flexDirection: 'column' }}
@@ -226,7 +226,7 @@ function WidgetCard({ w, height }: { w: HourlyWidget; height: number }) {
           <ReactECharts option={option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
         </div>
       )}
-    </CardBase>
+    </ChartCard>
   )
 }
 

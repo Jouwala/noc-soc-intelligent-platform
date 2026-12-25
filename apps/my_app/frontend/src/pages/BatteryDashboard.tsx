@@ -28,6 +28,7 @@ import { useI18n } from '../i18n'
 import { formatDateTime } from '../datetime'
 import { WH, useTheme, darkTooltip, axisLabel, axisLine, splitLine, cardStyle, controlCardStyle, pageWrap } from '../theme'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
+import { ChartCard } from '../components/cards'
 
 const SEV_COLORS: Record<string, string> = {
   Critical: '#ff4757',
@@ -710,28 +711,28 @@ export default function BatteryDashboard() {
       <SectionTitle icon={<DashboardOutlined />} title={t('batt.distribution')} sub={t('batt.distributionSub')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={chartCardStyle}
+          <ChartCard size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.socDist')} <ExplainIcon text={t('batt.explain.socDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{freshOnly ? t('batt.freshSubset') : t('batt.allData')}</span>}>
             <ReactECharts option={pieOption(view.socDist, SOC_COLORS)} style={{ height: CHART_H }} notMerge />
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={chartCardStyle}
+          <ChartCard size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.statusDist')} <ExplainIcon text={t('batt.explain.statusDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{t('batt.statusHint')}</span>}>
             <ReactECharts option={pieOption(view.statusDist, STATUS_COLORS)} style={{ height: CHART_H }} notMerge />
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={12} xl={8}>
-          <Card size="small" style={chartCardStyle}
+          <ChartCard size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.freshnessDist')} <ExplainIcon text={t('batt.explain.freshDist')} size={13} /></span>}
             extra={<span style={{ fontSize: '0.6875rem', color: WH.textDim }}>{t('batt.freshnessHint')}</span>}>
             <ReactECharts option={pieOption(view.freshDist, FRESH_COLORS)} style={{ height: CHART_H }} notMerge />
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} xl={12}>
-          <Card size="small" style={chartCardStyle}
+          <ChartCard size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}>{t('batt.healthDist')} <ExplainIcon text={t('batt.explain.healthDist')} size={13} /></span>}
             extra={
               <Segmented className="wh-seg" size="small" value={healthMode} onChange={v => setHealthMode(v as any)}
@@ -739,20 +740,20 @@ export default function BatteryDashboard() {
             }>
             <ReactECharts option={healthBarOption} style={{ height: CHART_H }} notMerge />
             <div style={{ fontSize: '0.6875rem', color: WH.textDim, marginTop: 'var(--wh-space-xs)' }}>{t('batt.healthNote')}</div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} xl={12}>
-          <Card size="small" style={chartCardStyle}
+          <ChartCard size="small" style={chartCardStyle}
             title={<span style={{ color: WH.text, fontSize: '0.8125rem' }}><ApartmentOutlined style={{ marginRight: '0.375rem', color: WH.teal }} />{t('batt.byCategory')}</span>}>
             <ReactECharts option={categoryOption} style={{ height: CHART_H }} notMerge />
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
 
       {/* 趋势 */}
       <SectionTitle icon={<LineChartOutlined />} title={t('batt.trend')}
         sub={trend.source === 'poll' ? t('batt.trendPoll') : t('batt.trendReading')} />
-      <Card size="small" style={cardStyle}
+      <ChartCard size="small" style={cardStyle}
         extra={
           <Radio.Group size="small" value={trendDays} onChange={e => setTrendDays(e.target.value)}>
             <Radio.Button value={1}>{t('batt.range24h')}</Radio.Button>
@@ -763,7 +764,7 @@ export default function BatteryDashboard() {
         {(trend.points || []).length === 0
           ? <Empty description={<span style={{ color: WH.textMuted }}>{t('batt.noTrend')}</span>} />
           : <ReactECharts option={trendOption} style={{ height: 300 }} notMerge />}
-      </Card>
+      </ChartCard>
 
       {/* 告警表 */}
       <SectionTitle icon={<WarningOutlined />} title={t('batt.alarms')} sub={`${alarms.length} ${t('batt.records')}`} />

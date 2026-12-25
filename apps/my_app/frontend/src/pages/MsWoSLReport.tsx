@@ -20,6 +20,7 @@ import {
   KpiMatrixTable, MetricCards, MetricTrendModal, StatCard, overviewExplain, fmtValue,
   num, type Matrix, type Metric, type MsKpiSummary,
 } from './MsKpiShared'
+import { ChartCard } from '../components/cards'
 
 const { Text } = Typography
 
@@ -284,7 +285,7 @@ export default function MsWoSLReport() {
       </Card>
 
       {/* ==================== 达成率日趋势 ==================== */}
-      <Card
+      <ChartCard
         title={t('msKpi.trendCardTitle')}
         style={{ background: WH.cardBg, border: WH.cardBorder, marginBottom: 12 }}
         extra={<Text style={{ color: WH.textDim, fontSize: 12 }}>{t('msKpi.trendCardHint')}</Text>}
@@ -294,7 +295,7 @@ export default function MsWoSLReport() {
             ? <ReactECharts option={trendOption} style={{ height: 380, width: '100%' }} notMerge />
             : <Text type="secondary">{t('msKpi.empty')}</Text>}
         </Spin>
-      </Card>
+      </ChartCard>
 
       {/* ==================== 每日明细矩阵 ==================== */}
       <Card

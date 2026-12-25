@@ -28,7 +28,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { WH, useTheme } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 // 数字悬浮口径说明（AGENTS.md 三.3c）。桶判据在后端（cr_analysis_service.py / cr_caliber.py），
 // 卡片取值是「当前所选类别的后端分类计数相加」—— 这点必须写在气泡里，否则会被当成接口 summary。
 import { ExplainLabel, ExplainPopover, ExplainIcon } from '../components/MetricExplain'
@@ -364,7 +364,7 @@ export default function CrChangeAnalysis() {
       {/* ⑤ 图表并排：两张卡同一 Row（Plan xl=14 + Status xl=10 = 24）；Empty 说明和卡头 extra 会让内容高度不同，卡片要填满 Col 才能齐底 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={14}>
-          <CardBase
+          <ChartCard
             style={{ height: '100%' }}
             title={t('cr.chart.plan.title')}
             extra={<ExplainIcon text={t('cr.chart.plan.hint')} placement="bottomLeft" icon="question" />}
@@ -385,10 +385,10 @@ export default function CrChangeAnalysis() {
                 }}
               />
               : <Empty description={t('cr.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} xl={10}>
-          <CardBase
+          <ChartCard
             style={{ height: '100%' }}
             title={t('cr.chart.status.title')}
             extra={<ExplainIcon text={t('cr.chart.status.hint')} placement="bottomLeft" icon="question" />}
@@ -411,7 +411,7 @@ export default function CrChangeAnalysis() {
                 }}
               />
               : <Empty description={t('cr.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
       </Row>
 
@@ -421,7 +421,7 @@ export default function CrChangeAnalysis() {
       <CrWorkflowPanel steps={flowSteps} C={C} option={flowOption} onPick={openWfDrill} />
 
       {/* ⑦ 月度趋势（编号见文件头） */}
-      <CardBase
+      <ChartCard
         title={t('cr.chart.month.title')}
         extra={<ExplainIcon text={t('cr.chart.month.hint')} placement="bottomLeft" icon="question" />}
       >
@@ -438,7 +438,7 @@ export default function CrChangeAnalysis() {
             }}
           />
           : <Empty description={t('cr.empty')} />}
-      </CardBase>
+      </ChartCard>
 
       {/* ⑧ 类别明细表：全部数字可点 */}
       <CardBase

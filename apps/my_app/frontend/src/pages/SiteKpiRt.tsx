@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Col, Empty, Input, Progress, Row, Segmented, Select, Space, Tag, Typography } from 'antd'
 import { ClearOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import { useI18n } from '../i18n'
 import { useTheme } from '../theme'
 import { siteKpiRtSites, siteKpiRtQuery, siteKpiRtJob, siteKpiRtCacheClear } from '../api'
@@ -332,7 +332,7 @@ export default function SiteKpiRt() {
           )}
 
           {sectors.map(sec => (
-            <CardBase
+            <ChartCard
               key={sec.sector}
               title={`${t('siteKpiRt.sector')} ${sec.sector} · ${t('siteKpiRt.cellCount', { n: sec.cells.length })}`}
               extra={
@@ -365,7 +365,7 @@ export default function SiteKpiRt() {
                   </Col>
                 ))}
               </Row>
-            </CardBase>
+            </ChartCard>
           ))}
         </>
       )}

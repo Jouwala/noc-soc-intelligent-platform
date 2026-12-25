@@ -43,6 +43,7 @@ import {
   axisLabel, axisLine, darkTooltip, splitLine, useTheme, WH,
 } from '../theme'
 import { hhmm, type RadioAnalysis, type RadioCell } from '../pages/vmaxDiagnosisRules'
+import { ChartCard } from './cards'
 
 const { Text } = Typography
 
@@ -322,12 +323,12 @@ export default function VmaxRadioPanel({
 
       {/* ③ 趋势：回答"什么时候开始差" */}
       {buckets.length > 0 && (
-        <CardBase
+        <ChartCard
           title={t('vmaxq.radio.trend')}
           extra={<ExplainIcon text={t('vmaxq.radio.trendHint')} placement="bottomLeft" icon="question" />}
         >
           <ReactECharts option={trendOption} style={{ height: 300 }} notMerge />
-        </CardBase>
+        </ChartCard>
       )}
 
       {/* ④ 逐小区：回答"哪个小区差" */}

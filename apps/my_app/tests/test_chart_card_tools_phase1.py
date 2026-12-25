@@ -75,7 +75,7 @@ def test_react_chart_card_uses_native_dialog_and_clipboard_png_helper():
         "aria-live=\"polite\"",
         "copyChartImageToClipboard(chart, exportBackground || palette.panel)",
         "data-chart-max-dialog",
-        "getChartRef.current()?.resize?.()",
+        "(getChartRef.current?.() ?? chartsRef.current[0]?.())?.resize?.()",
         "maxButtonRef.current?.focus()",
         "event.target === event.currentTarget",
     ):

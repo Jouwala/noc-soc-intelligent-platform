@@ -54,7 +54,7 @@ import {
   WH, useTheme, cardStyle,
   axisLabel, axisLine, darkTooltip, splitLine,
 } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import CalcChainNote from '../components/CalcChainNote'
 import { IptCountyLayer, type IptCountyMode } from './iptPower/IptCountyLayer'
 import { IptMapFit } from './iptPower/IptMapFit'
@@ -915,12 +915,10 @@ export default function IptPowerQuery() {
                 2026-12-09 从页面筛选条搬进来 —— 抽屉带遮罩，页面上的下拉在抽屉打开时
                 点不到，用户因此一直以为曲线只有 24 小时（用户原话「能做成一周的吗」）。
                 时间窗仍以 URL 的 iptHrs 为真相源（刷新 / 分享链接后保持所选窗口）。 */}
-            <div style={{ marginTop: 'var(--wh-space-md)' }}>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                gap: 8, flexWrap: 'wrap', marginBottom: 4,
-              }}>
-                <Text strong>{t('ipt.trend.title')}</Text>
+            <ChartCard
+              title={t('ipt.trend.title')}
+              style={{ marginTop: 'var(--wh-space-md)' }}
+              extra={(
                 <Segmented
                   className="wh-seg"
                   size="small"
@@ -929,7 +927,8 @@ export default function IptPowerQuery() {
                   options={trendWindowOptions}
                   aria-label={t('ipt.trend.title')}
                 />
-              </div>
+              )}
+            >
               {/* 降采样是口径、不是异常：一行小字点明这时的点是均值，原文见口径说明 */}
               {hours > 24 && (
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
@@ -939,7 +938,7 @@ export default function IptPowerQuery() {
               {trendRows.length
                 ? <ReactECharts option={chartOption} style={{ height: 320 }} notMerge />
                 : <Empty description={t('ipt.noHistory')} style={{ margin: '24px 0' }} />}
-            </div>
+            </ChartCard>
           </Spin>
         )}
       </Drawer>

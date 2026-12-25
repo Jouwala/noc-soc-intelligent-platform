@@ -1,0 +1,131 @@
+/* 遗留静态页统一的图表卡工具栏（最大化 / 复制图表图片）。
+ * 与 React 侧 ChartCard 同一交互语义：固定铺满 iframe 可视区、Esc/再点还原、
+ * 复制当前主题不透明 PNG、成功/失败用 role=status 气泡反馈。 */
+.lct-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0;
+}
+.lct-header > :first-child { min-width: 0; }
+.lct-created-header { min-height: 1px; }
+.lct-tools {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.lct-chart-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.lct-chart-shell > .lct-chart-target { flex: 1 1 auto; min-height: 0; }
+.lct-tools--overlay {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 5;
+  margin-left: 0;
+}
+.lct-tools--overlay .lct-feedback { top: calc(100% + 4px); }
+.lct-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: 1px solid var(--border, var(--line, rgba(148, 163, 184, .35)));
+  border-radius: 6px;
+  background: var(--panel2, rgba(148, 163, 184, .12));
+  color: var(--muted, #94a3b8);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background-color .15s ease;
+}
+.lct-btn:hover {
+  color: var(--accent, #13c2c2);
+  border-color: currentColor;
+  background: var(--panel, rgba(148, 163, 184, .2));
+}
+.lct-btn:focus-visible { outline: 2px solid var(--accent, #13c2c2); outline-offset: 2px; }
+.lct-btn.is-ok { color: var(--green, var(--ok, #0bc78c)); border-color: currentColor; }
+.lct-btn.is-err { color: var(--red, var(--danger, #ff5c6c)); border-color: currentColor; }
+.lct-feedback {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  padding: 4px 8px;
+  border: 1px solid var(--border, var(--line, rgba(148, 163, 184, .35)));
+  border-radius: 6px;
+  background: var(--panel, var(--surface-bg, #ffffff));
+  color: var(--text, #16233b);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease;
+}
+.lct-feedback.show { opacity: 1; }
+.lct-feedback.err { color: var(--red, var(--danger, #ff5c6c)); border-color: currentColor; }
+
+/* 铺满当前 iframe 可视区；不参与原网格布局。 */
+.lct-max {
+  position: fixed !important;
+  inset: 14px !important;
+  z-index: 2140 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 12px 14px !important;
+  overflow: hidden !important;
+  border-radius: 12px !important;
+  background: var(--panel, var(--surface-bg, #ffffff)) !important;
+  color: var(--text, var(--wh-text, #16233b)) !important;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .5) !important;
+}
+.lct-max .lct-flex-wrap {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: hidden !important;
+}
+.lct-max .lct-chart-target {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+.lct-max .lct-chart-target canvas {
+  max-width: none !important;
+  max-height: none !important;
+}
+@media (max-width: 768px) {
+  .lct-max { inset: 8px !important; padding: 10px 12px !important; border-radius: 8px !important; }
+  .lct-btn { width: 32px; height: 32px; min-width: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lct-btn, .lct-feedback { transition: none; }
+}

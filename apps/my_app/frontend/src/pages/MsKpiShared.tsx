@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import { Empty, Segmented, Space, Tag, Typography } from 'antd'
 import ReactECharts from '../components/ECharts'
+import { ChartCard } from '../components/cards'
 import { useTheme, WH, darkTooltip, axisLabel, axisLine, splitLine } from '../theme'
 import DraggableClickModal from '../components/DraggableClickModal'
 // 数字悬浮口径说明（AGENTS.md 三.3c）。ms_wo_sla 与 ms_contract_kpi 共用本文件，
@@ -871,9 +872,15 @@ export function MetricTrendModal(props: {
           </div>
         ))}
       </div>
-      {matrix.rows.length
-        ? <ReactECharts option={option} style={{ height: 360, width: '100%' }} notMerge />
-        : <Empty description={t('msKpi.empty')} />}
+      <ChartCard
+        size="small"
+        title={t('msKpi.trendTitle')}
+        chartLabel={`${t('msKpi.trendTitle')} · ${metric.label_full}`}
+      >
+        {matrix.rows.length
+          ? <ReactECharts option={option} style={{ height: 360, width: '100%' }} notMerge />
+          : <Empty description={t('msKpi.empty')} />}
+      </ChartCard>
       {metric.month_total !== null && metric.month_total !== undefined && (
         <div style={{ marginTop: 8, color: WH.textMuted, fontSize: 12 }}>
           {`${t('msKpi.stat.woMonth')}: ${num(metric.month_within).toLocaleString(loc)} / ${num(metric.month_total).toLocaleString(loc)}`}

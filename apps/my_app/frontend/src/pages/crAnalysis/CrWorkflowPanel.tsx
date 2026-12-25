@@ -17,7 +17,7 @@
 import { Col, Empty, Row, Table, Typography } from 'antd'
 import ReactECharts from '../../components/ECharts'
 
-import { CardBase } from '../../components/cards'
+import { ChartCard, CardBase } from '../../components/cards'
 import { useI18n } from '../../i18n'
 import { DrillNum } from './crColumns'
 import type { ChartColors } from './crCharts'
@@ -64,7 +64,7 @@ export default function CrWorkflowPanel({ steps, C, option, onPick }: Props) {
   const { t } = useI18n()
 
   return (
-    <CardBase
+    <ChartCard
       title={t('cr.flow.title')}
       extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('cr.flow.hint')}</Text>}
     >
@@ -145,6 +145,6 @@ export default function CrWorkflowPanel({ steps, C, option, onPick }: Props) {
           </Col>
         </Row>
       ) : <Empty description={t('cr.flow.empty')} />}
-    </CardBase>
+    </ChartCard>
   )
 }

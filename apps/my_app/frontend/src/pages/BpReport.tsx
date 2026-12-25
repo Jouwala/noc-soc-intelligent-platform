@@ -34,7 +34,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { useTheme, axisLabel, axisLine, darkTooltip, splitLine, cardStyle, WH } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 // 数字悬浮口径说明（AGENTS.md 三.3c）。整页口径此前已有 CalcChainNote 与常驻⑧口径卡，
 // 这里只补「数字本身问不到」那一层；数字全部取接口下发字段，前端不重算。
 import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
@@ -888,23 +888,23 @@ export default function BpReport() {
       </Row>
 
       {/* ⑤ 趋势图：柱子可点 → 该期 BP 明细（与数字卡、表格同一 WHERE） */}
-      <CardBase title={t('bp.chart.title')}
+      <ChartCard title={t('bp.chart.title')}
         extra={<ExplainIcon text={t('bp.chart.hint')} placement="bottomLeft" icon="question" />}>
         {trend.length
           ? <ReactECharts option={chartOption} style={{ height: 340 }} notMerge
               onEvents={{ click: onTrendClick }} />
           : <Empty description={t('bp.empty')} />}
-      </CardBase>
+      </ChartCard>
 
       {/* ⑥ 分区 + 分层 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={12}>
-          <CardBase title={t('bp.region.title')}>
+          <ChartCard title={t('bp.region.title')}>
             {regions.length
               ? <ReactECharts option={regionOption} style={{ height: 300 }} notMerge
                   onEvents={{ click: onRegionClick }} />
               : <Empty description={t('bp.empty')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={12}>
           <CardBase title={t('bp.layer.title')}>
