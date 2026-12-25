@@ -71,7 +71,7 @@ def _unique_indexes(cur, schema: str, table: str) -> List[List[str]]:
         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = u.attnum
         WHERE n.nspname = %s AND t.relname = %s
           AND ix.indisunique AND ix.indisvalid AND ix.indpred IS NULL
-          AND ix.indkey <> ARRAY[]::smallint[]
+          AND ix.indexprs IS NULL
         GROUP BY ix.indexrelid
         """,
         (schema, table),
