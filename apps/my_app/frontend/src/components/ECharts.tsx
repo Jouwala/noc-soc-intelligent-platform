@@ -51,7 +51,7 @@ const EChartsReactCore =
 
 /* 归一之后 EChartsReactCore 是「值」，不能再用在类型位置（TS2749）。
  * ref 的实例类型仍从原导入的类推导，语义与归一前一致。 */
-type EChartsReactCoreInstance = InstanceType<typeof EChartsReactCoreImport>
+export type EChartsReactCoreInstance = InstanceType<typeof EChartsReactCoreImport>
 
 const ReactECharts = forwardRef<EChartsReactCoreInstance, Omit<EChartsReactProps, 'echarts'>>(
   (props, ref) => <EChartsReactCore ref={ref} echarts={echarts} {...props} />,

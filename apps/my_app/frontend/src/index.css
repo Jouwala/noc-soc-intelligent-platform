@@ -690,6 +690,122 @@ body {
   margin-bottom: var(--wh-space-sm);
 }
 
+/* ---------- 图表卡统一工具栏（最大化 / 复制图表图片） ---------- *
+ * 工具栏位于 antd Card 的 extra 槽最右侧；原生 <dialog> 最大化用 top layer，
+ * 不依赖页面 z-index，iframe 内也只占当前 iframe 的可视区域。 */
+.wh-chart-tool-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.wh-chart-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: 1px solid var(--wh-glass-border);
+  border-radius: var(--wh-radius-sm, 6px);
+  background: var(--wh-glass-control);
+  color: var(--wh-text-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background-color .15s ease;
+}
+.wh-chart-tool-btn:hover {
+  background: var(--wh-glass-control-hover);
+  border-color: var(--wh-glass-border-strong);
+  color: var(--wh-teal);
+}
+.wh-chart-tool-btn:focus-visible {
+  outline: 2px solid var(--wh-teal);
+  outline-offset: 2px;
+}
+.wh-chart-tool-btn.is-ok { color: var(--wh-ok); border-color: currentColor; }
+.wh-chart-tool-btn.is-err { color: var(--wh-danger); border-color: currentColor; }
+.wh-chart-tool-feedback {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  padding: 4px 8px;
+  border: 1px solid var(--wh-glass-border);
+  border-radius: var(--wh-radius-sm, 6px);
+  background: var(--wh-card-bg);
+  color: var(--wh-text);
+  box-shadow: var(--wh-shadow-2);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease;
+}
+.wh-chart-tool-feedback.is-visible { opacity: 1; }
+.wh-chart-tool-feedback.is-error { color: var(--wh-danger); border-color: currentColor; }
+
+dialog.wh-chart-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100vw - 28px);
+  height: calc(100vh - 28px);
+  height: calc(100dvh - 28px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wh-radius-lg, 12px);
+  background: transparent;
+  color: var(--wh-text);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.wh-chart-dialog[open] { display: block; }
+dialog.wh-chart-dialog::backdrop {
+  background: rgba(2, 5, 12, .62);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.wh-chart-dialog .wh-chart-card--maximized {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100% !important;
+  min-height: 0;
+  margin: 0 !important;
+  box-shadow: var(--wh-shadow-3, var(--wh-shadow-2)) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.wh-chart-card--maximized > .ant-card-head { flex: 0 0 auto; }
+.wh-chart-card--maximized > .ant-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
+  overflow: hidden;
+}
+.wh-chart-card--maximized .ant-card-body > * { min-height: 0; }
+@media (max-width: 768px) {
+  dialog.wh-chart-dialog {
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    height: calc(100dvh - 16px);
+    border-radius: var(--wh-radius-md, 8px);
+  }
+  .wh-chart-tool-btn { width: 32px; height: 32px; min-width: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-chart-tool-btn,
+  .wh-chart-tool-feedback { transition: none; }
+}
+
 /* ---------- 控件层玻璃：Select / Input / Button / Picker / Segmented / 表头 ---------- *
  * 三个与 antd v5 不同的坑（都已实测确认）：
  *   1. v6 的 Select 把背景与描边挂在根节点 .ant-select 上，.ant-select-selector 已只是

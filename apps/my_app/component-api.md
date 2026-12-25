@@ -40,6 +40,7 @@ import { CardBase, StatCard } from '../components/cards'
 | --- | --- | --- |
 | `CardBase` | `components\cards\CardBase.tsx` | **皮肤外壳**：任意内容（图表/表格/表单/列表）。支持 `level` 等级染色、`interactive` 悬停、`as="div"` 裸容器 |
 | `CardTitle` | `components\cards\CardBase.tsx` | 项目统一卡头文字排版（此前在 12 处各写一份内联 span） |
+| `ChartCard` | `components\cards\ChartCard.tsx` | **图表卡统一工具栏（2026-12-25 新增）**：在 `CardBase` 上固定提供「最大化 / 复制图表图片」两个按钮。最大化用原生 `<dialog>.showModal()`（top layer、Esc/遮罩关闭、焦点返回并 resize 图表）；复制调用 `utils/chartImage.ts` 输出不透明 PNG 写入剪贴板，成功/失败有 `role=status` 反馈与中英文文案。关键 props：`getChart`（返回 ECharts 实例）、`chartLabel`（无障碍名称）、`exportBackground`（复制底色覆盖），其余透传 `CardBaseProps`。当前已接入 `NativeBoard.tsx` 的 16 个原生看板（103 张图） |
 | barrel | `components\cards\index.ts` | **唯一入口**，页面只从这里导入 |
 | `StatCard` | `components\StatCard.tsx` | 数字卡（标题+大数字+图标），经 barrel 转出。`explainText`（2026-11-03 新增）= 悬浮在**大数字本身**上的计算说明，内部只包 `Statistic` 那一层、不包标题，所以标题里的 `ExplainIcon` 不会和外层气泡叠成两个（AGENTS.md 三.3c） |
 

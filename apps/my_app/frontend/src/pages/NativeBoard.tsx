@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Card, Col, DatePicker, Empty, Row, Space, Spin, Statistic,
   Table, Tabs, Tag, Tooltip, Typography,
@@ -6,7 +6,7 @@ import {
 import {
   DownloadOutlined, InfoCircleOutlined, ReloadOutlined,
 } from '@ant-design/icons'
-import ReactECharts from '../components/ECharts'
+import ReactECharts, { type EChartsReactCoreInstance } from '../components/ECharts'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs, { type Dayjs } from 'dayjs'
 import { exportNativeBoard, getNativeBoard } from '../api'
@@ -15,6 +15,7 @@ import { useI18n } from '../i18n'
 import { WH_COLORS, LIGHT_COLORS, axisLabel, axisLine, cardStyle, darkTooltip, splitLine, useTheme } from '../theme'
 import { renderRich } from '../utils/richText'
 import { ExplainIcon } from '../components/MetricExplain'
+import { ChartCard } from '../components/cards'
 
 const { Text } = Typography
 const { RangePicker } = DatePicker
@@ -342,6 +343,7 @@ function WidgetCard({ w, height, colors }: {
 }) {
   const { isDark } = useTheme()
   const { t } = useI18n()
+  const chartRef = useRef<EChartsReactCoreInstance | null>(null)
 
   const option = useMemo(() => {
     if (w.chart === 'kpi' || w.chart === 'text') return null
@@ -372,11 +374,13 @@ function WidgetCard({ w, height, colors }: {
   }
 
   return (
-    <Card
+    <ChartCard
       size="small"
       style={{ ...cardStyle, height }}
-      styles={{ body: { height: '100%', padding: 8, display: 'flex', flexDirection: 'column' } }}
+      bodyStyle={{ height: '100%', padding: 8, display: 'flex', flexDirection: 'column' }}
       title={<span style={{ fontSize: 13 }}>{w.title}</span>}
+      chartLabel={w.title}
+      getChart={() => chartRef.current?.getEchartsInstance() ?? null}
       extra={
         <Space size={4}>
           {w.pct && <Tag color="cyan" style={{ marginInlineEnd: 0 }}>%</Tag>}
@@ -394,6 +398,7 @@ function WidgetCard({ w, height, colors }: {
       ) : (
         <div style={{ flex: '1 1 auto', minHeight: 0 }}>
           <ReactECharts
+            ref={chartRef}
             option={option}
             notMerge
             style={{ width: '100%', height: '100%' }}
@@ -401,7 +406,7 @@ function WidgetCard({ w, height, colors }: {
           />
         </div>
       )}
-    </Card>
+    </ChartCard>
   )
 }
 

@@ -54,6 +54,9 @@ export const ExplainPopover = ({ text, placement = 'top', children }: ExplainPop
       trigger="hover"
       placement={placement}
       mouseEnterDelay={0.1}
+      // 图表最大化后卡片在原生 <dialog> 的 top layer 里；说明气泡必须挂进同一层，
+      // 否则落在 body 的气泡会被模态背景挡住、无法复制。
+      getPopupContainer={(trigger) => trigger.closest<HTMLElement>('[data-chart-max-dialog]') || document.body}
       content={
         <div style={{ maxWidth: 'min(80vw, 18.75rem)', fontSize: '0.75rem', lineHeight: 1.7 }}>
           <div style={{ color: WH.textMuted, whiteSpace: 'pre-line' }}>{renderRich(text)}</div>

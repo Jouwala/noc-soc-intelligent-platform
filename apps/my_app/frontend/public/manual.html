@@ -6757,6 +6757,7 @@ Network 取 <code>ms_sla_kpi</code> 快照原值不重算；PS_* = 阈值达标�
 <ul>
 <li>壳载入 <code>public/mw_ume_topology.html</code>（:17）。</li>
 <li>数据来自 <code>GET /api/mw-ume/topology</code>，底层表 <code>mw_ume_bw_ultilazation</code> 由 <code>mw_ume_kpi_sync</code> <strong>每天 05:15</strong> 写入（<code>backend/services/mw_ume/mw_ume_topology.py</code>）。所以本页一天只变一次，早上看到的还是昨天的数。</li>
+<li><strong>底部图表卡工具（2026-12-25）</strong>：<code>Network Utilization Trend</code>、<code>Link Health Distribution</code> 底部两卡标题行最右侧新增最大化 / 复制图片按钮（<code>mw_ume_topology.html:499-520</code>、<code>:2408-2575</code>），交互与第 9 节 MW 实时页同一套：最大化只铺满 iframe 可视区，再点 / Esc 还原，与拓扑最大化互斥；复制当前主题不透明 PNG 到剪贴板并显示中英文成功 / 失败反馈；趋势图图例居中、轴名仅在最大化时显示，避免窄卡叠字（<code>:2330-2384</code>）。</li>
 </ul>
 <p><a id="ch-11-s15"></a></p>
 <h3>8b. IP RAN 光纤拓扑（<code>?page=ipranTopo</code>，2026-11-10 新增）</h3>
@@ -13228,6 +13229,9 @@ AVG/MIN/MAX 自动跳过 NULL。比率类列（BP / PRB）后端已 <code>×100<
 <p>由通用引擎 <code>frontend/src/pages/NativeBoard.tsx</code> 渲染，看板定义（含每条 SQL）来自
 <code>backend/services/native/native_catalog.py</code> 的 <code>BY_SLUG</code>，数据经 <code>GET /api/native-boards/{slug}</code>
 取本机派生库或远端只读 SQL API。迁移背景见 <code>docs/FINEBI_MIGRATION.md</code>。</p>
+<ul>
+<li><strong>图表卡统一工具栏（2026-12-25，全站图表工具第一期）</strong>：<code>NativeBoard.tsx:377-409</code> 的所有 <code>line</code> / <code>bar</code> 组件统一改用 <code>ChartCard</code>（<code>frontend/src/components/cards/ChartCard.tsx:50-254</code>）：卡头最右侧两个按钮分别最大化 / 复制图表图片。最大化用原生 <code>&lt;dialog&gt;.showModal()</code>（top layer；再点 / Esc / 点遮罩还原；关闭后焦点回到新的最大化按钮并 <code>resize()</code> 图表）；复制经 <code>utils/chartImage.ts:20-62</code> 用当前主题不透明面板色导出 PNG，窄卡按约 1200px 输出宽度提升像素比（封顶 4x），成功 / 失败用 <code>role=status</code> 气泡反馈；中英文文案在 <code>i18n.tsx</code> 的 <code>chartTools.*</code>。本组件覆盖 <code>finebi_&lt;slug&gt;</code> 16 个原生看板页共 103 张图，是后续 React 全量页面与遗留 HTML 的公共基座；其他 React 页、MW 实时页与其剩余遗留图表尚未在本期逐页接入。</li>
+</ul>
 <p><a id="ch-11-s188"></a></p>
 <h4>29a. MTTR 看板（<code>?page=finebi_mttr</code>）—— 日/周/月 页签（2026-09-27 改造）</h4>
 <p><strong>改了什么</strong>：</p>

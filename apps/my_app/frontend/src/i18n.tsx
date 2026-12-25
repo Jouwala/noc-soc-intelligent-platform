@@ -4397,6 +4397,17 @@ const translations: Record<Locale, Record<string, string>> = {
     'explain.copy': '复制说明',
     'explain.copied': '已复制 ✓',
 
+    // 图表卡统一工具栏（最大化 / 复制图表图片）
+    'chartTools.group': '图表操作',
+    'chartTools.maximize': '最大化',
+    'chartTools.restore': '还原',
+    'chartTools.maximizeLabel': '最大化 {{title}}',
+    'chartTools.copy': '复制图表图片',
+    'chartTools.copyLabel': '复制图表图片：{{title}}',
+    'chartTools.copied': '已复制图表图片',
+    'chartTools.copyFail': '复制失败，请重试',
+    'chartTools.defaultTitle': '图表',
+
     // 电池看板备注
     'batt.explain.title': '数据源：battery_kpi.sqlite3（UME r32.uedm.batt 实时数据，battery_kpi_sync 每小时同步）。\n所有均值/状态/低电量指标默认只统计新鲜（≤24h）子集，否则平均值会被历史读数污染（例：不过滤时「放电中」338 块，过滤后仅 24 块）。\n「放电中」= 站点市电中断的代理指标。',
 
@@ -13207,6 +13218,17 @@ const translations: Record<Locale, Record<string, string>> = {
     // Common explanation (remark popover)
     'explain.copy': 'Copy explanation',
     'explain.copied': 'Copied ✓',
+
+    // Shared chart-card toolbar (maximize / copy chart image)
+    'chartTools.group': 'Chart actions',
+    'chartTools.maximize': 'Maximize',
+    'chartTools.restore': 'Restore',
+    'chartTools.maximizeLabel': 'Maximize {{title}}',
+    'chartTools.copy': 'Copy chart image',
+    'chartTools.copyLabel': 'Copy chart image: {{title}}',
+    'chartTools.copied': 'Chart image copied',
+    'chartTools.copyFail': 'Copy failed. Please try again.',
+    'chartTools.defaultTitle': 'Chart',
 
     // Battery Dashboard remarks
     'batt.explain.title': 'Source: battery_kpi.sqlite3 (UME r32.uedm.batt live data, synced hourly by battery_kpi_sync).\nAll mean/status/low-SOC metrics count only the fresh (≤24h) subset by default; otherwise historical readings bias the average (e.g. "Discharging" drops from 338 to 24 after filtering).\n"Discharging" is a proxy for mains outage at the site.',
