@@ -13,6 +13,8 @@ export const THEME_STORAGE_KEY = 'myapp-theme'
 export const DARK = {
   bg: 'linear-gradient(180deg, #02050c 0%, #050d22 100%)',
   cardBg: 'linear-gradient(145deg, #08122c 0%, #050d22 100%)',
+  /** 卡片不透明实色：复制到剪贴板的 PNG 用它作底，避免透明像素在聊天/文档里发黑。 */
+  panel: '#08122c',
   cardBorder: '1px solid rgba(0, 217, 255,0.18)',
   cardBorderHover: '1px solid rgba(0, 217, 255,0.55)',
   teal: '#00d9ff',
@@ -38,6 +40,8 @@ export const DARK = {
 export const LIGHT = {
   bg: 'linear-gradient(180deg, #f2f7fc 0%, #e8f0f8 100%)',
   cardBg: 'linear-gradient(145deg, #ffffff 0%, #f4f9fd 100%)',
+  /** 浅色主题的不透明面板色，供图表导出图片作底。 */
+  panel: '#ffffff',
   cardBorder: '1px solid rgba(13,148,136,0.28)',
   cardBorderHover: '1px solid rgba(13,148,136,0.65)',
   teal: '#0d9488',

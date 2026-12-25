@@ -623,6 +623,7 @@ ZXMW 微波网络拓扑与带宽利用率 NOC 看板（`MwUmeDashboard.tsx:4-8`�
 
 - 壳载入 `public/mw_ume_topology.html`（:17）。
 - 数据来自 `GET /api/mw-ume/topology`，底层表 `mw_ume_bw_ultilazation` 由 `mw_ume_kpi_sync` **每天 05:15** 写入（`backend/services/mw_ume/mw_ume_topology.py`）。所以本页一天只变一次，早上看到的还是昨天的数。
+- **底部图表卡工具（2026-12-25）**：`Network Utilization Trend`、`Link Health Distribution` 底部两卡标题行最右侧新增最大化 / 复制图片按钮（`mw_ume_topology.html:499-520`、`:2408-2575`），交互与第 9 节 MW 实时页同一套：最大化只铺满 iframe 可视区，再点 / Esc 还原，与拓扑最大化互斥；复制当前主题不透明 PNG 到剪贴板并显示中英文成功 / 失败反馈；趋势图图例居中、轴名仅在最大化时显示，避免窄卡叠字（`:2330-2384`）。
 
 ## 8b. IP RAN 光纤拓扑（`?page=ipranTopo`，2026-11-10 新增）
 
@@ -4992,6 +4993,8 @@ MTN 胜 206 天；上传 ORANGE 194 / MTN 224；时延 ORANGE 胜 299 天。
 由通用引擎 `frontend/src/pages/NativeBoard.tsx` 渲染，看板定义（含每条 SQL）来自
 `backend/services/native/native_catalog.py` 的 `BY_SLUG`，数据经 `GET /api/native-boards/{slug}`
 取本机派生库或远端只读 SQL API。迁移背景见 `docs/FINEBI_MIGRATION.md`。
+
+- **图表卡统一工具栏（2026-12-25，全站图表工具第一期）**：`NativeBoard.tsx:377-409` 的所有 `line` / `bar` 组件统一改用 `ChartCard`（`frontend/src/components/cards/ChartCard.tsx:50-254`）：卡头最右侧两个按钮分别最大化 / 复制图表图片。最大化用原生 `<dialog>.showModal()`（top layer；再点 / Esc / 点遮罩还原；关闭后焦点回到新的最大化按钮并 `resize()` 图表）；复制经 `utils/chartImage.ts:20-62` 用当前主题不透明面板色导出 PNG，窄卡按约 1200px 输出宽度提升像素比（封顶 4x），成功 / 失败用 `role=status` 气泡反馈；中英文文案在 `i18n.tsx` 的 `chartTools.*`。本组件覆盖 `finebi_<slug>` 16 个原生看板页共 103 张图，是后续 React 全量页面与遗留 HTML 的公共基座；其他 React 页、MW 实时页与其剩余遗留图表尚未在本期逐页接入。
 
 ### 29a. MTTR 看板（`?page=finebi_mttr`）—— 日/周/月 页签（2026-09-27 改造）
 

@@ -16,6 +16,7 @@
  *
  * 组件分工：
  *   CardBase  —— 皮肤外壳，任意内容（图表 / 表格 / 表单 / 列表）都用它
+ *   ChartCard —— 图表卡：在 CardBase 上统一挂「最大化 / 复制图表图片」工具栏
  *   StatCard  —— 数字卡，在 CardBase 皮肤之上加「标题 + 大数字 + 图标」结构
  *   CardTitle —— 项目统一的卡头文字排版（此前在 12 处各写一份内联 span）
  *
@@ -24,6 +25,9 @@
 
 export { default as CardBase, CardTitle } from './CardBase'
 export type { CardBaseProps, CardLevel } from './CardBase'
+/* 图表卡统一工具栏：最大化（原生 dialog）+ 复制当前图表图片。 */
+export { default as ChartCard } from './ChartCard'
+export type { ChartCardProps } from './ChartCard'
 
 /* StatCard 的实现在 src/components/StatCard.tsx（历史位置，4 个页面已在用）。
  * 这里只做转出，**不复制实现** —— 保证「同一张卡片只有一个定义」，
