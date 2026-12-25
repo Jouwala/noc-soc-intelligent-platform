@@ -107,7 +107,17 @@ def test_cm_tables_are_skipped_because_written_to_app(monkeypatch):
     monkeypatch.setenv("LOCAL_KPI_DIRECT_WRITE", "1")
     out = mod.write_rows("db.sqlite3", "cm_cell_data", ["Site"], [["x"]])
     assert out["skipped"] == "handled-elsewhere"
+    assert out["rows_written"] == 1
     assert ("db.sqlite3", "cm_site_summary") in mod.LOCAL_HANDLED_ELSEWHERE
+
+
+def test_dedupe_by_conflict_keeps_last_row():
+    from backend.services.db.local_kpi_write import dedupe_by_conflict
+
+    rows = [["t1", "a", 1], ["t1", "b", 2], ["t1", "a", 3]]
+    out = dedupe_by_conflict(["t", "k", "v"], ["t", "k"], rows)
+    assert out == [["t1", "a", 3], ["t1", "b", 2]]
+    assert dedupe_by_conflict(["t"], [], rows) == rows
 
 
 def test_compare_verdict_and_summary():
@@ -183,7 +193,7 @@ def test_write_data_remote_off_handled_elsewhere_is_success(monkeypatch):
 
     monkeypatch.setattr(
         "backend.services.db.local_kpi_write.write_rows",
-        lambda *a, **k: {"ok": True, "skipped": "handled-elsewhere", "rows_written": 0})
+        lambda *a, **k: {"ok": True, "skipped": "handled-elsewhere", "rows_written": 1})
     monkeypatch.setattr(
         "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
     monkeypatch.setattr(
@@ -193,6 +203,7 @@ def test_write_data_remote_off_handled_elsewhere_is_success(monkeypatch):
     result = client.write_data("db.sqlite3", "cm_cell_data", ["Site"], [["x"]],
                                mode="full_replace")
     assert result["local_only"] is True and result["success"] is True
+    assert result["rows_written"] == 1
 
 
 def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):

@@ -134,6 +134,23 @@ def _normalize_rows(columns: Sequence[str], pk: Sequence[str],
     return out
 
 
+def dedupe_by_conflict(columns: Sequence[str], pk: Sequence[str],
+                       rows: Sequence[Sequence[Any]]) -> List[Sequence[Any]]:
+    """同批里冲突键重复时只保留最后一行（Muse 1 复审阻断 3）。
+
+    否则 execute_values 一次插入两条同键行，PG 的
+    ``ON CONFLICT DO UPDATE command cannot affect row a second time`` 会整批失败。
+    """
+    if not pk:
+        return list(rows)
+    idx = [list(columns).index(c) for c in pk]
+    last: Dict[tuple, Sequence[Any]] = {}
+    for row in rows:
+        key = tuple(row[i] if i < len(row) else None for i in idx)
+        last[key] = row  # 首次出现的顺序不变，值用后面的覆盖 → 保末行
+    return list(last.values())
+
+
 def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Sequence[Any]],
                pk_columns: Optional[Sequence[str]] = None,
                mode: str = "upsert") -> Dict[str, Any]:
@@ -149,7 +166,8 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
     if not table or not columns:
         return {"ok": False, "error": "缺少表名或列", "rows_written": 0}
     if ((db or "").strip(), table) in LOCAL_HANDLED_ELSEWHERE:
-        return {"ok": True, "skipped": "handled-elsewhere", "rows_written": 0, "schema": schema}
+        # 调用方已在本机别处写了这批行，报实际行数（Muse 1 复审阻断 1）。
+        return {"ok": True, "skipped": "handled-elsewhere", "rows_written": len(rows), "schema": schema}
     # 空的 full_replace 会把已有表清空。调用方没带行就不动表。
     if not rows:
         return {"ok": True, "skipped": "empty", "rows_written": 0, "schema": schema}
@@ -168,7 +186,12 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
         cur = conn.cursor()
         cur.execute("SET lock_timeout = '120s'")
         cur.execute("SET statement_timeout = '300s'")
-        cur.execute("SELECT pg_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
+        # 不阻塞等镜像锁：拿不到就让这一轮跳过（Muse 1 复审阻断 2），别把采集卡在锁上。
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
+        got_lock = cur.fetchone()[0]
+        if not got_lock:
+            conn.rollback()
+            return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
         locked = True
         _ensure_schema(cur, schema)
         existing = _table_columns(cur, schema, table)
@@ -190,9 +213,10 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
             written = _upsert(cur, schema, table, aligned, [], _normalize_rows(aligned, [], rows))
         else:
             _ensure_table(cur, schema, table, aligned, index_pk)
+            normalized = _normalize_rows(aligned, conflict, rows)
             written = _upsert(
                 cur, schema, table, aligned, conflict,
-                _normalize_rows(aligned, conflict, rows),
+                dedupe_by_conflict(aligned, conflict, normalized),
             )
         conn.commit()
         return {
