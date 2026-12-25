@@ -211,6 +211,26 @@ class DbWriterClient:
         if pk_columns:
             payload["pk_columns"] = pk_columns
 
+        # 先写本机 PG，再写远程。远程超时不会把本机这次写入回滚。
+        # KPI_REMOTE_WRITE=0 时只留本机（对账完成后再开，默认仍双写）。
+        from backend.services.db.local_kpi_write import remote_write_enabled, write_rows
+        local = write_rows(db, table, columns, rows, pk_columns, mode)
+        if local.get("ok") and not local.get("skipped"):
+            print(f"[DbWriter] 本机 {local.get('schema')}.{table}: {local.get('rows_written', 0)} 行")
+        elif local.get("skipped"):
+            print(f"[DbWriter] 本机跳过 {db}/{table}: {local.get('skipped')}")
+        else:
+            print(f"[DbWriter] 本机写入未完成 {db}/{table}: {local.get('error')}")
+        if not remote_write_enabled():
+            if not local.get("ok") or local.get("skipped"):
+                raise RuntimeError(f"远程写入已关闭，本机写入未完成: {local}")
+            return {
+                "success": True,
+                "rows_written": local.get("rows_written", 0),
+                "local_only": True,
+                "local": local,
+            }
+
         data = json.dumps(payload, ensure_ascii=False, default=str).encode('utf-8')
         print(f"[DbWriter] 写入 {db}/{table}: {len(rows)} 行, mode={mode}")
 
@@ -230,6 +250,8 @@ class DbWriterClient:
                 max_retries=1 if mode == "upsert" else MAX_RETRIES,
             )
         print(f"[DbWriter] 完成: {result.get('rows_written', 0)} 行已写入")
+        if isinstance(result, dict):
+            result["local"] = local
         return result
 
     def get_latest_value(self, db: str, table: str, column: str):

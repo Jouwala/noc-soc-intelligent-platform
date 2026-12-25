@@ -273,6 +273,19 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 | `PG_MIRROR_OVERLAP_HOURS` | `24` | 增量重叠窗口 |
 | `PG_MIRROR_FULL_HOURS` | `6` | EMS/1month 整表刷新间隔 |
 | `PG_READ_TIMEOUT_MS` | `60000` | 单条 PG 查询 statement_timeout |
+| `LOCAL_KPI_DIRECT_WRITE` | `1` | 采集经 `DbWriterClient.write_data` 时先写本机 PG（`local_kpi_write.py`）。`0` 恢复只写远程 |
+| `KPI_REMOTE_WRITE` | `1` | 对账完成前保持双写。设为 `0` 后不再 POST `.19:8765/api/write`，只留本机 |
+
+### 采集直写本机（2026-12-25，双写，远程尚未关闭）
+
+`DbWriterClient.write_data` 在 POST `.19:8765/api/write` 之前，先按逻辑库名写入本机
+PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致：
+`db_ps_cs_cn.sqlite3` → `cn_kpi`，`ran_kpi_daily.sqlite3` → `ran_kpi`，
+`db.sqlite3` → `native_db`，`ipran_ume_kpi.sqlite3` → `ipran_ume`，
+`ran_kpi_daily_202606.sqlite3` → `ran_ume`，`lbr_ms_sla_kpi.sqlite3` → `ms_sla`。
+没有唯一键的表跳过，避免把无主键日表写成重复行。Excel 上传
+（`main_kpi_sync` 的 `/api/upload_excel`）这一轮仍只写远程，站点/分组日表继续靠
+镜像守护同步。对上一轮之后才把 `KPI_REMOTE_WRITE` 设为 `0`。
 
 ### 已知边界（写进页面口径说明，不要当 bug）
 

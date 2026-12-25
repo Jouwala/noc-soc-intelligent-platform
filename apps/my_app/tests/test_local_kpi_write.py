@@ -1,0 +1,115 @@
+# -*- coding: utf-8 -*-
+"""采集直写本机：映射、列对齐、双写开关。不连生产 PG。"""
+import json
+
+import pytest
+
+
+def test_schema_map_matches_board_read_side():
+    from backend.services.db.local_kpi_write import SCHEMA_BY_DB, schema_for
+
+    assert schema_for("ran_kpi_daily.sqlite3") == "ran_kpi"
+    assert schema_for("ran_kpi_daily_202606.sqlite3") == "ran_ume"
+    assert schema_for("db_ps_cs_cn.sqlite3") == "cn_kpi"
+    assert schema_for("db.sqlite3") == "native_db"
+    assert schema_for("ipran_ume_kpi.sqlite3") == "ipran_ume"
+    assert schema_for("不存在.sqlite3") is None
+    assert "fw_db.sqlite" in SCHEMA_BY_DB
+
+
+def test_align_columns_is_case_insensitive():
+    from backend.services.db.local_kpi_write import align_columns
+
+    aligned = align_columns(["begin_time", "Metric_Key"], ["Begin_Time", "metric_key", "new_col"])
+    assert aligned == ["begin_time", "Metric_Key", "new_col"]
+
+
+def test_flags_default_dual_write(monkeypatch):
+    from backend.services.db import local_kpi_write as mod
+
+    monkeypatch.delenv("LOCAL_KPI_DIRECT_WRITE", raising=False)
+    monkeypatch.delenv("KPI_REMOTE_WRITE", raising=False)
+    assert mod.direct_write_enabled() is True
+    assert mod.remote_write_enabled() is True
+    monkeypatch.setenv("KPI_REMOTE_WRITE", "0")
+    monkeypatch.setenv("LOCAL_KPI_DIRECT_WRITE", "0")
+    assert mod.remote_write_enabled() is False
+    assert mod.direct_write_enabled() is False
+
+
+def test_pick_conflict_prefers_existing_index():
+    from backend.services.db.local_kpi_write import _pick_conflict
+
+    indexes = [["Begin Time", "ME", "Measure Object"]]
+    got = _pick_conflict(indexes, ["Begin Time", "ME"], ["Begin Time", "ME", "Measure Object", "Counter"])
+    assert got == ["Begin Time", "ME", "Measure Object"]
+    assert _pick_conflict([], ["Begin Time"], ["Begin Time", "Value"]) == ["Begin Time"]
+    assert _pick_conflict([], [], ["Begin Time"]) == []
+
+
+def test_write_data_writes_local_before_remote(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    calls = []
+
+    def fake_local(db, table, columns, rows, pk_columns=None, mode="upsert"):
+        calls.append(("local", db, table, mode, list(rows)))
+        return {"ok": True, "rows_written": len(rows), "schema": "cn_kpi"}
+
+    def fake_request(self, method, path, data=None, content_type="application/json",
+                     max_retries=3, retry_policy=None):
+        body = json.loads(data.decode("utf-8"))
+        calls.append(("remote", path, body["table"]))
+        return {"success": True, "rows_written": len(body["rows"])}
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows", fake_local)
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: True)
+    monkeypatch.setattr(dw.DbWriterClient, "_request", fake_request)
+
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.write_data(
+        db="db_ps_cs_cn.sqlite3", table="T", columns=["Begin Time"],
+        rows=[["2026-12-25 00:00:00"]], mode="upsert", pk_columns=["Begin Time"],
+    )
+    assert calls[0][0] == "local"
+    assert calls[1] == ("remote", "/api/write", "T")
+    assert result["rows_written"] == 1
+    assert result["local"]["schema"] == "cn_kpi"
+
+
+def test_write_data_local_only_when_remote_off(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows",
+        lambda *a, **k: {"ok": True, "rows_written": 2, "schema": "ran_kpi"},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")),
+    )
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.write_data(
+        "ran_kpi_daily.sqlite3", "ran_kpi_15mins", ["begin_time"], [["t"]],
+        pk_columns=["begin_time"],
+    )
+    assert result["local_only"] is True
+    assert result["rows_written"] == 2
+
+
+def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows",
+        lambda *a, **k: {"ok": True, "skipped": "no-unique-key", "rows_written": 0},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    with pytest.raises(RuntimeError, match="本机写入未完成"):
+        client.write_data("db.sqlite3", "no_pk", ["A"], [["x"]])
