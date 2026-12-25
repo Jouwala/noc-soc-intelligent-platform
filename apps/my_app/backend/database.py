@@ -421,7 +421,14 @@ class _PsycopgRaw:
     这样后端大量 sqlite 原生 '?' 写法 + 'with get_raw_connection() as conn'
     在 PG 模式零改动即可运行。
     """
-    _SEARCH_PATH = "app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,public"
+    # 2026-12-25：把 pg_mirror 写入的 KPI 镜像 schema 也放进默认 search_path。
+    # 表格浏览器（?page=tables）走 get_raw_connection() 并只列 current_schemas(false)，
+    # 之前 ran_kpi / cn_kpi 不在路径里，ran_kpi.rnc_kpi_hourly 明明有 55 万行却在
+    # 表格浏览器里找不到。两者排在 public 前，保留各自原 schema 优先级（app 仍最前）。
+    _SEARCH_PATH = (
+        "app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,"
+        "ran_kpi,cn_kpi,native_db,public"
+    )
 
     def __init__(self, conn, search_path=None):
         self._c = conn
@@ -552,6 +559,25 @@ def list_tables():
         return [t for t in insp.get_table_names()
                 if not t.startswith('sqlite_')
                 and not t.startswith(PG_SYNC_SHADOW_PREFIX)]
-    # pg：当前默认 schema（app）
-    return [t for t in insp.get_table_names(schema="app")
-            if not t.startswith('pg_') and t != 'information_schema']
+    # PG 模式：列出当前连接 search_path（current_schemas）内所有可见 schema 的基表，
+    # 与 _PsycopgRaw 的默认 search_path 保持同一口径。此前只列 schema="app"，
+    # 导致 pg_mirror 写入的 ran_kpi / cn_kpi 镜像表在表格浏览器不可见。
+    # 同名表跨 schema（如 2G_OLIB_Network_KPIs 在 ran_ume/ran_ume_ro/ran_kpi）
+    # 按 _PsycopgRaw._SEARCH_PATH 的声明顺序去重，只保留第一个（与未限定
+    # schema 的 SELECT 命中一致）；某个 schema 不存在/无权限则跳过。
+    seen: set = set()
+    out: list = []
+    for schema in _PsycopgRaw._SEARCH_PATH.split(","):
+        schema = schema.strip()
+        if not schema:
+            continue
+        try:
+            names = insp.get_table_names(schema=schema)
+        except Exception:  # noqa: BLE001 — 某 schema 无权限/不存在就跳过
+            continue
+        for name in names:
+            if name.startswith('pg_') or name == 'information_schema' or name in seen:
+                continue
+            seen.add(name)
+            out.append(name)
+    return out

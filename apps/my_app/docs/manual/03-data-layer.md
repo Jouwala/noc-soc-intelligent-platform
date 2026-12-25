@@ -194,7 +194,7 @@ SQLite**。`task_schedule_config` 尤其特殊：判定**只读本地这一份**
 | 远端库 | 本机 PG schema | 说明 |
 | --- | --- | --- |
 | `db_ps_cs_cn.sqlite3` | `cn_kpi` | CN KPI 全系列（cn_kpi / cn_kpi_split / cn_kpi_5mins / CS·PS 15min / 小时）与 MOU/CCN 邮件；原生看板 33 个组件 |
-| `ran_kpi_daily.sqlite3` | `ran_kpi` | RAN 15 分钟长表 `ran_kpi_15mins`（另含 4 张 OLIB 日表） |
+| `ran_kpi_daily.sqlite3` | `ran_kpi` | RAN 15 分钟长表 `ran_kpi_15mins`、RNC 小时长表 `rnc_kpi_hourly`（另含 4 张 OLIB 日表） |
 | `db.sqlite3` | `native_db` | 原生看板（FineBI 重建）6 张日表 + `Eflow_TT_FB` / `Eflow_WO_FB`，共 58 个组件 |
 | `fw_db.sqlite` | `fw`（**不是** `fw_native`） | 原生看板 `device_whole_throughput`（2 个组件）。FW 采集自 2026-11-25 起只写本机 `fw`；远端 `fw_db` / `fw_native` 镜像停在 2026-11-18，不能再作为看板主源（2026-12-07 修正） |
 
