@@ -206,6 +206,170 @@ def test_write_data_remote_off_handled_elsewhere_is_success(monkeypatch):
     assert result["rows_written"] == 1
 
 
+def _make_xlsx(headers, rows):
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(headers)
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_parse_excel_upload_and_slice_cols():
+    from backend.services.db.local_kpi_write import (
+        _parse_excel_upload, excel_slice_cols,
+    )
+
+    data = _make_xlsx(
+        ["Begin Time", "SITE ID", "SITE Name", "Metric"],
+        [["2026-12-24 00:00:00", "1", "A", 1.5],
+         ["2026-12-24 00:00:00", "2", "B", None]],
+    )
+    heads, rows = _parse_excel_upload(data, False, "NW")
+    assert heads == ["Begin Time", "SITE ID", "SITE Name", "Metric"]
+    assert rows[0][0] == "2026-12-24 00:00:00"
+    assert rows[1][3] is None
+    assert excel_slice_cols("2G_Main_Kpi_Site_Daily", heads) == ["Begin Time", "SITE ID"]
+    # 带 Group 列的 Site 日表：同站同日可能多 Group，键必须带 Group
+    heads_g = ["Begin Time", "Group", "SITE ID", "SITE Name"]
+    assert excel_slice_cols("2G_Main_Kpi_Site_Daily", heads_g) == [
+        "Begin Time", "Group", "SITE ID"]
+    assert excel_slice_cols("2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == [
+        "Begin Time", "Group"]
+    assert excel_slice_cols("2G_Main_Kpi_Cell_Daily", heads) == []
+
+    # NW 层上传要补 Group 列
+    heads2, rows2 = _parse_excel_upload(data, True, "NW")
+    assert heads2[-1] == "Group" and rows2[0][-1] == "NW" and rows2[1][-1] == "NW"
+    assert excel_slice_cols("2G_Main_Kpi_group_Daily", heads2) == ["Begin Time", "Group"]
+
+
+def test_excel_write_skips_cell_and_unknown_without_pg():
+    from backend.services.db import local_kpi_write as mod
+
+    out = mod.write_excel_upload_local("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
+    assert out["skipped"] == "cell-table-not-local"
+    out = mod.write_excel_upload_local("db.sqlite3", "some_other_table", b"x")
+    assert out["skipped"] == "excel-not-local"
+
+
+def test_align_excel_columns_prefix_aware_and_ambiguous():
+    from backend.services.db.local_kpi_write import align_excel_columns
+
+    existing = ["Begin Time", "Group", "306004:TCH in service rate(%)",
+                "306005:TCH rate(%)", "306006:TCH rate(%)"]
+    out = align_excel_columns(existing, ["Begin Time", "group", "TCH in service rate(%)"])
+    assert out == ["Begin Time", "Group", "306004:TCH in service rate(%)"]
+    # 剥前缀命中多个已有列 → 歧义抛错
+    with pytest.raises(ValueError, match="多个已有列"):
+        align_excel_columns(existing, ["Begin Time", "TCH rate(%)"])
+    # 两个表头落到同一已有列 → 抛错
+    with pytest.raises(ValueError, match="都对齐到已有列"):
+        align_excel_columns(existing, ["Begin Time", "Group",
+                                       "TCH in service rate(%)",
+                                       "306004:TCH in service rate(%)"])
+    # 完全匹配不上 → 当新列保留
+    assert align_excel_columns(existing, ["Begin Time", "New Metric"])[1] == "New Metric"
+
+
+def test_excel_group_guard_and_null_group_reupload_rejected():
+    from backend.services.db import local_kpi_write as mod
+
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_Site_Daily", ["Begin Time", "SITE ID"],
+        ["Begin Time", "Group", "SITE ID"]) != ""
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_Site_Daily", ["Begin Time", "Group", "SITE ID"],
+        ["Begin Time", "Group", "SITE ID"]) == ""
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_groups_Daily", ["Begin Time", "Group"], ["Group"]) == ""
+    # 空/NULL 切片键整批拒绝；重发同样拒绝，不会新增行
+    data = _make_xlsx(["Begin Time", "Group", "SITE ID", "Metric"],
+                      [["2026-12-24 00:00:00", None, "1", 1]])
+    for _ in range(2):
+        out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Site_Daily", data)
+        assert out["ok"] is False and out["rows_written"] == 0
+    data2 = _make_xlsx(["Begin Time", "Group", "Metric"],
+                       [["2026-12-24 00:00:00", "", 1]])
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_group_Daily", data2)
+    assert out["ok"] is False and out["rows_written"] == 0
+    assert mod.excel_slice_cols(
+        "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == ["Begin Time", "Group"]
+
+
+def test_slice_delete_sql_uses_is_not_distinct_from():
+    from backend.services.db.local_kpi_write import slice_delete_sql
+
+    sql = slice_delete_sql("native_db", "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"])
+    assert sql.count("IS NOT DISTINCT FROM") == 2
+    assert "= v.k" not in sql
+
+
+def test_upload_excel_local_only_when_remote_off(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: {"ok": True, "rows_written": 7, "schema": "native_db"},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
+    assert result["success"] is True and result["local_only"] is True
+    assert result["rows_written"] == 7
+
+
+def test_upload_excel_remote_off_fails_on_skipped(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    # Cell 未本地化：不能假成功
+    with pytest.raises(RuntimeError, match="本机 Excel 写入未完成"):
+        client.upload_excel_bytes("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
+    # mirror-busy：也不能假成功
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: {"ok": True, "skipped": "mirror-busy", "rows_written": 0})
+    with pytest.raises(RuntimeError, match="本机 Excel 写入未完成"):
+        client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
+
+
+def test_upload_excel_local_exception_still_posts_remote(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        lambda *a, **k: (_ for _ in ()).throw(ConnectionError("PG down")),
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: True)
+    calls = []
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda self, method, path, data=None, **kw: (
+            calls.append(path) or {"success": True, "rows_written": 1}))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
+    assert calls == ["/api/upload_excel"]
+    assert result["rows_written"] == 1
+    assert result["local"]["ok"] is False
+
+
 def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):
     from backend.services.db import db_writer_client as dw
 

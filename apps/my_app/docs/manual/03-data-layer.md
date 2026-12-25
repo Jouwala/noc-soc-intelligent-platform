@@ -274,7 +274,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 | `PG_MIRROR_FULL_HOURS` | `6` | EMS/1month 整表刷新间隔 |
 | `PG_READ_TIMEOUT_MS` | `60000` | 单条 PG 查询 statement_timeout |
 | `LOCAL_KPI_DIRECT_WRITE` | `1` | 采集经 `DbWriterClient.write_data` 时先写本机 PG（`local_kpi_write.py`）。`0` 恢复只写远程 |
-| `KPI_REMOTE_WRITE` | `1` | 对账完成前保持双写。设为 `0` 后不再 POST `.19:8765/api/write`，只留本机 |
+| `KPI_REMOTE_WRITE` | `1` | 对账完成前保持双写。设为 `0` 后 `write_data` 与 `upload_excel_bytes` 都不再 POST `.19:8765`，只留本机 |
 
 ### 采集直写本机（2026-12-25，双写，远程尚未关闭）
 
@@ -283,9 +283,23 @@ PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致�
 `db_ps_cs_cn.sqlite3` → `cn_kpi`，`ran_kpi_daily.sqlite3` → `ran_kpi`，
 `db.sqlite3` → `native_db`，`ipran_ume_kpi.sqlite3` → `ipran_ume`，
 `ran_kpi_daily_202606.sqlite3` → `ran_ume`，`lbr_ms_sla_kpi.sqlite3` → `ms_sla`。
-没有唯一键的表跳过，避免把无主键日表写成重复行。Excel 上传
-（`main_kpi_sync` 的 `/api/upload_excel`）这一轮仍只写远程，站点/分组日表继续靠
-镜像守护同步。对上一轮之后才把 `KPI_REMOTE_WRITE` 设为 `0`。
+没有唯一键的表跳过，避免把无主键日表写成重复行。`main_kpi_sync` 的 Excel 上传
+（`DbWriterClient.upload_excel_bytes`）也先写本机 `native_db`：看板在用的 6 张
+`*_Main_Kpi_Site_Daily` / `*_Main_Kpi_group_Daily` 解析 xlsx 后在同一个事务里做切片替换
+（Site 日表按 `(Begin Time, Group, 站点 ID)`，Group/NW 日表按 `(Begin Time, Group)`，
+同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 `^\d+:`
+指标前缀后的唯一匹配对齐已有列（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
+Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 `ok=False` 不写库。删除用
+`IS NOT DISTINCT FROM`。3 张 `*_Main_Kpi_Cell_Daily` 本机仍无宿主表，返回
+skipped=`cell-table-not-local`，仍只走远程。
+
+> ⚠️ **关远程（`KPI_REMOTE_WRITE=0`）的前置条件**：
+> 1. 先停 `db.sqlite3` 的 `pg_mirror` 镜像守护（如 `PG_MIRROR_DAEMON=0` 并重启后端）。
+>    它按窗口替换 `native_db` 的日表，会先删本机最近窗口再回拉远程；不停就会删掉本机
+>    独有、远端还没有的新行。
+> 2. 3 张 `*_Main_Kpi_Cell_Daily` 未本地化前**不能**关远程：关远程后
+>    `upload_excel_bytes` 对任何 skipped（含 `cell-table-not-local` / `mirror-busy`）
+>    一律抛错，不会把整批丢弃当成功。
 
 对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：
 
