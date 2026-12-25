@@ -192,6 +192,25 @@
   .card{background:var(--surface-bg); border:1px solid var(--line); border-radius:10px; padding:0.5rem 0.75rem; flex:1;
     box-shadow:var(--surface-shadow)}
   .card h3{font-size:0.812rem; font-weight:600; margin-bottom:0.375rem}
+  /* 图表卡标题栏：左标题、右工具。按钮固定在卡片标题行最右侧。 */
+  .chart-card .card-head{display:flex; align-items:flex-start; gap:0.375rem; min-width:0; margin-bottom:0.375rem}
+  .chart-card .card-head h3{flex:1; min-width:0; margin-bottom:0}
+  .chart-tools{position:relative; display:inline-flex; align-items:center; gap:0.25rem; flex:0 0 auto; margin-left:auto}
+  .chart-tool-btn{display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; width:1.75rem; height:1.75rem;
+    padding:0; font-size:0.875rem; line-height:1}
+  .chart-tool-btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .chart-tool-btn.is-ok{color:var(--green); border-color:var(--green)}
+  .chart-tool-btn.is-err{color:var(--red); border-color:var(--red)}
+  .chart-tool-feedback{position:absolute; right:0; top:calc(100% + 0.375rem); z-index:5; padding:0.25rem 0.5rem;
+    border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text);
+    font-size:0.688rem; line-height:1.4; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.3);
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .12s}
+  .chart-tool-feedback.show{opacity:1; visibility:visible}
+  .chart-tool-feedback.err{border-color:var(--red); color:var(--red)}
+  /* 单卡最大化：铺满 iframe 可视区域，沿用拓扑最大化的 fixed 覆盖方式；同一时刻只留一张。 */
+  .chart-card.max{position:fixed; inset:14px; z-index:120; display:flex; flex-direction:column; min-height:0;
+    padding:0.75rem 1rem; border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.45)}
+  .chart-card.max .chart{flex:1; min-height:0}
   .chart{width:100%}
   /* ---------- drawer (link details) ---------- */
   /* 宽度公式与 GIS Map 下钻抽屉（GISMap.tsx 的 SiteDrilldownDrawer，antd Drawer
@@ -498,6 +517,7 @@ img, svg, canvas, iframe { max-width: 100%; }
   #bottom .card { min-height: 180px; margin-bottom: .5rem; }
   #drawer { width: 100%; right: -100%; }
   #topo-wrap.max { inset: .5rem; }
+  .chart-card.max { inset: .5rem; padding: .625rem .75rem; }
   .kpi-tbl { font-size: .75rem; }
   #topo-head { flex-wrap: wrap; gap: .375rem; }
   #topo-head h3 { width: 100%; }
@@ -588,12 +608,26 @@ img, svg, canvas, iframe { max-width: 100%; }
         <input type="search" id="risk-search" data-i18n-ph="risks.search" placeholder="过滤 Critical 站点…">
         <div id="risk-list"><div class="empty" data-i18n="risks.empty">加载中…</div></div>
       </div>
-      <div class="card" id="trend-card">
-        <h3><span data-i18n="trend.title">Network Utilization Trend</span> <span style="color:var(--muted);font-weight:400;font-size:0.688rem" id="trend-note" data-i18n="trend.note">（每日 05:15 自动累积）</span> <span class="k-why" title="?" data-i18n-title="why.trend" style="display:inline-block;width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.08);color:var(--muted);font-size:0.625rem;font-weight:700;line-height:14px;text-align:center;cursor:help;vertical-align:middle">?</span></h3>
+      <div class="card chart-card" id="trend-card">
+        <div class="card-head">
+          <h3><span data-i18n="trend.title">Network Utilization Trend</span> <span style="color:var(--muted);font-weight:400;font-size:0.688rem" id="trend-note" data-i18n="trend.note">（每日 05:15 自动累积）</span> <span class="k-why" title="?" data-i18n-title="why.trend" style="display:inline-block;width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.08);color:var(--muted);font-size:0.625rem;font-weight:700;line-height:14px;text-align:center;cursor:help;vertical-align:middle">?</span></h3>
+          <div class="chart-tools">
+            <span class="chart-tool-feedback" role="status" aria-live="polite" data-chart-feedback></span>
+            <button type="button" id="btn-trend-max" class="btn icon chart-tool-btn" data-chart-action="max" title="最大化" aria-label="最大化" aria-controls="trend" aria-pressed="false">⛶</button>
+            <button type="button" id="btn-trend-copy" class="btn icon chart-tool-btn" data-chart-action="copy" title="复制图表图片" aria-label="复制图表图片">⧉</button>
+          </div>
+        </div>
         <div id="trend" class="chart"></div>
       </div>
-      <div class="card" id="dist-card">
-        <h3 data-i18n="dist.title">链路健康度分布</h3>
+      <div class="card chart-card" id="dist-card">
+        <div class="card-head">
+          <h3 data-i18n="dist.title">链路健康度分布</h3>
+          <div class="chart-tools">
+            <span class="chart-tool-feedback" role="status" aria-live="polite" data-chart-feedback></span>
+            <button type="button" id="btn-dist-max" class="btn icon chart-tool-btn" data-chart-action="max" title="最大化" aria-label="最大化" aria-controls="dist" aria-pressed="false">⛶</button>
+            <button type="button" id="btn-dist-copy" class="btn icon chart-tool-btn" data-chart-action="copy" title="复制图表图片" aria-label="复制图表图片">⧉</button>
+          </div>
+        </div>
         <div id="dist" class="chart"></div>
       </div>
     </div>
@@ -729,6 +763,7 @@ const I18N = {
     'tt.site':'站点', 'tt.ip':'IP', 'tt.degree':'度数', 'tt.rows':'行数据', 'tt.days':'天', 'tt.units':'条',
     'geo.hint':'地理模式 · 利比里亚 · 离线底图',
     'fs.title':'全屏', 'fs.exit':'退出全屏', 'fs.max':'最大化', 'fs.restore':'还原', 'fs.close':'关闭',
+    'chart.copy':'复制图表图片', 'chart.copied':'已复制图表图片', 'chart.copyFail':'复制失败，请重试',
   },
   en: {
     'app.subtitle':'Microwave Real-Time', 'app.gran':'15 Min',
@@ -787,6 +822,7 @@ const I18N = {
     'tt.site':'Site', 'tt.ip':'IP', 'tt.degree':'Degree', 'tt.rows':'rows', 'tt.days':'days', 'tt.units':'links',
     'geo.hint':'Geo mode · Liberia · Offline basemap',
     'fs.title':'Fullscreen', 'fs.exit':'Exit fullscreen', 'fs.max':'Maximize', 'fs.restore':'Restore', 'fs.close':'Close',
+    'chart.copy':'Copy chart image', 'chart.copied':'Chart image copied', 'chart.copyFail':'Copy failed. Please try again.',
   },
 };
 let LOCALE = 'zh';
@@ -811,6 +847,7 @@ function applyLocale(locale){
   var lg = document.querySelector('.mw-legend');
   if(lg) lg.setAttribute('aria-label', t('legend.title'));
   updateStatus();
+  syncChartToolButtons(true);
   if(DATA){ renderRisks(); renderTopo(); renderTrend(); renderDist(); }
   if(el('drawer').classList.contains('open') && selEdge) openDrawerFor(selEdge);
   try { refreshLevelFilterUI(); syncGeoLabelBtn(); } catch(e){}  // 初始化早期 LVL_TEXT 尚在 TDZ，忽略
@@ -834,6 +871,12 @@ let DATE_LIST = [];      // 可用日期（升序，来自 meta.available_dates�
 let CUR_DATE = null;     // 当前选中日期
 let DATE_REQ = 0;        // 日期请求序号：快速拖动时丢弃过期响应
 let chart = null, trendChart = null, distChart = null;
+const CHART_TOOLS = [
+  { key:'trend', cardId:'trend-card' },
+  { key:'dist', cardId:'dist-card' },
+];
+const CHART_COPY_JOBS = {};
+const CHART_FEEDBACK_TIMERS = {};
 let layoutMode = 'geo';         // 默认显示物理拓扑（force | geo）
 let levelFilter = [];          // 多选：状态数组，空数组 = 全部
 let ip10Filter = false;        // 仅显示两端 IP 均以 "10." 开头的内网链路
@@ -2695,22 +2738,25 @@ function renderTrend(){
   const tr = DATA ? DATA.trends : [];
   const mobile = isMobile();
   const narrow = window.innerWidth <= 480;
+  const maxed = el('trend-card').classList.contains('max');
+  const showAxisName = !mobile && maxed;
   trendChart.setOption({
     tooltip: { trigger: 'axis' },
     legend: {
       data:[t('trend.avg'), t('trend.max'), t('trend.crit')],
       textStyle:{color:curP().muted, fontSize: mobile ? 10 : 11},
       top: 0,
-      right: 0,
+      left: 'center',   // 居中避开左右 Y 轴顶端名称；最大化后右轴名不再与图例重叠
       itemWidth: mobile ? 12 : 18,
       itemHeight: mobile ? 8 : 10,
-      ...(mobile ? { orient:'horizontal', left:'center', icon:'roundRect' } : {})
+      ...(mobile ? { orient:'horizontal', icon:'roundRect' } : {})
     },
-    grid: { left: narrow?30:(mobile?34:40), right: narrow?40:(mobile?44:50), top: mobile?36:26, bottom: narrow?28:22 },
+    // 普通卡不显示轴名，避免右栏窄卡片里与图例叠字；最大化后有足够空间再显示轴名。
+    grid: { left: narrow?30:(mobile?34:40), right: narrow?40:(mobile?44:50), top: mobile?36:(maxed?48:26), bottom: narrow?28:22 },
     xAxis: { type:'category', data: tr.map(d=>d.date), boundaryGap:false, axisLabel:{fontSize: mobile?9:10, rotate: mobile?30:0} },
     yAxis: [
-      { type:'value', name: mobile?'':'%', max:100, nameTextStyle:{fontSize:10}, axisLabel:{fontSize: mobile?9:10, formatter:'{value}%'} },
-      { type:'value', name: mobile?'':t('trend.crit'), minInterval:1, nameTextStyle:{fontSize:10}, axisLabel:{fontSize: mobile?9:10} }
+      { type:'value', name: showAxisName?'%':'', max:100, nameTextStyle:{fontSize:10}, axisLabel:{fontSize: mobile?9:10, formatter:'{value}%'} },
+      { type:'value', name: showAxisName?t('trend.crit'):'', minInterval:1, nameTextStyle:{fontSize:10}, axisLabel:{fontSize: mobile?9:10} }
     ],
     series: [
       { name:t('trend.avg'), type:'line', smooth:true, data: tr.map(d=>d.avg_util),
@@ -2763,6 +2809,177 @@ function renderDist(){
       data: items.map(i => ({ value:i.value, itemStyle:{color:i.c}, label:{show:true, position:'right', color:curP().text, fontSize: mobile?9:10} })),
     }],
   }, true);
+}
+
+/* ============ 图表卡工具（最大化 / 复制图片） ============ */
+function chartToolConfig(key){
+  return CHART_TOOLS.find(function(item){ return item.key === key; }) || null;
+}
+function chartForTool(key){
+  if(key === 'trend') return trendChart;
+  if(key === 'dist') return distChart;
+  return null;
+}
+function resetChartCopyVisual(key){
+  const cfg = chartToolConfig(key);
+  if(!cfg) return;
+  const card = el(cfg.cardId);
+  if(!card) return;
+  clearTimeout(CHART_FEEDBACK_TIMERS[key]);
+  delete CHART_FEEDBACK_TIMERS[key];
+  const tip = card.querySelector('[data-chart-feedback]');
+  const btn = card.querySelector('[data-chart-action="copy"]');
+  if(tip){ tip.textContent = ''; tip.classList.remove('show', 'err'); }
+  if(btn){
+    btn.textContent = '⧉';
+    btn.classList.remove('is-ok', 'is-err');
+    btn.title = t('chart.copy');
+    btn.setAttribute('aria-label', t('chart.copy'));
+  }
+}
+function syncChartToolButtons(resetCopy){
+  CHART_TOOLS.forEach(function(cfg){
+    const card = el(cfg.cardId);
+    if(!card) return;
+    const maxBtn = card.querySelector('[data-chart-action="max"]');
+    if(maxBtn){
+      const isMax = card.classList.contains('max');
+      const label = t(isMax ? 'fs.restore' : 'fs.max');
+      maxBtn.textContent = isMax ? '🗗' : '⛶';
+      maxBtn.title = label;
+      maxBtn.setAttribute('aria-label', label);
+      maxBtn.setAttribute('aria-pressed', isMax ? 'true' : 'false');
+    }
+    if(resetCopy){
+      CHART_COPY_JOBS[cfg.key] = (CHART_COPY_JOBS[cfg.key] || 0) + 1;
+      resetChartCopyVisual(cfg.key);
+    }
+  });
+}
+function showChartFeedback(key, tone, text){
+  const cfg = chartToolConfig(key);
+  if(!cfg) return;
+  const card = el(cfg.cardId);
+  if(!card) return;
+  clearTimeout(CHART_FEEDBACK_TIMERS[key]);
+  const tip = card.querySelector('[data-chart-feedback]');
+  const btn = card.querySelector('[data-chart-action="copy"]');
+  if(tip){
+    tip.textContent = text;
+    tip.classList.toggle('err', tone === 'err');
+    tip.classList.add('show');
+  }
+  if(btn){
+    btn.textContent = tone === 'err' ? '!' : '✓';
+    btn.classList.toggle('is-ok', tone === 'ok');
+    btn.classList.toggle('is-err', tone === 'err');
+    btn.title = text;
+    btn.setAttribute('aria-label', text);
+  }
+  CHART_FEEDBACK_TIMERS[key] = setTimeout(function(){ resetChartCopyVisual(key); }, 2000);
+}
+function chartDataUrlToBlob(dataUrl){
+  const parts = String(dataUrl || '').split(',');
+  if(parts.length !== 2) throw new Error('invalid chart data URL');
+  const mime = (parts[0].match(/^data:([^;]+)/) || [])[1] || 'image/png';
+  const bin = atob(parts[1]);
+  const bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+async function copyChartImage(key){
+  const cfg = chartToolConfig(key);
+  if(!cfg) return;
+  const job = (CHART_COPY_JOBS[key] || 0) + 1;
+  CHART_COPY_JOBS[key] = job;
+  resetChartCopyVisual(key);
+  const chart = chartForTool(key);
+  if(!chart || typeof chart.getDataURL !== 'function'
+      || !navigator.clipboard || typeof navigator.clipboard.write !== 'function'
+      || typeof ClipboardItem === 'undefined'){
+    showChartFeedback(key, 'err', t('chart.copyFail'));
+    return;
+  }
+  try{
+    const width = Math.max(1, chart.getWidth ? chart.getWidth() : 600);
+    // 右栏原始宽度较窄：按卡片宽度补到至少约 1200px，避免复制出的小图无法阅读。
+    const pixelRatio = Math.max(2, Math.min(4, Math.ceil(1200 / width)));
+    const dataUrl = chart.getDataURL({ type:'png', pixelRatio: pixelRatio, backgroundColor: curP().panel });
+    const blob = chartDataUrlToBlob(dataUrl);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    if(CHART_COPY_JOBS[key] !== job) return;
+    showChartFeedback(key, 'ok', t('chart.copied'));
+  }catch(e){
+    if(CHART_COPY_JOBS[key] !== job) return;
+    console.warn('copy chart', e);
+    showChartFeedback(key, 'err', t('chart.copyFail'));
+  }
+}
+function resizeChartForTool(key){
+  const chart = chartForTool(key);
+  if(chart && typeof chart.resize === 'function'){
+    try{ chart.resize(); }catch(e){}
+  }
+}
+function setTopoMax(isMax){
+  const w = el('topo-wrap');
+  if(!w) return;
+  w.classList.toggle('max', !!isMax);
+  const btn = el('btn-topo-max');
+  if(btn){
+    btn.textContent = isMax ? '🗗' : '⛶';
+    btn.title = isMax ? t('fs.restore') : t('fs.max');
+  }
+  setTimeout(function(){
+    if(chart) chart.resize();
+    if(leafMap) leafMap.invalidateSize();
+  }, 90);
+}
+function toggleChartMax(key){
+  const cfg = chartToolConfig(key);
+  if(!cfg) return;
+  const card = el(cfg.cardId);
+  if(!card) return;
+  const willMax = !card.classList.contains('max');
+  CHART_TOOLS.forEach(function(other){
+    const otherCard = el(other.cardId);
+    if(otherCard) otherCard.classList.remove('max');
+  });
+  const topo = el('topo-wrap');
+  if(willMax && topo && topo.classList.contains('max')) setTopoMax(false);
+  if(willMax) card.classList.add('max');
+  syncChartToolButtons(false);
+  if(typeof renderTrend === 'function') renderTrend();
+  // 等布局落定后显式 resize；ResizeObserver 也会在容器尺寸变化时兜底。
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+      CHART_TOOLS.forEach(function(other){ resizeChartForTool(other.key); });
+    });
+  });
+  setTimeout(function(){
+    CHART_TOOLS.forEach(function(other){ resizeChartForTool(other.key); });
+  }, 120);
+}
+function restoreChartMax(){
+  let changed = false;
+  CHART_TOOLS.forEach(function(cfg){
+    const card = el(cfg.cardId);
+    if(card && card.classList.contains('max')){
+      card.classList.remove('max');
+      changed = true;
+    }
+  });
+  if(!changed) return;
+  syncChartToolButtons(false);
+  if(typeof renderTrend === 'function') renderTrend();
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+      CHART_TOOLS.forEach(function(cfg){ resizeChartForTool(cfg.key); });
+    });
+  });
+  setTimeout(function(){
+    CHART_TOOLS.forEach(function(cfg){ resizeChartForTool(cfg.key); });
+  }, 120);
 }
 
 /* ============ events ============ */
@@ -2930,7 +3147,17 @@ el('kpi-modal-close').onclick = closeKpiModal;
 el('kpi-modal-mask').onclick = closeKpiModal;
 el('kpi-modal-export').onclick = exportKpiModalCSV;
 document.addEventListener('keydown', function(ev){
-  if(ev.key === 'Escape'){ closeDrawer(); closeKpiModal(); }
+  if(ev.key === 'Escape'){ restoreChartMax(); closeDrawer(); closeKpiModal(); }
+});
+document.querySelectorAll('.chart-card [data-chart-action]').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    const card = btn.closest('.chart-card');
+    const cfg = card ? CHART_TOOLS.find(function(item){ return item.cardId === card.id; }) : null;
+    if(!cfg) return;
+    const action = btn.getAttribute('data-chart-action');
+    if(action === 'max') toggleChartMax(cfg.key);
+    else if(action === 'copy') void copyChartImage(cfg.key);
+  });
 });
 document.querySelectorAll('[data-kpi]').forEach(function(c){
   c.addEventListener('click', function(){ openKpiModal(c.dataset.kpi); });
@@ -2954,14 +3181,9 @@ document.addEventListener('fullscreenchange', function(){
   setTimeout(function(){ if(chart) chart.resize(); if(trendChart) trendChart.resize(); if(distChart) distChart.resize(); }, 80);
 });
 el('btn-topo-max').onclick = function(){
-  const w = el('topo-wrap');
-  const isMax = w.classList.toggle('max');
-  el('btn-topo-max').textContent = isMax ? '🗗' : '⛶';
-  el('btn-topo-max').title = isMax ? t('fs.restore') : t('fs.max');
-  setTimeout(function(){
-    if(chart) chart.resize();
-    if(leafMap) leafMap.invalidateSize();   // 地图组件最大化后重算 Leaflet 容器尺寸，否则地图只渲染原尺寸
-  }, 90);
+  const isMax = !el('topo-wrap').classList.contains('max');
+  if(isMax) restoreChartMax();
+  setTopoMax(isMax);
 };
 
 function debounce(fn, ms){ let t; return function(){ clearTimeout(t); t = setTimeout(fn, ms); }; }
