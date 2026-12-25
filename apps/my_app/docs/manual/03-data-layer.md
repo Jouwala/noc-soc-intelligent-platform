@@ -287,7 +287,10 @@ PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致�
 （`DbWriterClient.upload_excel_bytes`）也先写本机 `native_db`：看板在用的 6 张
 `*_Main_Kpi_Site_Daily` / `*_Main_Kpi_group_Daily` 解析 xlsx 后在同一个事务里做切片替换
 （Site 日表按 `(Begin Time, Group, 站点 ID)`，Group/NW 日表按 `(Begin Time, Group)`，
-同批同键保末行，不加/不重建唯一索引）；3 张 `*_Main_Kpi_Cell_Daily` 本机仍无宿主表，返回
+同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 `^\d+:`
+指标前缀后的唯一匹配对齐已有列（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
+Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 `ok=False` 不写库。删除用
+`IS NOT DISTINCT FROM`。3 张 `*_Main_Kpi_Cell_Daily` 本机仍无宿主表，返回
 skipped=`cell-table-not-local`，仍只走远程。
 
 > ⚠️ **关远程（`KPI_REMOTE_WRITE=0`）的前置条件**：

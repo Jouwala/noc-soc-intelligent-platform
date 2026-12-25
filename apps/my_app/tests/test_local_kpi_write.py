@@ -259,6 +259,58 @@ def test_excel_write_skips_cell_and_unknown_without_pg():
     assert out["skipped"] == "excel-not-local"
 
 
+def test_align_excel_columns_prefix_aware_and_ambiguous():
+    from backend.services.db.local_kpi_write import align_excel_columns
+
+    existing = ["Begin Time", "Group", "306004:TCH in service rate(%)",
+                "306005:TCH rate(%)", "306006:TCH rate(%)"]
+    out = align_excel_columns(existing, ["Begin Time", "group", "TCH in service rate(%)"])
+    assert out == ["Begin Time", "Group", "306004:TCH in service rate(%)"]
+    # 剥前缀命中多个已有列 → 歧义抛错
+    with pytest.raises(ValueError, match="多个已有列"):
+        align_excel_columns(existing, ["Begin Time", "TCH rate(%)"])
+    # 两个表头落到同一已有列 → 抛错
+    with pytest.raises(ValueError, match="都对齐到已有列"):
+        align_excel_columns(existing, ["Begin Time", "Group",
+                                       "TCH in service rate(%)",
+                                       "306004:TCH in service rate(%)"])
+    # 完全匹配不上 → 当新列保留
+    assert align_excel_columns(existing, ["Begin Time", "New Metric"])[1] == "New Metric"
+
+
+def test_excel_group_guard_and_null_group_reupload_rejected():
+    from backend.services.db import local_kpi_write as mod
+
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_Site_Daily", ["Begin Time", "SITE ID"],
+        ["Begin Time", "Group", "SITE ID"]) != ""
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_Site_Daily", ["Begin Time", "Group", "SITE ID"],
+        ["Begin Time", "Group", "SITE ID"]) == ""
+    assert mod.excel_group_guard_error(
+        "2G_Main_Kpi_groups_Daily", ["Begin Time", "Group"], ["Group"]) == ""
+    # 空/NULL 切片键整批拒绝；重发同样拒绝，不会新增行
+    data = _make_xlsx(["Begin Time", "Group", "SITE ID", "Metric"],
+                      [["2026-12-24 00:00:00", None, "1", 1]])
+    for _ in range(2):
+        out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Site_Daily", data)
+        assert out["ok"] is False and out["rows_written"] == 0
+    data2 = _make_xlsx(["Begin Time", "Group", "Metric"],
+                       [["2026-12-24 00:00:00", "", 1]])
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_group_Daily", data2)
+    assert out["ok"] is False and out["rows_written"] == 0
+    assert mod.excel_slice_cols(
+        "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == ["Begin Time", "Group"]
+
+
+def test_slice_delete_sql_uses_is_not_distinct_from():
+    from backend.services.db.local_kpi_write import slice_delete_sql
+
+    sql = slice_delete_sql("native_db", "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"])
+    assert sql.count("IS NOT DISTINCT FROM") == 2
+    assert "= v.k" not in sql
+
+
 def test_upload_excel_local_only_when_remote_off(monkeypatch):
     from backend.services.db import db_writer_client as dw
 

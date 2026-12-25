@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any, Dict, List, Optional, Sequence
 
 logger = logging.getLogger("local_kpi_write")
@@ -301,13 +302,84 @@ def _parse_excel_upload(file_bytes: bytes, add_group_column: bool, group_value: 
     return headers, rows
 
 
+_METRIC_PREFIX_RE = re.compile(r"^\s*\d+\s*:\s*")
+
+
+def _strip_metric_prefix(name: str) -> str:
+    """去掉 UME 指标列的数字 item 前缀（如 ``306004:TCH ...`` → ``TCH ...``）。"""
+    return _METRIC_PREFIX_RE.sub("", str(name), count=1).strip()
+
+
+def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List[str]:
+    """Excel 表头 → 表上已有列的对齐（前缀感知，Muse 1 审核阻断 4/补充阻断 4）。
+
+    优先级：精确 → 大小写不敏感 → 剥离 ``^\\d+:`` 指标前缀后的唯一匹配。
+    剥前缀命中多个已有列视为歧义，抛 ValueError（调用方 ok=False，不写库）；
+    两个表头落到同一已有列也抛错。完全匹配不上的当作新列保留原名。
+    """
+    from backend.services.db.pg_mirror import _ident
+
+    lower = {_ident(c).lower(): c for c in existing}
+    stripped: Dict[str, List[str]] = {}
+    for c in existing:
+        stripped.setdefault(_ident(_strip_metric_prefix(c)).lower(), []).append(c)
+    out: List[str] = []
+    used: Dict[str, str] = {}
+    for col in columns:
+        if col in existing:
+            target = col
+        elif _ident(col).lower() in lower:
+            target = lower[_ident(col).lower()]
+        else:
+            cand = stripped.get(_ident(_strip_metric_prefix(col)).lower(), [])
+            # 同一候选列重复出现（完全同名）去重后仍按多个处理；保持顺序
+            cand = sorted(set(cand))
+            if len(cand) == 1:
+                target = cand[0]
+            elif len(cand) > 1:
+                raise ValueError(
+                    f"列 '{col}' 剥前缀后匹配到多个已有列: {cand}")
+            else:
+                target = col
+        if target in used:
+            raise ValueError(
+                f"表头 '{used[target]}' 与 '{col}' 都对齐到已有列 '{target}'")
+        used[target] = col
+        out.append(target)
+    return out
+
+
+def excel_group_guard_error(table: str, headers: Sequence[str],
+                            existing: Sequence[str]) -> str:
+    """Site 日表文件缺 Group 列而已有表含 Group：fail-closed，不许按天/按站退化删。"""
+    if not table.endswith(EXCEL_SITE_SUFFIX):
+        return ""
+    if "Group" in headers:
+        return ""
+    if any(str(c).strip().lower() == "group" for c in (existing or [])):
+        return "Site 文件缺 Group 列而已有表含 Group，拒绝退化删除"
+    return ""
+
+
+def slice_delete_sql(schema: str, table: str, key_targets: Sequence[str]) -> str:
+    """按精确键元组删旧行的 SQL（``%s`` 由 execute_values 展开为 VALUES 列表）。"""
+    from backend.services.db.pg_mirror import _q
+
+    alias = ", ".join(f"k{j}" for j in range(len(key_targets)))
+    cond = " AND ".join(
+        f"t.{_q(key_targets[j])} IS NOT DISTINCT FROM v.k{j}"
+        for j in range(len(key_targets)))
+    return (f"DELETE FROM {_q(schema)}.{_q(table)} AS t "
+            f"USING (VALUES %s) AS v({alias}) WHERE {cond}")
+
+
 def excel_slice_cols(table: str, headers: Sequence[str]):
     """Excel 本机写入的切片键。
 
     Group 日表：``(Begin Time, Group)``（Group 层与 NW 层同表，必须带 Group）。
     Site 日表：``(Begin Time, Group, 站点 ID)`` —— 同一站同一天可能出现在多个 Group
     的行里，不能只按 (Begin Time, 站点 ID) 去重/删除，否则会把其它 Group 的行压掉。
-    文件没有 Group 列时退化为 ``(Begin Time, 站点 ID)``。
+    文件没有 Group 列时返回两列，由 ``excel_group_guard_error`` 对已有表 fail-closed。
     """
     if table.endswith(EXCEL_GROUP_SUFFIX):
         if "Begin Time" in headers and "Group" in headers:
@@ -356,6 +428,14 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         slice_cols = excel_slice_cols(table, headers)
         if not slice_cols:
             return {"ok": False, "error": "无法确定切片键", "rows_written": 0, "schema": schema}
+        ki = [list(headers).index(sc) for sc in slice_cols]
+        # 任一行切片键为空/NULL 即拒绝整批（补充阻断 5）：空 ID 多行会被 dedup 压掉，
+        # NULL 键又会破坏按切片幂等替换。
+        for r in rows:
+            for i in ki:
+                if r[i] is None or str(r[i]).strip() == "":
+                    return {"ok": False, "error": "切片键为空(None/空串)，拒绝写入",
+                            "rows_written": 0, "schema": schema}
 
         conn = _connect()
         cur = conn.cursor()
@@ -368,14 +448,22 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         locked = True
         _ensure_schema(cur, schema)
         existing = _table_columns(cur, schema, table)
-        aligned = align_columns(existing, headers) if existing else list(headers)
+        guard_err = excel_group_guard_error(table, headers, existing)
+        if guard_err:
+            conn.rollback()
+            return {"ok": False, "error": guard_err, "rows_written": 0, "schema": schema}
+        try:
+            aligned = (align_excel_columns(existing, headers) if existing
+                       else list(headers))
+        except ValueError as exc:
+            conn.rollback()
+            return {"ok": False, "error": str(exc), "rows_written": 0, "schema": schema}
         # 已有表有历史重复行，不能建唯一索引；用切片替换，不依赖索引。
         _ensure_table(cur, schema, table, aligned, [])
         key_targets = []
         for sc in slice_cols:
             pos = list(headers).index(sc)
             key_targets.append(aligned[pos])
-        ki = [list(headers).index(sc) for sc in slice_cols]
         # 同批同键保末行
         dedup: Dict[tuple, list] = {}
         for r in rows:
@@ -385,12 +473,8 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         from psycopg2.extras import execute_values
 
         key_tuples = [tuple(r[i] for i in ki) for r in final_rows]
-        alias = ", ".join(f"k{j}" for j in range(len(ki)))
-        cond = " AND ".join(
-            f"t.{_q(key_targets[j])} = v.k{j}" for j in range(len(ki)))
-        del_sql = (
-            f"DELETE FROM {_q(schema)}.{_q(table)} AS t "
-            f"USING (VALUES %s) AS v({alias}) WHERE {cond}")
+        # IS NOT DISTINCT FROM：NULL 键也能匹配旧行（补充阻断/新阻断 1）
+        del_sql = slice_delete_sql(schema, table, key_targets)
         execute_values(cur, del_sql, key_tuples,
                        page_size=max(1, min(len(key_tuples), 1000)))
         written = _upsert(cur, schema, table, aligned, [], final_rows)
