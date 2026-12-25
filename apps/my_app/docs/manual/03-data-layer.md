@@ -287,6 +287,17 @@ PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致�
 （`main_kpi_sync` 的 `/api/upload_excel`）这一轮仍只写远程，站点/分组日表继续靠
 镜像守护同步。对上一轮之后才把 `KPI_REMOTE_WRITE` 设为 `0`。
 
+对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：
+
+```powershell
+cd D:\\02_olbr_portal\\apps\\my_app
+python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3
+```
+
+全部表 `verdict=ok` 且退出码 0 才算对上；`lag` 是本机落后、`extra` 是本机多出、`diff` 是
+行数相同但水位不同、`error` 是读取失败。被本地直写跳过、没有唯一键的表保持镜像守护同步，
+不在这一步的判定范围内。
+
 ### 已知边界（写进页面口径说明，不要当 bug）
 
 - **镜像滞后 ≤ 5 分钟**（守护间隔）；上游同步任务本身 15 分钟一轮，所以 D0 最新桶

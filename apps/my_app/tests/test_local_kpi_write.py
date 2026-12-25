@@ -101,6 +101,30 @@ def test_write_data_local_only_when_remote_off(monkeypatch):
     assert result["rows_written"] == 2
 
 
+def test_compare_verdict_and_summary():
+    from backend.services.db.local_kpi_compare import format_report, summary, verdict
+
+    assert verdict(100, 100, "2026-12-25 09:00:00", "2026-12-25 09:00:00") == "ok"
+    assert verdict(90, 100, "t", "t") == "lag"
+    assert verdict(110, 100, "t", "t") == "extra"
+    assert verdict(100, 100, "t1", "t2") == "diff"
+    rows = [
+        {"db": "a", "table": "t1", "verdict": "ok", "local_rows": 1, "remote_rows": 1},
+        {"db": "a", "table": "t2", "verdict": "lag", "local_rows": 1, "remote_rows": 2},
+        {"db": "a", "table": "t3", "error": "本机无此表"},
+    ]
+    assert summary(rows) == {"ok": 1, "lag": 1, "extra": 0, "diff": 0, "error": 1}
+    text = format_report(rows)
+    assert "t1" in text and "ERROR" in text
+
+
+def test_compare_does_not_include_localized_fw():
+    from backend.services.db.local_kpi_compare import DEFAULT_COMPARE_DBS
+
+    assert "fw_db.sqlite" not in DEFAULT_COMPARE_DBS
+    assert "db_ps_cs_cn.sqlite3" in DEFAULT_COMPARE_DBS
+
+
 def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):
     from backend.services.db import db_writer_client as dw
 

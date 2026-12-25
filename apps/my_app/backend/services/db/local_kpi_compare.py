@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""本机 PG 与远程 .19 SQLite 的只读对账。
+
+用法（双写上线后，跑一轮再比）：
+    python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3
+    python -m backend.services.db.local_kpi_compare --db ran_kpi_daily.sqlite3 --table ran_kpi_15mins
+    python -m backend.services.db.local_kpi_compare --db db.sqlite3 --json
+
+只发 SELECT。对每张两边都有的表，比 COUNT(*) 和可选时间列的 MIN/MAX。
+行数相等且时间水位相等 → 该表 ok；否则打印差异并以非零退出，供部署后判定。
+fw 库已本地化（远端停在 2026-11-18），不在默认对账范围。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from typing import Any, Dict, List, Optional, Sequence
+
+logger = logging.getLogger("local_kpi_compare")
+
+# 参与对账的逻辑库。fw 已本地化、远端已停更，不参与。
+DEFAULT_COMPARE_DBS: tuple = (
+    "db_ps_cs_cn.sqlite3",
+    "ran_kpi_daily.sqlite3",
+    "db.sqlite3",
+    "ipran_ume_kpi.sqlite3",
+    "ran_kpi_daily_202606.sqlite3",
+    "lbr_ms_sla_kpi.sqlite3",
+)
+
+
+def verdict(local_n: int, remote_n: int, local_max: Optional[str] = None,
+            remote_max: Optional[str] = None) -> str:
+    """相等 → ok；本机少 → lag；本机多 → extra。"""
+    if local_n == remote_n and (local_max or "") == (remote_max or ""):
+        return "ok"
+    if local_n < remote_n:
+        return "lag"
+    if local_n > remote_n:
+        return "extra"
+    return "diff"
+
+
+def _time_col(pg_cols: Sequence[str]) -> str:
+    from backend.services.db.pg_mirror import _TIME_COLS
+
+    for c in _TIME_COLS:
+        if c in pg_cols:
+            return c
+    lower = {c.lower(): c for c in pg_cols}
+    for c in _TIME_COLS:
+        if c.lower() in lower:
+            return lower[c.lower()]
+    return ""
+
+
+def compare_table(db: str, table: str) -> Dict[str, Any]:
+    """对一张表做本机 / 远程只读比对。失败不抛，放在 error 里。"""
+    from backend.services.db.pg_mirror import _connect, _q
+    from backend.services.cn.cn_kpi_service import query_remote
+    from backend.services.db.local_kpi_write import schema_for
+
+    schema = schema_for(db)
+    out: Dict[str, Any] = {"db": db, "schema": schema, "table": table}
+    if not schema:
+        out["error"] = "库未映射到本机 schema"
+        return out
+    try:
+        conn = _connect()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name=%s", (schema, table))
+            cols = [r[0] for r in cur.fetchall()]
+            if not cols:
+                out["error"] = "本机无此表"
+                return out
+            tcol = _time_col(cols)
+            if tcol:
+                cur.execute(
+                    f"SELECT COUNT(*), MIN({_q(tcol)})::text, MAX({_q(tcol)})::text "
+                    f"FROM {_q(schema)}.{_q(table)}")
+            else:
+                cur.execute(f"SELECT COUNT(*), NULL, NULL FROM {_q(schema)}.{_q(table)}")
+            local_n, local_min, local_max = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = f"本机读取失败: {exc}"
+        return out
+
+    try:
+        rtcol = tcol
+        if rtcol:
+            sql = (f'SELECT COUNT(*), MIN("{rtcol}"), MAX("{rtcol}") '
+                   f'FROM "{table}"')
+        else:
+            sql = f'SELECT COUNT(*), NULL, NULL FROM "{table}"'
+        res = query_remote(sql, db=db, limit=1, timeout=120)
+        rows = res.get("rows") or []
+        if not rows:
+            out["error"] = "远程无结果"
+            return out
+        remote_n, remote_min, remote_max = rows[0]
+        remote_n = int(remote_n or 0)
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = f"远程读取失败: {exc}"
+        return out
+
+    out.update({
+        "local_rows": int(local_n or 0), "remote_rows": remote_n,
+        "local_min": local_min, "remote_min": remote_min,
+        "local_max": local_max, "remote_max": remote_max,
+        "time_col": tcol,
+        "verdict": verdict(int(local_n or 0), remote_n,
+                           str(local_max) if local_max else "",
+                           str(remote_max) if remote_max else ""),
+    })
+    return out
+
+
+def remote_tables(db: str) -> List[str]:
+    from backend.services.cn.cn_kpi_service import query_remote
+    from backend.services.db.pg_mirror import _SKIP_TABLES
+
+    res = query_remote("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+                       db=db, limit=500, timeout=60)
+    return [str(r[0]) for r in (res.get("rows") or [])
+            if not str(r[0]).startswith("sqlite_") and str(r[0]) not in _SKIP_TABLES]
+
+
+def compare_db(db: str, tables: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
+    names = list(tables) if tables else remote_tables(db)
+    return [compare_table(db, t) for t in names]
+
+
+def summary(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    out = {"ok": 0, "lag": 0, "extra": 0, "diff": 0, "error": 0}
+    for r in rows:
+        key = "error" if r.get("error") else r.get("verdict", "diff")
+        out[key] = out.get(key, 0) + 1
+    return out
+
+
+def format_report(rows: Sequence[Dict[str, Any]]) -> str:
+    lines = []
+    for r in rows:
+        if r.get("error"):
+            lines.append(f"ERROR {r.get('db')}/{r.get('table')}: {r['error']}")
+            continue
+        lines.append(
+            f"{r['verdict']:5} {r.get('db')}/{r.get('table')} "
+            f"local={r['local_rows']} remote={r['remote_rows']} "
+            f"max={r.get('local_max')} vs {r.get('remote_max')}"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="本机 PG vs 远程 .19 只读对账")
+    parser.add_argument("--db", default="", help=f"逻辑库名，缺省=全部 {list(DEFAULT_COMPARE_DBS)}")
+    parser.add_argument("--table", default="", help="只比一张表")
+    parser.add_argument("--json", action="store_true", help="输出 JSON")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+
+    dbs = [args.db] if args.db else list(DEFAULT_COMPARE_DBS)
+    all_rows: List[Dict[str, Any]] = []
+    for db in dbs:
+        tables = [args.table] if args.table else None
+        all_rows.extend(compare_db(db, tables))
+    if args.json:
+        print(json.dumps({"rows": all_rows, "summary": summary(all_rows)},
+                         ensure_ascii=False, default=str))
+    else:
+        print(format_report(all_rows))
+        print(f"\n总结: {summary(all_rows)}")
+    return 0 if summary(all_rows).get("error", 0) == 0 and \
+        summary(all_rows).get("ok", 0) == len(all_rows) and all_rows else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
