@@ -117,12 +117,16 @@ def test_compare_verdict_and_summary():
     assert verdict(90, 100, "t", "t") == "lag"
     assert verdict(110, 100, "t", "t") == "extra"
     assert verdict(100, 100, "t1", "t2") == "diff"
+    # MIN 不同/天数不同也要判出来（只看 COUNT 与 MAX 会漏掉中间缺天）
+    assert verdict(100, 100, "t", "t", "2026-01-01", "2026-01-02") == "diff"
+    assert verdict(100, 100, "t", "t", "2026-01-01", "2026-01-01", 5, 6) == "gap"
+    assert verdict(100, 100, "t", "t", "2026-01-01", "2026-01-01", 6, 6) == "ok"
     rows = [
         {"db": "a", "table": "t1", "verdict": "ok", "local_rows": 1, "remote_rows": 1},
         {"db": "a", "table": "t2", "verdict": "lag", "local_rows": 1, "remote_rows": 2},
         {"db": "a", "table": "t3", "error": "本机无此表"},
     ]
-    assert summary(rows) == {"ok": 1, "lag": 1, "extra": 0, "diff": 0, "error": 1}
+    assert summary(rows) == {"ok": 1, "lag": 1, "extra": 0, "diff": 0, "gap": 0, "error": 1}
     text = format_report(rows)
     assert "t1" in text and "ERROR" in text
 
@@ -141,6 +145,54 @@ def test_compare_does_not_include_localized_fw():
 
     assert "fw_db.sqlite" not in DEFAULT_COMPARE_DBS
     assert "db_ps_cs_cn.sqlite3" in DEFAULT_COMPARE_DBS
+
+
+def test_write_rows_swallows_pg_connect_failure(monkeypatch):
+    from backend.services.db import local_kpi_write as mod
+    from backend.services.db import pg_mirror
+
+    monkeypatch.setenv("LOCAL_KPI_DIRECT_WRITE", "1")
+    monkeypatch.setattr(pg_mirror, "_connect",
+                        lambda: (_ for _ in ()).throw(ConnectionError("PG down")))
+    out = mod.write_rows("ran_kpi_daily.sqlite3", "ran_kpi_15mins",
+                         ["begin_time"], [["t"]], pk_columns=["begin_time"])
+    assert out["ok"] is False and "PG down" in out["error"]
+
+
+def test_write_data_local_exception_still_calls_remote(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows",
+        lambda *a, **k: (_ for _ in ()).throw(ConnectionError("PG down")))
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: True)
+    calls = []
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda self, method, path, data=None, **kw: (
+            calls.append(path) or {"success": True, "rows_written": 1}))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.write_data("ran_kpi_daily.sqlite3", "t", ["a"], [["x"]])
+    assert calls == ["/api/write"]
+    assert result["rows_written"] == 1
+
+
+def test_write_data_remote_off_handled_elsewhere_is_success(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows",
+        lambda *a, **k: {"ok": True, "skipped": "handled-elsewhere", "rows_written": 0})
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    result = client.write_data("db.sqlite3", "cm_cell_data", ["Site"], [["x"]],
+                               mode="full_replace")
+    assert result["local_only"] is True and result["success"] is True
 
 
 def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):

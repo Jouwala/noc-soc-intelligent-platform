@@ -294,9 +294,11 @@ cd D:\\02_olbr_portal\\apps\\my_app
 python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3
 ```
 
-全部表 `verdict=ok` 且退出码 0 才算对上；`lag` 是本机落后、`extra` 是本机多出、`diff` 是
-行数相同但水位不同、`error` 是读取失败。被本地直写跳过、没有唯一键的表保持镜像守护同步，
-不在这一步的判定范围内。部署后“对上一轮”用 `--since '<部署时间>'` 只比新写入的切片，
+默认只比**覆盖清单**（本机 schema 已有且远端也有的表），本机没有的远端表不参与；
+逐表比 COUNT、MIN、MAX 与覆盖天数。全部表 `verdict=ok` 且退出码 0 才算对上；
+`lag` 是本机落后、`extra` 是本机多出、`diff` 是行数相同但 MIN/MAX 不同、`gap` 是行数
+与水位相同但覆盖天数不同、`error` 是读取失败。被本地直写跳过、没有唯一键的表保持镜像
+守护同步，不在这一步的判定范围内。部署后“对上一轮”用 `--since '<部署时间>'` 只比新写入的切片，
 避开历史遗留差异（如 Orange 库旧时间格式造成的重复行）。
 
 ### 已知边界（写进页面口径说明，不要当 bug）

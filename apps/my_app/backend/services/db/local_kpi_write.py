@@ -154,14 +154,17 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
     if not rows:
         return {"ok": True, "skipped": "empty", "rows_written": 0, "schema": schema}
 
-    from backend.services.db.pg_mirror import (
-        MIRROR_LOCK_KEY, _connect, _ensure_schema, _ensure_table, _q, _upsert,
-    )
-
-    pk = list(pk_columns or [])
-    conn = _connect()
+    # 整段包进 try：import / 取连接失败也只能让本机这次没写成，不能拖死远程写入。
+    conn = None
+    cur = None
     locked = False
     try:
+        from backend.services.db.pg_mirror import (
+            MIRROR_LOCK_KEY, _connect, _ensure_schema, _ensure_table, _q, _upsert,
+        )
+
+        pk = list(pk_columns or [])
+        conn = _connect()
         cur = conn.cursor()
         cur.execute("SET lock_timeout = '120s'")
         cur.execute("SET statement_timeout = '300s'")
@@ -198,15 +201,17 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
         }
     except Exception as exc:
         try:
-            conn.rollback()
+            if conn is not None:
+                conn.rollback()
         except Exception:
             logger.debug("回滚失败", exc_info=True)
         logger.warning("本机写入失败 %s/%s: %s", db, table, exc)
         return {"ok": False, "error": str(exc), "rows_written": 0, "schema": schema}
     finally:
-        if locked:
-            try:
-                cur.execute("SELECT pg_advisory_unlock(%s)", (MIRROR_LOCK_KEY,))
-            except Exception:
-                logger.warning("释放镜像锁失败", exc_info=True)
-        conn.close()
+        if conn is not None:
+            if locked and cur is not None:
+                try:
+                    cur.execute("SELECT pg_advisory_unlock(%s)", (MIRROR_LOCK_KEY,))
+                except Exception:
+                    logger.warning("释放镜像锁失败", exc_info=True)
+            conn.close()
