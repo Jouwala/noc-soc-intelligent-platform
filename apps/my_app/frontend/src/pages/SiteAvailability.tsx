@@ -18,6 +18,7 @@ import DraggableClickModal from '../components/DraggableClickModal'
 // 数字悬浮口径说明（AGENTS.md 三.3c）：列头挂 ⓘ 讲这一列，数字本身挂气泡讲这一格。
 // 本页原先用原生 `title=` 提示，不可复制也不受主题管，已整体换掉。
 import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
+import { ChartCard } from '../components/cards'
 
 const { Text } = Typography
 
@@ -683,7 +684,11 @@ export default function SiteAvailability() {
             expandedRowRender: (s) => {
               const opt = trendOption(s)
               return opt
-                ? <ReactECharts option={opt} style={{ height: 260 }} notMerge />
+                ? (
+                  <ChartCard title={t('siteAvail.availSeries', { v: s.site_name })}>
+                    <ReactECharts option={opt} style={{ height: 260 }} notMerge />
+                  </ChartCard>
+                )
                 : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
                     description={t('siteAvail.noDailyData', { v: TECH_LABEL[tech] })} />
             },

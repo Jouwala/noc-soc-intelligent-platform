@@ -18,6 +18,7 @@ import { ReloadOutlined } from '@ant-design/icons'
 import { siteKpiRtJob, siteKpiRtQuery } from '../../api'
 import ReactECharts from '../../components/ECharts'
 import DraggableClickModal from '../../components/DraggableClickModal'
+import { ChartCard } from '../../components/cards'
 import { useI18n } from '../../i18n'
 import { useTheme, WH } from '../../theme'
 import {
@@ -266,17 +267,21 @@ export default function SiteKpiModal({
                     .filter(m => metricLabelKey(m.key))
                     .map((m) => (
                       <Col key={m.key} xs={24} md={12} xl={8}>
-                        <div style={{ border: WH.cardBorder, borderRadius: 6, padding: '6px 8px' }}>
-                          <Text style={{ fontSize: 12 }}>
-                            {t(metricLabelKey(m.key))}{m.unit ? ` (${m.unit})` : ''}
-                          </Text>
+                        <ChartCard
+                          title={(
+                            <span style={{ fontSize: 12 }}>
+                              {t(metricLabelKey(m.key))}{m.unit ? ` (${m.unit})` : ''}
+                            </span>
+                          )}
+                          bodyStyle={{ padding: '6px 8px' }}
+                        >
                           <ReactECharts
                             option={buildMetricOption(m, sector.cells, result, isDark, colorOf)}
                             style={{ height: 190 }}
                             notMerge
                             opts={{ renderer: 'canvas' }}
                           />
-                        </div>
+                        </ChartCard>
                       </Col>
                     ))}
                 </Row>

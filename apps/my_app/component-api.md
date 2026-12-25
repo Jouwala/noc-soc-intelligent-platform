@@ -40,7 +40,7 @@ import { CardBase, StatCard } from '../components/cards'
 | --- | --- | --- |
 | `CardBase` | `components\cards\CardBase.tsx` | **皮肤外壳**：任意内容（图表/表格/表单/列表）。支持 `level` 等级染色、`interactive` 悬停、`as="div"` 裸容器 |
 | `CardTitle` | `components\cards\CardBase.tsx` | 项目统一卡头文字排版（此前在 12 处各写一份内联 span） |
-| `ChartCard` | `components\cards\ChartCard.tsx` | **图表卡统一工具栏（2026-12-25 新增）**：在 `CardBase` 上固定提供「最大化 / 复制图表图片」两个按钮。最大化用原生 `<dialog>.showModal()`（top layer、Esc/遮罩关闭、焦点返回并 resize 图表）；复制调用 `utils/chartImage.ts` 输出不透明 PNG 写入剪贴板，成功/失败有 `role=status` 反馈与中英文文案。关键 props：`getChart`（返回 ECharts 实例）、`chartLabel`（无障碍名称）、`exportBackground`（复制底色覆盖），其余透传 `CardBaseProps`。当前已接入 `NativeBoard.tsx` 的 16 个原生看板（103 张图） |
+| `ChartCard` | `components\cards\ChartCard.tsx` | **图表卡统一工具栏（2026-12-25 新增，同日第二期铺开）**：在 `CardBase` 上固定提供「最大化 / 复制图表图片」两个按钮。最大化用原生 `<dialog>.showModal()`（top layer、Esc/遮罩关闭、焦点返回并 resize 图表）；复制调用 `utils/chartImage.ts` 输出不透明 PNG 写入剪贴板，成功/失败有 `role=status` 反馈与中英文文案。关键 props：`getChart`（返回 ECharts 实例；缺省时自动取内部 `ReactECharts` 经 `chartCardContext.ts` 注册的实例）、`chartLabel`（无障碍名称）、`exportBackground`（复制底色覆盖）、`styles`（兼容旧 antd Card 的 `{body}`），其余透传 `CardBaseProps`。当前已接入全部 React ECharts 页面与组件（46 个 TSX、89 个挂载点，含 NativeBoard 16 个原生看板的 103 个图表组件） |
 | barrel | `components\cards\index.ts` | **唯一入口**，页面只从这里导入 |
 | `StatCard` | `components\StatCard.tsx` | 数字卡（标题+大数字+图标），经 barrel 转出。`explainText`（2026-11-03 新增）= 悬浮在**大数字本身**上的计算说明，内部只包 `Statistic` 那一层、不包标题，所以标题里的 `ExplainIcon` 不会和外层气泡叠成两个（AGENTS.md 三.3c） |
 
@@ -103,6 +103,7 @@ import { CardBase, StatCard } from '../components/cards'
 | `datetime.ts` | 时间处理（**时间戳格式化统一走这里**，避免各页面各写一套） |
 | `useDataTimestamps.ts` | 数据时间戳 Hook（"更新于"类展示） |
 | `helpMarkdown.ts` | 帮助内容 Markdown 处理 |
+| `public\legacy-chart-tools.js` + `.css` | **遗留静态页图表卡统一工具栏（2026-12-25 第二期）**：`LegacyChartTools.attach / enhanceAll / observeECharts` 给无构建 ECharts 页面自动挂最大化/复制；Chart.js 用 `getCanvas`，自绘 SVG 用 `captureDomToPng`。覆盖 alarm-management、cxo_dashboard、soc_trend_dashboard、vmax_cxo_dashboard(+90days/daily)、warehouse-dashboard、ip-trace；MW 两页保留既有同语义实现。新遗留统计图页必须复用它，不要再写一套。 |
 
 ## 四、页面（`frontend\src\pages\`）—— 按业务域索引
 

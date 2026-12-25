@@ -36,7 +36,7 @@ import {
   WH, useTheme, pageWrap, controlCardStyle,
   axisLabel, axisLine, splitLine, darkTooltip, WH_COLORS, LIGHT_COLORS,
 } from '../theme'
-import { CardBase, CardTitle, StatCard } from '../components/cards'
+import { ChartCard, CardBase, CardTitle, StatCard } from '../components/cards'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { peopleCardExplain, personCellExplain, siteCardExplain, sumCardExplain } from './personmap/personExplain'
 import { exportAoaReport } from '../utils/excelReport'
@@ -715,16 +715,16 @@ export default function PersonMap() {
               />
             </Col>
           </Row>
-          <CardBase title={t('person.chartByPerson')}>
+          <ChartCard title={t('person.chartByPerson')}>
             {personChartOption && Object.keys(personChartOption).length
               ? <ReactECharts option={personChartOption} style={{ height: 300 }} />
               : <Empty description={t('person.noData')} />}
-          </CardBase>
-          <CardBase title={t('person.chartByCounty')}>
+          </ChartCard>
+          <ChartCard title={t('person.chartByCounty')}>
             {countyChartOption && Object.keys(countyChartOption).length
               ? <ReactECharts option={countyChartOption} style={{ height: 300 }} />
               : <Empty description={t('person.noData')} />}
-          </CardBase>
+          </ChartCard>
         </div>
       </div>
 

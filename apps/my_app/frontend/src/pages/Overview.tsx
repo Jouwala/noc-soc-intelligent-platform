@@ -8,6 +8,7 @@ import { ExplainIcon } from '../components/MetricExplain'
 import StatCard from '../components/StatCard'
 import { useTheme, WH, WH_COLORS, LIGHT_COLORS, cardStyle, pageWrap } from '../theme'
 import { exportAoaReport } from '../utils/excelReport'
+import { ChartCard } from '../components/cards'
 
 interface DbInfo {
   database: string
@@ -176,14 +177,14 @@ export default function Overview() {
 
       <Row gutter={[16, 16]} style={{ marginTop: 'var(--wh-space-md)' }}>
         <Col xs={24} lg={14}>
-          <Card title={<span style={{ color: WH.text, fontWeight: 600 }}>{t('overview.rankTitle')} <ExplainIcon text={t('overview.explain.rank')} /></span>} style={cardStyle}>
+          <ChartCard title={<span style={{ color: WH.text, fontWeight: 600 }}>{t('overview.rankTitle')} <ExplainIcon text={t('overview.explain.rank')} /></span>} style={cardStyle}>
             <ReactECharts option={barOption} style={{ height: 'clamp(16rem, 30vw, 22rem)' }} />
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title={<span style={{ color: WH.text, fontWeight: 600 }}>{t('overview.distTitle')} <ExplainIcon text={t('overview.explain.dist')} /></span>} style={cardStyle}>
+          <ChartCard title={<span style={{ color: WH.text, fontWeight: 600 }}>{t('overview.distTitle')} <ExplainIcon text={t('overview.explain.dist')} /></span>} style={cardStyle}>
             <ReactECharts option={pieOption} style={{ height: 'clamp(16rem, 30vw, 22rem)' }} />
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
 

@@ -28,7 +28,7 @@ import { Alert, Button, Col, Empty, Row, Space, Spin, Tag, Tooltip, Typography }
 import { DownloadOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import ReactECharts from '../components/ECharts'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import CalcChainNote from '../components/CalcChainNote'
 // 数字悬浮口径说明（AGENTS.md 三.3c）：本页此前只有整页级 CalcChainNote，
 // 组件卡与页头统计的数字问不到。口径对过 services/cn/cn_kpi_5mins_service.py 的 WIDGETS 与 _agg_sql。
@@ -303,7 +303,7 @@ function WidgetCard({ w, height }: { w: CnWidget5; height: number }) {
   const vsColor = vs?.pct != null && Math.abs(vs.pct) > 10 ? 'orange' : 'default'
 
   return (
-    <CardBase
+    <ChartCard
       size="small"
       // ⚠ 卡片必须自己是 flex 列、body 用 flex:1 扣除卡头高度。
       // 之前 body 写 height:'100%'：antd Card 是 block 布局，100% 参照卡片内容盒
@@ -370,7 +370,7 @@ function WidgetCard({ w, height }: { w: CnWidget5; height: number }) {
           />
         </div>
       )}
-    </CardBase>
+    </ChartCard>
   )
 }
 

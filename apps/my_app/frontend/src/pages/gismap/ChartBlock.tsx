@@ -12,11 +12,12 @@
 //     · RatKpiTab（RAT KPI 页签）
 //   改成 lazy 后，echarts 只在真正要画图时才加载，地图首屏不再等它。
 import { lazy, Suspense } from 'react'
-import { Card, Empty, Tooltip } from 'antd'
+import { Empty, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { WH, cardStyle } from '../../theme'
 import { useI18n } from '../../i18n'
 import { ExplainIcon } from '../../components/MetricExplain'
+import { ChartCard } from '../../components/cards'
 
 interface ChartBlockProps {
   title: string
@@ -38,7 +39,7 @@ export function ChartBlock({ title, option, height = 240, fullScope, explain, ex
   const { t } = useI18n()
   const hasOption = option != null
   return (
-    <Card
+    <ChartCard
       size="small"
       style={{ ...cardStyle, marginBottom: 'var(--wh-space-md)' }}
       title={
@@ -69,6 +70,6 @@ export function ChartBlock({ title, option, height = 240, fullScope, explain, ex
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: WH.textMuted }}>{t('gis.chart.noData')}</span>} />
           </div>
         )}
-    </Card>
+    </ChartCard>
   )
 }

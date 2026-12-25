@@ -604,6 +604,7 @@ MS 合同 KPI（Contract KPIs）与工单 SLA（WOs SLA）达成情况。
 
 Service / Network / Summary / Healthscore 四视图经营看板（`CxoDashboard.tsx`）。
 
+- **图表卡工具栏（2026-12-25，第二期）**：`cxo_dashboard.html:1089-1103` 用 `legacy-chart-tools.js` 的 `observeECharts` 自动给四视图里的 ECharts 图表挂最大化 / 复制按钮（含 `ind-box` 指标卡、动态重建的 Summary 趋势卡、地图卡）。工具条挂在各自标题行最右，最大化为本卡铺满 iframe 可视区（与 `backdrop-filter` 祖先的包含块冲突已在 helper 中临时解除并还原），复制得到不透明 PNG；四视图切换后新挂载的图表由 MutationObserver 自动补挂。
 - 壳：`LegacyToolFrame` 载入 `public/cxo_dashboard.html`。
 - **数据三层叠加**（2026-09-02 起）：
   1. **内置数据集**（2026-11-23 从 HTML 抽出到 `public/cxo-dashboard-data.js`）：GEO 州界底图 + DATA 面板数据；抓取时间无从考证（`window.CXO_DASHBOARD_AS_OF` 为空），所以首屏用内置数据时 `#cacheBanner` 常驻写明「构建时内置的数据集，抓取时间未知，不是实时状态」，缓存或实时数据一到即被替换 / 隐藏；
@@ -1584,6 +1585,7 @@ PMT 取不到时显示 `—` 而不是 0（AGENTS.md 三.6），所以 `pmt_open
 
 `site_outage_screenshot` 的截图对象正是本看板的 **ERA / Regular / ALL 三个视图**（`task_registry.py:95-99`）。**改这个 iframe 页的 DOM 会连带影响自动截图任务**——改前先确认截图选择器还找得到。界面能力以该 HTML 自身为准。
 
+- **图表卡工具栏（2026-12-25，第二期）**：`alarm-management.html:2216-2238` 的 `observeECharts` 给全部 44 个 `.chartbox` 统计图挂最大化 / 复制按钮；固定面板与 Top5 动态面板的按钮在标题栏最右，一卡两图的探针卡（告警趋势柱状 + 折线、Assign 探针）改成每张图独立的 `.lct-chart-shell` 右上角浮层（26 个），各自最大化并复制自己的 ECharts 实例。地图 `#map` 不属统计图表，不加此工具。
 - **数据来源与快照年龄（2026-11-23 重塑）**：本页原来的 2.1MB `const FMS_REAL` 数据**写死在内联脚本里**，是 2026-08-13 11:37:06 从 FMS 实时接口抓取后冻结的一份快照。页面只有一行小字「示例快照 · 未连接」，用户看到的数字与实时数据长得一模一样 —— 实测到 2026-11-23 已经用它顶了 **102 天**。
   现在拆成三段，各说各的：
   - `public/alarm-management-snapshot.js` 单独存放快照数据体与 `window.ALARM_MGMT_SNAPSHOT_AS_OF`（HTML 从 2.2MB 降到 147KB，换数据不必再改页面）；
@@ -3054,6 +3056,7 @@ TT 复盘抽屉（`TtPostmortemPanel.tsx:693-710`）的红字
 ## 15. IP 链路探测（`?page=ip_trace`）— iframe
 `IpTrace.tsx:16` → `public/ip-trace.html`（`<title>` 为 **IP Trace & Node Detection Dashboard**），接口由内页自调：`/api/ip-trace/trace`、`/status`、`/stop`、`/analyze`。用于从服务器侧探测到目标站点的链路连通性与路径；`/stop` 说明探测是**可中断的长任务**，卡住时可以手动停。
 
+- **图表卡工具栏（2026-12-25，第二期）**：`ip-trace.html:3752-3802` 在 `load` 后给 `#latencySidebar` / `#hopTimeChartContainer` 两张自绘 SVG 卡挂工具栏；记录最近一次 `hops/pingData`，最大化 / 还原时在原容器上重绘 SVG（读取新的宽高），复制经 `legacy-chart-tools.js:371` 的 `captureDomToPng` 把 SVG、HTML 轴标签、图例色块与统计值按原位置合成不透明 PNG（工具栏本身不进入图片）。没有数据时复制给出失败提示，不输出等待占位图。
 ## 16. 事件总览（`?page=incident_overview`）— iframe
 
 `IncidentOverview.tsx:17` → `public/incident-overview.html`（`<title>` 为 **OLR Incident Dashboard**），接口 `/api/incident-overview`。数据由 `incident_overview_sync` **每小时第 20 分钟**从 FineBI FTP 调度目录取最新 `incident_overview.xlsx`，以"版本化文件 + `current.json` 指针"落盘（`backend/task_registry.py:585-591`）——这样即使上游 Excel 一直被打开占用，取数也不会失败。
@@ -3064,6 +3067,7 @@ TT 复盘抽屉（`TtPostmortemPanel.tsx:693-710`）的红字
 
 备件/耗材库存看板（菜单 i18n key 是 `nav.sp`，HTML `<title>` 为 **OLR Spare Management Dashboard**）。`WarehouseDashboard.tsx:7-11` 说明它**完整复用** `Unified_Tools/WareHouseDashBoard/templates/index.html` 以保证与原看板"完全一样"，React 侧只用 `<iframe>` 加载 `public/warehouse-dashboard.html` 并在 `load` 事件后注入样式/DOM（:20-51）。内页调 `/api/data`、`/api/warehouses`、`/api/details`（`routers/sp_dashboard.py:25-55`）。
 
+- **图表卡工具栏（2026-12-25，第二期）**：`warehouse-dashboard.html:2732-2775` 用 `legacy-chart-tools.js` 给 `inventoryChart` / `inboundOutboundChart` 两张 Chart.js 图挂工具栏；复制把 canvas 重新画到不透明卡片底色上再转 PNG，最大化后卡片铺满 iframe 且 Chart.js `responsive + maintainAspectRatio:false` 经 `resize()` 填满。
 ## 18. 数据总览（`?page=overview`）
 
 库里有多少表、每张表多少行的**体检页**。`GET /api/db/info`（`Overview.tsx:24`），Top10 规模排名，「行数」列可排序（:151）。
@@ -4994,7 +4998,7 @@ MTN 胜 206 天；上传 ORANGE 194 / MTN 224；时延 ORANGE 胜 299 天。
 `backend/services/native/native_catalog.py` 的 `BY_SLUG`，数据经 `GET /api/native-boards/{slug}`
 取本机派生库或远端只读 SQL API。迁移背景见 `docs/FINEBI_MIGRATION.md`。
 
-- **图表卡统一工具栏（2026-12-25，全站图表工具第一期）**：`NativeBoard.tsx:377-409` 的所有 `line` / `bar` 组件统一改用 `ChartCard`（`frontend/src/components/cards/ChartCard.tsx:50-254`）：卡头最右侧两个按钮分别最大化 / 复制图表图片。最大化用原生 `<dialog>.showModal()`（top layer；再点 / Esc / 点遮罩还原；关闭后焦点回到新的最大化按钮并 `resize()` 图表）；复制经 `utils/chartImage.ts:20-62` 用当前主题不透明面板色导出 PNG，窄卡按约 1200px 输出宽度提升像素比（封顶 4x），成功 / 失败用 `role=status` 气泡反馈；中英文文案在 `i18n.tsx` 的 `chartTools.*`。本组件覆盖 `finebi_<slug>` 16 个原生看板页共 103 张图，是后续 React 全量页面与遗留 HTML 的公共基座；其他 React 页、MW 实时页与其剩余遗留图表尚未在本期逐页接入。
+- **图表卡统一工具栏（2026-12-25，全站图表工具第一期）**：`NativeBoard.tsx:377-409` 的所有 `line` / `bar` 组件统一改用 `ChartCard`（`frontend/src/components/cards/ChartCard.tsx:50-270`）：卡头最右侧两个按钮分别最大化 / 复制图表图片。最大化用原生 `<dialog>.showModal()`（top layer；再点 / Esc / 点遮罩还原；关闭后焦点回到新的最大化按钮并 `resize()` 图表）；复制经 `utils/chartImage.ts:20-62` 用当前主题不透明面板色导出 PNG，窄卡按约 1200px 输出宽度提升像素比（封顶 4x），成功 / 失败用 `role=status` 气泡反馈；中英文文案在 `i18n.tsx` 的 `chartTools.*`。本组件覆盖 `finebi_<slug>` 16 个原生看板页共 103 张图，随第二期（2026-12-25 同日）已推广到全部 React ECharts 页面与组件，详见第 44 节。
 
 ### 29a. MTTR 看板（`?page=finebi_mttr`）—— 日/周/月 页签（2026-09-27 改造）
 
@@ -6631,6 +6635,7 @@ SLA 升级、独立通知中心、到期提醒定时任务（逾期目前是查�
 OTT视频/TCP指标/控制面）× 全网/区域/网元维度，D / D-1 / D-7 三日小时曲线对比，
 带**双基线重大告警分析**（Critical/Major + 维度归因）与**局部异常雷达**。
 
+- **图表卡工具栏（2026-12-25，第二期）**：`soc_trend_dashboard.html:92-105` 自动覆盖主趋势图（`#trendPanel`）与异步重建的雷达 sparkline（每个 `.radar-item` 一张）；按钮在各自 `.p-head` / `.r-head`，工具栏点击阻止冒泡以免触发雷达下钻。`.radar-item` 原在带 `backdrop-filter` 的 `.panel` 内，最大化时 helper 临时解除祖先包含块并在还原时恢复。
 ### 40.1 数据链路（与 vmaxCxoDashboard 三兄弟完全独立）
 
 ```
@@ -6928,3 +6933,12 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 - `series` 只取 `-1 / 0 / 1` 三条通道画图；Unicast / Errors / Discards 的时序在详情接口里已返回，但本页只做当前值展示（避免图上多量纲混画）。
 - 异常链路数取「未结束的异常事件涉及的去重传感器数」，与「状态为 Down 的传感器数」不是同一口径，两者不必相等。
 - 采集器失败时页面保留上一轮数据并在顶部常驻报错 / 过期提示，不伪造 0 值。
+
+## 44. 全站图表统一工具栏（2026-12-25，第二期收口）
+
+全站统计图表卡现在统一在标题行最右侧提供「最大化 / 复制图表图片」两个按钮。最大化把当前图表卡铺满所在 iframe / 页面可视区（不是浏览器全屏），再点、`Esc` 或点遮罩还原；复制把当前图表导出为不透明 PNG（浅色/深色主题分别用实色面板底，窄卡按约 1200px 输出宽度提高像素比，上限 4x），成功 / 失败在按钮下方用 `role=status` 气泡反馈。同一时间只允许一张卡最大化；工具栏按钮不会触发图表点击下钻 / 雷达定位。
+
+- **React（全部 ECharts 页面）**：46 个 TSX、89 个 `<ReactECharts>` 挂载点全部在 `ChartCard` 内（`components/cards/ChartCard.tsx:50-270`；内部 ECharts 经 `ECharts.tsx:60-76` 与 `chartCardContext.ts:14` 自动注册实例，页面不再逐图写 ref；`ChartCard` 的 `getChart` 可显式覆盖）。NativeBoard 16 个原生看板 103 个图表组件与其余 45 个页面 / 组件（含共享组件、抽屉、弹窗与 `_TemplatePage`）均接入；各页面用 `ChartCard` 直接包原图表，不改变 option / onEvents / 图例配置。最大化时 `index.css` 的 `.wh-chart-card--maximized` 块统一让卡体及其内层图表根节点吃掉剩余高度，兼容各页原有的内联像素高度（例如 340px）。`SiteAvailability` 的主表仍是普通 Card，只有展开行里的趋势图各自包 ChartCard。
+- **遗留 HTML（统计图表）**：`public/legacy-chart-tools.js`（477 行）与 `legacy-chart-tools.css` 提供无构建依赖的 `LegacyChartTools.attach / enhanceAll / observeECharts`。ECharts 页面由 MutationObserver 自动发现 `[_echarts_instance_]` 并补挂（异步 render、切页签、切语言重写标题后都能恢复）：MW 实时页与 MW 拓扑页此前已自带同语义实现（两页保留原实现）；`vmax_cxo_dashboard.html` Summary 8 图 / Network 动态 opind 指标（实测 Network 13 图）、`vmax_cxo_dashboard_90days.html` 10 图、`vmax_cxo_dashboard_daily.html` 6 图、`cxo_dashboard.html` 四视图（Service 5 / Summary 14 / Network 18，含地图与 ind-box 指标）、`soc_trend_dashboard.html` 主图 + 雷达 sparkline（数据到齐后 8 图）、`alarm-management.html` 44 个 `.chartbox`（含 26 个一卡双图探针浮层，另 1 个 `#map` 地图不属统计图表）均在实测中做到「可见 ECharts 实例数 = 工具数」。
+- **Chart.js 与自绘 SVG**：`warehouse-dashboard.html` 两张 Chart.js 图通过 `getCanvas` 合成不透明 PNG、`responsive` 重算尺寸；`ip-trace.html` 延迟频谱 / 逐跳延迟两张自绘 SVG 图通过 `captureDomToPng` 按原 DOM 位置合成 SVG、轴标签、图例与统计值，最大化时用最近一次 `hops/pingData` 重绘。两者均已在 1440×900 视口实测复制出 ≥1200px 宽不透明 PNG。
+- **边界**：地图 / Leaflet / 拓扑 / GIS / 自绘 SVG 拓扑不属统计图表工具栏（`alarm-management` 的 `#map`、`incident-overview` 地图、`mw_real_time` / `mw_ume_topology` 主拓扑、GIS 页面等仍按原交互）；外部 `imonitor` 为跨域 iframe，无法注入；`ChartCard` 只服务 ECharts，Chart.js / 自绘 Canvas / SVG 页面走 `LegacyChartTools`。现状已无未接入的 React ECharts 或遗留统计图表页面；新增页必须继续走 `ChartCard`（React）或 `LegacyChartTools`（遗留 HTML），不要再自写第二套工具。

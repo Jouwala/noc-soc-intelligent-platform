@@ -30,15 +30,18 @@ import {
   FullscreenOutlined,
 } from '@ant-design/icons'
 import CardBase, { type CardBaseProps } from './CardBase'
+import { ChartCardContext, type ChartGetter, type RegisterChart } from './chartCardContext'
 import { useI18n } from '../../i18n'
 import { useTheme } from '../../theme'
-import { copyChartImageToClipboard, type ChartImageSource } from '../../utils/chartImage'
+import { copyChartImageToClipboard } from '../../utils/chartImage'
 
 export interface ChartCardProps extends Omit<CardBaseProps, 'extra'> {
   /** 沿用原卡头右侧的标签 / 说明图标；统一工具栏追加在它们之后、卡片最右侧。 */
   extra?: ReactNode
-  /** 返回当前 ECharts 实例；图表尚未挂载或已卸载时返回空值。 */
-  getChart: () => ChartImageSource | null | undefined
+  /** 兼容 antd Card 的 styles={{ body }} 写法，便于旧 Card 直接换成 ChartCard。 */
+  styles?: { body?: CSSProperties }
+  /** 返回当前 ECharts 实例；缺省时自动取内部 ReactECharts 通过 context 注册的实例。 */
+  getChart?: ChartGetter
   /** 无障碍名称里的图表标题；缺省取字符串 title。 */
   chartLabel?: string
   /** 复制图片的底色覆盖；默认用当前主题的不透明面板色。 */
@@ -51,6 +54,7 @@ export default function ChartCard({
   children,
   title,
   extra,
+  styles,
   className,
   style,
   bodyStyle,
@@ -70,10 +74,20 @@ export default function ChartCard({
   const restoreFocusRef = useRef(false)
   const getChartRef = useRef(getChart)
   getChartRef.current = getChart
+  const chartsRef = useRef<ChartGetter[]>([])
+
+  const registerChart = useCallback<RegisterChart>((getter) => {
+    chartsRef.current.push(getter)
+    return () => {
+      const idx = chartsRef.current.indexOf(getter)
+      if (idx >= 0) chartsRef.current.splice(idx, 1)
+    }
+  }, [])
 
   const label = chartLabel || (typeof title === 'string' ? title : t('chartTools.defaultTitle'))
   const maxLabel = t('chartTools.maximizeLabel', { title: label })
   const copyLabel = t('chartTools.copyLabel', { title: label })
+  const mergedBodyStyle = bodyStyle ?? styles?.body
 
   const clearFeedbackTimer = useCallback(() => {
     if (feedbackTimerRef.current !== null) {
@@ -95,7 +109,7 @@ export default function ChartCard({
     const job = ++copyJobRef.current
     clearFeedbackTimer()
     setFeedback(null)
-    const chart = getChartRef.current()
+    const chart = getChartRef.current?.() ?? chartsRef.current[0]?.() ?? null
     if (!chart) {
       showFeedback('err')
       return
@@ -139,7 +153,7 @@ export default function ChartCard({
       restoreFocusRef.current = false
       const raf = requestAnimationFrame(() => {
         maxButtonRef.current?.focus()
-        try { getChartRef.current()?.resize?.() } catch { /* 图表已卸载则忽略 */ }
+        try { (getChartRef.current?.() ?? chartsRef.current[0]?.())?.resize?.() } catch { /* 图表已卸载则忽略 */ }
       })
       return () => cancelAnimationFrame(raf)
     }
@@ -148,7 +162,7 @@ export default function ChartCard({
     if (!dialog.open) dialog.showModal()
     let lateTimer = 0
     const resize = () => {
-      try { getChartRef.current()?.resize?.() } catch { /* 忽略过渡期间的已销毁实例 */ }
+      try { (getChartRef.current?.() ?? chartsRef.current[0]?.())?.resize?.() } catch { /* 忽略过渡期间的已销毁实例 */ }
     }
     const raf = requestAnimationFrame(() => {
       requestAnimationFrame(resize)
@@ -213,10 +227,12 @@ export default function ChartCard({
       className={cardClass}
       style={maximized ? { ...style, height: '100%', margin: 0 } : style}
       bodyStyle={maximized
-        ? { ...bodyStyle, flex: '1 1 auto', minHeight: 0, height: 'auto', overflow: 'hidden' }
-        : bodyStyle}
+        ? { ...mergedBodyStyle, flex: '1 1 auto', minHeight: 0, height: 'auto', overflow: 'hidden' }
+        : mergedBodyStyle}
     >
-      {children}
+      <ChartCardContext.Provider value={registerChart}>
+        {children}
+      </ChartCardContext.Provider>
     </CardBase>
   )
   if (!maximized) return card

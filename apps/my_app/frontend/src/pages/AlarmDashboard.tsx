@@ -18,6 +18,7 @@ import { useI18n, numLocale } from '../i18n'
 import DraggableClickModal from '../components/DraggableClickModal'
 import { ExplainCorner, ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { WH, DARK, LIGHT, WH_COLORS, LIGHT_COLORS, useTheme, darkTooltip, axisLabel, axisLine, splitLine, pageWrap, cardStyle } from '../theme'
+import { ChartCard } from '../components/cards'
 
 const CHART_HEIGHT = 252
 
@@ -827,19 +828,19 @@ export default function AlarmDashboard() {
       <SectionTitle icon={<ApiOutlined />} title={t('alarm.breakdown')} sub={t('alarm.breakdownSub')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} md={8}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.techDist')} <ExplainIcon text={t('alarm.explain.tech')} /></span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.techDist')} <ExplainIcon text={t('alarm.explain.tech')} /></span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.techDist')} ${t('alarm.chartSuffix')}`}><ReactECharts option={techPieOption} style={{ height: CHART_HEIGHT }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'tech', value: p.name, title: t('alarm.drillTech', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={8}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.sevDist')}</span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.sevDist')}</span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.sevDist')} ${t('alarm.chartSuffix')}`}><ReactECharts option={sevPieOption} style={{ height: CHART_HEIGHT }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'severity', value: p.name, title: t('alarm.drillSeverity', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={8}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.netType')}</span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.netType')}</span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.netType')} ${t('alarm.chartSuffix')}`}><ReactECharts option={netTypeOption} style={{ height: CHART_HEIGHT }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'networktype', value: p.name, title: t('alarm.drillNetwork', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
 
@@ -881,14 +882,14 @@ export default function AlarmDashboard() {
       <SectionTitle icon={<BarChartOutlined />} title={t('alarm.durationSection')} sub={t('alarm.durationSectionSub')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} md={12}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.durationDist')} <ExplainIcon text={t('alarm.explain.duration')} /></span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.durationDist')} <ExplainIcon text={t('alarm.explain.duration')} /></span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.durationDist')} ${t('alarm.chartSuffix')}`}><ReactECharts option={durationOption} style={{ height: CHART_HEIGHT + 30 }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'duration', value: String(p.name), title: t('alarm.drillDuration', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} md={12}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.byRegion')} <ExplainIcon text={t('alarm.explain.region')} /></span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.byRegion')} <ExplainIcon text={t('alarm.explain.region')} /></span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.byRegion')} ${t('alarm.chartSuffix')}`}><ReactECharts option={regionOption} style={{ height: CHART_HEIGHT + 30 }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'region', value: String(p.name), title: t('alarm.drillRegion', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
       </Row>
 
@@ -896,14 +897,14 @@ export default function AlarmDashboard() {
       <SectionTitle icon={<PieChartOutlined />} title={t('alarm.typeSection')} sub={t('alarm.typeSectionSub')} />
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={14}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.topTypes')} <ExplainIcon text={t('alarm.explain.typeTop')} /></span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.topTypes')} <ExplainIcon text={t('alarm.explain.typeTop')} /></span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.topTypes')} ${t('alarm.chartSuffix')}`}><ReactECharts option={alarmTypeOption} style={{ height: CHART_HEIGHT + 40 }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'alarm_type', value: String(p.name), title: t('alarm.drillAlarmType', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} sm={12} lg={5}>
-          <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.siteAttr')}</span>} style={cardStyle}>
+          <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.siteAttr')}</span>} style={cardStyle}>
             <div role="img" aria-label={`${t('alarm.siteAttr')} ${t('alarm.chartSuffix')}`}><ReactECharts option={siteAttrOption} style={{ height: CHART_HEIGHT }} onEvents={{ click: chartClick(p => ({ source: 'realtime', dimension: 'site_attribute', value: String(p.name), title: t('alarm.drillSiteAttr', { v: p.name }) })) }} /></div>
-          </Card>
+          </ChartCard>
         </Col>
         <Col xs={24} sm={12} lg={5}>
           <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('alarm.sevTags')}</span>} style={cardStyle}>

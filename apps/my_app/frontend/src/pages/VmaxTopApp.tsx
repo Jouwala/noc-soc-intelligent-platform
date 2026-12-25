@@ -9,7 +9,7 @@ import {
   YoutubeFilled,
 } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import api from '../api'
 import { useI18n } from '../i18n'
 import { axisLabel, axisLine, darkTooltip, useTheme } from '../theme'
@@ -164,7 +164,7 @@ export default function VmaxTopApp() {
         <Row gutter={[12, 12]}>
           {options.map((app) => (
             <Col key={app.name} xs={24} md={12} xl={8}>
-              <CardBase
+              <ChartCard
                 size="small"
                 title={(
                   <Space size={8}>
@@ -188,7 +188,7 @@ export default function VmaxTopApp() {
                 >
                   <ReactECharts option={app.option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
                 </div>
-              </CardBase>
+              </ChartCard>
             </Col>
           ))}
         </Row>

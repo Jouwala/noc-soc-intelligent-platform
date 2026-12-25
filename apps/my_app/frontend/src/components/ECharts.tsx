@@ -12,7 +12,7 @@
  * ⚠ 不要改回 `from 'echarts-for-react'`：那会立刻把整包 echarts 拖回来。
  * 新增图/组件时去 `../utils/echarts` 登记，不要在这里另起实例。
  */
-import { forwardRef } from 'react'
+import { forwardRef, useCallback, useContext, useEffect, useRef } from 'react'
 /* ⚠ 必须用 `esm/` 下的入口，不能用 `lib/`（2026-11-16 全站白屏事故）。
  *
  * 背景：`echarts-for-react` 没有 `exports` 字段，`lib/core.js` 是 tsc 编译出来的
@@ -40,6 +40,7 @@ import { forwardRef } from 'react'
 import EChartsReactCoreImport from 'echarts-for-react/esm/core'
 import type { EChartsReactProps } from 'echarts-for-react/esm/types'
 import echarts from '../utils/echarts'
+import { ChartCardContext } from './cards/chartCardContext'
 
 export type { EChartsReactProps }
 
@@ -54,7 +55,28 @@ const EChartsReactCore =
 export type EChartsReactCoreInstance = InstanceType<typeof EChartsReactCoreImport>
 
 const ReactECharts = forwardRef<EChartsReactCoreInstance, Omit<EChartsReactProps, 'echarts'>>(
-  (props, ref) => <EChartsReactCore ref={ref} echarts={echarts} {...props} />,
+  (props, ref) => {
+    const coreRef = useRef<EChartsReactCoreInstance | null>(null)
+    const registerChart = useContext(ChartCardContext)
+    const setRefs = useCallback((inst: EChartsReactCoreInstance | null) => {
+      coreRef.current = inst
+      if (typeof ref === 'function') ref(inst)
+      else if (ref) (ref as { current: EChartsReactCoreInstance | null }).current = inst
+    }, [ref])
+    useEffect(() => {
+      if (!registerChart) return
+      return registerChart(() => coreRef.current?.getEchartsInstance() ?? null)
+    }, [registerChart])
+    const { className, ...rest } = props
+    return (
+      <EChartsReactCore
+        ref={setRefs}
+        echarts={echarts}
+        {...rest}
+        className={['wh-chart-echarts', className].filter(Boolean).join(' ')}
+      />
+    )
+  },
 )
 
 export default ReactECharts

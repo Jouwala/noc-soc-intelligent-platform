@@ -27,7 +27,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { WH, useTheme, cardStyle, axisLabel, axisLine, darkTooltip, splitLine } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 // 数字悬浮说明（AGENTS.md 三.3c）：ⓘ 讲这一项的算法，气泡讲这一格的构成（全部取接口既有字段）
 import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import OoklaLogo from '../components/OoklaLogo'
@@ -962,7 +962,7 @@ export default function BmSpeedtest() {
       )}
 
       {/* ⑤ 趋势图：指标切换（分段控件）+ 滚动均值窗口 */}
-      <CardBase
+      <ChartCard
         title={<ExplainLabel label={t('bms.trend.title')} text={t('bms.explain.trend', { n: maWindow })} />}
         extra={
           <Space wrap>
@@ -994,7 +994,7 @@ export default function BmSpeedtest() {
             {METRIC_KIND[metric] === 'speed' ? t('bms.trend.higherBetter') : t('bms.trend.lowerBetter')}
           </Text>
         </div>
-      </CardBase>
+      </ChartCard>
 
       {/* ⑥ 胜负统计汇总：四条指标各自的胜场数，均可点 */}
       {wins && (

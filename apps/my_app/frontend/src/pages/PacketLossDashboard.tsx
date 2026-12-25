@@ -43,6 +43,7 @@ import DraggableClickModal from '../components/DraggableClickModal'
 import { ExplainIcon, ExplainPopover } from '../components/MetricExplain'
 import { useI18n, numLocale } from '../i18n'
 import { WH, DARK, LIGHT, WH_COLORS, LIGHT_COLORS, useTheme, useIsMobile, darkTooltip, axisLabel, axisLine, splitLine, pageWrap, cardStyle } from '../theme'
+import { ChartCard } from '../components/cards'
 
 const STATUS_ORDER = ['Critical[>5]', 'Major[1-5]', 'Minor[0.5-1]', 'Warning[0.1-0.5]', 'No Packet loss[<0.1]']
 const STATUS_COLORS: Record<string, string> = {
@@ -1025,29 +1026,29 @@ export default function PacketLossDashboard() {
       <div style={isMobile
         ? { width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-xs)' }
         : { flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--wh-space-xs)' }}>
-        <Card size="small" style={cardStyle} title={
+        <ChartCard size="small" style={cardStyle} title={
           <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {t('pl.lossDistribution')} <ExplainIcon text={t('pl.explain.dist')} placement="bottom" />
           </span>}>
           <ReactECharts option={statusPieOption} style={{ height: CHART_HEIGHT }} onEvents={{ click: chartClick('Status') }} />
-        </Card>
-        <Card size="small" style={cardStyle} title={
+        </ChartCard>
+        <ChartCard size="small" style={cardStyle} title={
           <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.dailyTrend')}</span>}>
           <ReactECharts option={trendOption} style={{ height: CHART_HEIGHT }} />
-        </Card>
-        <Card size="small" style={cardStyle} title={
+        </ChartCard>
+        <ChartCard size="small" style={cardStyle} title={
           <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.byRegion')}</span>}>
           <ReactECharts option={regionOption} style={{ height: CHART_HEIGHT }} />
-        </Card>
+        </ChartCard>
       </div>
       </div>
 
       {/* 4. Top 10 站点：线框图要求底部**全宽**横条排名（不再挤在左列窄容器） */}
       <SectionTitle icon={<PieChartOutlined />} title={t('pl.topSites')} sub={t('pl.topSitesSub')}
         explain={t('pl.explain.topSites')} />
-      <Card size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.topSitesTitle')}</span>} style={cardStyle}>
+      <ChartCard size="small" title={<span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.topSitesTitle')}</span>} style={cardStyle}>
         <ReactECharts option={topSitesOption} style={{ height: 380 }} />
-      </Card>
+      </ChartCard>
 
       {/* 下钻弹窗 */}
       <DraggableClickModal
@@ -1108,15 +1109,23 @@ export default function PacketLossDashboard() {
                 {t('pl.popup.region')}: {siteDetail.site.region || '-'} / {siteDetail.site.province_county || '-'} · {t('pl.popup.gateway')}: {siteDetail.site.gateway || '-'} · {t('pl.popup.network')}: {siteDetail.site.network_type || '-'} · {t('pl.siteType')}: {siteTypeLabel(siteDetail.site.site_type || '', t) || '-'}
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0.25rem 0' }}>
-              <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.site.dailyTitle')}</span>
-              <ExplainIcon text={t('pl.site.explainDaily')} placement="bottom" />
-            </div>
-            {siteDetail.daily?.length ? (
-              <ReactECharts option={siteDailyOption} style={{ height: 200 }} />
-            ) : (
-              <Empty description={t('pl.site.noDetail')} />
-            )}
+            <ChartCard
+              size="small"
+              style={{ margin: '0.25rem 0' }}
+              chartLabel={t('pl.site.dailyTitle')}
+              title={
+                <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>
+                  {t('pl.site.dailyTitle')}
+                </span>
+              }
+              extra={<ExplainIcon text={t('pl.site.explainDaily')} placement="bottom" />}
+            >
+              {siteDetail.daily?.length ? (
+                <ReactECharts option={siteDailyOption} style={{ height: 200 }} />
+              ) : (
+                <Empty description={t('pl.site.noDetail')} />
+              )}
+            </ChartCard>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0.75rem 0 0.5rem' }}>
               <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: WH.text }}>{t('pl.site.hourlyTitle', { day: siteDetail.hourly_day || '-' })}</span>
               <ExplainIcon text={t('pl.site.explainHourly')} placement="bottom" />

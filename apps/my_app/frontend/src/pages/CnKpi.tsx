@@ -12,6 +12,7 @@ import { formatDateTime } from '../datetime'
 import CalcChainNote from '../components/CalcChainNote'
 import { ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import { WH, axisLabel, axisLine, cardStyle, darkTooltip, splitLine, useTheme } from '../theme'
+import { ChartCard } from '../components/cards'
 
 const { RangePicker } = DatePicker
 const { Text } = Typography
@@ -340,7 +341,7 @@ function WidgetCard({ w, height }: { w: CnWidget; height: number }) {
   }
 
   return (
-    <Card
+    <ChartCard
       size="small"
       style={{ ...cardStyle, height }}
       styles={{ body: { height: '100%', padding: 8, display: 'flex', flexDirection: 'column' } }}
@@ -383,7 +384,7 @@ function WidgetCard({ w, height }: { w: CnWidget; height: number }) {
           />
         </div>
       )}
-    </Card>
+    </ChartCard>
   )
 }
 

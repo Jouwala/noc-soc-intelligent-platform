@@ -37,7 +37,7 @@ import {
   WH, useTheme, cardStyle,
   axisLabel, axisLine, darkTooltip, splitLine,
 } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import DraggableClickModal from '../components/DraggableClickModal'
 import { exportAoaReport } from '../utils/excelReport'
 // 你的接口封装写进 api.ts 后再 import，不要在本页裸写 fetch
@@ -251,14 +251,14 @@ export default function TemplatePage() {
       </Row>
 
       {/* ④ 图表卡：title 传字符串即自动套统一卡头排版 */}
-      <CardBase
+      <ChartCard
         title={t('tpl.chart.title')}
         extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('tpl.chart.hint')}</Text>}
       >
         {rows.length
           ? <ReactECharts option={chartOption} style={{ height: 340 }} notMerge />
           : <Empty description={t('tpl.empty')} />}
-      </CardBase>
+      </ChartCard>
 
       {/* ⑤ 表格卡：可交互卡片加 interactive 获得统一悬停效果 */}
       <CardBase title={t('tpl.table.title')} interactive={false}>

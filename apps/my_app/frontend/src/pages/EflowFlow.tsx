@@ -34,7 +34,7 @@ import ReactECharts from '../components/ECharts'
 
 import { useI18n } from '../i18n'
 import { WH, useTheme, darkTooltip } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 // 数字悬浮口径说明（AGENTS.md 三.3c）：ⓘ 讲这一项怎么算，气泡讲这个数怎么来。
 // 本页此前只有 ECharts 节点 tooltip，卡片数字与规则计数问不到。
 import CalcChainNote from '../components/CalcChainNote'
@@ -1043,7 +1043,7 @@ export default function EflowFlow() {
           />
 
           {/* ⑦ 全流程图 */}
-          <CardBase
+          <ChartCard
             title={
               <Space size={2} align="center">
                 <ExplainLabel label={t('eflowFlow.graph.title')} text={t('eflowFlow.explain.graph')} />
@@ -1089,7 +1089,7 @@ export default function EflowFlow() {
                 />
               )
               : <Empty description={t('eflowFlow.graph.empty')} />}
-          </CardBase>
+          </ChartCard>
 
           {/* ⑧ 节点的规则明细（点击图中节点切换；默认只显示与本单相关的规则） */}
           <CardBase

@@ -32,7 +32,7 @@ import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
 import ReactECharts from '../components/ECharts'
 import { useI18n } from '../i18n'
 import { WH, useTheme } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import DraggableClickModal from '../components/DraggableClickModal'
 import CalcChainNote from '../components/CalcChainNote'
 import { ExplainIcon } from '../components/MetricExplain'
@@ -366,29 +366,29 @@ export default function RanInventory() {
       {/* 分布图：同一 Row 的图表卡等高（1280 宽时两行里的 240/260 高图表会混排） */}
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={12} xxl={8}>
-          <CardBase style={{ height: '100%' }} title={t('ranInv.chart.type')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.ne')}</Text>}>
+          <ChartCard style={{ height: '100%' }} title={t('ranInv.chart.type')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.ne')}</Text>}>
             {data ? <ReactECharts option={charts.type} style={{ height: 240 }} notMerge /> : <Empty />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={12} xxl={8}>
-          <CardBase style={{ height: '100%' }} title={t('ranInv.chart.unit')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.unit')}</Text>}>
+          <ChartCard style={{ height: '100%' }} title={t('ranInv.chart.unit')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.unit')}</Text>}>
             {data ? <ReactECharts option={charts.unit} style={{ height: 240 }} notMerge /> : <Empty />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={12} xxl={8}>
-          <CardBase style={{ height: '100%' }} title={t('ranInv.chart.year')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.year')}</Text>}>
+          <ChartCard style={{ height: '100%' }} title={t('ranInv.chart.year')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.year')}</Text>}>
             {data ? <ReactECharts option={charts.year} style={{ height: 240 }} notMerge /> : <Empty />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={12}>
-          <CardBase style={{ height: '100%' }} title={t('ranInv.chart.vendor')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.piece')}</Text>}>
+          <ChartCard style={{ height: '100%' }} title={t('ranInv.chart.vendor')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.piece')}</Text>}>
             {data ? <ReactECharts option={charts.vendor} style={{ height: 260 }} notMerge /> : <Empty />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} lg={12}>
-          <CardBase style={{ height: '100%' }} title={t('ranInv.chart.model')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.block')}</Text>}>
+          <ChartCard style={{ height: '100%' }} title={t('ranInv.chart.model')} extra={<Text type="secondary" style={{ fontSize: 12 }}>{t('ranInv.note.block')}</Text>}>
             {data ? <ReactECharts option={charts.model} style={{ height: 260 }} notMerge /> : <Empty />}
-          </CardBase>
+          </ChartCard>
         </Col>
       </Row>
 

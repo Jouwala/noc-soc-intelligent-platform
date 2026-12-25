@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <link rel="stylesheet" href="./legacy-glass-baseline.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -225,6 +226,25 @@ function render(payload){currentPayload=payload;hasRendered=true;var s=(payload&
     }else if(currentOperational){ loadOperational(currentOperational.view,currentOperational.key) }
   }}); }catch(e){ console.warn('auto refresh install', e); }
  }else{setStatus('ECharts unavailable',false);window.__READY__=false}
+})();
+</script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏：Summary / Network / Service 三个视图里的全部 ECharts 卡片
+ * （含动态 opind_* 指标、地图与 Top App 图）。observer 会在异步 render 新建图表后自动补挂。 */
+(function(){
+  if(!window.LegacyChartTools) return;
+  LegacyChartTools.observeECharts({
+    container: function(dom){
+      if(dom.id === 'summaryMap') return dom.closest('.map-wrap');
+      return dom.closest('.panel');
+    },
+    header: function(container){
+      if(container.classList.contains('map-wrap')) return container.querySelector('.subheading');
+      if(container.classList.contains('bottom-center')) return container.querySelector('#appMetricTitle');
+      return container.querySelector('.panel-title');
+    }
+  });
 })();
 </script>
 </body>

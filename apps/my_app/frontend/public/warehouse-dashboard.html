@@ -5,6 +5,7 @@
     <!-- 深色档 vmax 令牌（唯一真相源，见文件头注释）。浅色档仍由下方
          [data-theme="light"] 定义，本文件不介入。 -->
     <link rel="stylesheet" href="./legacy-vmax-theme.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -2735,5 +2736,35 @@ img, svg, canvas, iframe { max-width: 100%; }
     }
   </style>
 
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏（Chart.js）：仓库两张大图的 canvas 复合到当前卡片底色后复制，
+ * 最大化时由 Chart.js 的 responsive 尺寸 + resize() 重算。 */
+(function(){
+  function init(){
+    if(!window.LegacyChartTools || !window.Chart) return;
+    var specs = [
+      { id:'inventoryChart', key:'inventoryChart', title:'Inventory Quantity Trend' },
+      { id:'inboundOutboundChart', key:'inboundOutboundChart', title:'Inbound & Outbound QTY Trend' }
+    ];
+    specs.forEach(function(s){
+      var canvas=document.getElementById(s.id); if(!canvas) return;
+      var wrap=canvas.parentElement, card=wrap.closest('.bg-bg-card') || wrap.parentElement;
+      var header=card.querySelector('h3');
+      LegacyChartTools.attach({
+        chartDom: wrap, container: card, header: header, title: s.title,
+        getChart: function(){ return window[s.key] || null; },
+        getCanvas: function(){ return canvas; },
+        background: function(){
+          var bg=getComputedStyle(card).backgroundColor;
+          return bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : LegacyChartTools.defaultBackground(card);
+        }
+      });
+    });
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
 </body>
 </html>

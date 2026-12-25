@@ -32,7 +32,7 @@ import type { ColumnsType } from 'antd/es/table'
 
 import { useI18n } from '../i18n'
 import { WH, useTheme, axisLabel, axisLine, darkTooltip, splitLine } from '../theme'
-import { CardBase, StatCard } from '../components/cards'
+import { ChartCard, CardBase, StatCard } from '../components/cards'
 import DraggableClickModal from '../components/DraggableClickModal'
 // 曲线图组件与 avail_ms 页共用（多序列折线，点可下钻）
 import AvailTrend from './AvailTrend'
@@ -527,7 +527,7 @@ export default function AvailFlm() {
           const series = tr?.dims?.[dimKey] || []
           const hasChart = !!tr && (tr.categories?.length || 0) > 0 && series.length > 0
           return (
-            <CardBase key={grp.dim} title={(
+            <ChartCard key={grp.dim} chartLabel={t(DIM_TITLE_KEY[grp.dim])} title={(
               <span>
                 {t(DIM_TITLE_KEY[grp.dim])}
                 <span style={{ marginLeft: 4 }}><ExplainIcon text={t(SUM_RATIO_COL_KEY)} /></span>
@@ -549,12 +549,13 @@ export default function AvailFlm() {
                     onPoint={(k, v) => openDrill(pointTarget(dimKey, k), undefined, v)}
                     emptyText={t('availFlm.empty')}
                     ariaText={t('availFlm.trendAria')}
+                    withCard={false}
                   />
                 </div>
               )}
               <Table rowKey="key" size="small" pagination={false}
                 columns={groupColumns(grp)} dataSource={grp.rows} scroll={{ x: 700 }} />
-            </CardBase>
+            </ChartCard>
           )
         })}
 
@@ -921,11 +922,11 @@ export default function AvailFlm() {
               ) : (
                 <>
                   {drill?.meta.warnings?.length ? warnAlerts(drill.meta.warnings) : null}
-                  <CardBase title={t('availFlm.historyChart')}>
+                  <ChartCard title={t('availFlm.historyChart')}>
                     {(drill?.history?.length || 0) > 1
                       ? <ReactECharts option={historyOption} style={{ height: 220 }} notMerge />
                       : <Empty description={t('availFlm.empty')} />}
-                  </CardBase>
+                  </ChartCard>
                   <CardBase title={t('availFlm.detailSeries')} style={{ marginTop: 'var(--wh-space-sm)' }}>
                     <Table rowKey="key" size="small" pagination={{ pageSize: 10 }}
                       columns={detailColumns} dataSource={drill?.series || []} scroll={{ x: 520 }} />

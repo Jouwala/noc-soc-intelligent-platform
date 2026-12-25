@@ -3,6 +3,7 @@ import {
   Card, Table, Segmented, Button, Space, Spin, Alert, Tag, Typography, Input, DatePicker,
 } from 'antd'
 import ReactECharts from '../components/ECharts'
+import { ChartCard } from '../components/cards'
 import { ReloadOutlined, SearchOutlined, DownloadOutlined } from '@ant-design/icons'
 import { exportAoaReport, exportReport, type ReportSheetSpec, type HeaderCell } from '../utils/excelReport'
 import dayjs, { Dayjs } from 'dayjs'
@@ -480,17 +481,17 @@ function WoTable({ rows, t, onDrill, explain, colorNote }: {
 // 它是下面 4 个分级的汇总，已经在 WOs SLA 表格的 TTR 行里可见。
 const WO_SEVERITIES = ['TTR_P1', 'TTR_P2', 'TTR_P3', 'TTR_P4'] as const
 
-function WoAchieveTrendChart({ rows, metric, t }: {
-  rows: WoRow[]; metric: string; t: (k: string) => string
+function WoAchieveTrendChart({ rows, metric, granLabel, t }: {
+  rows: WoRow[]; metric: string; granLabel: string; t: (k: string) => string
 }) {
   const { isDark } = useTheme()
+  const sev = SLA_SEV[metric] || metric
   const option = useMemo(() => {
     const byPeriod: Record<string, WoRow> = {}
     for (const r of rows || []) {
       if (r.metric === metric) byPeriod[r.period] = r
     }
     const periods = Object.keys(byPeriod).sort()
-    const sev = SLA_SEV[metric] || metric
     return trendOption({
       title: sev,
       periods,
@@ -508,10 +509,14 @@ function WoAchieveTrendChart({ rows, metric, t }: {
     })
   }, [rows, metric, isDark, t])
   // 该严重度无数据时占位，保持 2×2 网格的行高一致（不塌陷）
-  if (!(rows || []).some(r => r.metric === metric)) {
-    return <div style={{ height: WO_TREND_H }} />
-  }
-  return <ReactECharts option={option} style={{ height: WO_TREND_H, width: '100%' }} notMerge />
+  return (
+    <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-sm)' } }}
+      title={`${t('msSla.woAchieveTrend')} ${granLabel} · ${sev}`}>
+      {(rows || []).some(r => r.metric === metric)
+        ? <ReactECharts option={option} style={{ height: WO_TREND_H, width: '100%' }} notMerge />
+        : <div style={{ height: WO_TREND_H }} />}
+    </ChartCard>
+  )
 }
 
 /**
@@ -839,12 +844,12 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
                 explain={t('msSla.explain.nur')}
                 onDrill={(e, m, p) => handleNurDrill(e, gran, NUR_TECH[m] || m, p)} />
             </Card>
-            <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-xs)' } }}
+            <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-xs)' } }}
               title={`NUR Trend ${granLabel}`}>
               <ScalarTrendChart title={`NUR Trend ${granLabel}`} rows={data?.nur?.[gran] || []}
                 scale={NUR_SCALE} nameMap={NUR_NAMES} colors={NUR_COLORS}
                 onDrill={(e, name, p) => handleNurDrill(e, gran, name, p)} />
-            </Card>
+            </ChartCard>
           </div>
           )}
           {/* SLA 达成率趋势（KPI List SLA / SLA Achieve Trend）已按需求去掉（2026-09-28）：
@@ -861,10 +866,10 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
               <ScalarTable rows={data?.network?.[gran] || []} fmt={fmtPct} colorBy="percent"
                 explain={t('msSla.explain.network')} colorNote={t('msSla.explain.color')} />
             </Card>
-            <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-xs)' } }}
+            <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-xs)' } }}
               title={`Network KPIs Trend ${granLabel}`}>
               <ScalarTrendChart title={`Network KPIs Trend ${granLabel}`} rows={data?.network?.[gran] || []} percent />
-            </Card>
+            </ChartCard>
           </div>
           )}
           {/* Per-Site 占比：表格 + 趋势（同上，快照库无周粒度） */}
@@ -876,10 +881,10 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
                 explain={t('msSla.explain.persite')} colorNote={t('msSla.explain.color')}
                 onDrill={(e, m, p) => handlePersiteDrill(e, gran, m, p)} />
             </Card>
-            <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-xs)' } }}
+            <ChartCard size="small" style={cardStyle} styles={{ body: { padding: 'var(--wh-space-xs)' } }}
               title={`Per-Site KPIs Trend ${granLabel}`}>
               <ScalarTrendChart title={`Per-Site KPIs Trend ${granLabel}`} rows={data?.persite?.[gran] || []} percent />
-            </Card>
+            </ChartCard>
           </div>
           )}
           {/* 全量页在周档位下，快照类 KPI 无数据 —— 明说原因，避免被当成加载失败 */}
@@ -903,16 +908,14 @@ export default function MsSlaDashboard({ only }: { only?: 'nur' | 'sla' } = {}) 
               onDrill={(e, sev, item, p) => handleSlaDrill(e, gran, sev, item, p)} />
           </Card>
           )}
-          {/* 按严重度分面：P1/P2 一行、P3/P4 一行（每行 2 图），横向撑满页面 */}
+          {/* 按严重度分面：P1/P2 一行、P3/P4 一行（每行 2 图），横向撑满页面；
+              每个分面各自一张 ChartCard（各自注册实例、各自带工具栏），不再套外层卡片。 */}
           {showSla && (
-          <Card size="small" style={cardStyle} styles={{ header: headStyle, body: { padding: 'var(--wh-space-sm)' } }}
-            title={`${t('msSla.woAchieveTrend')} ${granLabel}`}>
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 'var(--wh-space-md)', width: '100%' }}>
               {WO_SEVERITIES.map(sev => (
-                <WoAchieveTrendChart key={sev} rows={data?.wo?.[gran] || []} metric={sev} t={t} />
+                <WoAchieveTrendChart key={sev} rows={data?.wo?.[gran] || []} metric={sev} granLabel={granLabel} t={t} />
               ))}
             </div>
-          </Card>
           )}
         </div>
       </Spin>

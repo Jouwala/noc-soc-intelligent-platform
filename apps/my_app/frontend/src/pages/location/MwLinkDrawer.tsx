@@ -26,6 +26,7 @@ import { Alert, Descriptions, Drawer, Empty, Spin, Tag, Typography } from 'antd'
 import api from '../../api'
 import { useI18n } from '../../i18n'
 import { useTheme } from '../../theme'
+import { ChartCard } from '../../components/cards'
 import { fmtKm, distanceToSegmentKm, haversineKm } from './geo'
 import type { TopologyLink, UtilLevel } from '../gismap/types'
 import { UTIL_LEVEL_COLORS, utilLevelOf } from '../gismap/types'
@@ -366,13 +367,17 @@ export default function MwLinkDrawer({
               </div>
 
               {/* 趋势 */}
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{t('loc.mw.trend')}</div>
               {trendOption ? (
-                <Suspense fallback={<div style={{ height: 200 }} />}>
-                  <ReactECharts option={trendOption} style={{ height: 200 }} notMerge />
-                </Suspense>
+                <ChartCard title={<span style={{ fontSize: 13, fontWeight: 600 }}>{t('loc.mw.trend')}</span>}>
+                  <Suspense fallback={<div style={{ height: 200 }} />}>
+                    <ReactECharts option={trendOption} style={{ height: 200 }} notMerge />
+                  </Suspense>
+                </ChartCard>
               ) : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<Text type="secondary">{t('loc.mw.noTrend')}</Text>} />
+                <>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{t('loc.mw.trend')}</div>
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<Text type="secondary">{t('loc.mw.noTrend')}</Text>} />
+                </>
               )}
               <div style={{ fontSize: 11, color: palette.textMuted }}>{t('loc.mw.trendNote')}</div>
 

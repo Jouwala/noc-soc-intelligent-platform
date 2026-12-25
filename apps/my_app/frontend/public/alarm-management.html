@@ -5,6 +5,7 @@
     <!-- 深色档 vmax 令牌（唯一真相源，见 legacy-vmax-theme.css 文件头）。
          浅色档仍由下方 :root 定义，本文件不介入；深色档由 [data-theme="dark"] 引用 --vmax-*。 -->
     <link rel="stylesheet" href="./legacy-vmax-theme.css">
+    <link rel="stylesheet" href="./legacy-chart-tools.css">
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2208,6 +2209,32 @@ window.addEventListener('error', function(ev){
    等于把上面整套检测作废：英文模式下整页仍是中文，且 <html lang> 钉死 zh-CN。
    与 mw_real_time.html:844 / mw_ume_topology.html:881 / vmax_cxo_dashboard_daily.html:544 同一写法。 */
 applyLocale(APP_LOCALE);
+</script>
+<script src="./legacy-chart-tools.js"></script>
+<script>
+/* 统一图表工具栏：所有 .chartbox（固定统计面板、告警趋势探针双图、Assign 探针、Top5 动态面板）。
+ * 一卡两图的探针卡用右上角浮层，各自最大化/复制自己的实例；地图 #map 不属统计图表。 */
+(function(){
+  if(!window.LegacyChartTools) return;
+  LegacyChartTools.observeECharts({
+    filter: function(dom){ return dom.classList.contains('chartbox'); },
+    overlay: function(dom){ return !!dom.closest('.probe-card'); },
+    title: function(container){
+      var target = container.querySelector('.lct-chart-target');
+      var id = target && target.id || '';
+      if(container.classList.contains('lct-chart-shell')){
+        var card = container.closest('.probe-card');
+        var base = (card && card.querySelector('.pc-title') ? card.querySelector('.pc-title').textContent : '')
+          .replace(/\s+/g, ' ').trim();
+        if(id.indexOf('tb_') === 0) return base + (window.document.documentElement.lang.indexOf('zh') === 0 ? ' · 柱状' : ' · bar');
+        if(id.indexOf('tl_') === 0) return base + (window.document.documentElement.lang.indexOf('zh') === 0 ? ' · 折线' : ' · line');
+        return base;
+      }
+      var tt = container.querySelector('.ph .tt, .panel-title');
+      return tt ? tt.textContent.replace(/\s+/g, ' ').trim() : '';
+    }
+  });
+})();
 </script>
 </body>
 </html>

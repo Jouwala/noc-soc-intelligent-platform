@@ -15,7 +15,7 @@ import {
 } from '../api'
 import { useI18n, numLocale } from '../i18n'
 import DraggableClickModal from '../components/DraggableClickModal'
-import { CardBase } from '../components/cards'
+import { ChartCard, CardBase } from '../components/cards'
 import { ExplainCorner, ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import { useTheme, WH, darkTooltip, axisLabel, axisLine, splitLine, cardStyle, pageWrap } from '../theme'
 
@@ -863,7 +863,7 @@ export default function FmeRanking() {
           可用率用组内真实值域放大差异，WO/SLA 仅在组内确有差异时才叠加。 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={12}>
-          <CardBase
+          <ChartCard
             title={t('fme.chartTopTitle')}
             extra={<ExplainIcon text={t('fme.chartHint')} placement="bottomLeft" icon="question" />}
           >
@@ -876,10 +876,10 @@ export default function FmeRanking() {
                   onEvents={{ click: (p: any) => { if (p?.name) openFmeDrilldown(p, String(p.name), 'sites') } }}
                 />
               : <Empty description={t('fme.noData')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
         <Col xs={24} xl={12}>
-          <CardBase
+          <ChartCard
             title={t('fme.chartBottomTitle')}
             extra={<ExplainIcon text={t('fme.chartHint')} placement="bottomLeft" icon="question" />}
           >
@@ -892,7 +892,7 @@ export default function FmeRanking() {
                   onEvents={{ click: (p: any) => { if (p?.name) openFmeDrilldown(p, String(p.name), 'sites') } }}
                 />
               : <Empty description={t('fme.noData')} />}
-          </CardBase>
+          </ChartCard>
         </Col>
       </Row>
 
