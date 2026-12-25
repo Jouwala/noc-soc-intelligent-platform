@@ -3087,6 +3087,7 @@ TT 复盘抽屉（`TtPostmortemPanel.tsx:693-710`）的红字
 不写 SQL 就能翻任意表、看字段画像、导文件。**最常用的兜底工具**。
 
 - 表下拉（:366）→ `GET /api/tables`；数据分页 `GET /api/tables/{t}/data`（:207，带取消请求）。
+- **PG 模式表来源**：`GET /api/tables` 与 `database.list_tables()` 按默认 `search_path`（`database._PsycopgRaw._SEARCH_PATH`，含 `app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,ran_kpi,cn_kpi,native_db,public`）枚举全部可见 schema 的基表（同名表按 search_path 顺序去重）。pg_mirror 镜像的 `ran_kpi.rnc_kpi_hourly`、`ran_kpi.ran_kpi_15mins`、`cn_kpi.*` 因此也在 `?page=tables` 下拉里可见、可筛选/画像/导出（2026-12-25 修复：此前只列 `app` schema）。
 - **关键字搜索**防抖（:376,251）。默认扫全列（最多前 200 列）。⚠️ 2026-11-11 起**不区分大小写**：`tables.py::_build_search_clause` 两侧先 `LOWER`——PG 的 `LIKE` 大小写敏感，此前搜 `totota` 找不到 `Totota`（SQLite 默认只有 ASCII 不敏感，双模行为也曾不一致）。搜索词里的 `%` / `_` 用 `ESCAPE '!'` 当字面量，不再被当通配符。**例外（2026-12-02）**：`master_site_db`（含门户内嵌 `?table=master_site_db`）的搜索框**只匹配 `site_id` 与 `site_name`**，不再扫电话、地址、备注等其它列；那些列仍可用列头漏斗单独筛。白名单列若整表都不存在，搜索返回空结果，不会退回全列。
 - **列头筛选**：每个列名右侧漏斗 → 包含 / 等于 / 选值 / 仅空值。`col_filters`（JSON）随 `GET /api/tables/{t}/data` 与 `/export` 下发，服务端以 AND 叠加到全局搜索上；**刻意不用 antd 的本地 `onFilter`**——那是服务端分页，本地过滤只筛当前页 20 行，翻页就会漏。候选值走 `GET /api/tables/{t}/column-values`（全表去重、按出现次数取前 200，不受页内搜索影响）。已启用的筛选在表格上方常驻成标签，可单个关闭或一键清空；面板里的「隐藏此列」改的是显示列，不是数据过滤。
 - **导出** xlsx / CSV（:402 → `GET /api/tables/{t}/export`，:284）：与分页共用同一套 `_build_where`，所以导出内容 = 当前搜索 + 列筛选后的结果。

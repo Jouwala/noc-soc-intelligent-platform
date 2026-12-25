@@ -421,7 +421,14 @@ class _PsycopgRaw:
     这样后端大量 sqlite 原生 '?' 写法 + 'with get_raw_connection() as conn'
     在 PG 模式零改动即可运行。
     """
-    _SEARCH_PATH = "app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,public"
+    # 2026-12-25：把 pg_mirror 写入的 KPI 镜像 schema 也放进默认 search_path。
+    # 表格浏览器（?page=tables）走 get_raw_connection() 并只列 current_schemas(false)，
+    # 之前 ran_kpi / cn_kpi 不在路径里，ran_kpi.rnc_kpi_hourly 明明有 55 万行却在
+    # 表格浏览器里找不到。两者排在 public 前，保留各自原 schema 优先级（app 仍最前）。
+    _SEARCH_PATH = (
+        "app,eflow,lte_pl,battery,ms_sla,fw,ipran_ume,ran_ume,ran_ume_ro,"
+        "ran_kpi,cn_kpi,native_db,public"
+    )
 
     def __init__(self, conn, search_path=None):
         self._c = conn
@@ -552,6 +559,51 @@ def list_tables():
         return [t for t in insp.get_table_names()
                 if not t.startswith('sqlite_')
                 and not t.startswith(PG_SYNC_SHADOW_PREFIX)]
-    # pg：当前默认 schema（app）
-    return [t for t in insp.get_table_names(schema="app")
-            if not t.startswith('pg_') and t != 'information_schema']
+    # PG 模式：列出当前连接 search_path（current_schemas）内所有可见 schema 的基表，
+    # 与 _PsycopgRaw 的默认 search_path 保持同一口径。此前只列 schema="app"，
+    # 导致 pg_mirror 写入的 ran_kpi / cn_kpi 镜像表在表格浏览器不可见。
+    # 同名表跨 schema（如 2G_OLIB_Network_KPIs 在 ran_ume/ran_ume_ro/ran_kpi）
+    # 按 search_path 顺序去重，只保留第一个（与未限定 schema 的 SELECT 命中一致）；
+    # 其余同名表可通过 schema 前缀访问（见 LAN_KPI_SCHEMAS 注释）。
+    seen: set = set()
+    out: list = []
+    visible = insp_pg_visible_schemas()
+    for schema in visible:
+        for name in insp.get_table_names(schema=schema):
+            if name.startswith('pg_') or name == 'information_schema':
+                continue
+            if name in seen:
+                continue
+            seen.add(name)
+            out.append(name)
+    # 额外：SQLAlchemy inspect(engine) 走的是 engine 自己的连接（默认 search_path
+    # 来自 DATABASE_URL，未含 ran_kpi/cn_kpi/native_db）；而表格浏览器实际读写用的是
+    # _PsycopgRaw（默认 search_path 已加 ran_kpi,cn_kpi,native_db）。为免两处再漂移，
+    # 这里同样把 _PsycopgRaw 的默认路径 schema 全部纳入。
+    for schema in _PsycopgRaw._SEARCH_PATH.split(","):
+        schema = schema.strip()
+        if not schema or schema in visible:
+            continue
+        try:
+            names = insp.get_table_names(schema=schema)
+        except Exception:  # noqa: BLE001 — 某 schema 无权限/不存在就跳过
+            continue
+        for name in names:
+            if name.startswith('pg_') or name in seen:
+                continue
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def insp_pg_visible_schemas() -> list:
+    """PG 当前连接可见 schema 列表（按 search_path 顺序；不含系统 schema）。
+
+    用一条只读 `SELECT current_schemas(false)` 拿到与 `_PsycopgRaw` 完全同序的
+    列表，避免再维护一份静态 schema 常量；SQLite 返回空列表，调用方只在 PG 分支用。
+    """
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT current_schemas(false)")).fetchone()
+    if not rows or not rows[0]:
+        return []
+    return [str(s) for s in rows[0] if s and s not in ("information_schema", "pg_catalog")]
