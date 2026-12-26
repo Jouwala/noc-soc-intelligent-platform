@@ -24,12 +24,15 @@ def test_align_columns_is_case_insensitive():
     assert aligned == ["begin_time", "Metric_Key", "new_col"]
 
 
-def test_flags_default_dual_write(monkeypatch):
+def test_flags_default_local_only_with_dual_write_opt_in(monkeypatch):
     from backend.services.db import local_kpi_write as mod
 
     monkeypatch.delenv("LOCAL_KPI_DIRECT_WRITE", raising=False)
     monkeypatch.delenv("KPI_REMOTE_WRITE", raising=False)
     assert mod.direct_write_enabled() is True
+    # 2026-12-26 收口后默认只写本机；双写必须显式开启
+    assert mod.remote_write_enabled() is False
+    monkeypatch.setenv("KPI_REMOTE_WRITE", "1")
     assert mod.remote_write_enabled() is True
     monkeypatch.setenv("KPI_REMOTE_WRITE", "0")
     monkeypatch.setenv("LOCAL_KPI_DIRECT_WRITE", "0")
@@ -282,13 +285,174 @@ def test_site_slice_cols_include_managed_element_and_keep_both_rows():
     assert out["ok"] is False and out["rows_written"] == 0
 
 
-def test_excel_write_skips_cell_and_unknown_without_pg():
+def test_excel_write_skips_unknown_without_pg():
     from backend.services.db import local_kpi_excel as mod
 
-    out = mod.write_excel_upload_local("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
-    assert out["skipped"] == "cell-table-not-local"
     out = mod.write_excel_upload_local("db.sqlite3", "some_other_table", b"x")
     assert out["skipped"] == "excel-not-local"
+
+
+def test_cell_slice_cols_use_all_dimensions_nbsp_and_fail_closed():
+    from backend.services.db.local_kpi_excel import _CELL_SLICE_DIMS, excel_slice_cols
+
+    for table in ("2G_Main_Kpi_Cell_Daily", "3G_Main_Kpi_Cell_Daily", "4G_Main_Kpi_Cell_Daily"):
+        dims = list(_CELL_SLICE_DIMS[table])
+        heads = dims + ["Some Metric"]
+        assert excel_slice_cols(table, heads) == dims
+        # 少任一维度 → 返回空（write_excel_upload_local 整批拒绝）
+        assert excel_slice_cols(table, [h for h in heads if h != "Group"]) == []
+    # 4G 的 NBSP 维度按空格表头也能识别，返回实际表头名
+    dims4 = list(_CELL_SLICE_DIMS["4G_Main_Kpi_Cell_Daily"])
+    spaced = [d.replace("\xa0", " ") for d in dims4] + ["Some Metric"]
+    got = excel_slice_cols("4G_Main_Kpi_Cell_Daily", spaced)
+    assert len(got) == len(dims4) and "E-UTRAN FDD Cell ID" in got and "eNodeBId" in got
+
+
+def test_cell_excel_write_aligns_prefix_dedupes_slice_and_replaces(monkeypatch):
+    from backend.services.db import local_kpi_excel as mod
+    from backend.services.db import pg_mirror
+    import psycopg2.extras
+
+    dims = list(mod._CELL_SLICE_DIMS["2G_Main_Kpi_Cell_Daily"])
+    metric_col = "306024:TCH total traffic number(erl)"
+    existing = dims + [metric_col]
+    day = "2026-12-25 00:00:00"
+    base = [day, "2026-12-26 00:00:00", "1 day", "GSM_Dispatch_Rules_ERA_ERA",
+            "10", "NW", "ME1", "MGW-A", "2001", "BSC3", "1", "BTS3"]
+    data = _make_xlsx(dims + ["TCH total traffic number(erl)"], [
+        base + [1.5],
+        base + [2.5],  # 同一切片键 → 保末行 2.5
+    ])
+
+    class FakeCur:
+        def __init__(self):
+            self._one = None
+            self.sqls = []
+
+        def execute(self, sql, params=None):
+            self.sqls.append(sql)
+            if "pg_try_advisory_lock" in sql:
+                self._one = (True,)
+
+        def fetchone(self):
+            return self._one
+
+    cur = FakeCur()
+    class FakeConn:
+        def cursor(self):
+            return cur
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    deletes, upserts, ensured = [], [], []
+    monkeypatch.setattr(mod, "_table_columns", lambda c, s, t: existing)
+    monkeypatch.setattr(pg_mirror, "_connect", lambda: FakeConn())
+    monkeypatch.setattr(pg_mirror, "_ensure_schema", lambda c, s: None)
+    monkeypatch.setattr(pg_mirror, "_ensure_table",
+                        lambda c, s, t, cols, pk: ensured.append((t, list(cols), list(pk))))
+    monkeypatch.setattr(pg_mirror, "_upsert",
+                        lambda c, s, t, cols, pk, rows, batch=1000:
+                        (upserts.append((list(cols), list(pk), [list(r) for r in rows])) or len(rows)))
+    monkeypatch.setattr(psycopg2.extras, "execute_values",
+                        lambda c, sql, args, page_size=100: deletes.append((sql, list(args))))
+    monkeypatch.setattr(mod, "remote_write_enabled", lambda: True)
+
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Cell_Daily", data)
+    assert out["ok"] is True and out["rows_written"] == 1
+    assert len(ensured) == 1 and ensured[0][1][-1] == metric_col  # 表已有列保持不变，指标前缀对齐
+    cols, pk, rows = upserts[0]
+    assert pk == [] and len(rows) == 1 and rows[0][-1] == "2.5"
+    assert len(cols) == len(dims) + 1
+    # 切片键是全部维度加对齐后的指标列；DELETE 的键元组也含全部维度
+    assert cols[-1] == metric_col
+    del_sql, key_tuples = deletes[0]
+    assert "IS NOT DISTINCT FROM" in del_sql and len(key_tuples) == 1
+    assert len(key_tuples[0]) == len(dims)
+    # 正常双写阶段用 try 锁
+    assert any("pg_try_advisory_lock" in s for s in cur.sqls)
+
+
+def test_cell_excel_write_fails_closed_when_local_table_missing(monkeypatch):
+    from backend.services.db import local_kpi_excel as mod
+    from backend.services.db import pg_mirror
+
+    dims = list(mod._CELL_SLICE_DIMS["2G_Main_Kpi_Cell_Daily"])
+    data = _make_xlsx(dims + ["Metric"], [
+        ["2026-12-25 00:00:00", "2026-12-26 00:00:00", "1 day", "G", "1", "NW",
+         "ME", "ME", "S", "Site", "B", "BTS", 1.0],
+    ])
+
+    class FakeCur:
+        def execute(self, sql, params=None):
+            pass
+        def fetchone(self):
+            return (True,)
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCur()
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    called = []
+    monkeypatch.setattr(mod, "_table_columns", lambda c, s, t: [])
+    monkeypatch.setattr(pg_mirror, "_connect", lambda: FakeConn())
+    monkeypatch.setattr(pg_mirror, "_ensure_schema", lambda c, s: None)
+    monkeypatch.setattr(pg_mirror, "_ensure_table",
+                        lambda *a, **k: called.append(1))
+    monkeypatch.setattr(mod, "remote_write_enabled", lambda: True)
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Cell_Daily", data)
+    assert out["ok"] is False and "Cell 本机表不存在" in out["error"]
+    assert called == []  # 绝不按 Excel 无前缀表头建 Cell 表
+
+
+def test_cell_excel_write_waits_for_mirror_lock_when_remote_off(monkeypatch):
+    from backend.services.db import local_kpi_excel as mod
+    from backend.services.db import pg_mirror
+    import psycopg2.extras
+
+    dims = list(mod._CELL_SLICE_DIMS["2G_Main_Kpi_Cell_Daily"])
+    data = _make_xlsx(dims + ["Metric"], [
+        ["2026-12-25 00:00:00", "2026-12-26 00:00:00", "1 day", "G", "1", "NW",
+         "ME", "ME", "S", "Site", "B", "BTS", 1.0],
+    ])
+    sqls = []
+
+    class FakeCur:
+        def execute(self, sql, params=None):
+            sqls.append(sql)
+        def fetchone(self):
+            return (None,)
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCur()
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mod, "_table_columns", lambda c, s, t: dims + ["Metric"])
+    monkeypatch.setattr(mod, "remote_write_enabled", lambda: False)
+    monkeypatch.setattr(pg_mirror, "_connect", lambda: FakeConn())
+    monkeypatch.setattr(pg_mirror, "_ensure_schema", lambda c, s: None)
+    monkeypatch.setattr(pg_mirror, "_ensure_table", lambda *a, **k: None)
+    monkeypatch.setattr(pg_mirror, "_upsert", lambda *a, **k: 1)
+    monkeypatch.setattr(psycopg2.extras, "execute_values", lambda *a, **k: None)
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Cell_Daily", data)
+    assert out["ok"] is True
+    assert any("pg_advisory_lock" in s and "pg_try" not in s for s in sqls)
+    assert not any("pg_try_advisory_lock" in s for s in sqls)
 
 
 def test_align_excel_columns_prefix_aware_and_ambiguous():

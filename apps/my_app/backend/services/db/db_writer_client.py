@@ -212,7 +212,7 @@ class DbWriterClient:
             payload["pk_columns"] = pk_columns
 
         # 先写本机 PG，再写远程。远程超时不会把本机这次写入回滚。
-        # KPI_REMOTE_WRITE=0 时只留本机（对账完成后再开，默认仍双写）。
+        # 2026-12-26 收口后默认只留本机（KPI_REMOTE_WRITE 默认 0）；回退双写设 1。
         # 本机直写这一整段都包在 try 里：import/连 PG 失败只让本机这次没写成，
         # 不能拖死远程写入（Muse 1 预审阻断 1）。
         remote_ok = True
@@ -336,7 +336,7 @@ class DbWriterClient:
         """
         print(f"[DbWriter] 上传 {filename} ({len(file_bytes) / 1024:.1f} KB) -> {db}/{table}")
 
-        # 先写本机 PG（main_kpi 的 Site/Group 日表）；失败不阻断远程上传（与 write_data 同原则）。
+        # 先写本机 PG（main_kpi 的 Site/Group/Cell 日表）；双写阶段失败不阻断远程上传。
         remote_ok = True
         try:
             from backend.services.db.local_kpi_excel import write_excel_upload_local

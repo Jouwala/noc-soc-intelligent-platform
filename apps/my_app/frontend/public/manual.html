@@ -834,7 +834,7 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 <tr>
 <td><code>db.sqlite3</code></td>
 <td><code>native_db</code></td>
-<td>原生看板（FineBI 重建）6 张日表 + <code>Eflow_TT_FB</code> / <code>Eflow_WO_FB</code>，共 58 个组件</td>
+<td>原生看板（FineBI 重建）6 张 Site/Group 日表 + 3 张 Cell 日表 + <code>Eflow_TT_FB</code> / <code>Eflow_WO_FB</code>，共 58 个组件；2026-12-26 起本机直写/回填，远端不再写入</td>
 </tr>
 <tr>
 <td><code>fw_db.sqlite</code></td>
@@ -844,8 +844,11 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 </tbody>
 </table>
 <blockquote>
-<p><code>db.sqlite3</code> 只镜像<strong>被看板 SQL 引用</strong>的 8 张表（<code>MIRROR_TABLES</code>）；库里的
-<code>2G/3G/4G_Main_Kpi_Cell_Daily</code>、<code>umts_PL_Hourly_7</code> 等百万行表没有消费者，不拉。</p>
+<p><code>db.sqlite3</code> 的镜像只看<strong>被看板 SQL 引用</strong>的 8 张表（<code>MIRROR_TABLES</code>，Cell 三表不在
+其中）；<code>umts_PL_Hourly_7</code> 等百万行表没有消费者，不拉。Cell 三表
+<code>2G/3G/4G_Main_Kpi_Cell_Daily</code> 是 <code>bp_report_sync</code> 的输入（以及本轮本地化的看板日表），
+由 <code>backend/scripts/backfill_main_kpi_cells.py</code> 一次性全量回填到本机 <code>native_db</code>；
+2026-12-26 本地权威收口后 <code>pg_mirror</code> 守护已在生产关闭，本机直写是唯一来源。</p>
 <p><code>__local_app_db__</code>（spare #35）2026-12-07 起在 PG 模式下优先读 PG <code>app</code> schema：
 <code>sp_data_sync</code> 写的是 PG，而本机 <code>db/app.db</code> 只是 <code>pg_to_sqlite_sync</code> 每 12h
 一次的快照；继续读本地会让备件看板慢 2~3 天。本机快照仅作缺表/报错回退。</p>
@@ -954,12 +957,12 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tr>
 <td><code>PG_MIRROR_ENABLED</code></td>
 <td><code>1</code></td>
-<td>关闭镜像（守护与手工任务都跳过）</td>
+<td>关闭镜像（守护与手工任务都跳过）。<strong>2026-12-26 起生产 <code>.env</code> 显式设 <code>0</code></strong>（本地权威收口后不再从远端拉取）</td>
 </tr>
 <tr>
 <td><code>PG_MIRROR_DAEMON</code></td>
 <td><code>1</code></td>
-<td>关闭后端内常驻守护（仍可手工跑 CLI）。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起）</td>
+<td>关闭后端内常驻守护（仍可手工跑 CLI）。<strong>2026-12-26 起生产 <code>.env</code> 显式设 <code>0</code></strong>；回退双写时设 <code>1</code>。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起）</td>
 </tr>
 <tr>
 <td><code>PG_READ_ENABLED</code></td>
@@ -989,17 +992,17 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tr>
 <td><code>LOCAL_KPI_DIRECT_WRITE</code></td>
 <td><code>1</code></td>
-<td>采集经 <code>DbWriterClient.write_data</code> 时先写本机 PG（<code>local_kpi_write.py</code>）。<code>0</code> 恢复只写远程</td>
+<td>采集经 <code>DbWriterClient.write_data</code> 时写本机 PG（<code>local_kpi_write.py</code>）。<code>0</code> 恢复只写远程（仅回退用）</td>
 </tr>
 <tr>
 <td><code>KPI_REMOTE_WRITE</code></td>
-<td><code>1</code></td>
-<td>对账完成前保持双写。设为 <code>0</code> 后 <code>write_data</code> 与 <code>upload_excel_bytes</code> 都不再 POST <code>.19:8765</code>，只留本机</td>
+<td><code>0</code></td>
+<td><strong>2026-12-26 起默认关闭远程写</strong>（生产 <code>.env</code> 亦显式 <code>0</code>）：<code>write_data</code> 与 <code>upload_excel_bytes</code> 都不再 POST <code>.19:8765</code>，只写本机；回退双写需设 <code>1</code> 并恢复镜像/远端对账</td>
 </tr>
 </tbody>
 </table>
 <p><a id="ch-03-s19"></a></p>
-<h4>采集直写本机（2026-12-25，双写，远程尚未关闭）</h4>
+<h4>采集直写本机（2026-12-26 本地权威收口：远程写入已关闭）</h4>
 <p><code>DbWriterClient.write_data</code> 在 POST <code>.19:8765/api/write</code> 之前，先按逻辑库名写入本机
 PG（<code>backend/services/db/local_kpi_write.py</code>）。映射与读侧镜像一致：
 <code>db_ps_cs_cn.sqlite3</code> → <code>cn_kpi</code>，<code>ran_kpi_daily.sqlite3</code> → <code>ran_kpi</code>，
@@ -1016,17 +1019,30 @@ ME 列依次取已有的 <code>Managed Element</code>（4G 的 <code>Managed\xa0
 <code>前缀:表头</code>（保留冒号后的空格）再比较；无前缀列不做「≥50 字节前缀 startswith」兜底
 （截断列只在 <code>_ident</code> 等价时命中，避免新指标被静默写进旧列）。两列撞同一列或剥前缀命中多列视为歧义；切片键为空/NULL、
 Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 <code>ok=False</code> 不写库。删除用
-<code>IS NOT DISTINCT FROM</code>。3 张 <code>*_Main_Kpi_Cell_Daily</code> 本机仍无宿主表，返回
-skipped=<code>cell-table-not-local</code>，仍只走远程。</p>
+<code>IS NOT DISTINCT FROM</code>。3 张 <code>*_Main_Kpi_Cell_Daily</code> 也已本地化：先用
+<code>python -m backend.scripts.backfill_main_kpi_cells</code>（只读远端、按 rowid 分页、保留历史
+完全重复行，幂等）把远端同构历史表回填到 <code>native_db</code>；之后 <code>main_kpi_sync</code> 的 Cell Excel
+上传走同一套切片替换。Cell 的切片键是<strong>全部维度列</strong>（2G 12 列、3G 12 列、4G 14 列，含 Group、
+ME、SITE/NodeB/eNodeB、Cell ID、<code>eNodeBId</code>、<code>cellId</code>）；缺任一维度或本机 Cell 表不存在时
+整批 <code>ok=False</code>（绝不按无前缀 Excel 表头自建 Cell 表）。3G/4G 远端历史存在全维度+指标都相同的
+完全重复行，回填保留它们；后续 Excel 切片对同批同键保末行。
+<code>bp_report_sync._fetch_days</code> 已改为只读本机 <code>native_db.&quot;4G_Main_Kpi_Cell_Daily&quot;</code>（经
+<code>pg_query.query_pg</code>），不再读远端、也不再回退远端；撞 50000 行上限会显式报错。</p>
 <blockquote>
-<p>⚠️ <strong>关远程（<code>KPI_REMOTE_WRITE=0</code>）的前置条件</strong>：</p>
+<p>✅ <strong>2026-12-26 收口状态与回退</strong>：</p>
 <ol>
-<li>先停 <code>db.sqlite3</code> 的 <code>pg_mirror</code> 镜像守护（如 <code>PG_MIRROR_DAEMON=0</code> 并重启后端）。
-它按窗口替换 <code>native_db</code> 的日表，会先删本机最近窗口再回拉远程；不停就会删掉本机
-独有、远端还没有的新行。</li>
-<li>3 张 <code>*_Main_Kpi_Cell_Daily</code> 未本地化前<strong>不能</strong>关远程：关远程后
-<code>upload_excel_bytes</code> 对任何 skipped（含 <code>cell-table-not-local</code> / <code>mirror-busy</code>）
-一律抛错，不会把整批丢弃当成功。</li>
+<li>生产 <code>.env</code> 已设 <code>KPI_REMOTE_WRITE=0</code>、<code>LOCAL_KPI_DIRECT_WRITE=1</code>、
+<code>PG_MIRROR_ENABLED=0</code>、<code>PG_MIRROR_DAEMON=0</code>，并重启后端/worker 生效。</li>
+<li>关远程后 <code>DbWriterClient.write_data</code> / <code>upload_excel_bytes</code> 对任何未实际写入的
+skipped（如 <code>no-unique-key</code> / <code>mirror-busy</code>）一律抛错，不把整批丢弃当成功。</li>
+<li>写路径在本机是唯一权威后，拿不到 mirror advisory lock 改为<strong>等锁</strong>
+（<code>pg_advisory_lock</code>，<code>lock_timeout=120s</code>；超时抛错让任务重试/失败可见），
+不再用 <code>pg_try_advisory_lock</code> 跳过后丢批。</li>
+<li>回退（仅当需重新启用远端双写）：<code>KPI_REMOTE_WRITE=1</code>、<code>LOCAL_KPI_DIRECT_WRITE=1</code>、
+<code>PG_MIRROR_DAEMON=1</code>，重启后端；本机历史数据保留，远端在本机停止写入之后缺的
+窗口需按远端为准重新对账/回填（勿反向覆盖本机已有新行）。</li>
+<li><code>query_data</code> 的远端回退代码仍保留作故障兜底，但镜像守护停用后正常读取均命中本机 PG；
+<code>bp_report_sync</code> 为硬本机读，不走该回退。</li>
 </ol>
 </blockquote>
 <p>对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：</p>
@@ -1042,14 +1058,16 @@ python -m backend.services.db.local_kpi_compare --db db_ps_cs_cn.sqlite3
 <p><a id="ch-03-s20"></a></p>
 <h4>已知边界（写进页面口径说明，不要当 bug）</h4>
 <ul>
-<li><strong>镜像滞后 ≤ 5 分钟</strong>（守护间隔）；上游同步任务本身 15 分钟一轮，所以 D0 最新桶
-可能比远端少 1~2 个点。EMS / <code>1month_*</code> 最多滞后 6 小时（人工导出，一天一次）。</li>
+<li><strong>镜像通道已停用</strong>（2026-12-26，<code>PG_MIRROR_DAEMON=0</code> / <code>PG_MIRROR_ENABLED=0</code>）；采集
+<code>write_data</code> 直写本机 PG，<code>main_kpi_sync</code> Excel 本地切片替换，本机即权威。历史上
+镜像滞后 ≤ 5 分钟 / EMS、1month ≤ 6 小时的现象不再作为现口径。</li>
 <li><strong>0.01 级舍入差异</strong>：PG 用 numeric 精确平均，SQLite 用 double 累加，恰在 <code>.005</code>
 边界时可能差 0.01（实测 3 个 15 分钟点）。不是取数错误。</li>
 <li>超 63 字节的列名在 PG 被截断（如 <code>Byte ... per APN(Byte)</code>）；建表、<code>ADD COLUMN</code>、
 查询都按同一截断口径处理，<strong>不要</strong>在别处再用全名手工建列。</li>
-<li>远端仍是采集侧的<strong>权威库</strong>（其它 BI / FineBI 在消费）；镜像只读，不在 .19 建索引、
-改表、改 PRAGMA。</li>
+<li>2026-12-26 收口后<strong>本机 PG 是唯一权威</strong>；远端 <code>.19</code> 不再由本平台任务写入（其它 BI /
+FineBI 若仍读远端，看到的是收口前的快照）。回退双写/恢复远端对账须显式改环境变量，
+不在日常路径上。</li>
 </ul>
 <p><a id="ch-03-s21"></a></p>
 <h3>迁移与建表：三套东西各司其职</h3>
@@ -12628,7 +12646,7 @@ Excel 的指标真值（<code>bp_cells</code>/<code>total_cells</code>/<code>bp_
 <td><strong>2026-07-02 起</strong>完整；<strong>06-30 只剩 192 个小区</strong>（残日）；06-29 及更早为 0</td>
 </tr>
 <tr>
-<td>远端主日表 <code>4G_Main_Kpi_Cell_Daily</code>（<code>remote_readonly</code>）</td>
+<td>主日表 <code>4G_Main_Kpi_Cell_Daily</code>（2026-12-26 起本机 PG <code>native_db</code>，原 <code>remote_readonly</code> 历史口径）</td>
 <td>PRB / DL 吞吐 / DL 流量</td>
 <td><strong>2026-06-25<del>06-30 与 07-22</del>09-29</strong> 有数据；<strong>07-01~07-21 整段空洞（21 天）</strong></td>
 </tr>
@@ -19972,7 +19990,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
     <h2>使用帮助（一站式指南）</h2>
   </header>
   <blockquote>
-<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-24。</p>
+<p>面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-26。</p>
 </blockquote>
 <blockquote>
 <p>站内入口：侧边栏「使用帮助」，或直链 <code>http://&lt;host&gt;/myapp/?page=help</code>。</p>
@@ -21231,7 +21249,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>功能</strong>: 从 RAN_UME 读取 4G 小区级 PRB/吞吐/流量与小时级活跃用户数，按 umlaut 忙时口径重算 BP 劣化小区（日/周/月），更新本机 data/bp_report.sqlite3 并与 Excel 真值对账</p>
 <p><strong>工作流与数据流</strong>:</p>
 <ol>
-<li>按天从远端读 4G_Main_Kpi_Cell_Daily 的 PRB 利用率 / DL IP 吞吐 / DL+UL 流量（逐日一条 SQL，避免撞远端 5 万行上限被静默截断）</li>
+<li>按天从本机 PG native_db 读 4G_Main_Kpi_Cell_Daily 的 PRB 利用率 / DL IP 吞吐 / DL+UL 流量（2026-12-26 本地权威收口，不再读远端；逐日一条 SQL，撞 5 万行上限会显式报错）</li>
 <li>经独立小时粒度通道取 Average DL Active User Number 与同小时的 PRB/吞吐（该指标日粒度不可用），按「活跃用户最大的那个小时」聚合出当天三值</li>
 <li>关联 bp_cell_dict 补上 Cluster/Layer（RAN_UME 无此维度，字典来自 Excel 的 BP Cells List）</li>
 <li>按口径重算每小区每日 is_bp，并重算日/周/月汇总（周 4/7 天、月 3/4 个完整周）；周/月为纯 INSERT（只写新周期，不动 Excel 既存行），判定列另由 backfill_period_verdicts 填空</li>

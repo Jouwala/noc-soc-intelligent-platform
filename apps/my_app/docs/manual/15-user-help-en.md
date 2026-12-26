@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-24.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-26.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -632,7 +632,7 @@ Workflow & maintenance notes per task:
 
 **Workflow & data flow**:
 
-1. Read PRB utilization / DL IP throughput / DL+UL traffic from remote 4G_Main_Kpi_Cell_Daily one day per SQL (avoids hitting the remote 50k row cap and being silently truncated)
+1. Read PRB utilization / DL IP throughput / DL+UL traffic from local PG native_db 4G_Main_Kpi_Cell_Daily one day per SQL (local-authority cutover 2026-12-26, no remote read; hitting the 50k row cap raises explicitly)
 1. Fetch Average DL Active User Number together with the same hour's PRB/throughput over a dedicated hourly channel (that metric is unavailable at daily grain) and aggregate the day's three values from the hour with the highest active users
 1. Join bp_cell_dict to attach Cluster/Layer (RAN_UME has no such dimension; the dictionary comes from the Excel BP Cells List sheet)
 1. Recompute per-cell daily is_bp and the daily/weekly/monthly rollups (weekly 4/7 days, monthly 3/4 full weeks); weekly/monthly are INSERT-only (new periods only, existing Excel rows untouched), while the verdict columns are filled in separately by backfill_period_verdicts
