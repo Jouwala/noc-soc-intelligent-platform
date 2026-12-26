@@ -299,6 +299,38 @@ export function tier2Checks(files, { full = false } = {}) {
     })
   }
 
+  // 改手册 MD → manual.html 必须同步重生成（Issue #500；此前 #489/#496/#497/#498 四次漏）。
+  // 用生成脚本的 --check 比对（内部归一化生成日期，隔天不假报）；不在检查时写文件。
+  const manualGen = `${MYAPP}/frontend/scripts/generate-manual-html.mjs`
+  const manualMd = files.filter(
+    (f) => f.path.startsWith(`${MYAPP}/docs/manual/`) && f.path.endsWith('.md'),
+  )
+  if (manualMd.length || files.some((f) => f.path === manualGen)) {
+    const frontendCwd = join(ROOT, MYAPP, 'frontend')
+    const script = join(frontendCwd, 'scripts', 'generate-manual-html.mjs')
+    const hasDeps = existsSync(join(frontendCwd, 'node_modules', 'micromark'))
+    if (!existsSync(script)) {
+      list.push({
+        name: 'manual.html 同步（改 MD 后重生成）', ok: false,
+        detail: `找不到生成脚本 ${script}，检查本身失效，先修检查。`, ms: 0,
+      })
+    } else if (!hasDeps) {
+      // fresh worktree 不继承 node_modules；CI 的同名 job 一定会装上依赖并强制检查。
+      list.push({
+        name: 'manual.html 同步（改 MD 后重生成）', ok: null,
+        detail: '本工作树缺 node_modules（未安装 micromark），本地无法生成比对；CI 的 my_app manual.html 同步守卫会强制检查。',
+        ms: 0, hint: '`cd apps/my_app/frontend && npm ci`（或从主仓库 junction node_modules）后重跑本脚本。',
+      })
+    } else {
+      const r = node([script, '--check'], frontendCwd)
+      list.push({
+        name: 'manual.html 同步（改 MD 后重生成）', ok: r.ok,
+        detail: r.ok ? '' : firstLines(`${r.stdout}\n${r.stderr}`, 8), ms: r.ms,
+        hint: r.ok ? '' : '`cd apps/my_app/frontend && npm run docs` 重生成 public/manual.html 并提交（生成日期已归一化，隔天不会假报）。',
+      })
+    }
+  }
+
   return list
 }
 
