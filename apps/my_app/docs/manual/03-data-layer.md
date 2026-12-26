@@ -288,8 +288,9 @@ PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致�
 `*_Main_Kpi_Site_Daily` / `*_Main_Kpi_group_Daily` 解析 xlsx 后在同一个事务里做切片替换
 （Site 日表按 `(Begin Time, Group, 站点 ID)`，Group/NW 日表按 `(Begin Time, Group)`，
 同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 `^\d+:`
-指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的数字前缀重建
-`前缀:表头` 再比较（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
+指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的**原始前缀文本**重建
+`前缀:表头`（保留冒号后的空格）再比较；无前缀列不做「≥50 字节前缀 startswith」兜底
+（截断列只在 `_ident` 等价时命中，避免新指标被静默写进旧列）。两列撞同一列或剥前缀命中多列视为歧义；切片键为空/NULL、
 Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 `ok=False` 不写库。删除用
 `IS NOT DISTINCT FROM`。3 张 `*_Main_Kpi_Cell_Daily` 本机仍无宿主表，返回
 skipped=`cell-table-not-local`，仍只走远程。

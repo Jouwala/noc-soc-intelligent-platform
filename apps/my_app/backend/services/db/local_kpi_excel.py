@@ -96,8 +96,14 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
         """已有列里可能对应 Excel 表头 col 的候选（处理 PG 63 字节截断）。
 
         关键：带数字前缀的 DB 列被截断后，剥掉前缀只剩 63-len(prefix) 字节，
-        与 Excel 完整表头截到 63 字节不相等。所以要拿已有列自己的前缀重建
-        ``前缀:表头`` 再按 63 字节截断比较（真实 3G 列就是这样对上的）。
+        与 Excel 完整表头截到 63 字节不相等。所以要用已有列**原始前缀文本**
+        （``m.group(0)``，含冒号后空格）重建 ``原始前缀+表头`` 再按 63 字节截断比较
+        （真实 3G 列就是这样对上的；丢空格会让带空格前缀的截断列再次对不上）。
+
+        无前缀的已有列被截断（≤63 字节）时，``_ident(表头)`` 与已有列名相等，
+        第一步的 base 比较已覆盖，**不再做「≥N 字节前缀 startswith」兜底**：
+        PG 截断产物是 63 字节，短于 60 字节的已有列不可能是被截断的长名字，
+        用前缀去凑会把新指标静默写进旧列（Issue #506）。
         """
         base = _strip_metric_prefix(col)
         base_id = _ident(base).lower()
@@ -108,13 +114,9 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
             if _ident(ebase).lower() == base_id:
                 found.add(e)
                 continue
-            if m and _ident(m.group(1) + ":" + base).lower() == e.lower():
+            if m and _ident(m.group(0) + base).lower() == e.lower():
                 found.add(e)
                 continue
-            if (not m and len(ebase.encode("utf-8")) >= 50
-                    and base_id.startswith(ebase.lower())):
-                # 已有列无前缀但被截断；短前缀匹配仅作兜底，多个候选仍判歧义
-                found.add(e)
         return sorted(found)
 
     out: List[str] = []

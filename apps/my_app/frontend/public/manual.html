@@ -89,7 +89,7 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
     <div class="logo">📘</div>
     <h1>my_app 项目手册</h1>
     <div class="sub">网络运维数据平台 · 设计手册 + 使用手册</div>
-    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-25<br>含 13 章 · 157 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
+    <div class="meta">基准日期 2026-08-27　|　适用版本 main 当前代码　|　HTML 合成生成 2026-12-26<br>含 13 章 · 157 个小节　|　打印本页（Ctrl+P）即可导出 PDF<br>英文版使用帮助另见仓库 docs/manual/15-user-help-en.md</div>
     <ul class="parts"><li><a href="#ch-00">前言 · 关于本手册</a></li><li><a href="#ch-01">设计篇 · 01 项目总览</a></li><li><a href="#ch-02">设计篇 · 02 架构设计</a></li><li><a href="#ch-03">设计篇 · 03 数据层设计</a></li><li><a href="#ch-04">设计篇 · 04 任务与调度系统</a></li><li><a href="#ch-05">设计篇 · 05 访问控制与凭据</a></li><li><a href="#ch-10">使用篇 · 10 快速上手</a></li><li><a href="#ch-11">使用篇 · 11 功能页使用手册</a></li><li><a href="#ch-12">使用篇 · 12 配置项与开关</a></li><li><a href="#ch-13">使用篇 · 13 运维手册</a></li><li><a href="#ch-14">使用篇 · 14 外部系统与数据流</a></li><li><a href="#ch-15">使用篇 · 使用帮助（一站式指南）</a></li><li><a href="#ch-90">附录 · 90 附录</a></li></ul>
   </section>
   <section class="toc-section">
@@ -1010,8 +1010,9 @@ PG（<code>backend/services/db/local_kpi_write.py</code>）。映射与读侧镜
 <code>*_Main_Kpi_Site_Daily</code> / <code>*_Main_Kpi_group_Daily</code> 解析 xlsx 后在同一个事务里做切片替换
 （Site 日表按 <code>(Begin Time, Group, 站点 ID)</code>，Group/NW 日表按 <code>(Begin Time, Group)</code>，
 同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 <code>^\d+:</code>
-指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的数字前缀重建
-<code>前缀:表头</code> 再比较（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
+指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的<strong>原始前缀文本</strong>重建
+<code>前缀:表头</code>（保留冒号后的空格）再比较；无前缀列不做「≥50 字节前缀 startswith」兜底
+（截断列只在 <code>_ident</code> 等价时命中，避免新指标被静默写进旧列）。两列撞同一列或剥前缀命中多列视为歧义；切片键为空/NULL、
 Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 <code>ok=False</code> 不写库。删除用
 <code>IS NOT DISTINCT FROM</code>。3 张 <code>*_Main_Kpi_Cell_Daily</code> 本机仍无宿主表，返回
 skipped=<code>cell-table-not-local</code>，仍只走远程。</p>
@@ -24281,7 +24282,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>保留在 PROJECT_DOCS.md 不动</strong>（属于历史决策与复盘，不是&quot;现状描述&quot;）：§2 迁移计划、§3 架构评估与 Django 论证、§4 FastAPI 架构优化方案、§5–§6 i18n 审计与复查、§8 IP Trace 集成方案、§10 迁移失败复盘、§11 优化建议。</p>
 
 </section>
-  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-25 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
+  <footer class="colophon">my_app 项目手册 · 由 frontend/scripts/generate-manual-html.mjs 从 docs/manual/*.md 同源生成于 2026-12-26 · 改 MD 后重跑该脚本并重新构建前端即可更新</footer>
 </div>
 </body>
 </html>
