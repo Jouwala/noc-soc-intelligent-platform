@@ -75,8 +75,8 @@ def test_budget_returns_partial_with_timeout(monkeypatch):
     def fake_fetch(w, start, end, timeout=60.0):
         if w["id"] == "d":
             slow_started.set()
-            # 慢组件一直堵到用例放行；10s 兜底防产品回归时把用例挂死
-            slow_release.wait(timeout=10)
+            # 慢组件一直堵到用例放行；15s 兜底防产品回归时把用例挂死
+            slow_release.wait(timeout=15)
             slow_finished.set()
         return _ok(w)
 
@@ -85,17 +85,23 @@ def test_budget_returns_partial_with_timeout(monkeypatch):
     box = {}
 
     def run():
-        box["data"] = svc._compute("cs", None, None, budget=0.2)
+        # 预算须给快组件留足调度余量：慢组件被 Event 无限期堵住（只靠下方
+        # 放行），预算大小不影响「不等慢组件」的不变量，只决定快组件 a/b/c
+        # 有多久完成。原 budget=0.2 把线程池启动 + 调度都算进 200ms，冒烟机
+        # 高负载时快组件也会被判超时、degraded>1 而误报（2026-12-26 #509
+        # PR #508、#513 PR #511 两次冒烟：同 head CI 全绿、冒烟机此用例
+        # unexpected failed；#509 当时只重触发冒烟未落地修复，数小时后复发）。
+        box["data"] = svc._compute("cs", None, None, budget=2.0)
 
     worker = threading.Thread(target=run)
     worker.start()
-    worker.join(timeout=5)
+    worker.join(timeout=10)
     try:
         # 不变量用「完成标志」而非墙钟：整页必须在慢组件仍堵着时返回。
         # 旧写法 assert elapsed < 0.9（慢组件睡 1.5s）在负载高的机器上测到的是
         # 线程调度延迟——2026-11-24 冒烟机整套 83s（常态约 64s）时误报（#280），
         # 预算机制（wait 到截止即返回）本身没有问题。
-        assert not worker.is_alive(), "整页被慢组件拖住：预算到后 5s 仍未返回"
+        assert not worker.is_alive(), "整页被慢组件拖住：预算到后 8s 仍未返回"
         assert slow_started.is_set()
         assert not slow_finished.is_set(), "整页等慢组件跑完才返回"
         data = box["data"]
