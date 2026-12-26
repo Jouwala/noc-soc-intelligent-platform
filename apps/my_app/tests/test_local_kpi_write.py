@@ -292,6 +292,34 @@ def test_align_excel_columns_reconstructs_prefix_after_63byte_truncation():
         align_excel_columns(two, [header])
 
 
+def test_align_excel_columns_no_short_prefix_fallback_for_new_metric():
+    from backend.services.db.local_kpi_excel import align_excel_columns
+    from backend.services.db.pg_mirror import _ident
+
+    old = "A" * 55  # 无前缀、55 字节：不可能是 PG 63 字节截断的产物
+    new_header = old + "NewMetric"
+    out = align_excel_columns(["Begin Time", old], ["Begin Time", new_header])
+    assert out[1] == new_header, "新指标不能被静默写进 50-59 字节的旧列"
+    # 真正的 63 字节无前缀截断列仍通过等价比较命中
+    long_name = "B" * 70
+    truncated = _ident(long_name)
+    assert len(truncated.encode("utf-8")) == 63
+    assert align_excel_columns([truncated], [long_name]) == [truncated]
+
+
+def test_align_excel_columns_reconstruct_keeps_space_after_colon():
+    from backend.services.db.local_kpi_excel import align_excel_columns
+    from backend.services.db.pg_mirror import _ident
+
+    base = "U31_3G Call Setup Success Rate - CS_901593_2_UROP.RNC-MO"
+    old = _ident("306004: " + base)  # 前缀含冒号后空格，整名超 63 字节被截断
+    assert old.startswith("306004: U31") and len(old.encode("utf-8")) == 63
+    # 旧写法丢掉冒号后的空格，截断结果与真实列不同，正是 issue #506 第二处
+    assert _ident("306004:" + base) != old
+    out = align_excel_columns(["Begin Time", old], ["Begin Time", base])
+    assert out[1] == old
+
+
 def test_excel_group_guard_and_null_group_reupload_rejected():
     from backend.services.db import local_kpi_excel as mod
 
