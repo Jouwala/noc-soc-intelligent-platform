@@ -248,6 +248,40 @@ def test_parse_excel_upload_and_slice_cols():
     assert excel_slice_cols("2G_Main_Kpi_group_Daily", heads2) == ["Begin Time", "Group"]
 
 
+def test_site_slice_cols_include_managed_element_and_keep_both_rows():
+    from backend.services.db.local_kpi_excel import (
+        dedupe_rows_by_slice, excel_slice_cols, find_site_me_col,
+    )
+
+    day = "2026-12-24 00:00:00"
+    h2 = ["Begin Time", "Group", "SITE ID", "Managed Element", "Metric"]
+    assert find_site_me_col(h2) == "Managed Element"
+    assert excel_slice_cols("2G_Main_Kpi_Site_Daily", h2) == [
+        "Begin Time", "Group", "SITE ID", "Managed Element"]
+    h4 = ["Begin Time", "Group", "eNodeB ID", "Managed\xa0Element", "Metric"]
+    assert excel_slice_cols("4G_Main_Kpi_Site_Daily", h4) == [
+        "Begin Time", "Group", "eNodeB ID", "Managed\xa0Element"]
+    h3 = ["Begin Time", "Group", "NodeB ID", "RNC Managed NE", "Metric"]
+    assert excel_slice_cols("3G_Main_Kpi_Site_Daily", h3) == [
+        "Begin Time", "Group", "NodeB ID", "RNC Managed NE"]
+
+    # 同站同日同 Group、不同 ME 的两行：去重键不同 → 两行都保留
+    rows = [[day, "G", "1", "ME-A", 1], [day, "G", "1", "ME-B", 2]]
+    ki = [h2.index(c) for c in excel_slice_cols("2G_Main_Kpi_Site_Daily", h2)]
+    kept = dedupe_rows_by_slice(rows, ki)
+    assert len(kept) == 2 and {r[3] for r in kept} == {"ME-A", "ME-B"}
+    # 同 ME 同键重复仍保末行
+    kept2 = dedupe_rows_by_slice(rows + [[day, "G", "1", "ME-A", 9]], ki)
+    assert len(kept2) == 2 and [r[4] for r in kept2 if r[3] == "ME-A"] == [9]
+
+    # ME 为空 → 走现有空切片键守卫，整批拒绝
+    data = _make_xlsx(["Begin Time", "Group", "SITE ID", "Managed Element", "Metric"],
+                      [[day, "G", "1", None, 1]])
+    from backend.services.db import local_kpi_excel as mod
+    out = mod.write_excel_upload_local("db.sqlite3", "2G_Main_Kpi_Site_Daily", data)
+    assert out["ok"] is False and out["rows_written"] == 0
+
+
 def test_excel_write_skips_cell_and_unknown_without_pg():
     from backend.services.db import local_kpi_excel as mod
 

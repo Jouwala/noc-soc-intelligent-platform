@@ -286,7 +286,9 @@ PG（`backend/services/db/local_kpi_write.py`）。映射与读侧镜像一致�
 没有唯一键的表跳过，避免把无主键日表写成重复行。`main_kpi_sync` 的 Excel 上传
 （`DbWriterClient.upload_excel_bytes`）也先写本机 `native_db`：看板在用的 6 张
 `*_Main_Kpi_Site_Daily` / `*_Main_Kpi_group_Daily` 解析 xlsx 后在同一个事务里做切片替换
-（Site 日表按 `(Begin Time, Group, 站点 ID)`，Group/NW 日表按 `(Begin Time, Group)`，
+（Site 日表按 `(Begin Time, Group, 站点 ID, ME 列)`，Group/NW 日表按 `(Begin Time, Group)`；
+ME 列依次取已有的 `Managed Element`（4G 的 `Managed\xa0Element` 按空格归一）、
+`RNC Managed NE`、`ManagedElement ID`，同站同日同 Group 不同 ME 的行都会保留；
 同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 `^\d+:`
 指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的**原始前缀文本**重建
 `前缀:表头`（保留冒号后的空格）再比较；无前缀列不做「≥50 字节前缀 startswith」兜底

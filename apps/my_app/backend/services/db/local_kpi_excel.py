@@ -167,12 +167,34 @@ def slice_delete_sql(schema: str, table: str, key_targets: Sequence[str]) -> str
             f"USING (VALUES %s) AS v({alias}) WHERE {cond}")
 
 
+def _norm_header(c: str) -> str:
+    """表头归一：NBSP（4G 的 ``Managed\\xa0Element``）按空格处理、去首尾空白、小写。"""
+    return str(c).replace("\xa0", " ").strip().lower()
+
+
+def find_site_me_col(headers: Sequence[str]) -> str:
+    """Site 日表的 Managed Element 维度列（Issue #504）。
+
+    Site 导出按 ME 分组（grouplayer 带 ``me``），同站同日同 Group 可能在不同 ME 下
+    各有一行；切片键漏 ME 会在本机 dedup 压成一行、DELETE 又删两行只插一条。
+    依次找：Managed Element（2G；4G 列名带 NBSP）→ RNC Managed NE（3G）→
+    ManagedElement ID（三张表都有）。找不到返回 ""（旧测试数据可无 ME 列）。
+    """
+    norm = {_norm_header(h): h for h in headers}
+    for target in ("managed element", "rnc managed ne", "managedelement id"):
+        if target in norm:
+            return norm[target]
+    return ""
+
+
 def excel_slice_cols(table: str, headers: Sequence[str]):
     """Excel 本机写入的切片键。
 
     Group 日表：``(Begin Time, Group)``（Group 层与 NW 层同表，必须带 Group）。
-    Site 日表：``(Begin Time, Group, 站点 ID)`` —— 同一站同一天可能出现在多个 Group
-    的行里，不能只按 (Begin Time, 站点 ID) 去重/删除，否则会把其它 Group 的行压掉。
+    Site 日表：``(Begin Time, Group, 站点 ID, ME 列)`` —— 同一站同一天可能出现在多个
+    Group / 多个 Managed Element 的行里（Issue #504）；缺少 ME dimension 会在 dedup
+    时把不同 ME 的行压掉、DELETE 误删。ME 列见 ``find_site_me_col``；找不到时退回
+    不带 ME 的旧键。
     文件没有 Group 列时返回两列，由 ``excel_group_guard_error`` 对已有表 fail-closed。
     """
     if table.endswith(EXCEL_GROUP_SUFFIX):
@@ -182,11 +204,22 @@ def excel_slice_cols(table: str, headers: Sequence[str]):
     if table.endswith(EXCEL_SITE_SUFFIX):
         idcol = next((c for c in ("SITE ID", "NodeB ID", "eNodeB ID") if c in headers), "")
         if "Begin Time" in headers and idcol:
-            if "Group" in headers:
-                return ["Begin Time", "Group", idcol]
-            return ["Begin Time", idcol]
+            cols = ["Begin Time", "Group", idcol] if "Group" in headers else ["Begin Time", idcol]
+            me = find_site_me_col(headers)
+            if me and me not in cols:
+                cols.append(me)
+            return cols
         return []
     return []
+
+
+def dedupe_rows_by_slice(rows: Sequence[Sequence[Any]],
+                         key_indices: Sequence[int]) -> List[List[Any]]:
+    """同批同切片键保末行；不同 ME（键不同）的行不会被合并。"""
+    last: Dict[tuple, Any] = {}
+    for r in rows:
+        last[tuple(r[i] for i in key_indices)] = r
+    return list(last.values())
 
 
 def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
@@ -195,8 +228,8 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
 
     只处理看板在用的 6 张 Site/Group 日表；Cell 日表本机没有宿主表，返回
     skipped=cell-table-not-local（仍由远程接收）。删除按本文件出现的精确键元组做
-    （Site: (Begin Time, Group, 站点 ID)；Group/NW: (Begin Time, Group)），
-    不按整天删：同站同日的多 Group 行、以及 Group/NW 两层同表互不覆盖。
+    （Site: (Begin Time, Group, 站点 ID, ME 列)；Group/NW: (Begin Time, Group)），
+    不按整天删：同站同日的多 Group / 多 ME 行、以及 Group/NW 两层同表互不覆盖。
     """
     if not direct_write_enabled():
         return {"ok": True, "skipped": "disabled", "rows_written": 0}
@@ -258,11 +291,8 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         for sc in slice_cols:
             pos = list(headers).index(sc)
             key_targets.append(aligned[pos])
-        # 同批同键保末行
-        dedup: Dict[tuple, list] = {}
-        for r in rows:
-            dedup[tuple(r[i] for i in ki)] = r
-        final_rows = list(dedup.values())
+        # 同批同键保末行（Site 键含 ME，不同 ME 的同站同日同 Group 两行都会保留）
+        final_rows = dedupe_rows_by_slice(rows, ki)
         # 按本文件出现的精确键元组删除旧行（2 或 3 列，一条 DELETE USING VALUES）。
         from psycopg2.extras import execute_values
 
