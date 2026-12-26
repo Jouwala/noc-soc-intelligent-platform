@@ -2,7 +2,8 @@
 """main_kpi_sync 的 Excel 上传先写本机 native_db（2026-12-25 第二步）。
 
 从 local_kpi_write 拆出：Excel 解析、指标列前缀对齐（含 PG 63 字节截断重建）、
-切片键守卫、按精确键元组删除并插入。只处理看板在用的 6 张 Site/Group 日表。
+切片键守卫、按精确键元组删除并插入。处理看板在用的 6 张 Site/Group 日表与
+3 张 Cell 日表（Cell 表需由回填脚本先建好远端同构的本机表）。
 """
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ import logging
 import re
 from typing import Any, Dict, List, Sequence
 
-from backend.services.db.local_kpi_write import _table_columns, direct_write_enabled, schema_for
+from backend.services.db.local_kpi_write import (
+    _table_columns, direct_write_enabled, remote_write_enabled, schema_for,
+)
 
 logger = logging.getLogger("local_kpi_excel")
 
@@ -18,6 +21,30 @@ logger = logging.getLogger("local_kpi_excel")
 # ============================================================================
 EXCEL_SITE_SUFFIX = "_Main_Kpi_Site_Daily"
 EXCEL_GROUP_SUFFIX = "_Main_Kpi_group_Daily"
+EXCEL_CELL_SUFFIX = "_Main_Kpi_Cell_Daily"
+
+# Cell 日表的切片键 = 全部维度列（指标列之前的所有列）。
+# 2G 全维度唯一；3G/4G 远端历史里有**完全重复行**（全维度+指标都相同），
+# 全维度已是能区分行的最大口径：历史回填保留重复行，后续 Excel 切片对
+# 同批同键保末行（重复行无法再区分，与 Site/Group 的 dedupe 同语义）。
+_CELL_SLICE_DIMS: Dict[str, tuple] = {
+    "2G_Main_Kpi_Cell_Daily": (
+        "Begin Time", "End Time", "Granularity", "Group", "SubnetWork ID",
+        "SubnetWork Name", "ManagedElement ID", "Managed Element", "SITE ID",
+        "SITE Name", "BTS ID", "BTS Name",
+    ),
+    "3G_Main_Kpi_Cell_Daily": (
+        "Begin Time", "End Time", "Granularity", "Group", "SubnetWork ID",
+        "SubnetWork Name", "ManagedElement ID", "RNC Managed NE", "NodeB ID",
+        "NodeB Name", "Cell ID", "Cell Name",
+    ),
+    "4G_Main_Kpi_Cell_Daily": (
+        "Begin Time", "End Time", "Granularity", "Group", "SubnetWork ID",
+        "SubnetWork Name", "ManagedElement ID", "Managed\xa0Element", "eNodeB ID",
+        "eNodeB Name", "E-UTRAN\xa0FDD\xa0Cell ID", "E-UTRAN\xa0FDD\xa0Cell Name",
+        "eNodeBId", "cellId",
+    ),
+}
 
 
 def _excel_cell_text(v):
@@ -90,7 +117,15 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
     """
     from backend.services.db.pg_mirror import _ident
 
-    lower = {_ident(c).lower(): c for c in existing}
+    def _colkey(name: str) -> str:
+        # PG 列名与 Excel 表头都可能一侧是 NBSP、一侧普通空格（4G Managed Element /
+        # E-UTRAN FDD Cell ID 等）；比较前统一把 NBSP 归空格并 trim。保留原始
+        # 已有列名用于写库（不修改 existing 本身）。
+        return _ident(str(name)).replace("\xa0", " ").strip().lower()
+
+    lower: Dict[str, str] = {}
+    for c in existing:
+        lower.setdefault(_colkey(c), c)
 
     def _candidates(col: str) -> List[str]:
         """已有列里可能对应 Excel 表头 col 的候选（处理 PG 63 字节截断）。
@@ -106,15 +141,15 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
         用前缀去凑会把新指标静默写进旧列（Issue #506）。
         """
         base = _strip_metric_prefix(col)
-        base_id = _ident(base).lower()
+        base_id = _colkey(base)
         found = set()
         for e in existing:
             m = _METRIC_PREFIX_RE.match(e)
             ebase = _strip_metric_prefix(e)
-            if _ident(ebase).lower() == base_id:
+            if _colkey(ebase) == base_id:
                 found.add(e)
                 continue
-            if m and _ident(m.group(0) + base).lower() == e.lower():
+            if m and _colkey(m.group(0) + base) == _colkey(e):
                 found.add(e)
                 continue
         return sorted(found)
@@ -124,8 +159,8 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
     for col in columns:
         if col in existing:
             target = col
-        elif _ident(col).lower() in lower:
-            target = lower[_ident(col).lower()]
+        elif _colkey(col) in lower:
+            target = lower[_colkey(col)]
         else:
             cand = _candidates(col)
             if len(cand) == 1:
@@ -197,6 +232,15 @@ def excel_slice_cols(table: str, headers: Sequence[str]):
     不带 ME 的旧键。
     文件没有 Group 列时返回两列，由 ``excel_group_guard_error`` 对已有表 fail-closed。
     """
+    if table.endswith(EXCEL_CELL_SUFFIX):
+        dims = _CELL_SLICE_DIMS.get(table)
+        if not dims:
+            return []
+        norm = {_norm_header(h): h for h in headers}
+        # 全维度少一列都会让切片键变窄、误删/压行：缺任一维度就整批拒绝。
+        if any(_norm_header(d) not in norm for d in dims):
+            return []
+        return [norm[_norm_header(d)] for d in dims]
     if table.endswith(EXCEL_GROUP_SUFFIX):
         if "Begin Time" in headers and "Group" in headers:
             return ["Begin Time", "Group"]
@@ -226,19 +270,20 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
                              add_group_column: bool = False, group_value: str = "NW") -> Dict[str, Any]:
     """main_kpi 的 Excel 上传先写本机 native_db。
 
-    只处理看板在用的 6 张 Site/Group 日表；Cell 日表本机没有宿主表，返回
-    skipped=cell-table-not-local（仍由远程接收）。删除按本文件出现的精确键元组做
-    （Site: (Begin Time, Group, 站点 ID, ME 列)；Group/NW: (Begin Time, Group)），
-    不按整天删：同站同日的多 Group / 多 ME 行、以及 Group/NW 两层同表互不覆盖。
+    处理看板在用的 Site/Group/Cell 日表。删除按本文件出现的精确键元组做
+    （Site: (Begin Time, Group, 站点 ID, ME 列)；Group/NW: (Begin Time, Group)；
+    Cell: 全部维度列），不按整天删：同站同日的多 Group / 多 ME 行、以及
+    Group/NW 两层同表互不覆盖。
+    Cell 表必须先由回填脚本按远端同构列建好；缺表时 fail-closed，不能拿不带
+    指标前缀的 Excel 表头建出一张与 bp_report/读侧不兼容的表。
     """
     if not direct_write_enabled():
         return {"ok": True, "skipped": "disabled", "rows_written": 0}
     schema = schema_for(db)
     if not schema:
         return {"ok": True, "skipped": "unmapped", "rows_written": 0, "db": db}
-    if table.endswith("_Main_Kpi_Cell_Daily"):
-        return {"ok": True, "skipped": "cell-table-not-local", "rows_written": 0, "schema": schema}
-    if not (table.endswith(EXCEL_SITE_SUFFIX) or table.endswith(EXCEL_GROUP_SUFFIX)):
+    is_cell = table.endswith(EXCEL_CELL_SUFFIX)
+    if not (table.endswith(EXCEL_SITE_SUFFIX) or table.endswith(EXCEL_GROUP_SUFFIX) or is_cell):
         return {"ok": True, "skipped": "excel-not-local", "rows_written": 0, "schema": schema}
 
     conn = None
@@ -268,13 +313,21 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
         cur = conn.cursor()
         cur.execute("SET lock_timeout = '120s'")
         cur.execute("SET statement_timeout = '300s'")
-        cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
-        if not cur.fetchone()[0]:
-            conn.rollback()
-            return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
+        if remote_write_enabled():
+            cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
+            if not cur.fetchone()[0]:
+                conn.rollback()
+                return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
+        else:
+            # 远程关闭后本机是唯一权威：等锁，不能因 mirror-busy 跳过整批。
+            cur.execute("SELECT pg_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
         locked = True
         _ensure_schema(cur, schema)
         existing = _table_columns(cur, schema, table)
+        if is_cell and not existing:
+            conn.rollback()
+            return {"ok": False, "error": "Cell 本机表不存在，需先执行回填建表（拒绝按 Excel 表头建表）",
+                    "rows_written": 0, "schema": schema}
         guard_err = excel_group_guard_error(table, headers, existing)
         if guard_err:
             conn.rollback()

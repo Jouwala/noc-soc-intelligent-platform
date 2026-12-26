@@ -196,8 +196,10 @@ class TestAstCacheDoesNotPoisonOnFailure:
 
 
 class TestDbWriterFailureRecovery:
-    def test_upsert_timeout_is_not_blindly_retried(self):
+    def test_upsert_timeout_is_not_blindly_retried(self, monkeypatch):
         from backend.services.db.db_writer_client import DbWriterClient
+        # 2026-12-26 收口后默认只写本机；本用例验证远端双写回退路径的重试策略
+        monkeypatch.setenv("KPI_REMOTE_WRITE", "1")
         client = DbWriterClient(host="127.0.0.1")
         with mk.patch.object(client, "_request", return_value={"rows_written": 1}) as req:
             client.write_data(

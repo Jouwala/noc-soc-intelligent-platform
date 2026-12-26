@@ -82,6 +82,21 @@ _CONNECT_STAGE_ERR_MARKERS = (
 CONNECT_STAGE_ONLY = "connect_stage_only"
 
 
+def _local_write_complete(local: dict) -> bool:
+    """远程关闭时，本机结果是否算「已完成」。
+
+    - 实际写入（ok 且无 skipped）→ 完成；
+    - ``handled-elsewhere``：调用方已在本机别处写了（cm_data 的 app schema）；
+    - ``empty``：空批次没有任何行要写，不应在关远程后报失败。
+    其它 skipped（disabled / unmapped / no-unique-key / mirror-busy）都不算完成，
+    必须抛错，不能把未写入当成功。
+    """
+    if not local.get("ok"):
+        return False
+    skipped = local.get("skipped")
+    return not skipped or skipped in ("handled-elsewhere", "empty")
+
+
 def _is_connect_stage_error(exc: BaseException) -> bool:
     """仅当失败发生在 TCP 连接建立阶段（服务端未收到请求）时返回 True。"""
     text = str(exc)
@@ -212,7 +227,7 @@ class DbWriterClient:
             payload["pk_columns"] = pk_columns
 
         # 先写本机 PG，再写远程。远程超时不会把本机这次写入回滚。
-        # KPI_REMOTE_WRITE=0 时只留本机（对账完成后再开，默认仍双写）。
+        # 2026-12-26 收口后默认只留本机（KPI_REMOTE_WRITE 默认 0）；回退双写设 1。
         # 本机直写这一整段都包在 try 里：import/连 PG 失败只让本机这次没写成，
         # 不能拖死远程写入（Muse 1 预审阻断 1）。
         remote_ok = True
@@ -229,11 +244,9 @@ class DbWriterClient:
         else:
             print(f"[DbWriter] 本机写入未完成 {db}/{table}: {local.get('error')}")
         if not remote_ok:
-            # handled-elsewhere：调用方在本机别处已经写了（cm_data 的 app schema），
-            # 关远程后这种情况算本机已完成，不能当失败（Muse 1 预审阻断 4）。
-            local_done = local.get("ok") and (
-                not local.get("skipped") or local.get("skipped") == "handled-elsewhere")
-            if not local_done:
+            # handled-elsewhere（本机别处已写）与 empty（空批次无需写）算完成；
+            # 其它 skipped 都不能当成功（Muse 1 预审阻断 4 / #516 退回阻断 2）。
+            if not _local_write_complete(local):
                 raise RuntimeError(f"远程写入已关闭，本机写入未完成: {local}")
             return {
                 "success": True,
@@ -336,7 +349,7 @@ class DbWriterClient:
         """
         print(f"[DbWriter] 上传 {filename} ({len(file_bytes) / 1024:.1f} KB) -> {db}/{table}")
 
-        # 先写本机 PG（main_kpi 的 Site/Group 日表）；失败不阻断远程上传（与 write_data 同原则）。
+        # 先写本机 PG（main_kpi 的 Site/Group/Cell 日表）；双写阶段失败不阻断远程上传。
         remote_ok = True
         try:
             from backend.services.db.local_kpi_excel import write_excel_upload_local
@@ -352,9 +365,9 @@ class DbWriterClient:
         else:
             print(f"[DbWriter] 本机 Excel 写入未完成 {db}/{table}: {local.get('error')}")
         if not remote_ok:
-            # 与 write_data 同口径：skipped（含 cell-table-not-local / mirror-busy）
-            # 都不算本机写入完成，远程关闭时必须抛错，不能假成功整批丢弃。
-            if local.get("ok") and not local.get("skipped"):
+            # 与 write_data 同口径（_local_write_complete）：empty 空批次与
+            # handled-elsewhere 算完成；mirror-busy / no-unique-key 等必须抛错。
+            if _local_write_complete(local):
                 return {"success": True, "rows_written": local.get("rows_written", 0),
                         "local_only": True, "local": local}
             raise RuntimeError(f"远程写入已关闭，本机 Excel 写入未完成: {local}")
