@@ -290,3 +290,25 @@ jobs:
         run: npm ci
       - name: test（vitest run）
         run: npm test
+
+  # Issue #500（2026-12-26）：manual.html 未同步已四次退回（#489/#496/#497/#498）。
+  # --check 归一化封面/页脚生成日期后再比对（隔天不假报），不一致退出码 1。
+  my-app-manual-html:
+    name: my_app manual.html 同步守卫
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/my_app/frontend
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/my_app/frontend/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: manual.html 与 docs/manual/*.md 同步（忽略生成日期）
+        run: node scripts/generate-manual-html.mjs --check

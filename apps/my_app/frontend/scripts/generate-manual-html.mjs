@@ -4,7 +4,9 @@
  * 浏览器打开后 Ctrl+P「另存为 PDF」即得分页的 PDF 手册（零 JS 依赖）。
  *
  * 用法：cd frontend && node scripts/generate-manual-html.mjs
+ *       node scripts/generate-manual-html.mjs --check   # 只校验同步，不写文件（Issue #500）
  * 内容源：docs/manual/*.md（改 MD 后重跑本脚本 + npm run build 同步站点）。
+ * --check 会把产物里的两处生成日期归一化后再比对（隔天不会假报 diff）；不一致退出码 1。
  * MD→HTML 使用仓库内已有的 micromark + micromark-extension-gfm（表格/删除线等）。
  *
  * ⚠️ 只提交自己那几章时，别在脏工作区直接重跑（2026-10-06 实证）
@@ -241,6 +243,37 @@ footer.colophon { text-align: center; color: var(--muted); font-size: 12px; marg
 </body>
 </html>
 `
+
+/** Issue #500：--check 时忽略生成日期（封面与页脚两处），避免隔天假报不同步。 */
+const CHECK = process.argv.includes('--check')
+function normalizeGenDate(text) {
+  return text.replace(/\r\n/g, '\n')
+    .replace(/(HTML 合成生成 )\d{4}-\d{2}-\d{2}/g, '$1<YYYY-MM-DD>')
+    .replace(/(同源生成于 )\d{4}-\d{2}-\d{2}/g, '$1<YYYY-MM-DD>')
+}
+
+if (CHECK) {
+  let actual = ''
+  try {
+    actual = await readFile(outPath, 'utf8')
+  } catch {
+    console.error(`✗ 找不到 ${outPath}；请运行 cd apps/my_app/frontend && npm run docs 重生成并提交。`)
+    process.exit(1)
+  }
+  const expectedNorm = normalizeGenDate(html)
+  const actualNorm = normalizeGenDate(actual)
+  if (expectedNorm !== actualNorm) {
+    const a = expectedNorm.split('\n')
+    const b = actualNorm.split('\n')
+    let line = 0
+    while (line < Math.max(a.length, b.length) && a[line] === b[line]) line++
+    console.error(`✗ manual.html 与 docs/manual/*.md 不同步（忽略生成日期后仍不一致，首个差异在第 ${line + 1} 行）。`)
+    console.error('  → 请运行: cd apps/my_app/frontend && npm run docs，并把 public/manual.html 一起提交。')
+    process.exit(1)
+  }
+  console.log('✔ manual.html 与 docs/manual/*.md 同步（忽略生成日期）')
+  process.exit(0)
+}
 
 await writeFile(outPath, html, 'utf8')
 const kb = ((await stat(outPath)).size / 1024).toFixed(1)
