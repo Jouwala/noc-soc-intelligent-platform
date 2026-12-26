@@ -20,12 +20,29 @@ export function subApplicantOptions(rows: SubRow[]) {
  * 搜索复用统一检索口径（忽略大小写/重音、按空白分词、跨列 AND）；
  * 申请人以展示名或原始工号匹配，避免同名人或工号回退时漏行。
  */
-export function filterSubRows(rows: SubRow[], query: string, applicant: string, neType = '') {
+export function filterSubRows(
+  rows: SubRow[], query: string, applicant: string, neType = '', category = '',
+) {
   return rows.filter(r => matchesAllTableTerms([
     r.category, r.sub_category, subApplicant(r), r.creator, r.total, r.executed,
   ], query)
-    && (!applicant || subApplicant(r) === applicant || r.creator === applicant)
-    && filterSubNeType(r, neType))
+    && filterSubApplicant(r, applicant)
+    && filterSubNeType(r, neType)
+    && filterSubCategory(r, category))
+}
+
+/** 类别列过滤：与 ColumnFilterControl 的包含文本口径一致（忽略大小写/重音）。 */
+export function filterSubCategory(row: SubRow, value: string) {
+  const term = foldTableText(value)
+  return !term || foldTableText(row.category).includes(term)
+}
+
+/** 申请人列过滤：包含匹配展示名或原始工号，两者任一命中都保留。 */
+export function filterSubApplicant(row: SubRow, value: string) {
+  const term = foldTableText(value)
+  return !term
+    || foldTableText(subApplicant(row)).includes(term)
+    || foldTableText(row.creator || '').includes(term)
 }
 
 /** 设备类型列过滤：包含匹配，忽略大小写/重音，仅使用原始 NE Type 文本。 */

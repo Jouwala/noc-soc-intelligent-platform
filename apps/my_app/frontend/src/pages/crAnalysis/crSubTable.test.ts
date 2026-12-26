@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  filterSubNeType, filterSubRows, subApplicantOptions,
+  filterSubApplicant, filterSubCategory, filterSubNeType, filterSubRows, subApplicantOptions,
   SUB_COLUMN_WIDTHS, SUB_TABLE_WIDTH,
 } from './crSubTable'
 import type { SubRow } from './crTypes'
@@ -33,8 +33,25 @@ describe('CR 子类别表', () => {
     expect(filterSubRows(rows, '', '').filter(r => filterSubNeType(r, 'BE'))[0].creator).toBe('u001')
     expect(filterSubRows(rows, 'ZTE', 'Alice Ng').map(r => r.creator)).toEqual(['u001'])
     expect(filterSubRows(rows, '', 'u001').map(r => r.creator)).toEqual(['u001'])
-    expect(filterSubRows(rows, '', 'alice').map(r => r.creator)).toEqual(['alice'])
+    // 列头过滤统一为包含匹配：输入 alice 同时命中展示名 Alice Ng 的两行
+    expect(filterSubRows(rows, '', 'alice').map(r => r.creator)).toEqual(['u001', 'alice'])
     expect(filterSubRows(rows, '', 'Élodie')).toHaveLength(1)
+  })
+
+  it('类别列与申请人列都是包含匹配，并与其它列过滤 AND', () => {
+    const core: SubRow = {
+      category: 'Core', sub_category: 'MW Router', creator: 'u009', creator_name: 'Bob', total: 1, executed: 0,
+    }
+    const all = [...rows, core]
+    expect(filterSubRows(all, '', '', '', 'Core').map(r => r.creator)).toEqual(['u009'])
+    expect(filterSubRows(all, '', '', '', 'core').map(r => r.creator)).toEqual(['u009'])
+    expect(filterSubRows(all, '', '', '', 'no-such')).toEqual([])
+    expect(filterSubCategory(rows[0], 'ran')).toBe(true)
+    expect(filterSubCategory(rows[0], 'transport')).toBe(false)
+    expect(filterSubApplicant(rows[2], 'alice')).toBe(true)
+    expect(filterSubApplicant(rows[2], 'u001')).toBe(false)
+    expect(filterSubRows(rows, '', 'alice', 'MW', 'Trans').map(r => r.creator)).toEqual(['alice'])
+    expect(filterSubRows(rows, 'RAN', 'Alice Ng', 'bts').map(r => r.creator)).toEqual(['u001'])
   })
 
   it('申请人候选取当前结果集去重并排序，不把两个工号混为一人', () => {
