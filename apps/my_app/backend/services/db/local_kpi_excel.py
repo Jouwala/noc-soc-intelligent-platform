@@ -191,15 +191,37 @@ def excel_group_guard_error(table: str, headers: Sequence[str],
 
 
 def slice_delete_sql(schema: str, table: str, key_targets: Sequence[str]) -> str:
-    """按精确键元组删旧行的 SQL（``%s`` 由 execute_values 展开为 VALUES 列表）。"""
+    """按精确键元组删旧行的 SQL：等值 hash join 到事务内临时键表 ``_slice_keys``。
+
+    2026-12-26 性能修复：原实现 ``USING (VALUES %s) + IS NOT DISTINCT FROM`` 在
+    111 万行的 2G Cell 表 × 数千个 12 列键上被规划器退化为嵌套循环，实测 DELETE
+    卡住 25 分钟以上。调用方已逐行拒绝空/NULL 切片键（见 write_excel_upload_local），
+    因此对非空引用键 ``=`` 与 ``IS NOT DISTINCT FROM`` 等价；临时键表带真实统计
+    （ANALYZE）后走 Hash Join，3000 键实测 DELETE 0.69s。键表由
+    ``delete_excel_slices`` 在同一事务里创建（ON COMMIT DROP）并写入。
+    """
     from backend.services.db.pg_mirror import _q
 
-    alias = ", ".join(f"k{j}" for j in range(len(key_targets)))
     cond = " AND ".join(
-        f"t.{_q(key_targets[j])} IS NOT DISTINCT FROM v.k{j}"
+        f"t.{_q(key_targets[j])} = v.k{j}"
         for j in range(len(key_targets)))
     return (f"DELETE FROM {_q(schema)}.{_q(table)} AS t "
-            f"USING (VALUES %s) AS v({alias}) WHERE {cond}")
+            f"USING _slice_keys AS v WHERE {cond}")
+
+
+def delete_excel_slices(cur, schema: str, table: str,
+                        key_targets: Sequence[str],
+                        key_tuples: Sequence[Sequence[Any]]) -> None:
+    """用事务内临时键表 + 等值 Hash Join 删除本轮 Excel 覆盖的旧切片行。"""
+    from psycopg2.extras import execute_values
+
+    if not key_tuples:
+        return
+    cols_def = ", ".join(f"k{j} text" for j in range(len(key_targets)))
+    cur.execute(f"CREATE TEMP TABLE _slice_keys ({cols_def}) ON COMMIT DROP")
+    execute_values(cur, "INSERT INTO _slice_keys VALUES %s", key_tuples, page_size=1000)
+    cur.execute("ANALYZE _slice_keys")
+    cur.execute(slice_delete_sql(schema, table, key_targets))
 
 
 def _norm_header(c: str) -> str:
@@ -346,14 +368,10 @@ def write_excel_upload_local(db: str, table: str, file_bytes: bytes,
             key_targets.append(aligned[pos])
         # 同批同键保末行（Site 键含 ME，不同 ME 的同站同日同 Group 两行都会保留）
         final_rows = dedupe_rows_by_slice(rows, ki)
-        # 按本文件出现的精确键元组删除旧行（2 或 3 列，一条 DELETE USING VALUES）。
-        from psycopg2.extras import execute_values
-
+        # 按本文件出现的精确键元组删除旧行（键已保证非空非 NULL；临时键表等值
+        # Hash Join，避免百万行 Cell 表上 IS NOT DISTINCT FROM 退化为嵌套循环）。
         key_tuples = [tuple(r[i] for i in ki) for r in final_rows]
-        # IS NOT DISTINCT FROM：NULL 键也能匹配旧行（补充阻断/新阻断 1）
-        del_sql = slice_delete_sql(schema, table, key_targets)
-        execute_values(cur, del_sql, key_tuples,
-                       page_size=max(1, min(len(key_tuples), 1000)))
+        delete_excel_slices(cur, schema, table, key_targets, key_tuples)
         written = _upsert(cur, schema, table, aligned, [], final_rows)
         conn.commit()
         return {"ok": True, "rows_written": written, "schema": schema,

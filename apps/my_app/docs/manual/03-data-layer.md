@@ -296,8 +296,12 @@ ME 列依次取已有的 `Managed Element`（4G 的 `Managed\xa0Element` 按空�
 指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的**原始前缀文本**重建
 `前缀:表头`（保留冒号后的空格）再比较；无前缀列不做「≥50 字节前缀 startswith」兜底
 （截断列只在 `_ident` 等价时命中，避免新指标被静默写进旧列）。两列撞同一列或剥前缀命中多列视为歧义；切片键为空/NULL、
-Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 `ok=False` 不写库。删除用
-`IS NOT DISTINCT FROM`。3 张 `*_Main_Kpi_Cell_Daily` 也已本地化：先用
+Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 `ok=False` 不写库。切片删除用
+**事务内临时键表 `_slice_keys`（`ON COMMIT DROP`）+ 等值 Hash Join**：调用方已逐行拒绝
+空/NULL 切片键，等值语义等价；原 `USING (VALUES) + IS NOT DISTINCT FROM` 在 111 万行
+Cell 表 × 数千个 12–14 列键上退化为嵌套循环（实测 DELETE 25 分钟不返回），改用临时键表
+并 `ANALYZE` 后走 Hash Join（3000 键实测 0.69s，2026-12-26 性能修复）。
+3 张 `*_Main_Kpi_Cell_Daily` 也已本地化：先用
 `python -m backend.scripts.backfill_main_kpi_cells`（只读远端、按 rowid 分页、保留历史
 完全重复行，幂等）把远端同构历史表回填到 `native_db`；之后 `main_kpi_sync` 的 Cell Excel
 上传走同一套切片替换。Cell 的切片键是**全部维度列**（2G 12 列、3G 12 列、4G 14 列，含 Group、
