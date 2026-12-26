@@ -2,8 +2,9 @@
 """采集直写本机 PG。
 
 2026-12-25 起，原先只 POST 到 192.168.100.19:8765 的写入，先在本机对应
-schema 落一份，远程写入仍保留，用来对上一轮。对上之后把 KPI_REMOTE_WRITE
-设为 0 即停止远程写入，不必再改调用方。
+schema 落一份。2026-12-26 对账完成、Cell 三表回填并本地化后，远程写入默认
+关闭（KPI_REMOTE_WRITE 默认 0，生产 .env 亦显式为 0），本机 PG 成为唯一权威；
+回退双写需显式设 KPI_REMOTE_WRITE=1 并恢复镜像与远程对账。
 
 schema 与看板读侧一致（pg_mirror.MIRROR_DBS），不要用 database._resolve_pg_schema：
 那个函数把 ran_kpi_daily.sqlite3 映到 ran_ume，而 15 分钟 / RNC / OLIB 看板读的是
@@ -46,8 +47,9 @@ def direct_write_enabled() -> bool:
 
 
 def remote_write_enabled() -> bool:
-    """远程写入。默认开，对账完成前不要关。KPI_REMOTE_WRITE=0 后只写本机。"""
-    return os.environ.get("KPI_REMOTE_WRITE", "1").strip().lower() not in _FALSE
+    """远程写入。2026-12-26 本地权威收口后默认关，只写本机；回退双写设
+    ``KPI_REMOTE_WRITE=1``（需先恢复 pg_mirror 与远端对账）。"""
+    return os.environ.get("KPI_REMOTE_WRITE", "0").strip().lower() not in _FALSE
 
 
 def schema_for(db: str) -> Optional[str]:
@@ -187,12 +189,19 @@ def write_rows(db: str, table: str, columns: Sequence[str], rows: Sequence[Seque
         cur = conn.cursor()
         cur.execute("SET lock_timeout = '120s'")
         cur.execute("SET statement_timeout = '300s'")
-        # 不阻塞等镜像锁：拿不到就让这一轮跳过（Muse 1 复审阻断 2），别把采集卡在锁上。
-        cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
-        got_lock = cur.fetchone()[0]
-        if not got_lock:
-            conn.rollback()
-            return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
+        if remote_write_enabled():
+            # 双写阶段：不阻塞等镜像锁，拿不到就让这一轮跳过（Muse 1 复审阻断 2），
+            # 远程还留着这一批，别把采集卡在锁上。
+            cur.execute("SELECT pg_try_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
+            got_lock = cur.fetchone()[0]
+            if not got_lock:
+                conn.rollback()
+                return {"ok": True, "skipped": "mirror-busy", "rows_written": 0, "schema": schema}
+        else:
+            # 关远程后本机是唯一权威：不能再因镜像锁跳过整批（调用方会抛错、
+            # 这一批只能重跑）。等锁释放（lock_timeout 120s / statement_timeout 300s），
+            # 超时会抛错走 ok=False，绝不把未写入当成功。
+            cur.execute("SELECT pg_advisory_lock(%s)", (MIRROR_LOCK_KEY,))
         locked = True
         _ensure_schema(cur, schema)
         existing = _table_columns(cur, schema, table)

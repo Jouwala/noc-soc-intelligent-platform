@@ -11,9 +11,9 @@
 
 =========================== 数据来源 ===========================
 
-读**远端口径**的 `db.sqlite3.4G_Main_Kpi_Cell_Daily`（经 `remote_readonly`），
-而不是本机 `Task\\RAN\\db.sqlite3` —— 后者是运维副本，实测冻结在 2026-06-15，
-而 BP Report 要更新到当天。
+读本机 PG `native_db."4G_Main_Kpi_Cell_Daily"`（采集直写/回填后的本机权威库），
+不再经 `remote_readonly` 读远端 `db.sqlite3`（2026-12-26 本地权威收口；远端写入
+关闭后远端会停更）。历史运维副本 `Task\\RAN\\db.sqlite3` 仍不使用（冻结在 2026-06-15）。
 
 指标列（该表已含全部所需列，**不需要新建 UME PM 模板**）：
     prb_dl = "1638004469342:[FDD]DL PRB Utilization Rate[SDR_ITBBU]"
@@ -52,11 +52,11 @@ from backend.services.bp import bp_report_store as store
 
 logger = logging.getLogger("bp_report_sync")
 
-# 远端源库（逻辑名，见 db_writer_api 的 GET /api/dbs）
-SRC_DB = "db.sqlite3"
+# 本机 PG schema（远端 db.sqlite3 的 local 权威映射）与源表
+SRC_SCHEMA = "native_db"
 SRC_TABLE = cal.UME_CELL_TABLE
 
-# 远端 API 一次最多 5 万行（remote_readonly.MAX_LIMIT），逐日分片取。
+# 单日查询上限沿用原远端口径（remote_readonly.MAX_LIMIT）；逐日分片取。
 REMOTE_LIMIT = 50000
 
 # 默认回看天数：覆盖昨天+今天，与其它 UME 日任务一致（cells_kpi_sync 也是 2 天）。
@@ -68,15 +68,15 @@ def _sql_str(s: Any) -> str:
 
 
 def _fetch_days(days: List[str], timeout: int = 600) -> List[Tuple[Any, ...]]:
-    """按天从远端取 4G 小区级指标。
+    """按天从本机 PG `native_db` 取 4G 小区级指标（只读本机，不回退远端）。
 
-    **逐日一条 SQL**，而不是整个窗口一条：远端单次 limit 上限 50000，而全网
-    小区 × 1 天就可达数万行，多天合并必然被截断且**静默**（远端只是少返回行）。
+    **逐日一条 SQL**，而不是整个窗口一条：单次 limit 上限 50000，而全网
+    小区 × 1 天就可达数万行，多天合并必然被截断且**静默**（只是少返回行）。
     逐日取时单日仍可能逼近上限，因此返回值会被调用方核对行数并告警。
     """
-    from backend.services.remote.remote_readonly import query_rows
+    from backend.services.db.pg_query import query_pg
 
-    # 只取**确认存在**的列。`Average DL Active User Number` 不在远端表里，
+    # 只取**确认存在**的列。`Average DL Active User Number` 不在日表里，
     # 若把它拼进 SELECT，SQLite 会把双引号标识符当字符串字面量返回，
     # 整列变成「列名文本」而不报错 —— 所以先过一道列名守卫。
     cols_wanted = [cal.COL_DAY, "ManagedElement ID", cal.COL_CELL_NAME,
@@ -87,13 +87,14 @@ def _fetch_days(days: List[str], timeout: int = 600) -> List[Tuple[Any, ...]]:
     for day in days:
         sql = (f'SELECT "{cols}" FROM "{SRC_TABLE}" '
                f'WHERE "{cal.COL_DAY}" LIKE {_sql_str(day + "%")}')
-        rows = query_rows(SRC_DB, sql, limit=REMOTE_LIMIT, timeout=timeout)
-        if len(rows) >= REMOTE_LIMIT:
+        res = query_pg(sql, SRC_SCHEMA, limit=REMOTE_LIMIT, timeout=timeout)
+        rows = [tuple(r) for r in (res.get("rows") or [])]
+        if len(rows) >= REMOTE_LIMIT or res.get("truncated"):
             # 撞上限 = 当天数据被静默截断，必须显式暴露（AGENTS.md 1b 的截断铁律）
             raise RuntimeError(
-                f"{day} 返回行数达到远端上限 {REMOTE_LIMIT}，数据可能被截断；"
+                f"{day} 返回行数达到本机查询上限 {REMOTE_LIMIT}，数据可能被截断；"
                 f"请把该日拆成更细的分片查询")
-        logger.info("[BP] 远端 %s 取回 %s 行", day, len(rows))
+        logger.info("[BP] 本机 %s 取回 %s 行", day, len(rows))
         cal.assert_no_literal_fallback(rows, cols_wanted)
         out.extend(rows)
     return out

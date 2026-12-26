@@ -76,9 +76,10 @@ def start_mirror_daemon(initial_delay: float = 30.0,
                         interval: float = 300.0) -> bool:
     """启动后台镜像线程；返回是否真的启动了（重复调用 / 隔离副本 / 关闭时 False）。"""
     global _daemon_started
-    if os.environ.get("PG_MIRROR_DAEMON", "1").strip().lower() in ("0", "false", "no", "off"):
+    # 2026-12-26 本地权威收口后默认关闭：远程写默认关，镜像再拉旧远端会覆盖本机。
+    if os.environ.get("PG_MIRROR_DAEMON", "0").strip().lower() in ("0", "false", "no", "off"):
         return False
-    if os.environ.get("PG_MIRROR_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
+    if os.environ.get("PG_MIRROR_ENABLED", "0").strip().lower() in ("0", "false", "no", "off"):
         return False
     try:
         from backend.database import DB_MODE

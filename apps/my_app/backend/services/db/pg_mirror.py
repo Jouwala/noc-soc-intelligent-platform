@@ -23,8 +23,11 @@ my_app 的一批看板仍在**跨机**读 .19 的 SQLite（db_ps_cs_cn / ran_kpi
 
     python -m backend.services.db.pg_mirror --db db_ps_cs_cn.sqlite3 --full
 
-回退：`PG_MIRROR_ENABLED=0` 关闭镜像任务；读侧本身还有「PG 缺表/空结果 → 远端」
-的回退（见 `pg_query.query_data`），关掉镜像不会让页面空白。
+开关（2026-12-26 本地权威收口后**默认关闭**）：
+`PG_MIRROR_ENABLED` 默认 0（镜像任务/手工任务都跳过）、`PG_MIRROR_DAEMON` 默认 0
+（后端不启动镜像守护线程）。远程写入已默认关闭，镜像若仍开启会用远端旧快照覆盖本机
+权威；回填或回退双写时才显式设 `PG_MIRROR_ENABLED=1`（必要时 `PG_MIRROR_DAEMON=1`）。
+读侧本身还有「PG 缺表/空结果 → 远端」的回退（见 `pg_query.query_data`）。
 """
 from __future__ import annotations
 
@@ -494,7 +497,7 @@ def run_mirror(db: Optional[str] = None, full: bool = False,
 
 def run_pg_mirror_sync(full_backfill: bool = False) -> Dict[str, Any]:
     """任务入口（手工 / 外部调度用；生产默认由 start_mirror_daemon 跑）。"""
-    if os.environ.get("PG_MIRROR_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
+    if os.environ.get("PG_MIRROR_ENABLED", "0").strip().lower() in ("0", "false", "no", "off"):
         return {"ok": True, "skipped": "PG_MIRROR_ENABLED=0", "tables": 0, "rows": 0}
     out = run_mirror(full=full_backfill)
     return out
