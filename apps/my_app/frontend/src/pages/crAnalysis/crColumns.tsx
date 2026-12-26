@@ -9,13 +9,12 @@
  * ========================================================================== */
 
 import type { ColumnsType } from 'antd/es/table'
-import { Button, Input, Typography } from 'antd'
-import { ArrowDownOutlined, CaretDownOutlined, CaretUpOutlined, SearchOutlined } from '@ant-design/icons'
+import { Typography } from 'antd'
 
+import ColumnFilterControl from '../../components/ColumnFilterControl'
 import { fmtRate, rateColor, COUNT_FIELDS, type CatRow, type Metric, type SubRow } from './crTypes'
 import type { ChartColors } from './crCharts'
 import { subApplicant, type SubColumnWidths } from './crSubTable'
-import { WH } from '../../theme'
 
 const { Text } = Typography
 
@@ -113,12 +112,11 @@ export function categoryColumns(
 }
 
 export interface SubColumnOptions {
-  names: string[]
-  query: string
+  category: string
   applicant: string
   neType: string
   widths: SubColumnWidths
-  onQuery: (v: string) => void
+  onCategory: (v: string) => void
   onApplicant: (v: string) => void
   onNeType: (v: string) => void
 }
@@ -130,70 +128,36 @@ export function subCategoryColumns(
 ): ColumnsType<SubRow> {
   const hint = t('cr.drill.clickHint')
   const { widths } = options
-  const clearHint = t('cr.sub.filterTip')
+  // 列头过滤统一走 ColumnFilterControl（禁止 antd 手写 filterDropdown / filterIcon）
+  const filterTitle = (title: string, value: string, onChange: (v: string) => void) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+      {title}
+      <ColumnFilterControl label={title} value={value} onChange={onChange} />
+    </span>
+  )
   return [
     {
-      title: t('cr.col.category'), dataIndex: 'category', width: widths.category, ellipsis: true,
+      title: filterTitle(t('cr.col.category'), options.category, options.onCategory),
+      dataIndex: 'category', width: widths.category, ellipsis: true,
       render: (v: string) => <Text>{v}</Text>,
     },
     {
-      title: t('cr.col.subCategory'), dataIndex: 'sub_category', width: widths.neType, ellipsis: true,
-      filterIcon: (filtered: boolean) => (
-        <SearchOutlined style={{ color: filtered ? WH.blue : undefined }} aria-label={t('cr.sub.filterHint')} />
-      ),
-      filterDropdown: ({ confirm, clearFilters }: { confirm: () => void; clearFilters?: () => void }) => (
-        <div className="cr-sub-filter" style={{ padding: 12, width: 280, maxWidth: 'calc(100vw - 32px)' }}>
-          <Input
-            allowClear autoFocus value={options.neType} placeholder={t('cr.sub.filterHint')}
-            aria-label={t('cr.sub.filterHint')} onChange={e => options.onNeType(e.target.value)}
-            onPressEnter={confirm}
-          />
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            <Button size="small" disabled={!options.neType} onClick={() => { options.onNeType(''); clearFilters?.(); confirm() }}>{t('cr.sub.clearOne')}</Button>
-            <Button size="small" type="primary" onClick={confirm}>{t('cr.sub.apply')}</Button>
-          </div>
-          <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>{clearHint}</Text>
-        </div>
-      ),
-      filteredValue: options.neType ? [options.neType] : null,
-      onFilter: () => true,
+      title: filterTitle(t('cr.col.subCategory'), options.neType, options.onNeType),
+      dataIndex: 'sub_category', width: widths.neType, ellipsis: true,
       render: (v: string, r: SubRow) => (
         <DrillNum value={v} hint={hint}
           onClick={e => onDrill('total', r.category, v, '', { x: e.clientX, y: e.clientY }, r.creator)} />
       ),
     },
     {
-      title: t('cr.col.applicant'), dataIndex: 'creator_name', width: widths.applicant, ellipsis: true,
-      filterIcon: (filtered: boolean) => (
-        <SearchOutlined style={{ color: filtered ? WH.blue : undefined }} aria-label={t('cr.sub.applicantHint')} />
-      ),
-      filteredValue: options.applicant ? [options.applicant] : null,
-      filterDropdown: ({ confirm, clearFilters }: { confirm: () => void; clearFilters?: () => void }) => (
-        <div className="cr-sub-filter" style={{ padding: 12, width: 260, maxWidth: 'calc(100vw - 32px)' }}>
-          <div role="group" aria-label={t('cr.sub.applicantHint')}
-            style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 240, overflowY: 'auto' }}>
-            {options.names.map(name => (
-              <Button key={name} type={options.applicant === name ? 'primary' : 'text'}
-                aria-pressed={options.applicant === name}
-                onClick={() => options.onApplicant(options.applicant === name ? '' : name)}
-              >{name}</Button>
-            ))}
-          </div>
-          <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>{t('cr.sub.applicantScope')}</Text>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            <Button size="small" disabled={!options.applicant} onClick={() => { options.onApplicant(''); clearFilters?.(); confirm() }}>{t('cr.sub.clearOne')}</Button>
-            <Button size="small" type="primary" onClick={confirm}>{t('cr.sub.apply')}</Button>
-          </div>
-        </div>
-      ),
-      onFilter: () => true,
+      title: filterTitle(t('cr.col.applicant'), options.applicant, options.onApplicant),
+      dataIndex: 'creator_name', width: widths.applicant, ellipsis: true,
       // 展示自然姓名；过滤与下钻用保留的原始工号，两者不混用（见 crTypes.SubRow）。
       render: (_v: string, r: SubRow) => <Text>{subApplicant(r)}</Text>,
     },
     {
       title: t('cr.col.total'), dataIndex: 'total', align: 'right' as const, width: widths.total,
       sorter: (a: SubRow, b: SubRow) => a.total - b.total,
-      sortIcon: ({ sortOrder }) => sortOrder === 'ascend' ? <CaretUpOutlined /> : <CaretDownOutlined />,
       render: (v: number, r: SubRow) => (
         <DrillNum value={v} hint={hint}
           onClick={e => onDrill('total', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY }, r.creator)} />
@@ -202,7 +166,6 @@ export function subCategoryColumns(
     {
       title: t('cr.col.executed'), dataIndex: 'executed', align: 'right' as const, width: widths.executed,
       sorter: (a: SubRow, b: SubRow) => a.executed - b.executed,
-      sortIcon: ({ sortOrder }) => sortOrder === 'ascend' ? <CaretUpOutlined /> : <ArrowDownOutlined />,
       render: (v: number, r: SubRow) => (
         <DrillNum value={v} color={C.executed} hint={hint}
           onClick={e => onDrill('executed', r.category, r.sub_category, '', { x: e.clientX, y: e.clientY }, r.creator)} />

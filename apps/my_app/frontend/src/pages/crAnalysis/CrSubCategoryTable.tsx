@@ -5,9 +5,7 @@ import { SearchOutlined } from '@ant-design/icons'
 import { useI18n } from '../../i18n'
 import type { ChartColors } from './crCharts'
 import { subCategoryColumns, type OnDrill } from './crColumns'
-import {
-  filterSubRows, subApplicantOptions, SUB_COLUMN_WIDTHS, SUB_TABLE_WIDTH,
-} from './crSubTable'
+import { filterSubRows, SUB_COLUMN_WIDTHS, SUB_TABLE_WIDTH } from './crSubTable'
 import type { SubRow } from './crTypes'
 
 const { Text } = Typography
@@ -21,22 +19,25 @@ export default function CrSubCategoryTable({ rows, loading, onDrill, C }: {
 }) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
   const [neType, setNeType] = useState('')
   const [applicant, setApplicant] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(12)
 
-  const data = useMemo(() => filterSubRows(rows, query, applicant, neType), [rows, query, applicant, neType])
-  const names = useMemo(() => subApplicantOptions(filterSubRows(rows, query, '', neType)), [rows, query, neType])
-  const active = query.trim() !== '' || neType.trim() !== '' || applicant !== ''
+  const data = useMemo(
+    () => filterSubRows(rows, query, applicant, neType, category),
+    [rows, query, applicant, neType, category],
+  )
+  const active = query.trim() !== '' || category.trim() !== '' || neType.trim() !== '' || applicant !== ''
   const columns = useMemo(() => subCategoryColumns(t, onDrill, C, {
-    names, query, applicant, neType, widths: SUB_COLUMN_WIDTHS,
-    onQuery: setQuery, onNeType: setNeType, onApplicant: setApplicant,
-  }), [t, onDrill, C, names, query, applicant, neType])
+    category, applicant, neType, widths: SUB_COLUMN_WIDTHS,
+    onCategory: setCategory, onNeType: setNeType, onApplicant: setApplicant,
+  }), [t, onDrill, C, category, applicant, neType])
 
   // 修改任一条件（含外部新数据）都先回第一页，避免停在已经不存在的页。
-  useEffect(() => { setPage(1) }, [query, neType, applicant, rows])
-  const clear = () => { setQuery(''); setNeType(''); setApplicant('') }
+  useEffect(() => { setPage(1) }, [query, category, neType, applicant, rows])
+  const clear = () => { setQuery(''); setCategory(''); setNeType(''); setApplicant('') }
 
   return (
     <>
