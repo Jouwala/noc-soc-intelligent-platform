@@ -367,11 +367,16 @@ def test_cell_excel_write_aligns_prefix_dedupes_slice_and_replaces(monkeypatch):
     cols, pk, rows = upserts[0]
     assert pk == [] and len(rows) == 1 and rows[0][-1] == "2.5"
     assert len(cols) == len(dims) + 1
-    # 切片键是全部维度加对齐后的指标列；DELETE 的键元组也含全部维度
+    # 切片键是全部维度加对齐后的指标列；DELETE 用临时键表 + 等值 Hash Join
     assert cols[-1] == metric_col
-    del_sql, key_tuples = deletes[0]
-    assert "IS NOT DISTINCT FROM" in del_sql and len(key_tuples) == 1
+    ins_sql, key_tuples = deletes[0]
+    assert "_slice_keys" in ins_sql and len(key_tuples) == 1
     assert len(key_tuples[0]) == len(dims)
+    assert any("CREATE TEMP TABLE _slice_keys" in s for s in cur.sqls)
+    assert any("ANALYZE _slice_keys" in s for s in cur.sqls)
+    del_sql = next(s for s in cur.sqls if s.startswith("DELETE FROM"))
+    assert "USING _slice_keys AS v" in del_sql and "IS NOT DISTINCT FROM" not in del_sql
+    assert del_sql.count(" = v.k") == len(dims)
     # 正常双写阶段用 try 锁
     assert any("pg_try_advisory_lock" in s for s in cur.sqls)
 
@@ -543,12 +548,13 @@ def test_excel_group_guard_and_null_group_reupload_rejected():
         "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"]) == ["Begin Time", "Group"]
 
 
-def test_slice_delete_sql_uses_is_not_distinct_from():
+def test_slice_delete_sql_uses_temp_keys_hash_join_equality():
     from backend.services.db.local_kpi_excel import slice_delete_sql
 
     sql = slice_delete_sql("native_db", "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"])
-    assert sql.count("IS NOT DISTINCT FROM") == 2
-    assert "= v.k" not in sql
+    assert "USING _slice_keys AS v" in sql
+    assert sql.count(" = v.k") == 2
+    assert "IS NOT DISTINCT FROM" not in sql
 
 
 def test_upload_excel_local_only_when_remote_off(monkeypatch):
