@@ -222,9 +222,7 @@ def _make_xlsx(headers, rows):
 
 
 def test_parse_excel_upload_and_slice_cols():
-    from backend.services.db.local_kpi_write import (
-        _parse_excel_upload, excel_slice_cols,
-    )
+    from backend.services.db.local_kpi_excel import _parse_excel_upload, excel_slice_cols
 
     data = _make_xlsx(
         ["Begin Time", "SITE ID", "SITE Name", "Metric"],
@@ -251,7 +249,7 @@ def test_parse_excel_upload_and_slice_cols():
 
 
 def test_excel_write_skips_cell_and_unknown_without_pg():
-    from backend.services.db import local_kpi_write as mod
+    from backend.services.db import local_kpi_excel as mod
 
     out = mod.write_excel_upload_local("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
     assert out["skipped"] == "cell-table-not-local"
@@ -260,7 +258,7 @@ def test_excel_write_skips_cell_and_unknown_without_pg():
 
 
 def test_align_excel_columns_prefix_aware_and_ambiguous():
-    from backend.services.db.local_kpi_write import align_excel_columns
+    from backend.services.db.local_kpi_excel import align_excel_columns
 
     existing = ["Begin Time", "Group", "306004:TCH in service rate(%)",
                 "306005:TCH rate(%)", "306006:TCH rate(%)"]
@@ -278,8 +276,24 @@ def test_align_excel_columns_prefix_aware_and_ambiguous():
     assert align_excel_columns(existing, ["Begin Time", "New Metric"])[1] == "New Metric"
 
 
+def test_align_excel_columns_reconstructs_prefix_after_63byte_truncation():
+    from backend.services.db.local_kpi_excel import align_excel_columns
+    from backend.services.db.pg_mirror import _ident
+
+    header = "U31_Cell UL Traffic Volume, PS(GB)_901410_2_UROP.RNC-MO"
+    existing = [_ident("901410214:" + header)]
+    assert existing[0].endswith("RNC-")  # PG 截断吃掉了 MO
+    out = align_excel_columns(["Begin Time", "Group"] + existing,
+                              ["Begin Time", "Group", header])
+    assert out[-1] == existing[0]
+    # 两个不同前缀的截断列都重建命中 → 歧义，不能乱选
+    two = [_ident("901410214:" + header), _ident("901411214:" + header)]
+    with pytest.raises(ValueError, match="多个已有列"):
+        align_excel_columns(two, [header])
+
+
 def test_excel_group_guard_and_null_group_reupload_rejected():
-    from backend.services.db import local_kpi_write as mod
+    from backend.services.db import local_kpi_excel as mod
 
     assert mod.excel_group_guard_error(
         "2G_Main_Kpi_Site_Daily", ["Begin Time", "SITE ID"],
@@ -304,7 +318,7 @@ def test_excel_group_guard_and_null_group_reupload_rejected():
 
 
 def test_slice_delete_sql_uses_is_not_distinct_from():
-    from backend.services.db.local_kpi_write import slice_delete_sql
+    from backend.services.db.local_kpi_excel import slice_delete_sql
 
     sql = slice_delete_sql("native_db", "2G_Main_Kpi_group_Daily", ["Begin Time", "Group"])
     assert sql.count("IS NOT DISTINCT FROM") == 2
@@ -315,7 +329,7 @@ def test_upload_excel_local_only_when_remote_off(monkeypatch):
     from backend.services.db import db_writer_client as dw
 
     monkeypatch.setattr(
-        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        "backend.services.db.local_kpi_excel.write_excel_upload_local",
         lambda *a, **k: {"ok": True, "rows_written": 7, "schema": "native_db"},
     )
     monkeypatch.setattr(
@@ -343,7 +357,7 @@ def test_upload_excel_remote_off_fails_on_skipped(monkeypatch):
         client.upload_excel_bytes("db.sqlite3", "4G_Main_Kpi_Cell_Daily", b"x")
     # mirror-busy：也不能假成功
     monkeypatch.setattr(
-        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        "backend.services.db.local_kpi_excel.write_excel_upload_local",
         lambda *a, **k: {"ok": True, "skipped": "mirror-busy", "rows_written": 0})
     with pytest.raises(RuntimeError, match="本机 Excel 写入未完成"):
         client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Site_Daily", b"x")
@@ -353,7 +367,7 @@ def test_upload_excel_local_exception_still_posts_remote(monkeypatch):
     from backend.services.db import db_writer_client as dw
 
     monkeypatch.setattr(
-        "backend.services.db.local_kpi_write.write_excel_upload_local",
+        "backend.services.db.local_kpi_excel.write_excel_upload_local",
         lambda *a, **k: (_ for _ in ()).throw(ConnectionError("PG down")),
     )
     monkeypatch.setattr(

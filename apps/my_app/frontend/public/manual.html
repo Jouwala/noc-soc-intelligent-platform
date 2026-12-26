@@ -1010,7 +1010,8 @@ PG（<code>backend/services/db/local_kpi_write.py</code>）。映射与读侧镜
 <code>*_Main_Kpi_Site_Daily</code> / <code>*_Main_Kpi_group_Daily</code> 解析 xlsx 后在同一个事务里做切片替换
 （Site 日表按 <code>(Begin Time, Group, 站点 ID)</code>，Group/NW 日表按 <code>(Begin Time, Group)</code>，
 同批同键保末行，不加/不重建唯一索引）。Excel 表头先按精确/大小写、再按剥离 <code>^\d+:</code>
-指标前缀后的唯一匹配对齐已有列（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
+指标前缀后的唯一匹配对齐已有列；PG 列名被 63 字节截断时用已有列的数字前缀重建
+<code>前缀:表头</code> 再比较（两列撞同一列或剥前缀命中多列视为歧义）；切片键为空/NULL、
 Site 文件缺 Group 而表已有 Group、列对齐歧义都整批 <code>ok=False</code> 不写库。删除用
 <code>IS NOT DISTINCT FROM</code>。3 张 <code>*_Main_Kpi_Cell_Daily</code> 本机仍无宿主表，返回
 skipped=<code>cell-table-not-local</code>，仍只走远程。</p>

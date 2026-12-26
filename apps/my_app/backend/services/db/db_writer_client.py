@@ -339,7 +339,8 @@ class DbWriterClient:
         # 先写本机 PG（main_kpi 的 Site/Group 日表）；失败不阻断远程上传（与 write_data 同原则）。
         remote_ok = True
         try:
-            from backend.services.db.local_kpi_write import remote_write_enabled, write_excel_upload_local
+            from backend.services.db.local_kpi_excel import write_excel_upload_local
+            from backend.services.db.local_kpi_write import remote_write_enabled
             remote_ok = remote_write_enabled()
             local = write_excel_upload_local(db, table, file_bytes, add_group_column, group_value)
         except Exception as exc:  # noqa: BLE001
