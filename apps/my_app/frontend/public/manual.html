@@ -956,13 +956,13 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tbody>
 <tr>
 <td><code>PG_MIRROR_ENABLED</code></td>
-<td><code>1</code></td>
-<td>关闭镜像（守护与手工任务都跳过）。<strong>2026-12-26 起生产 <code>.env</code> 显式设 <code>0</code></strong>（本地权威收口后不再从远端拉取）</td>
+<td><code>0</code></td>
+<td><strong>2026-12-26 起默认 0</strong>（生产 <code>.env</code> 与 <code>.env.example</code> 同步为 0）：关闭镜像（守护与手工任务都跳过）；本地权威收口后不再从远端拉取，回填/回退双写才显式设 <code>1</code></td>
 </tr>
 <tr>
 <td><code>PG_MIRROR_DAEMON</code></td>
-<td><code>1</code></td>
-<td>关闭后端内常驻守护（仍可手工跑 CLI）。<strong>2026-12-26 起生产 <code>.env</code> 显式设 <code>0</code></strong>；回退双写时设 <code>1</code>。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起）</td>
+<td><code>0</code></td>
+<td><strong>2026-12-26 起默认 0</strong>（生产 <code>.env</code> 与 <code>.env.example</code> 同步为 0）：后端不启动常驻镜像守护；回退双写时设 <code>1</code>。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起）</td>
 </tr>
 <tr>
 <td><code>PG_READ_ENABLED</code></td>

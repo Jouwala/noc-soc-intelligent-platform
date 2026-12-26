@@ -117,7 +117,15 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
     """
     from backend.services.db.pg_mirror import _ident
 
-    lower = {_ident(c).lower(): c for c in existing}
+    def _colkey(name: str) -> str:
+        # PG 列名与 Excel 表头都可能一侧是 NBSP、一侧普通空格（4G Managed Element /
+        # E-UTRAN FDD Cell ID 等）；比较前统一把 NBSP 归空格并 trim。保留原始
+        # 已有列名用于写库（不修改 existing 本身）。
+        return _ident(str(name)).replace("\xa0", " ").strip().lower()
+
+    lower: Dict[str, str] = {}
+    for c in existing:
+        lower.setdefault(_colkey(c), c)
 
     def _candidates(col: str) -> List[str]:
         """已有列里可能对应 Excel 表头 col 的候选（处理 PG 63 字节截断）。
@@ -133,15 +141,15 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
         用前缀去凑会把新指标静默写进旧列（Issue #506）。
         """
         base = _strip_metric_prefix(col)
-        base_id = _ident(base).lower()
+        base_id = _colkey(base)
         found = set()
         for e in existing:
             m = _METRIC_PREFIX_RE.match(e)
             ebase = _strip_metric_prefix(e)
-            if _ident(ebase).lower() == base_id:
+            if _colkey(ebase) == base_id:
                 found.add(e)
                 continue
-            if m and _ident(m.group(0) + base).lower() == e.lower():
+            if m and _colkey(m.group(0) + base) == _colkey(e):
                 found.add(e)
                 continue
         return sorted(found)
@@ -151,8 +159,8 @@ def align_excel_columns(existing: Sequence[str], columns: Sequence[str]) -> List
     for col in columns:
         if col in existing:
             target = col
-        elif _ident(col).lower() in lower:
-            target = lower[_ident(col).lower()]
+        elif _colkey(col) in lower:
+            target = lower[_colkey(col)]
         else:
             cand = _candidates(col)
             if len(cand) == 1:

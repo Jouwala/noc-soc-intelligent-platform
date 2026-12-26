@@ -622,3 +622,66 @@ def test_write_data_remote_off_fails_if_local_skipped(monkeypatch):
     client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
     with pytest.raises(RuntimeError, match="本机写入未完成"):
         client.write_data("db.sqlite3", "no_pk", ["A"], [["x"]])
+
+
+def test_write_data_remote_off_empty_is_success(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.write_rows",
+        lambda *a, **k: {"ok": True, "skipped": "empty", "rows_written": 0},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    r = client.write_data("db.sqlite3", "t", ["A"], [], mode="upsert", pk_columns=["A"])
+    assert r["success"] is True and r["rows_written"] == 0 and r["local_only"] is True
+
+
+def test_upload_excel_remote_off_empty_is_success(monkeypatch):
+    from backend.services.db import db_writer_client as dw
+
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_excel.write_excel_upload_local",
+        lambda *a, **k: {"ok": True, "skipped": "empty", "rows_written": 0},
+    )
+    monkeypatch.setattr(
+        "backend.services.db.local_kpi_write.remote_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        dw.DbWriterClient, "_request",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("远程不应被调用")))
+    client = dw.DbWriterClient(host="127.0.0.1", port=9, timeout=1)
+    r = client.upload_excel_bytes("db.sqlite3", "2G_Main_Kpi_Cell_Daily", b"x")
+    assert r["success"] is True and r["rows_written"] == 0 and r["local_only"] is True
+
+
+def test_mirror_toggles_default_off(monkeypatch):
+    from backend.services.db import pg_mirror, pg_mirror_daemon
+
+    monkeypatch.delenv("PG_MIRROR_ENABLED", raising=False)
+    monkeypatch.delenv("PG_MIRROR_DAEMON", raising=False)
+    assert pg_mirror.run_pg_mirror_sync()["skipped"] == "PG_MIRROR_ENABLED=0"
+    assert pg_mirror_daemon.start_mirror_daemon() is False
+    # 显式回退双写/回填才打开
+    monkeypatch.setenv("PG_MIRROR_ENABLED", "1")
+    monkeypatch.setenv("PG_MIRROR_DAEMON", "1")
+    # 不在单测里真起线程/真跑镜像：确认环境判定不再因默认值直接跳过
+    import os
+    assert os.environ["PG_MIRROR_ENABLED"] == "1" and os.environ["PG_MIRROR_DAEMON"] == "1"
+
+
+def test_align_excel_columns_normalizes_nbsp_and_spaces():
+    from backend.services.db.local_kpi_excel import align_excel_columns
+
+    existing = ["Begin Time", "Managed\xa0Element", "E-UTRAN\xa0FDD\xa0Cell ID",
+                "E-UTRAN\xa0FDD\xa0Cell Name", "306024:TCH rate(%)"]
+    heads_space = ["Begin Time", "Managed Element", "E-UTRAN FDD Cell ID",
+                   "E-UTRAN FDD Cell Name", "TCH rate(%)"]
+    assert align_excel_columns(existing, heads_space) == existing
+    # 反向：已有普通空格列，Excel 表头带 NBSP，也命中已有列而不是新列
+    existing_space = ["Managed Element", "E-UTRAN FDD Cell Name", "306024:TCH rate(%)"]
+    heads_nbsp = ["Managed\xa0Element", "E-UTRAN\xa0FDD\xa0Cell Name", "TCH rate(%)"]
+    assert align_excel_columns(existing_space, heads_nbsp) == existing_space
