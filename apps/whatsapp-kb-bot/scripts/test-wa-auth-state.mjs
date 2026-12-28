@@ -5,7 +5,7 @@
  * 2026-12-28 事故：notify.js 的 creds.json 被写门狗在 saveCreds 写入瞬间强杀，
  * 截成 0 字节，之后每次重连都 code=408。这里验证原子写与 .bak 自愈。
  */
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { useAtomicMultiFileAuthState, parseCredsText } from '../src/waAuthState.js';
@@ -54,6 +54,7 @@ try {
   check(parseCredsText(await readFile(join(dir, 'creds.json'), 'utf8'))?.me?.name === 'first', '恢复后 creds.json 已重写为有效 JSON');
   check((await readdir(dir)).some((f) => f.startsWith('creds.json.corrupt-')), '坏文件改名保留为证据');
   check(logs.some((l) => l.includes('无法解析')), '记录了凭据损坏日志');
+  check(parseCredsText('{}') === null, '{} 不是有效 creds（缺关键密钥字段）');
 
   // ---- 没有 .bak：按首次登录处理（等待扫码），不再拿着坏凭据空转 ----
   const dir2 = await freshDir();
@@ -74,6 +75,46 @@ try {
   await third.saveCreds();
   check(parseCredsText(await readFile(join(dir3, 'creds.json.bak'), 'utf8'))?.me?.name === 'good', '当前文件损坏时保留原 .bak');
   check(parseCredsText(await readFile(join(dir3, 'creds.json'), 'utf8'))?.me?.name === 'newer', '新写入的 creds 仍完整可解析');
+
+  // ---- creds.json 为 {}（不是截断但也无效）：同样自愈，且不能毒化 .bak ----
+  const dir5 = await freshDir();
+  const fifth = await useAtomicMultiFileAuthState(dir5);
+  fifth.state.creds.me = { id: '555@s.whatsapp.net', name: 'good' };
+  await fifth.saveCreds();
+  fifth.state.creds.me = { id: '666@s.whatsapp.net', name: 'second' };
+  await fifth.saveCreds();
+  await writeFile(join(dir5, 'creds.json'), '{}', 'utf8');
+  const logs5 = [];
+  const recovered5 = await useAtomicMultiFileAuthState(dir5, { log: (l) => logs5.push(l) });
+  check(recovered5.state.creds.me?.name === 'good', '{} 也判无效并从 .bak 恢复');
+  check(parseCredsText(await readFile(join(dir5, 'creds.json.bak'), 'utf8'))?.me?.name === 'good', '{} 恢复后 .bak 仍是有效凭据');
+  check(logs5.some((l) => l.includes('无法解析')), '{} 损坏也记录日志');
+  await writeFile(join(dir5, 'creds.json'), '{}', 'utf8');
+  await recovered5.saveCreds();
+  check(parseCredsText(await readFile(join(dir5, 'creds.json'), 'utf8'))?.me?.name === 'good', '{} 状态下 saveCreds 写回有效 creds');
+  check(parseCredsText(await readFile(join(dir5, 'creds.json.bak'), 'utf8'))?.me?.name === 'good', '{} 状态下 saveCreds 不把 .bak 覆盖成 {}');
+
+  // ---- 备份失败（best-effort）不得阻断主凭据写入、不得让 saveCreds 抛出 ----
+  const dir6 = await freshDir();
+  const sixth = await useAtomicMultiFileAuthState(dir6);
+  sixth.state.creds.me = { id: '777@s.whatsapp.net', name: 'before' };
+  await sixth.saveCreds();
+  sixth.state.creds.me = { id: '888@s.whatsapp.net', name: 'after' };
+  await sixth.saveCreds();
+  await rm(join(dir6, 'creds.json.bak'));
+  await mkdir(join(dir6, 'creds.json.bak'));
+  const logs6 = [];
+  const seventh = await useAtomicMultiFileAuthState(dir6, { log: (l) => logs6.push(l) });
+  seventh.state.creds.me = { id: '999@s.whatsapp.net', name: 'final' };
+  let threw = false;
+  try {
+    await seventh.saveCreds();
+  } catch {
+    threw = true;
+  }
+  check(!threw, '备份失败不阻断 saveCreds');
+  check(parseCredsText(await readFile(join(dir6, 'creds.json'), 'utf8'))?.me?.name === 'final', '备份失败时新 creds 仍写入');
+  check(logs6.some((l) => l.includes('备份 creds.json.bak 失败')), '备份失败写日志');
 
   // ---- keys 读写删 + 并发保存不产生半截文件 ----
   const dir4 = await freshDir();

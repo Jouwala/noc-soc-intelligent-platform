@@ -2590,8 +2590,8 @@ WARNING: whatsapp-kb-bot is connected but has not handled a message for 8h.
 - `autostart-notify.ps1`：进程活着且心跳仍在刷新时（重连中 / 等待扫码）不再重启；
   只有进程不存在或心跳超过 300s 没更新才拉起。`notify.js` 等二维码时也刷新心跳，
   避免看门狗把正在等待扫码的进程当成卡死。
-- 单测：`scripts/test-wa-auth-state.mjs`（18 条，覆盖原子写 / .bak 恢复 / 无备份初始化 /
-  并发保存）。
+- 单测：`scripts/test-wa-auth-state.mjs`（27 条，覆盖原子写 / .bak 恢复 / 无备份初始化 /
+  `{}` 无效凭据识别与不毒化 .bak / 备份失败不阻断主写 / 并发保存）。
 
 **凭据已经坏了的机器（本次现场）**：`data/auth-notify/creds.json` 0 字节且此前没有
 `.bak`，无法自动恢复，必须重新扫码登录 notify 设备（`npm run notify`，或在 my_app

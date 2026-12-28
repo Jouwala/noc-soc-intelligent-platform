@@ -25,12 +25,28 @@ export function fixAuthFileName(file) {
   return file?.replace(/\//g, '__')?.replace(/:/g, '-');
 }
 
-/** 解析 creds 文本；空串、截断、非对象一律返回 null，不抛异常。 */
+/**
+ * 解析并校验 creds 文本；空串、截断、非对象、缺关键密钥字段一律返回 null，不抛异常。
+ *
+ * 不能只判「是 JSON 对象」：Disk 上出现 `{}`（例如进程在截断后又被写回空对象）
+ * 时若不判无效，就会拿它当有效 creds 继续握手，并在下一次 saveCreds 前把
+ * 好的 `creds.json.bak` 覆盖成 `{}`，自愈网被毒化（Muse 1 审核 2026-12-28）。
+ * 有效凭据必须至少带噪声密钥、签名身份密钥的私钥部分和 registrationId。
+ */
 export function parseCredsText(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
   try {
     const data = JSON.parse(text, BufferJSON.reviver);
-    return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const valid =
+      data.noiseKey &&
+      typeof data.noiseKey === 'object' &&
+      data.noiseKey.private &&
+      data.signedIdentityKey &&
+      typeof data.signedIdentityKey === 'object' &&
+      data.signedIdentityKey.private &&
+      Number.isFinite(data.registrationId);
+    return valid ? data : null;
   } catch {
     return null;
   }
@@ -75,7 +91,13 @@ export async function useAtomicMultiFileAuthState(folder, { log = () => {} } = {
     return withLock(filePath, async () => {
       const text = JSON.stringify(data, BufferJSON.replacer);
       if (file === 'creds.json') {
-        await backupCurrentCreds();
+        // 备份是 best-effort：失败只记日志，绝不能阻断主凭据写入。
+        // 否则磁盘/权限瞬时错误会让 Baileys 的 saveCreds 抛出，拖垮守护进程。
+        try {
+          await backupCurrentCreds();
+        } catch (err) {
+          log(`! 备份 creds.json.bak 失败（继续写入主文件）：${err?.message || err}`);
+        }
         await writeAtomic(filePath, text);
         return;
       }
