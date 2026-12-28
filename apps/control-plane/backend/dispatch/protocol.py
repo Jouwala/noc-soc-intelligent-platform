@@ -96,7 +96,7 @@ def resolve_issue_number(body: str | None, head_ref: str | None) -> int | None:
     m = re.search(r"task:\s*#(\d+)", body)
     if m:
         return int(m.group(1))
-    m = re.match(r"agent/(?:muse-[2-5]-|msnoc1-claude-)?task-(\d+)(-|$)", head_ref)
+    m = re.match(r"agent/(?:muse-[1-5]-|msnoc1-claude-)?task-(\d+)(-|$)", head_ref)
     if m:
         return int(m.group(1))
     return None

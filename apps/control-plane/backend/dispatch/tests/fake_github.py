@@ -109,7 +109,7 @@ class FakeGitHub(GitHubClient):
         self,
         number: int,
         *,
-        agent: str = "agent:muse-2",
+        agent: str = "agent:muse-1",
         body: str = "## 任务说明\n可认领。\n",
     ) -> dict[str, Any]:
         return self.seed_issue(number, labels=("state:todo", agent), body=body)

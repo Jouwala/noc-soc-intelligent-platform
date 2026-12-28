@@ -16,7 +16,7 @@
 ## 一、全景：一个任务的自动化生命周期
 
 ```
-Issue 建好（模板 agent-task.md，带 agent:muse-2/3/4/5 + state:todo）
+Issue 建好（模板 agent-task.md，带 agent:muse-1/3/4/5 + state:todo（Muse 2 只审核，不再派单））
 │ dispatch-check.yml：缺字段提醒、依赖未满足打 state:blocked
 ▼
 Worker 认领：发认领评论 + 打 state:claimed
@@ -328,7 +328,7 @@ Search API（`GET /search/issues?q=...`，q 参数 urlencode 编码），
      上次运行已登记），走对账；ref 不存在 = 锚点 SHA 无效等真实错误，
      **显式抛错**，不当成“已登记”静默丢分派。
 2. 评论机器可读头带 `dispatch_id`，例如
-   `<!-- agent-msg: TASK_ASSIGNED, task: #7, from: github-actions, to: muse-2,
+   `<!-- agent-msg: TASK_ASSIGNED, task: #7, from: github-actions, to: muse-1,
    at: ..., dispatch_id: issue-7-... -->`；对账时**分页扫全量评论**按
    `dispatch_id` 判重，而不是只看第一页。
 3. ref 存在但评论缺失（上次登记后进程崩溃 / 评论写入失败）→ 补发一次评论。

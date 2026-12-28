@@ -18,7 +18,7 @@ from dispatch.tests.fake_github import FakeGitHub
 
 FULL_BODY = (
     "## 任务说明\n实现分派。\n"
-    "## 负责人\nagent:muse-2\n"
+    "## 负责人\nagent:muse-1\n"
     "## 优先级\nP1\n"
     "## 文件修改范围\ndocs/\n"
     "## 依赖任务\n无\n"

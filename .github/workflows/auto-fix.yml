@@ -25,11 +25,10 @@
 # 安全阀（任务说明第 4 条）：
 #   - 只建 Issue、发评论、打 needs-replan 标签；不改代码、不合并、
 #     不关闭原 Issue；
-#   - 原开发 Agent 认原 Issue 上的任意 agent:muse-N 标签（muse-2/3/4/5，
-#     与分派白名单一致）；取不到时默认派给 muse-2（并在正文注明请 Muse 1
+#   - 原开发 Agent 认原 Issue 上的任意 agent:muse-N 标签（muse-1/3/4/5，
+#     与分派白名单一致；Muse 2 只审核不修代码）；取不到时默认派给 muse-1（并在正文注明请协调者
 #     复核），禁止创建无 agent 标签的修复 Issue（P0-3：无负责人修复 Issue
-#     对 auto-dispatch 永久不可见，只能等人工指派）；muse-1 是协调者
-#     不写业务代码，不回派；
+#     对 auto-dispatch 永久不可见，只能等人工指派）；
 #   - 幂等：同一根任务 + 同一失败 HEAD SHA 只建一个修复 Issue，
 #     重复触发（标签被摘下重打等）直接跳过；
 #   - needs-replan 是终止标记：原 Issue 已带它时整体跳过；第 4 次
@@ -141,16 +140,17 @@ jobs:
           fi
           ROUND=$((EXISTING + 1))
 
-          # 原开发 Agent：认原 Issue 上的任意 agent:muse-N 标签
-          # （muse-2/3/4/5，与分派白名单一致；muse-1 是协调者不写业务
-          # 代码，排除在外，落到默认 muse-2）；取不到时默认派给 muse-2，
+          # 原开发 Agent：认原 Issue 上的任意 agent:muse-N 标签（2026-12-28 起
+          # Muse 1 可写代码、Muse 2 专职审核，因此排除 muse-2；默认 muse-1），
           # 禁止创建无 agent 标签的修复 Issue（P0-3）。
-          AGENT="$(echo "$LABELS" | grep -oE '^agent:muse-[2-9][0-9]*$' | head -n 1 | sed 's/^agent://' || true)"
+          # 注意：[0-9]+ 比当前白名单宽是给未来新 Muse 编号预留；真正可派单的
+          # 白名单仍由 builder_registry（注册表）在 auto-dispatch 处强校验。
+          AGENT="$(echo "$LABELS" | grep -oE '^agent:muse-[0-9]+$' | grep -vx 'agent:muse-2' | head -n 1 | sed 's/^agent://' || true)"
           DEFAULTED=""
           if [ -z "$AGENT" ]; then
-            AGENT="muse-2"
+            AGENT="muse-1"
             DEFAULTED="yes"
-            echo "原 Issue 无 agent 标签，修复 Issue 默认派给 muse-2（请 Muse 1 复核是否应改派）"
+            echo "原 Issue 无可用开发 agent 标签，修复 Issue 默认派给 muse-1（请协调者复核是否应改派）"
           fi
 
           # 建修复 Issue：正文按 agent-task.md 模板填齐，首行放计数标记。
@@ -169,7 +169,7 @@ jobs:
             echo "## 负责人"
             echo
             if [ -n "$DEFAULTED" ]; then
-              echo "负责人：agent:$AGENT（默认指派：原 Issue 无 agent 标签，请 Muse 1 复核是否应改派）"
+            echo "负责人：agent:$AGENT（默认指派：原 Issue 无可用开发 agent 标签，请协调者复核是否应改派）"
             else
               echo "负责人：agent:$AGENT（回派原开发 Agent）"
             fi
@@ -203,7 +203,7 @@ jobs:
             echo "状态：state:todo"
           } > /tmp/fix-body.md
 
-          # AGENT 恒有值（取不到时已默认 muse-2），修复 Issue 一定带 agent 标签。
+          # AGENT 恒有值（取不到时已默认 muse-1），修复 Issue 一定带 agent 标签。
           LABELS_JSON="[\"state:todo\", \"agent:$AGENT\"]"
           TITLE="[修复] #$ISSUE QA 失败（第 $ROUND 轮）：$ORIG_TITLE"
           RESP="$(jq -n --arg title "$TITLE" --rawfile body /tmp/fix-body.md --argjson labels "$LABELS_JSON" \
@@ -222,7 +222,7 @@ jobs:
             echo "- 失败报告：$QA_URL（PR #$PR_NUMBER，HEAD SHA \`$HEAD_SHA\`）"
             echo "- 修复轮次：第 $ROUND 次（上限 3）"
             if [ -n "$DEFAULTED" ]; then
-              echo "- 负责人：agent:$AGENT（默认指派：原 Issue 无 agent 标签，请 Muse 1 复核是否应改派）"
+              echo "- 负责人：agent:$AGENT（默认指派：原 Issue 无可用开发 agent 标签，请协调者复核是否应改派）"
             else
               echo "- 负责人：agent:$AGENT（回派原开发 Agent）"
             fi

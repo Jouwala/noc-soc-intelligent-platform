@@ -50,7 +50,7 @@ def _blocked_issue(
 ) -> None:
     fake.seed_issue(
         number,
-        labels=("state:blocked", "agent:muse-2"),
+        labels=("state:blocked", "agent:muse-1"),
         body=f"## 任务说明\n\n## 优先级\n\n{priority}\n",
         pull_request=is_pr,
     )
@@ -153,7 +153,7 @@ def test_parse_priority() -> None:
 
 def test_blocked_since_from_events() -> None:
     events = [
-        {"id": 1, "event": "labeled", "label": {"name": "agent:muse-2"},
+        {"id": 1, "event": "labeled", "label": {"name": "agent:muse-1"},
          "created_at": "2026-11-18T10:00:00Z"},
         {"id": 2, "event": "labeled", "label": {"name": "state:blocked"},
          "created_at": "2026-11-18T11:00:00Z"},
@@ -302,7 +302,7 @@ def _ownerless_issue(
 def test_ownerless_scan_posts_single_rolling_alert(fake: FakeGitHub) -> None:
     _ownerless_issue(fake, 20, created_at="2026-11-18T01:00:00Z")
     _ownerless_issue(fake, 21, created_at="2026-11-18T02:00:00Z")
-    _ownerless_issue(fake, 22, agent="agent:muse-2")  # 有负责人，排除
+    _ownerless_issue(fake, 22, agent="agent:muse-1")  # 有负责人，排除
     _ownerless_issue(fake, 23, is_pr=True)  # PR 条目，排除
     assert scan_ownerless_tasks(fake, REPO, now=NOW) == [20, 21]
     inbox = find_inbox(fake, REPO)

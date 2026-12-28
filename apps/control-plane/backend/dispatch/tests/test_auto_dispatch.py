@@ -38,7 +38,7 @@ def test_happy_path_dispatches_and_comments(fake: FakeGitHub, merged_pr) -> None
     result = _dispatch(fake)
     assert result["status"] == "dispatched"
     assert result["issue"] == 7
-    assert result["agent"] == "agent:muse-2"
+    assert result["agent"] == "agent:muse-1"
     comments = fake.comments_for(7)
     assert len(comments) == 1
     assert ASSIGNED in comments[0]
@@ -76,13 +76,13 @@ def test_pr_not_targeting_main_is_skipped(fake: FakeGitHub) -> None:
 
 def test_freed_builder_has_priority(fake: FakeGitHub) -> None:
     fake.seed_pull(31, HEAD_SHA, merge_sha=MERGE_SHA, labels=("agent:muse-3",))
-    fake.seed_ready_issue(3, agent="agent:muse-2")
+    fake.seed_ready_issue(3, agent="agent:muse-1")
     fake.seed_ready_issue(5, agent="agent:muse-3")
     assert _dispatch(fake)["issue"] == 5
 
 
 def test_pull_request_entries_are_not_candidates(fake: FakeGitHub, merged_pr) -> None:
-    fake.seed_issue(3, labels=("state:todo", "agent:muse-2"), pull_request=True)
+    fake.seed_issue(3, labels=("state:todo", "agent:muse-1"), pull_request=True)
     fake.seed_ready_issue(7)
     assert _dispatch(fake)["issue"] == 7
 
@@ -203,7 +203,7 @@ def test_comment_ledger_handles_reconcile_timeout(fake: FakeGitHub) -> None:
 
 # --------------------------------------------------------------------- 分页
 def test_comments_on_second_page_block_readiness(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     bodies = [f"进展 {i}" for i in range(149)]
     bodies.append("<!-- agent-claim: muse-2, 2026-11-13T19:30:00Z -->")
     fake.seed_comments(7, bodies)
@@ -213,7 +213,7 @@ def test_comments_on_second_page_block_readiness(fake: FakeGitHub) -> None:
 
 
 def test_assigned_marker_on_second_page_blocks_readiness(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     bodies = [f"进展 {i}" for i in range(149)]
     bodies.append(f"<!-- {ASSIGNED}, task: #7 -->")
     fake.seed_comments(7, bodies)
@@ -232,7 +232,7 @@ def test_issues_on_later_pages_are_discovered(fake: FakeGitHub, merged_pr) -> No
 
 
 def test_comment_page_two_failure_is_explicit(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comments(7, [f"c{i}" for i in range(150)])
     fake.retry_limit = 0
     fake.inject(method="GET", path_contains="page=2", status=500, times=5)
@@ -241,7 +241,7 @@ def test_comment_page_two_failure_is_explicit(fake: FakeGitHub) -> None:
 
 
 def test_dependency_query_failure_is_explicit(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"), body="depends on #99")
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"), body="depends on #99")
     fake.retry_limit = 0
     fake.inject(method="GET", path_contains="/issues/99", status=500, times=5)
     with pytest.raises(GitHubAPIError):
@@ -250,7 +250,7 @@ def test_dependency_query_failure_is_explicit(fake: FakeGitHub) -> None:
 
 def test_open_dependency_blocks_readiness(fake: FakeGitHub) -> None:
     fake.seed_issue(3, state="open")
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"), body="depends on #3")
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"), body="depends on #3")
     ok, reason = is_ready(fake, fake.get_issue(7))
     assert ok is False
     assert "依赖" in reason
@@ -258,7 +258,7 @@ def test_open_dependency_blocks_readiness(fake: FakeGitHub) -> None:
 
 def test_closed_dependency_allows_readiness(fake: FakeGitHub) -> None:
     fake.seed_issue(3, state="closed")
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"), body="depends on #3")
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"), body="depends on #3")
     ok, _reason = is_ready(fake, fake.get_issue(7))
     assert ok is True
 
@@ -294,7 +294,7 @@ AUTO_FIX_BODY = (
 def test_auto_fix_parent_dependency_is_ignored(fake: FakeGitHub) -> None:
     """修复任务对原 Issue 的 depends on 是自依赖：原 Issue 未关闭不再阻塞。"""
     fake.seed_issue(99, state="open")
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"), body=AUTO_FIX_BODY)
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"), body=AUTO_FIX_BODY)
     ok, _reason = is_ready(fake, fake.get_issue(7))
     assert ok is True
 
@@ -303,7 +303,7 @@ def test_auto_fix_task_other_dependencies_still_block(fake: FakeGitHub) -> None:
     fake.seed_issue(99, state="open")
     fake.seed_issue(98, state="open")
     body = AUTO_FIX_BODY + "\ndepends on #98\n"
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"), body=body)
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"), body=body)
     ok, reason = is_ready(fake, fake.get_issue(7))
     assert ok is False
     assert "#98" in reason
@@ -311,7 +311,7 @@ def test_auto_fix_task_other_dependencies_still_block(fake: FakeGitHub) -> None:
 
 # --------------------------------------------------------------------- 分派超时
 def test_stale_assignment_allows_redispatch(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     old = (NOW - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     fake.seed_comment(
         7,
@@ -323,7 +323,7 @@ def test_stale_assignment_allows_redispatch(fake: FakeGitHub) -> None:
 
 
 def test_fresh_assignment_still_blocks(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     recent = (NOW - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     fake.seed_comment(
         7,
@@ -338,7 +338,7 @@ def test_fresh_assignment_still_blocks(fake: FakeGitHub) -> None:
 # --------------------------------------------------------------------- 认领过期（P0-2 死锁修复）
 def test_expired_claim_allows_redispatch(fake: FakeGitHub) -> None:
     """最新认领已被 CLAIM_EXPIRED 覆盖：不再阻塞，允许重新分派。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(7, "<!-- agent-claim: muse-2, 2026-11-16T08:00:00Z -->")
     fake.seed_comment(
         7,
@@ -352,7 +352,7 @@ def test_expired_claim_allows_redispatch(fake: FakeGitHub) -> None:
 
 def test_reclaim_after_expiry_still_blocks(fake: FakeGitHub) -> None:
     """过期后又被重新认领：最新认领晚于最新过期，仍阻塞。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(7, "<!-- agent-claim: muse-2, 2026-11-16T08:00:00Z -->")
     fake.seed_comment(
         7,
@@ -367,7 +367,7 @@ def test_reclaim_after_expiry_still_blocks(fake: FakeGitHub) -> None:
 
 def test_claim_without_timestamp_still_blocks(fake: FakeGitHub) -> None:
     """老格式认领评论（无时间戳）：无法判断是否已过期，保守阻塞。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(7, "<!-- agent-claim: muse-2 -->")
     ok, reason = is_ready(fake, fake.get_issue(7))
     assert ok is False
@@ -378,7 +378,7 @@ def test_expired_claim_then_new_expired_claim_allows_redispatch(
     fake: FakeGitHub,
 ) -> None:
     """认领→过期→再认领→再过期：最新过期晚于最新认领，允许重派。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(7, "<!-- agent-claim: muse-2, 2026-11-16T08:00:00Z -->")
     fake.seed_comment(
         7,
@@ -397,7 +397,7 @@ def test_expired_claim_then_new_expired_claim_allows_redispatch(
 
 def test_task_accepted_claim_expired_allows_redispatch(fake: FakeGitHub) -> None:
     """ref-CAS 的 TASK_ACCEPTED 认领格式（Worker 实际写的）同样适用过期豁免。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(
         7,
         "<!-- agent-msg: TASK_ACCEPTED, task: #7, from: muse-2-linux, "
@@ -414,7 +414,7 @@ def test_task_accepted_claim_expired_allows_redispatch(fake: FakeGitHub) -> None
 
 def test_task_accepted_claim_without_expiry_still_blocks(fake: FakeGitHub) -> None:
     """TASK_ACCEPTED 认领无过期记录：仍阻塞（与原来一致）。"""
-    fake.seed_issue(7, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:todo", "agent:muse-1"))
     fake.seed_comment(
         7,
         "<!-- agent-msg: TASK_ACCEPTED, task: #7, from: muse-2-linux, "

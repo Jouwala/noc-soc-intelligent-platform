@@ -60,7 +60,7 @@ SCHEDULER_FAMILIES: tuple[tuple[str, str], ...] = (
     ("refs/heads/dispatch/", "dispatch（TASK-07 分派/QA 登记）"),
 )
 #: 任务分支：旧格式 agent/task-<N> 与新格式 agent/<agent-slug>-task-<N> 都认。
-_TASK_BRANCH_RE = re.compile(r"^refs/heads/agent/(muse-[2-5]-|msnoc1-claude-)?task-\d+")
+_TASK_BRANCH_RE = re.compile(r"^refs/heads/agent/(muse-[1-5]-|msnoc1-claude-)?task-\d+")
 
 #: 预警阈值默认值（预警线，非硬配额；见模块 docstring）。
 DEFAULT_WARN_TOTAL = 1000
