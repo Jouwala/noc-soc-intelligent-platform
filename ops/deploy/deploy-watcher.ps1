@@ -24,6 +24,7 @@ param(
     [int]$RestartTimeoutSec = 900,
     [int]$VerifyTimeoutSec = 240,
     [int]$PollSeconds = 60,
+    [int]$RunnerSyncAlertAfter = 3,
     # 人工确认问题已处理后，显式重试同一个失败过的 target（计划任务默认不带此开关）。
     [switch]$RetryFailed
 )
@@ -44,7 +45,6 @@ $PsExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.e
 $ProcessTimeoutLib = Join-Path $PSScriptRoot 'lib\process-timeout.ps1'
 if (-not (Test-Path -LiteralPath $ProcessTimeoutLib)) { throw "缺少硬超时执行模块：$ProcessTimeoutLib" }
 . $ProcessTimeoutLib
-
 function Write-DeployLog {
     param([string]$Message)
     $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
@@ -56,16 +56,16 @@ function Write-DeployLog {
     } catch { }
     Write-Host $line
 }
-
 function Get-DeployState {
     $s = @{
         deployedSha = ''; lastAttemptSha = ''; status = 'idle'; reason = ''; updatedAt = ''
         pendingRunnerSync = '0'; failedSha = ''; inflightChanged = ''; inflightPrev = ''
+        runnerSyncFailures = '0'
     }
     if (Test-Path -LiteralPath $StateFile) {
         try {
             $raw = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
-            foreach ($k in @('deployedSha', 'lastAttemptSha', 'status', 'reason', 'updatedAt', 'pendingRunnerSync', 'failedSha', 'inflightChanged', 'inflightPrev')) {
+            foreach ($k in @('deployedSha', 'lastAttemptSha', 'status', 'reason', 'updatedAt', 'pendingRunnerSync', 'failedSha', 'inflightChanged', 'inflightPrev', 'runnerSyncFailures')) {
                 if ($null -ne $raw.$k) { $s[$k] = [string]$raw.$k }
             }
         } catch { }
@@ -81,12 +81,10 @@ function Add-DeployHistory {
     param([hashtable]$Entry)
     try { (($Entry | ConvertTo-Json -Compress -Depth 4) + "`n") | Add-Content -LiteralPath $HistoryFile -Encoding UTF8 } catch { }
 }
-
 function Invoke-GitLocal {
     param([string[]]$GitArgs, [int]$TimeoutSec = 30)
     return Invoke-ProcessWithTimeout -FilePath 'git' -ArgumentList (@('-C', $Root) + $GitArgs) -TimeoutSec $TimeoutSec -Environment @{ GIT_TERMINAL_PROMPT = '0'; GCM_INTERACTIVE = 'never' }
 }
-
 function Enter-DeployLock {
     if (Test-Path -LiteralPath $LockPath) {
         $infoText = ''
@@ -120,7 +118,6 @@ function Exit-DeployLock {
         } catch { }
     }
 }
-
 function Get-RemoteHead {
     for ($i = 1; $i -le $FetchAttempts; $i++) {
         $r = Invoke-GitLocal -GitArgs @('ls-remote', $Remote, ("refs/heads/{0}" -f $Branch)) -TimeoutSec $FetchTimeoutSec
@@ -133,7 +130,6 @@ function Get-RemoteHead {
     }
     return ''
 }
-
 function Test-ProductionHealthy {
     # 用本机回环地址实测；只用默认凭据/无凭据可访问的端点，不读任何密码。
     $checks = @(
@@ -161,7 +157,6 @@ function Wait-ProductionHealthy {
     }
     return $false
 }
-
 function Invoke-Checked {
     param([string]$FilePath, [string[]]$Arguments, [string]$WorkingDirectory, [int]$TimeoutSec, [string]$Label)
     Write-DeployLog "执行 $Label：$FilePath $($Arguments -join ' ')"
@@ -173,7 +168,6 @@ function Invoke-Checked {
     }
     return $r
 }
-
 function Sync-RootNav {
     $src = Join-Path $Root 'ops\deploy\root-nav\index.html'
     $dst = Join-Path $Root 'nginx-1.28.0\html\index.html'
@@ -187,19 +181,32 @@ function Sync-RootNav {
     Copy-Item -LiteralPath $src -Destination $dst -Force
     Write-DeployLog "根导航页已同步（备份 $bak）"
 }
-
 function Invoke-HealthOrThrow {
     param([string]$Stage)
     if (-not (Wait-ProductionHealthy -TimeoutSec $VerifyTimeoutSec)) {
         throw "$Stage 后生产健康检查 ${VerifyTimeoutSec}s 内未通过"
     }
 }
-
 function Invoke-RunnerSync {
     # 生产 ops/deploy/smoke*/ops/smoke 变更合入后，同步 .smoke 检出并重启 smoke-watcher；
-    # .smoke 正忙（有 smoke.lock）时不抢占，留给下一轮（state.pendingRunnerSync=1）。
+    # .smoke 正忙（有活动 pid 的 smoke.lock）时不抢占；残留锁（pid 已死）自动改名清理，
+    # 避免一次崩溃留下的锁永久挡住 runner 同步。
     $smokeLock = Join-Path $Root '.smoke\TMP\smoke.lock'
-    if (Test-Path -LiteralPath $smokeLock) { Write-DeployLog 'runner 同步待命：.smoke 正在冒烟（smoke.lock 存在）'; return $false }
+    if (Test-Path -LiteralPath $smokeLock) {
+        $lockText = ''
+        try { $lockText = [IO.File]::ReadAllText($smokeLock).Trim() } catch { }
+        $ownerPid = 0
+        if ($lockText -match 'pid=(\d+)') { $ownerPid = [int]$Matches[1] }
+        $ownerAlive = $false
+        if ($ownerPid -gt 0) {
+            $op = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerPid" -ErrorAction SilentlyContinue
+            if ($op -and ("$($op.CommandLine)" -match 'smoke-watcher\.ps1|smoke-local\.ps1|ops\\smoke\\smoke\.ps1')) { $ownerAlive = $true }
+        }
+        if ($ownerAlive) { Write-DeployLog "runner 同步待命：.smoke 正在冒烟（smoke.lock pid=$ownerPid 存活）"; return $false }
+        $staleLock = $smokeLock + '.stale.' + (Get-Date -Format 'yyyyMMddHHmmssfff')
+        try { Move-Item -LiteralPath $smokeLock -Destination $staleLock -Force -ErrorAction Stop; Write-DeployLog "清理 .smoke 残留锁（owner pid=$ownerPid 已不在）→ $staleLock" }
+        catch { Write-DeployLog "清理 .smoke 残留锁失败：$($_.Exception.Message)"; return $false }
+    }
     try {
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\maintain-smoke-runner.ps1'), '-Apply', '-Daily', '-Quiet') -WorkingDirectory $Root -TimeoutSec 300 -Label '同步 .smoke runner 到 main')
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\smoke-reload-watcher.ps1')) -WorkingDirectory $Root -TimeoutSec 180 -Label '重载 smoke-watcher')
@@ -209,7 +216,6 @@ function Invoke-RunnerSync {
         return $false
     }
 }
-
 function Set-DeployAlert {
     param([string]$Message)
     try { Set-Content -LiteralPath (Join-Path $TmpDir 'deploy-watcher-ALERT.txt') -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) -Encoding UTF8 } catch { }
@@ -218,14 +224,24 @@ function Set-DeployAlert {
 function Clear-DeployAlert {
     try { Remove-Item -LiteralPath (Join-Path $TmpDir 'deploy-watcher-ALERT.txt') -Force -ErrorAction SilentlyContinue } catch { }
 }
-
+function Update-RunnerSyncAfterDeploy {
+    param([hashtable]$State, [string[]]$Changed)
+    $needed = @($Changed | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
+    if (-not $needed) { $State.pendingRunnerSync = '0'; $State.runnerSyncFailures = '0'; return }
+    if (Invoke-RunnerSync) { $State.pendingRunnerSync = '0'; $State.runnerSyncFailures = '0'; return }
+    $State.pendingRunnerSync = '1'
+    $fc = 0; [void][int]::TryParse("$($State.runnerSyncFailures)", [ref]$fc); $fc++
+    $State.runnerSyncFailures = "$fc"
+    if ($fc -ge $RunnerSyncAlertAfter) {
+        Set-DeployAlert "runner 同步连续失败 $fc 次（.smoke 仍可能是旧版本）；不阻塞生产发布。请检查 TMP\deploy-watcher.log 与 .smoke\TMP\smoke-maintenance.log。"
+    } else { Write-DeployLog "runner 同步暂未完成（第 $fc 次；不阻塞生产发布），下轮重试" }
+}
 function Get-BlockedDependencyChanges {
     param([string[]]$Changed)
     return @($Changed | Where-Object {
         $_ -match '(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$' -or $_ -match '(^|/)requirements[^/]*\.txt$'
     })
 }
-
 function Invoke-PostMergeDeploy {
     # 合入/恢复共用：构建受影响前端 → 迁移 → 根导航 → 重启 → 四项健康实测。
     # 先置位 touched 标志：即使构建中途失败，回滚也要重建旧前端。
@@ -247,7 +263,9 @@ function Invoke-PostMergeDeploy {
         [void](Invoke-Checked -FilePath 'python.exe' -Arguments @('-m', 'alembic', 'upgrade', 'head') -WorkingDirectory (Join-Path $Root 'apps\my_app') -TimeoutSec 600 -Label '生产库 alembic upgrade head')
     }
     Sync-RootNav
-    $needsRestart = $feChanged -or $portalChanged -or $botChanged -or (@($changedArr | Where-Object { $_ -like 'apps/my_app/backend/*' -or $_ -like 'apps/my_app/*.txt' -or $_ -like 'apps/portal/server/*' -or $_ -like 'apps/portal/start*' -or $_ -like 'apps/portal/stop*' -or $_ -like 'apps/whatsapp-kb-bot/*' -or $_ -like 'nginx-1.28.0/conf/*' -or $_ -like 'ops/deploy/portal-ctl.ps1' }).Count -gt 0)
+    # 生产栈重启取宽口径：apps/ 下任一运行时（my_app/portal/eflow/agent-worker/control-plane/bot 等）
+    # 或 nginx 配置/portal-ctl 变更都重启；宁可贵几十秒，也不留下“合并了但旧进程还在跑”。
+    $needsRestart = @($changedArr | Where-Object { $_ -like 'apps/*' -or $_ -like 'nginx-1.28.0/conf/*' -or $_ -eq 'ops/deploy/portal-ctl.ps1' }).Count -gt 0
     if ($needsRestart -or $hasMigration) {
         $ctl = Join-Path $Root 'ops\deploy\portal-ctl.ps1'
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ctl, '-Action', 'restart') -WorkingDirectory $Root -TimeoutSec $RestartTimeoutSec -Label '重启生产栈')
@@ -256,7 +274,6 @@ function Invoke-PostMergeDeploy {
     Invoke-HealthOrThrow -Stage '发布'
     return @{ FeChanged = $feChanged; PortalChanged = $portalChanged; BotChanged = $botChanged; HasMigration = $hasMigration; Restarted = $script:DeployRestarted }
 }
-
 function Restore-Previous {
     # 回滚：绝不 reset --hard；--keep 会保留无关的本地脏文件，若会覆盖则自身拒绝。
     param([string]$PrevSha, [bool]$RebuildFe, [bool]$RebuildPortal)
@@ -280,7 +297,6 @@ function Restore-Previous {
         return $false
     }
 }
-
 function Invoke-DeployCycle {
     $state = Get-DeployState
     $headR = Invoke-GitLocal -GitArgs @('rev-parse', 'HEAD') -TimeoutSec 20
@@ -302,9 +318,19 @@ function Invoke-DeployCycle {
         return
     }
     if ($state.pendingRunnerSync -eq '1') {
-        if (-not (Invoke-RunnerSync)) { Save-DeployState $state; return }
-        $state.pendingRunnerSync = '0'; Save-DeployState $state
-        Write-DeployLog '待办的 .smoke runner 同步完成'
+        # runner 同步是旁路维护：忙/失败只报警并计数，绝不阻塞生产发布（旧代码这里 return 会永久卡住）。
+        if (Invoke-RunnerSync) {
+            $state.pendingRunnerSync = '0'; $state.runnerSyncFailures = '0'; Save-DeployState $state
+            Write-DeployLog '待办的 .smoke runner 同步完成'
+        } else {
+            $fc = 0; [void][int]::TryParse("$($state.runnerSyncFailures)", [ref]$fc); $fc++
+            $state.runnerSyncFailures = "$fc"; Save-DeployState $state
+            if ($fc -ge $RunnerSyncAlertAfter) {
+                Set-DeployAlert "runner 同步连续失败 $fc 次（.smoke 仍可能是旧版本）；不阻塞生产发布。请检查 TMP\deploy-watcher.log 与 .smoke\TMP\smoke-maintenance.log。"
+            } else {
+                Write-DeployLog "runner 同步暂未完成（第 $fc 次；不阻塞生产发布），下轮重试"
+            }
+        }
     }
     # 外部手工部署 / 中断发布恢复。
     if ($head -ne $state.deployedSha) {
@@ -320,9 +346,9 @@ function Invoke-DeployCycle {
                 $state.deployedSha = $head; $state.lastAttemptSha = $head; $state.failedSha = ''
                 $state.status = 'recovered'; $state.reason = '中断发布已重跑构建/重启并实测通过'
                 $state.inflightChanged = ''; $state.inflightPrev = ''
-                $runnerNeeded = @($changedRec | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
-                if ($runnerNeeded -and -not (Invoke-RunnerSync)) { $state.pendingRunnerSync = '1' } else { $state.pendingRunnerSync = '0' }
-                Clear-DeployAlert; Save-DeployState $state
+                Clear-DeployAlert
+                Update-RunnerSyncAfterDeploy -State $state -Changed $changedRec
+                Save-DeployState $state
                 Add-DeployHistory @{ at = $state.updatedAt; sha = $head; prev = $prev; status = 'recovered'; changed = $changedRec.Count }
                 Write-DeployLog "崩溃恢复完成：$($head.Substring(0,8)) 已重建/重启并健康"
             } catch {
@@ -422,9 +448,9 @@ function Invoke-DeployCycle {
         $info = Invoke-PostMergeDeploy -Changed $changed
         $state.deployedSha = $target; $state.status = 'success'; $state.reason = ''; $state.failedSha = ''
         $state.inflightChanged = ''; $state.inflightPrev = ''
-        $runnerNeeded = @($changed | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
-        if ($runnerNeeded -and -not (Invoke-RunnerSync)) { $state.pendingRunnerSync = '1' } else { $state.pendingRunnerSync = '0' }
-        Clear-DeployAlert; Save-DeployState $state
+        Clear-DeployAlert
+        Update-RunnerSyncAfterDeploy -State $state -Changed $changed
+        Save-DeployState $state
         Add-DeployHistory @{ at = $state.updatedAt; sha = $target; prev = $prev; status = 'success'; changed = $changed.Count; seconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
         Write-DeployLog ("发布成功：{0}（{1} 个文件，{2}s；fe={3} portal={4} bot={5} migrate={6} restart={7}）" -f $target, $changed.Count, [Math]::Round(((Get-Date) - $started).TotalSeconds, 1), $info.FeChanged, $info.PortalChanged, $info.BotChanged, $info.HasMigration, $info.Restarted)
     } catch {

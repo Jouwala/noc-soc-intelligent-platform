@@ -129,7 +129,8 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   不含依赖清单变更（`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` / `requirements*.txt`
   一律 `blocked` 并写 `TMP\deploy-watcher-ALERT.txt`，因为自动装依赖未纳入可回滚范围）。通过后 ff-only 更新生产根，
   按改动重建 my_app / 门户前端；仅 `alembic/versions/*` 变更时 `alembic upgrade head`；同步根导航页；
-  有前端/后端/nginx/WhatsApp bot/迁移等改动时 `portal-ctl restart`，实测 `/api/health`（status ok）、
+  任何 `apps/*`（my_app/portal/eflow/agent-worker/control-plane/WhatsApp bot…）或 nginx 配置/portal-ctl 改动
+  都触发 `portal-ctl restart`，实测 `/api/health`（status ok）、
   `/myapp/`、`/uniplam/`、`9269/health`（`"ok":true`）与根导航。任一步失败：
   自动 `git reset --keep` 回滚代码、重建已动旧前端、重启并复检；**同一 target 失败后写 `failedSha` 抑制重试**，
   不再每分钟重启/回滚，等新 commit 或人工确认后 `deploy-watcher.ps1 -Once -RetryFailed`；
@@ -138,7 +139,8 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   `-Once -DryRun` 只打印将发布什么。状态/历史/日志在 `TMP\deploy-watcher-state.json`、`TMP\deploy-history.jsonl`、
   `TMP\deploy-watcher.log`。改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*` 时，
   发布健康后另调 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；`.smoke` 正忙
-  （`smoke.lock`）则记 `pendingRunnerSync=1` 下轮补做。安装/状态：
+  （`smoke.lock` 的 pid 仍存活）则记 `pendingRunnerSync=1` 下轮补做，pid 已死的残留锁自动改名为 `.stale.*`；
+  同步忙/失败**不阻塞生产发布**，连续失败 3 次（`RunnerSyncAlertAfter`）写 ALERT，成功后清零计数。安装/状态：
   `powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
 - `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
   以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
