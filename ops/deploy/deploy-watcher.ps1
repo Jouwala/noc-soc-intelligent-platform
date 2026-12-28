@@ -209,7 +209,8 @@ function Invoke-RunnerSync {
     }
     try {
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\maintain-smoke-runner.ps1'), '-Apply', '-Daily', '-Quiet') -WorkingDirectory $Root -TimeoutSec 300 -Label '同步 .smoke runner 到 main')
-        [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\smoke-reload-watcher.ps1')) -WorkingDirectory $Root -TimeoutSec 180 -Label '重载 smoke-watcher')
+        # 重载必须在 .smoke 副本里运行（install 会校验 .smoke-runner；根的旧脚本退出码曾吞错导致未替换旧 watcher）
+        [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root '.smoke\ops\deploy\smoke-reload-watcher.ps1')) -WorkingDirectory (Join-Path $Root '.smoke') -TimeoutSec 180 -Label '重载 smoke-watcher')
         return @{ Ok = $true; Busy = $false }
     } catch {
         Write-DeployLog "runner 同步/重载失败（下轮重试）：$($_.Exception.Message)"
