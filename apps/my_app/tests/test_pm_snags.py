@@ -188,7 +188,8 @@ def test_relation_becomes_row_with_site_reference_and_no_invented_fields():
     assert row["parent_wo_num"] == "PMT202606230162"
     assert row["site_id"] == "4295" and row["site_name"] == "Gbarnga City"
     assert row["county"] == "Bong" and row["category"] == "REGULAR" and row["site_matched"]
-    assert row["snag_description"] == "cabinet fan is not working"
+    assert row["snag_description"] == "G.108 · Cabinet Fans working: Cabinet fan is not working."
+    assert row["result"] == "Fail (2)"
     assert row["check_item_id"] == "G.108"
     assert row["action_taken"] == "Replaced fan"
     assert row["status"] == "WaitProcess"
@@ -218,8 +219,39 @@ def test_multiple_check_items_stay_in_one_punchlist_row():
     second = dict(raw["relationEntities"][0], id=337504, remark="second snag")
     raw["relationEntities"].append(second)
     row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
-    assert row["snag_description"] == "cabinet fan is not working\nsecond snag"
+    assert row["snag_description"] == (
+        "G.108 · Cabinet Fans working: Cabinet fan is not working.\n"
+        "G.108 · Cabinet Fans working: Second snag."
+    )
+    assert row["result"] == "Fail (2)"
     assert row["row_key"] == "2798:punchlist"
+
+
+def test_remark_formatting_and_result_mapping_are_uniform():
+    raw = _sample_detail()
+    rel = raw["relationEntities"][0]
+    rel["remark"] = "  - not working \n  properly  "
+    rel["result"] = "1"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["snag_description"] == "G.108 · Cabinet Fans working: Not working properly."
+    assert row["result"] == "Pass (1)"
+
+    second = dict(rel, id=337504, remark="not working, no light installed", result="2")
+    raw["relationEntities"].append(second)
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["snag_description"] == (
+        "G.108 · Cabinet Fans working: Not working properly.\n"
+        "G.108 · Cabinet Fans working: Not working, no light installed."
+    )
+    assert row["result"] == "Pass (1), Fail (2)"
+
+    rel["result"] = ""
+    rel["processResult"] = "2"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["result"] == "Fail (2)"  # 只取第二个检查项的 result，不拿 processResult 冒充
+    rel["result"] = "9"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["result"] == "9, Fail (2)"  # 未知编码原样保留
 
 
 @pytest.mark.parametrize("data,mime", [
@@ -277,7 +309,7 @@ def _list_index_raw(**overrides):
         "remark": "cabinet fan is not working and it's heating", "contentId": "G.108",
         "contentName": "Cabinet Fans working Properly", "processRemark": "",
         "handlingResult": "", "processImplementationResult": "", "severity": "Major",
-        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102",
+        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102", "result": "2",
     }
     row.update(overrides)
     return row
@@ -287,10 +319,11 @@ def test_search_index_maps_extended_list_fields_to_display_columns():
     row = norm._search_row(_list_index_raw(), _index())
     assert row["county"] == "Bong" and row["category"] == "REGULAR"
     assert row["site_name"] == "Gbarnga City" and row["pm_date"] == "2026-12-14"
-    assert "cabinet fan is not working" in row["snag_description"]
+    assert "cabinet fan is not working" in row["snag_description"].lower()
     assert "G.108" in row["snag_description"] and "Cabinet Fans" in row["snag_description"]
     assert "PL202612140024" in row["work_order"] and "PMT202606230162" in row["work_order"]
     assert row["status"] == "WaitProcess"
+    assert row["result"] == "Fail (2)"
 
 
 def test_fuzzy_search_folds_case_accents_and_requires_all_terms():

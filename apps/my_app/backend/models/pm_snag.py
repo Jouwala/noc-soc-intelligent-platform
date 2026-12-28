@@ -33,6 +33,7 @@ class PmSiteSnag(Base):
     check_item = Column(Text)
     check_item_type = Column(Text)
     snag_description = Column(Text)
+    result = Column(Text)
     action_taken = Column(Text)
     severity = Column(Text)
     auditor = Column(Text)

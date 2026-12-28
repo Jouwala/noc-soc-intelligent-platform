@@ -70,7 +70,7 @@ def _detail_raw(wo_id: int, *, remark: str = "cabinet fan is not working",
         "opEntities": [{"opName": "Process", "operator": operator, "remark": "Checked"}],
         "relationEntities": [{
             "id": 1, "contentId": "G.108", "contentName": "Cabinet Fans working",
-            "remark": remark, "severity": "Major",
+            "remark": remark, "severity": "Major", "result": "2",
         }],
         "attachmentEntities": [{
             "id": "d3114833-8cb8-4b90-a0a1-1e1e6d7c85f7", "type": "before",
@@ -129,8 +129,9 @@ def test_full_sync_stores_only_pmt_rows_merges_items_and_deletes_missing(monkeyp
     assert result["rows"] == 2 and result["changed"] == 2 and result["failed_details"] == 0
     assert session.query(PmSiteSnag).count() == 2
     saved = session.get(PmSiteSnag, 2)
-    assert saved.county == "Bong" and saved.snag_description == "second"
+    assert saved.county == "Bong" and saved.snag_description == "G.108 · Cabinet Fans working: Second."
     assert saved.check_item == "Cabinet Fans working"
+    assert saved.result == "Fail (2)"
     attachments = json.loads(saved.attachments_json)
     assert attachments[0]["_ftp_path"] == "/attachment/admin/photo.jpg"
     state = session.get(PmSiteSnagSyncState, 1)
@@ -144,7 +145,7 @@ def test_full_sync_stores_only_pmt_rows_merges_items_and_deletes_missing(monkeyp
     second = sync.sync_site_snags("full", now_ms=NOW_MS + 60000, session=session)
     assert calls == [2] and second["deleted"] == 1
     assert session.query(PmSiteSnag).count() == 1
-    assert session.get(PmSiteSnag, 2).snag_description == "cabinet fan is not working"
+    assert session.get(PmSiteSnag, 2).snag_description == "G.108 · Cabinet Fans working: Cabinet fan is not working."
 
 
 def test_truncated_full_sync_fails_before_any_local_change(monkeypatch, session):
@@ -303,7 +304,7 @@ def test_sync_bypasses_stale_detail_cache(monkeypatch, session):
         lambda *a, **k: ([_raw(1, modified=upstream["modified"])], 1, False),
     )
     sync.sync_site_snags("full", now_ms=NOW_MS, session=session)
-    assert session.get(PmSiteSnag, 1).snag_description == "old cached remark"
+    assert session.get(PmSiteSnag, 1).snag_description == "G.108 · Cabinet Fans working: Old cached remark."
 
     # 其它读取路径把旧明细放进 5 分钟进程缓存
     svc._get_detail(1)
@@ -316,13 +317,13 @@ def test_sync_bypasses_stale_detail_cache(monkeypatch, session):
     assert result["changed"] == 1
     saved = session.get(PmSiteSnag, 1)
     assert saved.source_modified_ms == MOD_2
-    assert saved.snag_description == "new upstream remark"
+    assert saved.snag_description == "G.108 · Cabinet Fans working: New upstream remark."
     assert len(detail_calls) == calls_before + 1, "同步必须重新请求明细而不是命中旧缓存"
 
     # 再跑一轮增量：已是最新内容，不能把旧缓存再写回来
     again = sync.sync_site_snags("incremental", now_ms=NOW_MS + 1200000, session=session)
     assert again["changed"] == 0
-    assert session.get(PmSiteSnag, 1).snag_description == "new upstream remark"
+    assert session.get(PmSiteSnag, 1).snag_description == "G.108 · Cabinet Fans working: New upstream remark."
     svc.clear_cache()
 
 
@@ -364,6 +365,11 @@ def test_local_query_search_filters_and_all_export_use_complete_result_set(monke
         filters={"status": "closed"}, session=session,
     )
     assert filtered["total"] == 1 and filtered["rows"][0]["wo_num"] == "PL3"
+    by_result = svc.list_site_snags(
+        "2026-12-01", "2026-12-15", page=1, page_size=1,
+        filters={"result": "fail"}, session=session,
+    )
+    assert by_result["total"] == 3 and by_result["rows"][0]["result"] == "Fail (2)"
 
     exported = svc.list_all_site_snags("2026-12-01", "2026-12-15", session=session)
     assert exported["total"] == 3 and [r["serial"] for r in exported["rows"]] == [1, 2, 3]
@@ -433,9 +439,12 @@ def test_stored_search_index_includes_check_item_and_action_taken():
         "site_name": "Gbarnga City", "county": "Bong", "site_id": "4295",
         "category": "REGULAR", "pm_date": "2026-12-10", "plan_date": "2026-12-11",
         "wo_num": "PL1", "parent_wo_num": "PMT9", "status": "Closed",
+        "result": "Fail (2)",
         "snag_description": "cabinet fan is not working",
         "check_item_id": "G.108", "check_item": "Cabinet Fans working",
         "action_taken": "Replaced fan",
     })
     assert norm._matches_search(row, "g.108 replaced") is True
     assert norm._matches_search(row, "", {"work_order": "PMT9"}) is True
+    assert norm._matches_search(row, "", {"result": "fail"}) is True
+    assert norm._matches_search(row, "fail (2)") is True

@@ -23,7 +23,7 @@ type SnagRow = {
   category: string | null; site_matched: boolean
   pm_date: string | null; plan_date: string | null
   check_item_id: string | null; check_item: string | null
-  snag_description: string | null; action_taken: string | null
+  snag_description: string | null; result: string | null; action_taken: string | null
   status: string | null; severity: string | null
   auditor: string | null; spare_needed: string | null
   assigned_to: string[]; processed_by: string[]; attachments: SnagAttachment[]
@@ -35,6 +35,11 @@ type SnagPage = {
 const { Text } = Typography
 const dash = (value: unknown) => value == null || value === '' ? '—' : String(value)
 const joinDash = (values: string[]) => values.length ? values.join(', ') : '—'
+const hasFormattedCheckItem = (row: { snag_description?: string | null; check_item_id?: string | null }) => {
+  const ids = String(row.check_item_id || '').split(/\s*,\s*/).filter(Boolean)
+  const description = String(row.snag_description || '')
+  return ids.length > 0 && ids.every(id => description.includes(id))
+}
 
 export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const { t } = useI18n()
@@ -152,13 +157,17 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     }),
     ...maybe(populated.snag_description, {
       title: filteredHeading(t('pm.site.snag'), 'snag_description'),
-      dataIndex: 'snag_description', width: 300,
+      dataIndex: 'snag_description', width: 360,
       render: (value, row) => <Space direction="vertical" size={0}>
         <span style={{ whiteSpace: 'pre-line' }}>{dash(value)}</span>
-        {row.check_item && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
+        {row.check_item && !hasFormattedCheckItem(row) && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
           {row.check_item_id ? `${row.check_item_id} · ` : ''}{row.check_item}
         </Text>}
       </Space>,
+    }),
+    ...maybe(populated.result, {
+      title: filteredHeading(t('pm.site.result'), 'result'),
+      dataIndex: 'result', width: 120, render: dash,
     }),
     ...maybe(populated.action_taken, {
       title: t('pm.site.action'), dataIndex: 'action_taken', width: 170, render: dash,
@@ -228,9 +237,12 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
         { key: 'category', header: t('pm.site.category'), value: row => dash(row.category) },
         { key: 'auditor', header: t('pm.site.auditor'), value: row => dash(row.auditor) },
         { key: 'pm_date', header: t('pm.site.pmDate'), value: row => dash(row.pm_date) },
-        { key: 'snag_description', header: t('pm.site.snag'), value: row => [
-          row.snag_description || '—', row.check_item ? `[${row.check_item}]` : '',
-        ].filter(Boolean).join(' ') },
+        { key: 'snag_description', header: t('pm.site.snag'), value: row => {
+          const description = dash(row.snag_description)
+          return row.check_item && !hasFormattedCheckItem(row)
+            ? `${description} [${row.check_item}]` : description
+        } },
+        { key: 'result', header: t('pm.site.result'), value: row => dash(row.result) },
         { key: 'action_taken', header: t('pm.site.action'), value: row => dash(row.action_taken) },
         { key: 'status', header: t('pm.site.status'), value: row => dash(row.status) },
         { key: 'spare_needed', header: t('pm.site.spare'), value: row => dash(row.spare_needed) },

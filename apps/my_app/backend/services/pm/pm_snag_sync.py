@@ -140,6 +140,7 @@ def _model_values(raw: dict, detail: dict, index: dict, now: datetime) -> dict:
         "check_item_id": row.get("check_item_id"), "check_item": row.get("check_item"),
         "check_item_type": row.get("check_item_type"),
         "snag_description": row.get("snag_description"),
+        "result": row.get("result"),
         "action_taken": row.get("action_taken"), "severity": row.get("severity"),
         "auditor": row.get("auditor"), "spare_needed": row.get("spare_needed"),
         "assigned_to_json": json.dumps(row.get("assigned_to") or [], ensure_ascii=False),

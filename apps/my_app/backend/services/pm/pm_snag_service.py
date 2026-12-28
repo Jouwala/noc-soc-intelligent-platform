@@ -233,6 +233,7 @@ def _stored_to_dict(row: PmSiteSnag) -> dict:
         "status": row.status, "completion_status": row.completion_status,
         "check_item_id": row.check_item_id, "check_item": row.check_item,
         "check_item_type": row.check_item_type, "snag_description": row.snag_description,
+        "result": row.result,
         "action_taken": row.action_taken, "severity": row.severity,
         "auditor": row.auditor, "spare_needed": row.spare_needed,
         "assigned_to": [str(x) for x in _json_list(row.assigned_to_json)],
