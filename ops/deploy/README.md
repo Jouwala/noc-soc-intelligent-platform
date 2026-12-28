@@ -123,6 +123,18 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   注册出来的 Action 是 `wscript.exe + run-hidden.vbs`（不是 powershell 本身），
   否则这个常驻任务会在桌面上一直挂一个控制台黑框。
   日志 `TMP\smoke-watcher.log`。
+- `deploy-watcher.ps1` + `install-deploy-watcher.ps1`（2026-12-28，无人值守合入后自动发布）：
+  计划任务 `OLBR_DeployWatcher` 每分钟跑一次 `-Once`，只轮询 `platform/main`；
+  新 commit 通过快进/脏文件不重叠预检后，ff-only 更新生产根，按改动重建受影响前端、
+  仅迁移变更时跑 `alembic upgrade head`、同步根导航页、`portal-ctl restart`，
+  最后实测 `/api/health`、`/myapp/`、`/uniplam/`、根导航；任一步失败自动 `git reset --keep`
+  回滚代码、重建旧前端、重启并复检，状态/历史写 `TMP\deploy-watcher-state.json`、
+  `TMP\deploy-history.jsonl`、日志 `TMP\deploy-watcher.log`。首次运行把当前 HEAD
+  记为基线、不重放历史；不覆盖生产树脏文件（交集则 `blocked`）；`-Once -DryRun`
+  只打印将发布什么。若本次改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*`，
+  生产健康通过后还会调用 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；
+  `.smoke` 正忙（`smoke.lock`）则记 `pendingRunnerSync=1`，下轮空闲时补做。
+  安装/状态：`powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
 - `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
   以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
   **计划任务的 Action 只要是控制台程序就该经它拉起**：交互式身份（InteractiveToken）
