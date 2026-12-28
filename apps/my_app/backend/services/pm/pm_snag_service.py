@@ -184,12 +184,17 @@ def _site_index() -> dict[str, set[tuple[str, str, str]]]:
             pass
 
 
-def _get_detail(wo_id: int | str) -> dict:
-    """同步任务使用的 Punchlist 明细读取（5 分钟进程内缓存）。"""
+def _get_detail(wo_id: int | str, *, use_cache: bool = True) -> dict:
+    """同步任务使用的 Punchlist 明细读取（默认 5 分钟进程内缓存）。
+
+    同步路径必须传 use_cache=False：上游列表的 lastModifiedTime 已前进时，
+    旧缓存明细若被写上新水位，之后会被当成「未变化」永久跳过修正。
+    绕缓存时既不读也不写，避免把旧响应重新塞回缓存。
+    """
     from backend.services.pm.pm_snag_normalize import _sanitize_detail
 
     key = str(wo_id)
-    cached = _DETAIL_CACHE.get(key)
+    cached = _DETAIL_CACHE.get(key) if use_cache else None
     if cached is not None:
         return cached
     if not key.isdigit():
@@ -203,7 +208,8 @@ def _get_detail(wo_id: int | str) -> dict:
         detail = _sanitize_detail(raw, person_names)
     except ValueError as exc:
         raise SnagUpstreamError("eFlow Punchlist 明细结构异常") from exc
-    _DETAIL_CACHE.put(key, detail)
+    if use_cache:
+        _DETAIL_CACHE.put(key, detail)
     return detail
 
 

@@ -56,13 +56,14 @@ def _raw(wo_id: int, *, modified: int = MOD_1, status: str = "WaitProcess",
     }
 
 
-def _detail(wo_id: int, *, remark: str = "cabinet fan is not working",
-            operator: str = "FE_FE_118", status: str = "WaitProcess") -> dict:
-    raw = {
+def _detail_raw(wo_id: int, *, remark: str = "cabinet fan is not working",
+                operator: str = "FE_FE_118", status: str = "WaitProcess",
+                modified: int = MOD_1) -> dict:
+    return {
         "flowEntity": {
             "woId": wo_id, "woNum": f"PL{wo_id}", "parentWoNum": "PMT202606230162",
             "status": status, "completionStatus": "No", "createTime": CREATED_MS,
-            "plannedStartTime": CREATED_MS, "lastModifiedTime": MOD_1,
+            "plannedStartTime": CREATED_MS, "lastModifiedTime": modified,
             "candidateOperatorRealName": "P:FE_FE_118", "handlingResult": "",
         },
         "assetEntity": {"assetId": "4295", "siteId": "4295", "assetName": "Gbarnga City"},
@@ -76,7 +77,14 @@ def _detail(wo_id: int, *, remark: str = "cabinet fan is not working",
             "name": "photo.jpg", "ftpPath": "/attachment/admin/photo.jpg", "fileSize": 12,
         }],
     }
-    return norm._sanitize_detail(raw)
+
+
+def _detail(wo_id: int, *, remark: str = "cabinet fan is not working",
+            operator: str = "FE_FE_118", status: str = "WaitProcess",
+            modified: int = MOD_1) -> dict:
+    return norm._sanitize_detail(_detail_raw(
+        wo_id, remark=remark, operator=operator, status=status, modified=modified,
+    ))
 
 
 def _index():
@@ -113,7 +121,7 @@ def test_full_sync_stores_only_pmt_rows_merges_items_and_deletes_missing(monkeyp
     ]
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (raw_rows, 3, False))
     monkeypatch.setattr(svc, "_site_index", _index)
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: _detail(
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(
         int(wo_id), remark={1: "cabinet fan is not working", 2: "second"}.get(int(wo_id), ""),
     ))
 
@@ -132,7 +140,7 @@ def test_full_sync_stores_only_pmt_rows_merges_items_and_deletes_missing(monkeyp
     calls = []
     changed = [_raw(2, modified=MOD_2 + 1000, status="Closed", remark="closed now")]
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (changed, 1, False))
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: calls.append(wo_id) or _detail(int(wo_id)))
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: calls.append(wo_id) or _detail(int(wo_id)))
     second = sync.sync_site_snags("full", now_ms=NOW_MS + 60000, session=session)
     assert calls == [2] and second["deleted"] == 1
     assert session.query(PmSiteSnag).count() == 1
@@ -151,7 +159,7 @@ def test_incremental_uses_watermark_skips_unchanged_and_keeps_failed_rows(monkey
     first = [_raw(1), _raw(2, modified=MOD_2)]
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (first, 2, False))
     monkeypatch.setattr(svc, "_site_index", _index)
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: _detail(int(wo_id)))
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(int(wo_id)))
     sync.sync_site_snags("full", now_ms=NOW_MS, session=session)
 
     windows = []
@@ -162,7 +170,7 @@ def test_incremental_uses_watermark_skips_unchanged_and_keeps_failed_rows(monkey
         # 工单 1 未变化；工单 2 有更新但明细失败。
         return [_raw(1, modified=MOD_1), _raw(2, modified=MOD_2 + 5000)], 2, False
 
-    def fake_detail(wo_id):
+    def fake_detail(wo_id, **_kw):
         called.append(int(wo_id))
         if int(wo_id) == 2:
             raise RuntimeError("upstream detail down")
@@ -183,11 +191,53 @@ def test_incremental_uses_watermark_skips_unchanged_and_keeps_failed_rows(monkey
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (
         [_raw(2, modified=MOD_2 + 5000)], 1, False,
     ))
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: _detail(int(wo_id)))
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(int(wo_id)))
     retry = sync.sync_site_snags("incremental", now_ms=NOW_MS + 1200000, session=session)
     assert retry["failed_details"] == 0
     assert session.get(PmSiteSnagSyncState, 1).last_failed_details == 0
     assert session.get(PmSiteSnagSyncState, 1).watermark_ms == MOD_2 + 5000
+
+
+def test_sync_bypasses_stale_detail_cache(monkeypatch, session):
+    """列表水位前进时必须重新取明细；旧缓存不能披着新 source_modified_ms 入库，否则永久跳过修正。"""
+    svc.clear_cache()
+    upstream = {"remark": "old cached remark", "modified": MOD_1}
+    detail_calls = []
+
+    def fake_post(path, _payload):
+        assert path.startswith(svc.DETAIL_PATH)
+        detail_calls.append(path)
+        return _detail_raw(1, remark=upstream["remark"], modified=upstream["modified"])
+
+    monkeypatch.setattr(svc, "_post_json", fake_post)
+    monkeypatch.setattr(svc, "_person_names", lambda: {})
+    monkeypatch.setattr(svc, "_site_index", _index)
+    monkeypatch.setattr(
+        sync, "_fetch_list_window",
+        lambda *a, **k: ([_raw(1, modified=upstream["modified"])], 1, False),
+    )
+    sync.sync_site_snags("full", now_ms=NOW_MS, session=session)
+    assert session.get(PmSiteSnag, 1).snag_description == "old cached remark"
+
+    # 其它读取路径把旧明细放进 5 分钟进程缓存
+    svc._get_detail(1)
+    assert svc._DETAIL_CACHE.get("1") is not None
+    calls_before = len(detail_calls)
+
+    # 上游工单已更新：列表 lastModifiedTime 前进，明细内容也变了
+    upstream.update(remark="new upstream remark", modified=MOD_2)
+    result = sync.sync_site_snags("incremental", now_ms=NOW_MS + 600000, session=session)
+    assert result["changed"] == 1
+    saved = session.get(PmSiteSnag, 1)
+    assert saved.source_modified_ms == MOD_2
+    assert saved.snag_description == "new upstream remark"
+    assert len(detail_calls) == calls_before + 1, "同步必须重新请求明细而不是命中旧缓存"
+
+    # 再跑一轮增量：已是最新内容，不能把旧缓存再写回来
+    again = sync.sync_site_snags("incremental", now_ms=NOW_MS + 1200000, session=session)
+    assert again["changed"] == 0
+    assert session.get(PmSiteSnag, 1).snag_description == "new upstream remark"
+    svc.clear_cache()
 
 
 def _seed_local(monkeypatch, session):
@@ -198,7 +248,7 @@ def _seed_local(monkeypatch, session):
     ]
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (raw_rows, 3, False))
     monkeypatch.setattr(svc, "_site_index", _index)
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: _detail(
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(
         int(wo_id), remark={
             1: "Node B grounding issue", 2: "Cabinet fan heating", 3: "Antenna bracket loose",
         }[int(wo_id)], status="Closed" if int(wo_id) == 3 else "WaitProcess",

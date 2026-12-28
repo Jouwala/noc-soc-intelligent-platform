@@ -174,7 +174,11 @@ def _apply_rows(
     def fetch(raw: dict) -> tuple[dict, dict | None, Exception | None]:
         wo_id = _positive_int(raw.get("woId"))
         try:
-            return raw, _model_values(raw, svc._get_detail(wo_id), index, now), None
+            # 同步必须绕过明细缓存：列表已给出新水位，旧缓存会把旧内容
+            # 标上新 source_modified_ms，之后被 _unchanged 永久跳过。
+            return raw, _model_values(
+                raw, svc._get_detail(wo_id, use_cache=False), index, now,
+            ), None
         except Exception as exc:  # noqa: BLE001 - 单条失败不影响其余工单
             return raw, None, exc
 
