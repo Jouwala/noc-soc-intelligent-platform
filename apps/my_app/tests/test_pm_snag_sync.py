@@ -155,6 +155,92 @@ def test_truncated_full_sync_fails_before_any_local_change(monkeypatch, session)
     assert session.get(PmSiteSnagSyncState, 1) is None
 
 
+def test_full_sync_refuses_to_wipe_local_when_upstream_list_empty(monkeypatch, session):
+    """上游全量返回空列表（或只剩非 PMT 行）时不能删空本地表，状态也不能动。"""
+    first = [_raw(1), _raw(2, modified=MOD_2)]
+    monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (first, 2, False))
+    monkeypatch.setattr(svc, "_site_index", _index)
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(int(wo_id)))
+    sync.sync_site_snags("full", now_ms=NOW_MS, session=session)
+    state = session.get(PmSiteSnagSyncState, 1)
+    before = (state.watermark_ms, state.last_full_at)
+    assert session.query(PmSiteSnag).count() == 2
+
+    monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: ([], 0, False))
+    with pytest.raises(RuntimeError, match="未改动本地数据"):
+        sync.sync_site_snags("full", now_ms=NOW_MS + 60000, session=session)
+    assert session.query(PmSiteSnag).count() == 2
+    state = session.get(PmSiteSnagSyncState, 1)
+    assert (state.watermark_ms, state.last_full_at) == before
+
+    # 列表非空但没有任何 PMT 工单，同样不能当成「所有工单都已消失」删库
+    others = [_raw(9, parent="OTHER")]
+    monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (others, 1, False))
+    with pytest.raises(RuntimeError, match="未改动本地数据"):
+        sync.sync_site_snags("full", now_ms=NOW_MS + 120000, session=session)
+    assert session.query(PmSiteSnag).count() == 2
+    state = session.get(PmSiteSnagSyncState, 1)
+    assert (state.watermark_ms, state.last_full_at) == before
+
+
+def test_full_sync_detail_failure_keeps_watermark_floor_and_retries_full(monkeypatch, session):
+    """全量明细失败不能把水位退到既有水位之前；不推进 last_full_at，下轮 auto 重走全量。"""
+    monkeypatch.setattr(svc, "_site_index", _index)
+    monkeypatch.setattr(svc, "_get_detail", lambda wo_id, **_kw: _detail(int(wo_id)))
+    monkeypatch.setattr(
+        sync, "_fetch_list_window",
+        lambda *a, **k: ([_raw(1), _raw(2, modified=MOD_2)], 2, False),
+    )
+    sync.sync_site_snags("full", now_ms=NOW_MS, session=session)
+    state = session.get(PmSiteSnagSyncState, 1)
+    prior_watermark, prior_full = state.watermark_ms, state.last_full_at
+    assert prior_watermark == MOD_2 and prior_full is not None
+
+    # 次日的全量：工单 1 已更新为 Closed（修改时间仍早于既有水位），但明细读取失败
+    later = NOW_MS + 24 * 3600 * 1000 + 60000
+    changed_old = _raw(1, modified=MOD_1 + 1000, status="Closed")
+    monkeypatch.setattr(
+        sync, "_fetch_list_window",
+        lambda *a, **k: ([changed_old, _raw(2, modified=MOD_2)], 2, False),
+    )
+
+    def failing_detail(wo_id, **_kw):
+        if int(wo_id) == 1:
+            raise RuntimeError("upstream detail down")
+        return _detail(int(wo_id))
+
+    monkeypatch.setattr(svc, "_get_detail", failing_detail)
+    result = sync.sync_site_snags("full", now_ms=later, session=session)
+    state = session.get(PmSiteSnagSyncState, 1)
+    assert result["failed_details"] == 1
+    assert state.watermark_ms == prior_watermark, "全量水位不得低于既有水位"
+    assert state.last_full_at == prior_full, "有明细失败时不得推进 last_full_at"
+    assert state.last_failed_details == 1
+    kept = session.get(PmSiteSnag, 1)
+    assert kept.status == "WaitProcess" and kept.source_modified_ms == MOD_1
+
+    # 下一轮 auto 因 last_full_at 未推进仍走全量；明细恢复后失败项被修正
+    calls = []
+
+    def fixed_detail(wo_id, **_kw):
+        calls.append(int(wo_id))
+        return _detail(
+            int(wo_id),
+            status="Closed" if int(wo_id) == 1 else "WaitProcess",
+            modified=MOD_1 + 1000 if int(wo_id) == 1 else MOD_2,
+        )
+
+    monkeypatch.setattr(svc, "_get_detail", fixed_detail)
+    retry = sync.sync_site_snags("auto", now_ms=later + 60000, session=session)
+    assert retry["mode"] == "full" and retry["failed_details"] == 0
+    assert 1 in calls
+    state = session.get(PmSiteSnagSyncState, 1)
+    assert state.last_failed_details == 0
+    assert state.last_full_at is not None and state.last_full_at != prior_full
+    fixed = session.get(PmSiteSnag, 1)
+    assert fixed.status == "Closed" and fixed.source_modified_ms == MOD_1 + 1000
+
+
 def test_incremental_uses_watermark_skips_unchanged_and_keeps_failed_rows(monkeypatch, session):
     first = [_raw(1), _raw(2, modified=MOD_2)]
     monkeypatch.setattr(sync, "_fetch_list_window", lambda *a, **k: (first, 2, False))

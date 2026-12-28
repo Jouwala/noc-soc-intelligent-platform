@@ -213,6 +213,14 @@ def _sync_full(session, state: PmSiteSnagSyncState, now: datetime, now_ms: int) 
         )
     current = _pmt_rows(raw_rows)
     existing = {int(row.wo_id): row for row in session.query(PmSiteSnag).all()}
+    if existing and not current:
+        # 上游全量列表异常为空（接口故障/异常短列表）时禁止把本地表删空。
+        # 在取明细、删除、改状态之前直接抛错回滚：本地行与水位保持原样，
+        # last_full_at 不推进，下一轮 auto 会继续按全量重试。
+        raise RuntimeError(
+            f"eFlow Punchlist 全量列表没有 PMT 工单（本地已有 {len(existing)} 行），"
+            "拒绝删空本地数据，未改动本地数据"
+        )
     index = svc._site_index()
     changed, failed, failed_mods = _apply_rows(session, current, existing, index, now)
 
@@ -224,12 +232,21 @@ def _sync_full(session, state: PmSiteSnagSyncState, now: datetime, now_ms: int) 
             deleted += 1
 
     mods = [_modified_ms(raw) for raw in current]
-    watermark = max([state.watermark_ms or 0, *mods]) if not failed_mods else max(
-        0, min([m for m in failed_mods if m > 0] or [state.watermark_ms or 0]) - 1
-    )
+    prior_watermark = state.watermark_ms or 0
+    if failed_mods:
+        positive_failed = [m for m in failed_mods if m > 0]
+        fallback = min(positive_failed) - 1 if positive_failed else prior_watermark
+        # 全量水位不得低于既有水位：更早的失败项不能把增量窗口拉回一年前；
+        # 它们靠下一轮全量重试（见下方 last_full_at 不推进）。
+        watermark = max(prior_watermark, fallback)
+    else:
+        watermark = max([prior_watermark, *mods])
     state.watermark_ms = watermark
     state.last_synced_at = now
-    state.last_full_at = now
+    if failed == 0:
+        state.last_full_at = now
+    # 有明细失败时不推进 last_full_at：下一轮 auto 仍按全量重试失败项，
+    # 同时保留 last_failed_details 告警，避免把旧失败项永久留在本地。
     state.last_rows_total = len(current)
     state.last_failed_details = failed
     session.commit()
