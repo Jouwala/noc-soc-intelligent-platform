@@ -49,9 +49,14 @@ INCREMENTAL_HOURS = 1
 # Key Link 当前粒度是 60 / 300 秒；若以后接入 >30 分钟一条的低频传感器，
 # 需要同步评估这个阈值，否则正常低频链路会被误判成停更。
 MAX_SAMPLE_AGE_SECONDS = 30 * 60
-# 7 天 / 5 分钟 = 2016 个应有桶。低于 80% 视为窗口内有明显空洞。
+# 7 天 / 5 分钟 = 2016 个应有桶。有值桶低于 80% 视为窗口内有明显空洞。
+# 2026-12-28 事故：行在、但 in/out 都是 NULL 的桶曾被当成「已覆盖」，
+# 中间空洞永远不触发全量重拉。判洞一律以非空值为准。
 EXPECTED_ARCHIVE_BUCKETS = ARCHIVE_HOURS * 3600 // ARCHIVE_AVG_SECONDS
 HOLE_MIN_RATIO = 0.8
+# 已存行里空值行占比达到该值也按空洞处理：此时有值桶可能仍高于 80%
+# （例如 12% 的 NULL），但图上会持续出现零散断点，需要一次性全量回填。
+NULL_ROW_HOLE_RATIO = 0.1
 
 
 _state_lock = threading.Lock()
@@ -437,15 +442,23 @@ def _covered_hours(rows: list[Any], now: datetime, sensor_ids: list[int]) -> flo
 
 
 def _sensor_holes(rows: list[Any], sensor_ids: list[int]) -> set[int]:
-    """窗口内样本桶数明显少于应有桶数的链路。
+    """窗口内有值桶不足、或空值行占比过高的链路。
 
     只用于**一次性**补数重试：真正的原因若是 PRTG 本身缺桶，重试也补不回来，
     所以同一链路在一个进程生命周期内最多额外补一次，不反复打上游。
+
+    判定口径（2026-12-28 起）：
+    - 只有 in_kbit / out_kbit 至少一个非空的行才算「有值桶」，
+      NULL 行不再计入覆盖度；
+    - 有值桶数低于 EXPECTED_ARCHIVE_BUCKETS * HOLE_MIN_RATIO（80%），
+      或该链路窗口内空值行占已存行的比例 >= NULL_ROW_HOLE_RATIO（10%），
+      都视为空洞，触发一次全量回填。
     """
     wanted = {int(sid) for sid in sensor_ids}
     if not wanted:
         return set()
     buckets: dict[int, set[datetime]] = {sid: set() for sid in wanted}
+    observed: dict[int, set[datetime]] = {sid: set() for sid in wanted}
     for row in rows:
         try:
             sensor_id = int(row[0])
@@ -453,10 +466,27 @@ def _sensor_holes(rows: list[Any], sensor_ids: list[int]) -> set[int]:
             continue
         if sensor_id not in wanted or not isinstance(row[1], datetime):
             continue
-        buckets[sensor_id].add(row[1])
+        moment = row[1]
+        observed[sensor_id].add(moment)
+        if _row_has_value(row):
+            buckets[sensor_id].add(moment)
     # 用浮点阈值，避免 int(460.8)=460 漏掉正好 460 个桶（低于 80%）
     threshold = EXPECTED_ARCHIVE_BUCKETS * HOLE_MIN_RATIO
-    return {sid for sid in wanted if len(buckets[sid]) < threshold}
+    holes: set[int] = set()
+    for sid in wanted:
+        usable = len(buckets[sid])
+        total = len(observed[sid])
+        null_ratio = (total - usable) / total if total else 0.0
+        if usable < threshold or null_ratio >= NULL_ROW_HOLE_RATIO:
+            holes.add(sid)
+    return holes
+
+
+def _row_has_value(row: Any) -> bool:
+    """行里 in_kbit / out_kbit 至少一个非空才算有值；缺列按旧口径视为有值。"""
+    if len(row) <= 2:
+        return True
+    return any(row[index] is not None for index in range(2, min(len(row), 4)))
 
 
 def _parse_point_time(value: Any) -> datetime | None:
