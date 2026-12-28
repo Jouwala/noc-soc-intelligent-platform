@@ -202,18 +202,18 @@ function Invoke-RunnerSync {
             $op = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerPid" -ErrorAction SilentlyContinue
             if ($op -and ("$($op.CommandLine)" -match 'smoke-watcher\.ps1|smoke-local\.ps1|ops\\smoke\\smoke\.ps1')) { $ownerAlive = $true }
         }
-        if ($ownerAlive) { Write-DeployLog "runner 同步待命：.smoke 正在冒烟（smoke.lock pid=$ownerPid 存活）"; return $false }
+        if ($ownerAlive) { Write-DeployLog "runner 同步待命：.smoke 正在冒烟（smoke.lock pid=$ownerPid 存活）"; return @{ Ok = $false; Busy = $true } }
         $staleLock = $smokeLock + '.stale.' + (Get-Date -Format 'yyyyMMddHHmmssfff')
         try { Move-Item -LiteralPath $smokeLock -Destination $staleLock -Force -ErrorAction Stop; Write-DeployLog "清理 .smoke 残留锁（owner pid=$ownerPid 已不在）→ $staleLock" }
-        catch { Write-DeployLog "清理 .smoke 残留锁失败：$($_.Exception.Message)"; return $false }
+        catch { Write-DeployLog "清理 .smoke 残留锁失败：$($_.Exception.Message)"; return @{ Ok = $false; Busy = $false } }
     }
     try {
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\maintain-smoke-runner.ps1'), '-Apply', '-Daily', '-Quiet') -WorkingDirectory $Root -TimeoutSec 300 -Label '同步 .smoke runner 到 main')
         [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Root 'ops\deploy\smoke-reload-watcher.ps1')) -WorkingDirectory $Root -TimeoutSec 180 -Label '重载 smoke-watcher')
-        return $true
+        return @{ Ok = $true; Busy = $false }
     } catch {
         Write-DeployLog "runner 同步/重载失败（下轮重试）：$($_.Exception.Message)"
-        return $false
+        return @{ Ok = $false; Busy = $false }
     }
 }
 function Set-DeployAlert {
@@ -224,12 +224,20 @@ function Set-DeployAlert {
 function Clear-DeployAlert {
     try { Remove-Item -LiteralPath (Join-Path $TmpDir 'deploy-watcher-ALERT.txt') -Force -ErrorAction SilentlyContinue } catch { }
 }
+function Clear-RunnerSyncAlert {
+    # 只清属于 runner 同步的告警，不误清发布失败/依赖阻断等其他告警。
+    $f = Join-Path $TmpDir 'deploy-watcher-ALERT.txt'
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    try { if ((Get-Content -LiteralPath $f -Raw) -match 'runner 同步') { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { }
+}
 function Update-RunnerSyncAfterDeploy {
     param([hashtable]$State, [string[]]$Changed)
     $needed = @($Changed | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
     if (-not $needed) { $State.pendingRunnerSync = '0'; $State.runnerSyncFailures = '0'; return }
-    if (Invoke-RunnerSync) { $State.pendingRunnerSync = '0'; $State.runnerSyncFailures = '0'; return }
+    $sync = Invoke-RunnerSync
+    if ($sync.Ok) { $State.pendingRunnerSync = '0'; $State.runnerSyncFailures = '0'; Clear-RunnerSyncAlert; return }
     $State.pendingRunnerSync = '1'
+    if ($sync.Busy) { return }
     $fc = 0; [void][int]::TryParse("$($State.runnerSyncFailures)", [ref]$fc); $fc++
     $State.runnerSyncFailures = "$fc"
     if ($fc -ge $RunnerSyncAlertAfter) {
@@ -318,10 +326,14 @@ function Invoke-DeployCycle {
         return
     }
     if ($state.pendingRunnerSync -eq '1') {
-        # runner 同步是旁路维护：忙/失败只报警并计数，绝不阻塞生产发布（旧代码这里 return 会永久卡住）。
-        if (Invoke-RunnerSync) {
-            $state.pendingRunnerSync = '0'; $state.runnerSyncFailures = '0'; Save-DeployState $state
+        # runner 同步是旁路维护：.smoke 正忙不计数（冒烟本就超过 3 分钟），真失败才计数并报警；
+        # 两者都不阻塞生产发布。成功时只清 runner 自己的告警。
+        $sync = Invoke-RunnerSync
+        if ($sync.Ok) {
+            $state.pendingRunnerSync = '0'; $state.runnerSyncFailures = '0'; Clear-RunnerSyncAlert; Save-DeployState $state
             Write-DeployLog '待办的 .smoke runner 同步完成'
+        } elseif ($sync.Busy) {
+            Write-DeployLog 'runner 同步暂待 .smoke 冒烟结束（忙碌不计数、不阻塞生产发布）'
         } else {
             $fc = 0; [void][int]::TryParse("$($state.runnerSyncFailures)", [ref]$fc); $fc++
             $state.runnerSyncFailures = "$fc"; Save-DeployState $state

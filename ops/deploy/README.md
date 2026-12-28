@@ -140,7 +140,8 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   `TMP\deploy-watcher.log`。改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*` 时，
   发布健康后另调 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；`.smoke` 正忙
   （`smoke.lock` 的 pid 仍存活）则记 `pendingRunnerSync=1` 下轮补做，pid 已死的残留锁自动改名为 `.stale.*`；
-  同步忙/失败**不阻塞生产发布**，连续失败 3 次（`RunnerSyncAlertAfter`）写 ALERT，成功后清零计数。安装/状态：
+  同步忙/失败**不阻塞生产发布**：`.smoke` 正忙（冒烟中）不计失败；真失败才计数，连续 3 次（`RunnerSyncAlertAfter`）
+  写 ALERT，成功后清零计数，并且只清属于 runner 同步的 ALERT 不误清其他告警。安装/状态：
   `powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
 - `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
   以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
