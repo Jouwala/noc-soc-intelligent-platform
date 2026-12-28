@@ -1,4 +1,4 @@
-"""QA 触发：head SHA 去重并发只登记一次、失败回滚、分页、安全阀。"""
+﻿"""QA 触发：head SHA 去重并发只登记一次、失败回滚、分页、安全阀。"""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def open_pr(fake: FakeGitHub) -> dict[str, Any]:
         31,
         HEAD_SHA,
         merged=False,
-        labels=("agent:muse-2",),
+        labels=("agent:muse-1",),
         body="Closes #1",
     )
 

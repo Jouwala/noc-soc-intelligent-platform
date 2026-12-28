@@ -1,4 +1,4 @@
-"""dispatch 测试夹具：sys.path 与假 API 实例。
+﻿"""dispatch 测试夹具：sys.path 与假 API 实例。
 
 - 把 `apps/control-plane/backend` 放进 sys.path，使 `dispatch` 包可导入
   （作为包运行时 pytest 会自己插入，这里兜底）；
@@ -32,6 +32,6 @@ def merged_pr(fake: FakeGitHub) -> dict:
         31,
         HEAD_SHA,
         merge_sha=MERGE_SHA,
-        labels=("agent:muse-2",),
+        labels=("agent:muse-1",),
         body="Closes #1",
     )

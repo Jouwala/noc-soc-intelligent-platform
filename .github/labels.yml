@@ -23,10 +23,10 @@ labels:
   # --- 负责人（agent:，绿色/紫色系）---
   - name: agent:muse-1
     color: "0e8a16"
-    description: "总指挥 Muse 1：拆解、分配、协调、审核、决策（不写业务代码）"
+    description: "Coding Worker 兼协调 Muse 1：可写代码，需求拆解、分配、协调、决策"
   - name: agent:muse-2
     color: "1d76db"
-    description: "Coding Worker Muse 2：独立 VM，负责分配给它的开发任务"
+    description: "专职独立审核者 Muse 2：只审核不写代码（2026-12-28 起不是开发 builder）"
   - name: agent:muse-3
     color: "5319e7"
     description: "Coding Worker Muse 3：独立 VM，负责分配给它的开发任务"

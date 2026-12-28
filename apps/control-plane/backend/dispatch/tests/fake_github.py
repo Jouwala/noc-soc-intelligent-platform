@@ -1,4 +1,4 @@
-"""内存假 GitHub API：让分页 / 重试 / 并发 / 故障注入都变成真实执行。
+﻿"""内存假 GitHub API：让分页 / 重试 / 并发 / 故障注入都变成真实执行。
 
 实现的是 `GitHubClient._raw_request` 这一层：真实的 `paginate()`（Link 跟随、
 去重、空页停止、上限）、`_request_full()`（重试策略）与业务模块（CAS 登记、
@@ -109,7 +109,7 @@ class FakeGitHub(GitHubClient):
         self,
         number: int,
         *,
-        agent: str = "agent:muse-2",
+        agent: str = "agent:muse-1",
         body: str = "## 任务说明\n可认领。\n",
     ) -> dict[str, Any]:
         return self.seed_issue(number, labels=("state:todo", agent), body=body)

@@ -1,4 +1,4 @@
-# Muse 1 自动拆解、分配、汇总规则（第二阶段，2026-11-13）
+﻿# Muse 1 自动拆解、分配、汇总规则（第二阶段，2026-11-13）
 
 > 适用：Muse 1（总指挥）把用户的一段需求拆成任务、建 Issue、分派、汇总。
 > 本文件是 `docs/workspace/agent-protocol.md`（15 类消息、标签状态机、轮询规则）的
@@ -27,12 +27,12 @@
 | 字段 | 要求 |
 | --- | --- |
 | 任务说明 | 一句话说清做什么、为什么做；不写背景的任务不认领 |
-| 负责人 | 五选一：`agent:muse-2`（后端、任务系统、数据层）/ `agent:muse-3`（前端、重组、文档）/ `agent:muse-4`（生产构建与打包，ZIP 交付）/ `agent:muse-5`（生产部署与发布 QA，ZIP 交付）；协调类任务才用 `agent:muse-1`（Muse 1 不写业务代码）。`agent:grok` 已于 2026-11-14 退役，不再作负责人；QA 冒烟由 D:\02 本机 smoke-watcher 自动承担，不经 Issue 分派 |
+| 负责人 | 开发任务从 `agent:muse-1`（可写代码，兼协调；后端、任务系统、数据层等）/ `agent:muse-3`（前端、重组、文档）/ `agent:muse-4`（生产构建与打包，ZIP 交付）/ `agent:muse-5`（生产部署与发布 QA，ZIP 交付）中选一；**Muse 2 是专职独立审核者，不接开发任务、不打 `agent:muse-2` 派单**。`agent:grok` 已于 2026-11-14 退役；QA 冒烟由 D:\02 本机 smoke-watcher 自动承担，不经 Issue 分派 |
 | 优先级 | P0：阻塞主线 / P1：本轮要做 / P2：可延后 |
 | 文件修改范围 | 列出允许改的文件或目录；认领后只能改这个范围，超出范围先在评论里说明并等 Muse 1 确认 |
 | 依赖任务 | 前置任务全部完成（`state:merged`）后才能认领；写 `depends on #N`，无依赖写“无” |
 | 验收标准 | 可逐条打勾的验收项；验收不通过即返工，不由口头确认代替 |
-| 所属分支 | 一任务一分支，命名 `agent/<agent-slug>-<任务>`（如 `agent/muse-2-task-12-data-access`） |
+| 所属分支 | 一任务一分支，命名 `agent/<agent-slug>-<任务>`（如 `agent/muse-1-task-12-data-access`） |
 | 当前状态 | 状态只用标签表示：`state:todo` → `state:claimed` → `state:in-review` → `state:qa-ready` → `state:qa-passed` / `state:qa-failed` → `state:merged` |
 
 缺必填字段的 Issue 由 `dispatch-check.yml` 发提醒评论补齐（见第五节）。
@@ -42,7 +42,7 @@
 - [ ] 每个任务都有独立的验收标准，且能在不依赖其他未完成任务的情况下验证。
 - [ ] 每个任务的文件修改范围都已列出，没有“顺便改一下”的模糊地带。
 - [ ] 依赖关系已写进 Issue（`depends on #N`），没有口头约定的依赖。
-- [ ] 每个任务都打了 `phase:<n>` 标签和负责人标签（`agent:muse-2/3/4/5`，协调类任务用 `agent:muse-1`）。
+- [ ] 每个任务都打了 `phase:<n>` 标签和负责人标签（开发任务 `agent:muse-1/3/4/5`；Muse 2 不接开发任务）。
 - [ ] 涉及生产环境、数据库结构、VMAX、nginx、生产服务重启的任务已打 `risk:high`
       标签，合并前须用户明确批准（见 `agent-protocol.md` 第三节）。
 
@@ -101,8 +101,8 @@
 
 | Agent | 能力 | 能接的任务 |
 | --- | --- | --- |
-| Muse 1 | 需求分析、任务拆分、文件范围查重、进度协调、结果整合、冲突处理、QA 结果裁决 | 只接协调类任务，**不写业务代码** |
-| Muse 2 | Python 后端、FastAPI、SQLite/PG、任务系统、数据访问层 | 后端、任务系统、数据层任务 |
+| Muse 1 | 需求分析、任务拆分、文件范围查重、进度协调、结果整合、冲突处理、QA 结果裁决，以及 Python 后端 / FastAPI / SQLite/PG / 任务系统 / 数据访问层 / 前端文档等实现 | 协调类与开发任务均可接（2026-12-28 起可写代码） |
+| Muse 2 | 独立审核与复核（diff、门禁绑定、测试证据、回归风险） | 只做审核，**不写代码、不接开发任务**（`agent:muse-2` 不在自动分派白名单） |
 | Muse 3 | 前端（React / 门户）、services 重组、文档 | 前端、重组、文档任务 |
 | Muse 4 | 生产构建与打包审查、技术栈与依赖盘点、ZIP 打包设计 | ZIP 交付构建与打包任务（Phase 1–2） |
 | Muse 5 | 生产部署与发布 QA 审查、双平台测试矩阵、安装 / 升级 / 回滚验收标准 | ZIP 交付部署与发布 QA 任务（Phase 3–4） |
@@ -125,7 +125,7 @@ Grok Bot 已于 2026-11-14 退役（PR #46），已从能力表移除、不再�
 
 ### 3.3 认领与租约（沿用协议第五节）
 
-- 认领评论首行：`<!-- agent-claim: muse-2, <ISO 8601 UTC 时间> -->`，
+- 认领评论首行：`<!-- agent-claim: muse-1, <ISO 8601 UTC 时间> -->`，
   同时打 `state:claimed` 标签。
 - 认领后 **4 小时无进展**（无 push、无评论）即租约过期。**自动化**：`lease-reaper.yml`
   每 5 分钟巡检，发 `CLAIM_EXPIRED` 评论、摘 `state:claimed`、补 `state:todo`；

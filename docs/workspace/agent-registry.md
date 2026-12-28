@@ -12,8 +12,8 @@
 
 | Agent | 角色 | 运行环境 | GitHub 身份 | 状态 | 过渡方案 |
 | --- | --- | --- | --- | --- | --- |
-| Muse 1 | 总指挥 / Orchestrator：拆解、分配、协调、审核、决策 | 独立 VM | 用户 Jouwala 经 Muse 连接器（GitHub 账号 Jouwala） | 已注册 | — |
-| Muse 2 | Coding Worker：负责分配给它的开发任务 | 独立 VM | 现与 Muse 3 共用 jouwalamiaoyin@gmail.com 身份 | 独立身份过渡中 | 机器身份标记：认领评论头写 `agent-claim: muse-2`，提交信息写 `muse-2:` 前缀，PR 描述注明负责人 |
+| Muse 1 | Coding Worker（可写代码）兼 Orchestrator：需求分析、拆解、分配、协调、决策，并可直接承接开发实现任务 | 独立 VM | 用户 Jouwala 经 Muse 连接器（GitHub 账号 Jouwala） | 已注册 | 机器身份标记：认领评论头写 `agent-claim: muse-1`，提交信息写 `muse-1:` 前缀，PR 描述注明负责人 |
+| Muse 2 | 独立审核者（Reviewer）：专职独立代码审核与复核，不写代码、不承接开发任务 | 独立 VM | 现与 Muse 3 共用 jouwalamiaoyin@gmail.com 身份 | 已注册（2026-12-28 转专职审核） | 机器身份标记：审核评论用 `reviewer-muse-2`；由 GitHub 邮件唤醒；不再作为 builder 派单 |
 | Muse 3 | Coding Worker：负责分配给它的开发任务 | 独立 VM | 现与 Muse 2 共用 jouwalamiaoyin@gmail.com 身份；计划独立身份 miaoyinwajila@gmail.com，待确认 | 独立身份过渡中 | 机器身份标记：认领评论头写 `agent-claim: muse-3`，提交信息写 `muse-3:` 前缀，PR 描述注明负责人 |
 | Muse 4 | 生产构建与打包 Worker：ZIP 交付构建与打包（Phase 1–2）；Phase 0 报告 PR #106 待合入 | 待确认 | 现与 Muse 2/3 共用 jouwalamiaoyin@gmail.com 身份 | 已注册（2026-11-16） | 机器身份标记：认领评论头写 `agent-claim: muse-4`，提交信息写 `muse-4:` 前缀，PR 描述注明负责人 |
 | Muse 5 | 生产部署与发布 QA Worker：ZIP 交付部署与发布 QA（Phase 3–4）；Phase 0 报告已合入 PR #104 | 待确认 | 现与 Muse 2/3 共用 jouwalamiaoyin@gmail.com 身份 | 已注册（2026-11-16） | 机器身份标记：认领评论头写 `agent-claim: muse-5`，提交信息写 `muse-5:` 前缀，PR 描述注明负责人 |
@@ -30,8 +30,8 @@
 
 | Agent | 能力 |
 | --- | --- |
-| Muse 1 | 需求分析、任务拆分、文件范围查重、进度协调、结果整合、冲突处理、QA 结果裁决（通过 / 返工 / 升级） |
-| Muse 2 | Python 后端、FastAPI、SQLite/PG、任务系统、数据访问层 |
+| Muse 1 | 需求分析、任务拆分、文件范围查重、进度协调、结果整合、冲突处理、QA 结果裁决，以及 Python 后端 / FastAPI / SQLite/PG / 任务系统 / 前端文档等开发实现 |
+| Muse 2 | 独立代码审核与复核：逐项核对 diff、门禁绑定、测试证据、回归风险；不写代码、不接开发任务 |
 | Muse 3 | 前端（React / 门户）、services 重组、文档 |
 | Muse 4 | 生产构建与打包审查、技术栈与依赖盘点、ZIP 打包设计 |
 | Muse 5 | 生产部署与发布 QA 审查、双平台测试矩阵、安装 / 升级 / 回滚验收标准 |
