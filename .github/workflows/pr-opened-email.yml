@@ -1,0 +1,28 @@
+name: PR opened email notify
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send email to Muse mailbox
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.NOTIFY_MAIL_USER }}
+          password: ${{ secrets.NOTIFY_MAIL_PASS }}
+          to: jouwala-muse@muse.ai
+          from: ${{ secrets.NOTIFY_MAIL_USER }}
+          subject: "[noc-soc] PR #${{ github.event.pull_request.number }} 已开：${{ github.event.pull_request.title }}"
+          body: |
+            PR #${{ github.event.pull_request.number }} 已开，请 Muse 2（如意）查收处理。
+            标题：${{ github.event.pull_request.title }}
+            作者：${{ github.event.pull_request.user.login }}
+            分支：${{ github.event.pull_request.head.ref }} -> ${{ github.event.pull_request.base.ref }}
+            Head SHA：${{ github.event.pull_request.head.sha }}
+            链接：${{ github.event.pull_request.html_url }}
