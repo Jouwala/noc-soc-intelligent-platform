@@ -15,10 +15,10 @@ jobs:
           server_address: smtp.gmail.com
           server_port: 465
           secure: true
-          username: ${{ secrets.NOTIFY_MAIL_USER }}
-          password: ${{ secrets.NOTIFY_MAIL_PASS }}
+          username: ${{ secrets.PR_NOTIFY_MAIL_USER }}
+          password: ${{ secrets.PR_NOTIFY_MAIL_PASS }}
           to: jouwala-muse@muse.ai
-          from: ${{ secrets.NOTIFY_MAIL_USER }}
+          from: ${{ secrets.PR_NOTIFY_MAIL_USER }}
           subject: "[noc-soc] PR #${{ github.event.pull_request.number }} 已开：${{ github.event.pull_request.title }}"
           body: |
             PR #${{ github.event.pull_request.number }} 已开，请 Muse 2（如意）查收处理。
