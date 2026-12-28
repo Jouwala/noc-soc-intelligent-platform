@@ -22,7 +22,6 @@
  * 不包含任何 RAG 逻辑 —— 通过 onQuestion 回调把问题交给上层（Baileys）。
  */
 import makeWASocket, {
-  useMultiFileAuthState,
   DisconnectReason,
   isJidGroup,
   Browsers,
@@ -33,6 +32,7 @@ import { existsSync, mkdirSync, appendFileSync, writeFileSync, renameSync, readd
 import { join, dirname } from 'node:path';
 import { CONFIG, ROOT } from './config.js';
 import { createQrWatcher, QR_STATE } from './qrLogin.js';
+import { useAtomicMultiFileAuthState } from './waAuthState.js';
 import { resolveWaVersion } from './waVersion.js';
 import { detectLang, pickText } from './lang.js';
 import { selfIdentifiers, extractText, detectTrigger, stripMentions, isAllowedChat } from './mentions.js';
@@ -502,7 +502,8 @@ export async function startWhatsApp({ onQuestion, builtins = null }) {
     log('问答记录：已按配置关闭（QA_LOG_ENABLED=0）');
   }
 
-  const { state, saveCreds } = await useMultiFileAuthState(CONFIG.authDirAbs);
+  // 原子写 + .bak 自愈，避免进程被杀时把 creds.json 截成 0 字节（2026-12-28）。
+  const { state, saveCreds } = await useAtomicMultiFileAuthState(CONFIG.authDirAbs, { log });
   // 必须用网页实时版本。Baileys 仓库里的号经常过期，过期就 405、永远不出二维码。
   // 见 src/waVersion.js（2026-12-01）。
   const version = await resolveWaVersion(log);

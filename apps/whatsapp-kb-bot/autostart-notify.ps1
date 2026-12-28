@@ -71,6 +71,20 @@ function Test-Healthy {
   return ($age -le $staleSeconds)
 }
 
+function Test-HeartbeatFresh {
+  # Heartbeat is still being refreshed, regardless of connected state.
+  # notify.js writes it on every closed/reconnect event and while a QR is shown.
+  $hb = Get-Heartbeat
+  if (-not $hb) { return $false }
+  try {
+    $at = [datetime]::Parse($hb.at).ToUniversalTime()
+  } catch {
+    return $false
+  }
+  $age = ([datetime]::UtcNow - $at).TotalSeconds
+  return ($age -le $staleSeconds)
+}
+
 function Show-Status {
   $p = Find-NotifyProcess
   $hb = Get-Heartbeat
@@ -113,9 +127,21 @@ if ($existing -and (Test-Healthy)) {
   exit 0
 }
 
-if ($existing -and -not (Test-Healthy)) {
+if ($existing -and (Test-HeartbeatFresh)) {
+  # Alive and still updating its heartbeat: it is reconnecting, waiting for a QR
+  # scan, or has just hit a transient disconnect. Do NOT restart it here.
+  # 2026-12-28 incident: the 5-minute watchdog killed the daemon during a
+  # reconnect window while saveCreds was rewriting creds.json (non-atomic
+  # writeFile in Baileys), leaving a 0-byte creds file and a permanent
+  # code=408 loop. Restarting does not help a reconnect in progress; it only
+  # resets the backoff and risks another truncated write.
+  if (-not $Watch) { Write-Host "notify.js pid $($existing.ProcessId) is reconnecting (heartbeat fresh) - leaving it running" }
+  exit 0
+}
+
+if ($existing) {
   # Alive but unhealthy: stale heartbeat or disconnected. Restart it.
-  Write-Host "notify.js pid $($existing.ProcessId) is alive but NOT healthy - restarting"
+  Write-Host "notify.js pid $($existing.ProcessId) heartbeat is stale - restarting"
   Stop-Process -Id $existing.ProcessId -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 3
   $still = Find-NotifyProcess

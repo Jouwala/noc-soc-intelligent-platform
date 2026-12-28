@@ -2565,6 +2565,38 @@ WARNING: whatsapp-kb-bot is connected but has not handled a message for 8h.
 
 > 状态页只看后者。看到「connected」时，先确认它说的是**哪一个进程**。
 
+### ⚠️ code=408 永不稳定 + creds.json 变成 0 字节（2026-12-28 事故）
+
+**症状**：`notify-*.log` 每隔一两分钟就 `连接断开（code=408）→ 重连 → [版本] …`，
+偶尔还有「锁文件里的 pid 已不存在（上次被强杀）」，却**再也没有** `✓ 已连接`；
+`notify_heartbeat.json` 长期 `connected:false`。my_app 里所有走 Baileys 主通道的任务
+（含 FMM Site Monitor）都等满 600s 后回退 Playwright 浏览器发送。
+
+**根因（两层叠加）**：
+
+1. `autostart-notify.ps1 -Watch`（每 5 分钟）把「心跳 `connected:false`」一律当不健康，
+   在守护进程正常的重连窗口里 `Stop-Process -Force`。强杀正好撞上 `creds.update` →
+   `saveCreds` 时，Baileys `useMultiFileAuthState` 的非原子 `writeFile` 已把
+   `data/auth-notify/creds.json` 截断，留下 **0 字节**文件。
+2. 空 `creds.json` 读出来是空对象（不是合法 creds），此后每次握手都超时 408；
+   看门狗继续每 5 分钟强杀 → 永远重连不上 → 主通道永久失效。重启治不好坏凭据。
+
+**修复**：
+
+- 新增 `src/waAuthState.js`：原子写（同目录临时文件 + `rename`）、写前把上一份可解析的
+  creds 备份到 `creds.json.bak`、启动时自动从 `.bak` 恢复；损坏的原文件改名
+  `creds.json.corrupt-<时间戳>` 留证，无备份则按首次登录处理（等待扫码）。
+  `notify.js` 与 `whatsapp.js`（知识库 bot）都改用它 —— 两边是同一套存储。
+- `autostart-notify.ps1`：进程活着且心跳仍在刷新时（重连中 / 等待扫码）不再重启；
+  只有进程不存在或心跳超过 300s 没更新才拉起。`notify.js` 等二维码时也刷新心跳，
+  避免看门狗把正在等待扫码的进程当成卡死。
+- 单测：`scripts/test-wa-auth-state.mjs`（27 条，覆盖原子写 / .bak 恢复 / 无备份初始化 /
+  `{}` 无效凭据识别与不毒化 .bak / 备份失败不阻断主写 / 并发保存）。
+
+**凭据已经坏了的机器（本次现场）**：`data/auth-notify/creds.json` 0 字节且此前没有
+`.bak`，无法自动恢复，必须重新扫码登录 notify 设备（`npm run notify`，或在 my_app
+设置页发起扫码）；扫码后新的原子存储会接管，不再出现 0 字节凭据。
+
 ### 换一个手机号
 
 登录凭据和手机号绑定，换号必须先清掉旧凭据，否则会继续用旧身份连接。
