@@ -292,7 +292,9 @@ const ROUTER_PROMPT =
   '下面是可用工具：\n' +
   renderToolSpec() +
   '\n\n规则：\n' +
-  '· 提问里出现 TT/WO 单号 → 用 analyze_ticket。\n' +
+  '· 提问里出现 TT/WO 单号（含 `TT 202612270042` 这类「前缀+空格+数字」写法）→ ' +
+  'TT 单号用 analyze_ticket，WO 单号用 query_wo。' +
+  '**绝不要**把带单号的提问当成 query_tickets 数量统计（2026-12-28 实测误答「today tickets: 0」）。\n' +
   '· 问的是「多少单 / 有几个 / 有没有 / 今天昨天的单」这类**数量与事实** → 用 query_tickets。\n' +
   '· 出现告警码，且问**含义**（是什么意思/what does … mean）→ 用 lookup_alarm_code。\n' +
   '· 出现告警码，且问**压缩 / 父告警 / 会被压成什么** → 用 lookup_compress。\n' +
@@ -1147,9 +1149,11 @@ export function parseByRule(question, now = new Date()) {
   // `WO202610120018` 也当成单号，于是「WO202610120018 什么状态」被送进
   // analyze_ticket 去查 TT 表 —— 但 WO 是**工作单**、TT 是**告警工单**，
   // 两张表不同，查错表答出来的字段全是错的。
-  const woNoEarly = (q.match(/WO\d{8,}/i) || [])[0];
-  if (woNoEarly) {
-    return { tool: 'query_wo', args: { site: '', wo_no: woNoEarly.toUpperCase() } };
+  // 与 TT_RE 同样允许 `WO 202612270042` 这类带空格/分隔符写法（2026-12-28）。
+  const woRaw = (q.match(/\bWO[\s:#-]*\d{8,}/i) || [])[0];
+  if (woRaw) {
+    const woNoEarly = woRaw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    return { tool: 'query_wo', args: { site: '', wo_no: woNoEarly } };
   }
   const ttNos = extractTtNos(q);
   if (ttNos.length) return { tool: 'analyze_ticket', args: { tt_no: ttNos[0] } };
