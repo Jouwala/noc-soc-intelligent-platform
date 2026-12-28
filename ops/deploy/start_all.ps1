@@ -204,8 +204,8 @@ $UseRunDb = $false
 # 不再让各 PR 共享 myapp 的 alembic 版本（PR #520 -> #522 alembic-diverged 实测）。
 if ($env:SMOKE_PR_DB_NAME) {
     $candidateDb = $env:SMOKE_PR_DB_NAME.Trim().ToLowerInvariant()
-    if ($candidateDb -notmatch '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,3}$') {
-        throw "SMOKE_PR_DB_NAME 非法：$candidateDb（只允许 smoke_pr_<PR>_<head8+>_<attempt>）"
+    if ($candidateDb -notmatch '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,20}$') {
+        throw "SMOKE_PR_DB_NAME 非法：$candidateDb（只允许 smoke_pr_<PR>_<head8+>_<HHmmss><attempt>，后缀纯数字）"
     }
     $PgDb = $candidateDb
     $UseRunDb = $true
@@ -525,7 +525,7 @@ if (-not (Test-Path -LiteralPath $pgCtl)) {
             $staleDbs = @(& $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'smoke_pr_%' AND datname <> '$PgDb'" 2>$null)
             foreach ($oldDbRaw in $staleDbs) {
                 $oldDb = "$oldDbRaw".Trim()
-                if ($oldDb -match '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,3}$') {
+                if ($oldDb -match '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,20}$') {
                     & $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "DROP DATABASE IF EXISTS `"$oldDb`" WITH (FORCE)" 2>&1 | Out-Null
                     if ($LASTEXITCODE -eq 0) { Write-Host "  [run-db] 清理旧一次性库 $oldDb" }
                 }

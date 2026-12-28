@@ -30,13 +30,22 @@ Assert-True ($ok.StdErr -match 'hello-err') 'stderr 被捕获' $ok.StdErr
 $envTest = Invoke-ProcessWithTimeout -FilePath $ps -ArgumentList @('-NoProfile', '-Command', 'Write-Output $env:SMOKE_TEST_FLAG') -TimeoutSec 15 -Environment @{ SMOKE_TEST_FLAG = 'flag-123' }
 Assert-True ($envTest.StdOut -match 'flag-123') '环境变量传给子进程' $envTest.StdOut
 
-# 子进程自己再拉一个孙进程，验证超时后 taskkill /T 把树杀干净（约 1s，不能等 30s）。
-$marker = 'dsh_timeout_' + [Guid]::NewGuid().ToString('N')
+# 子进程再拉起一个长期运行的孙进程，验证超时后 taskkill /T 把整棵树杀干净。
+$childPidFile = Join-Path $env:TEMP ('dsh_timeout_child_' + [Guid]::NewGuid().ToString('N') + '.pid')
+$spawnGrandchild = "`$c = Start-Process -FilePath '$ps' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120' -PassThru -WindowStyle Hidden; Set-Content -LiteralPath '$childPidFile' -Value `$c.Id -Encoding ASCII; Start-Sleep -Seconds 120"
 $started = Get-Date
-$slow = Invoke-ProcessWithTimeout -FilePath $ps -ArgumentList @('-NoProfile', '-Command', "cmd /c ping -n 30 127.0.0.1 > `$null") -TimeoutSec 2
+$slow = Invoke-ProcessWithTimeout -FilePath $ps -ArgumentList @('-NoProfile', '-Command', $spawnGrandchild) -TimeoutSec 3
 $elapsed = ((Get-Date) - $started).TotalSeconds
 Assert-True ($slow.TimedOut) '慢命令被判定超时'
 Assert-True ($elapsed -lt 12) '超时后及时返回' ("elapsed={0:N1}s" -f $elapsed)
+$grandchildPid = 0
+if (Test-Path -LiteralPath $childPidFile) { try { $grandchildPid = [int](Get-Content -LiteralPath $childPidFile -Raw).Trim() } catch { } }
+Start-Sleep -Milliseconds 800
+$grandchildAlive = ($grandchildPid -gt 0) -and [bool](Get-Process -Id $grandchildPid -ErrorAction SilentlyContinue)
+if ($grandchildAlive) { try { Stop-Process -Id $grandchildPid -Force -ErrorAction SilentlyContinue } catch { } }
+Remove-Item -LiteralPath $childPidFile -Force -ErrorAction SilentlyContinue
+Assert-True ($grandchildPid -gt 0) '已捕获孙进程 pid' "pid=$grandchildPid"
+Assert-True (-not $grandchildAlive) '超时后孙进程也被杀掉' "pid=$grandchildPid 仍存活"
 
 if ($failures -gt 0) {
     Write-Host ("`nFAILED: {0}" -f $failures)

@@ -93,7 +93,8 @@ param(
     [int]$FetchMaxAttempts = 3,
     [int]$SmokeTimeoutSec = 1800,
     [int]$InfraRetries = 2,
-    [int]$RetryDelaySec = 20
+    [int]$RetryDelaySec = 20,
+    [int]$InfraCooldownSec = 900
 )
 
 $ErrorActionPreference = 'Stop'
@@ -452,11 +453,11 @@ function Exit-WatcherPidGuard {
 function Get-State {
     # 状态一律用 hashtable（PS 5.1 可用），不用 PSCustomObject 的动态属性：
     # PR 号是纯数字键，"44" 这种属性名在 $obj.$key 写法下不可靠。
-    $state = @{ smoked = @{}; failed = @{}; fetchBlocked = @{} }
+    $state = @{ smoked = @{}; failed = @{}; fetchBlocked = @{}; infraRetry = @{} }
     if (Test-Path -LiteralPath $StateFile) {
         try {
             $raw = (Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json)
-            foreach ($prop in @('smoked', 'failed', 'fetchBlocked')) {
+            foreach ($prop in @('smoked', 'failed', 'fetchBlocked', 'infraRetry')) {
                 if ($null -ne $raw.$prop) {
                     foreach ($p in $raw.$prop.PSObject.Properties) { $state[$prop][$p.Name] = $p.Value }
                 }
@@ -706,6 +707,18 @@ function Invoke-OneCycle {
             Write-SkipOnce "fetchblocked-$n-$sha" "PR #$n head $short 上次 git fetch 连续失败已隔离，等新 head 或手工 -OnlyPr 重试。"
             continue
         }
+        $infraRetry = $state['infraRetry'][$key]
+        if ($infraRetry -and $OnlyPr -le 0) {
+            $irParts = "$infraRetry".Split('|')
+            if ($irParts.Count -ge 2 -and $irParts[0] -eq $sha) {
+                $retryAt = 0L
+                [void][long]::TryParse($irParts[1], [ref]$retryAt)
+                if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $retryAt) {
+                    Write-SkipOnce "infracooldown-$n-$sha" "PR #$n head $short 基础设施失败退避冷却中，到点自动重试（不记代码失败）。"
+                    continue
+                }
+            }
+        }
         if ($labels -contains 'smoke-passed') {
             # 已有 smoke-passed：只认绑定到当前 head 的结果（TASK-06-A #48）。
             # 本机记录对得上、或 PR 评论里的 smoke-result 标记对得上，才算本 head 已过；
@@ -793,11 +806,13 @@ function Invoke-OneCycle {
             }
             Write-WatchLog "已切到 PR #$n head $short（原分支 $($plan.OrigBranch) / $($plan.OrigHead.Substring(0,7))）"
             if ($state['fetchBlocked'].ContainsKey($key)) { $state['fetchBlocked'].Remove($key); Save-State $state }
+            try { if ($labels -contains 'smoke-fetch-blocked') { Remove-IssueLabel -Number $n -Label 'smoke-fetch-blocked' } } catch { Write-WatchLog "PR #$n 摘除 smoke-fetch-blocked 失败：$($_.Exception.Message)" }
 
             $maxAttempts = 1 + [Math]::Max(0, $InfraRetries)
             $attempt = 0
             $smokeExit = 1
             $runTimedOut = $false
+            $finalClass = ''
             $reportFile = Join-Path $TmpDir ("smoke-pr-{0}-{1}.md" -f $n, $short)
             $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
             $retryableClasses = @('start-all-error', 'start-all-timeout', 'startup-timeout', 'smoke-timeout')
@@ -834,9 +849,11 @@ function Invoke-OneCycle {
                 }
                 if ($klass -and ($retryableClasses -contains $klass) -and $attempt -lt $maxAttempts) {
                     Write-WatchLog ("PR #$n 第 {0}/{1} 次属基础设施类失败（{2}），{3}s 后自动重试，不记代码失败。" -f $attempt, $maxAttempts, $klass, $RetryDelaySec)
+                    $finalClass = $klass
                     Start-Sleep -Seconds $RetryDelaySec
                     continue
                 }
+                $finalClass = $klass
                 Write-WatchLog ("PR #$n 冒烟失败结束：exit={0} class={1} attempt={2}/{3}" -f $smokeExit, $klass, $attempt, $maxAttempts)
                 break
             }
@@ -864,6 +881,28 @@ function Invoke-OneCycle {
                 Write-WatchLog "PR #$n 冒烟期间 head 变了（$short -> $($fresh.head.sha.Substring(0,7))），本次结果作废、不贴标签，下一轮重跑。"
                 continue
             }
+            $infraFailure = $runTimedOut -or ($retryableClasses -contains $finalClass)
+            if ($infraFailure) {
+                # 基础设施失败（超时/启动失败）不是代码结论：不写 failed、不贴 result=failed 标记、
+                # 不驱动 QA 失败/auto-fix；按 head 冷却后由 watcher 自动重试同一 head。
+                $nowEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                $retryAt = $nowEpoch + [Math]::Max(60, $InfraCooldownSec)
+                $notified = '0'
+                $prevInfo = $state['infraRetry'][$key]
+                if ($prevInfo) {
+                    $pp = "$prevInfo".Split('|')
+                    if ($pp.Count -ge 3 -and $pp[0] -eq $sha -and $pp[2] -eq '1') { $notified = '1' }
+                }
+                if ($notified -ne '1') {
+                    $alert = "## 冒烟基础设施异常（未计入代码失败）`n`nPR #$n head ``$short`` 本轮因基础设施类失败（分类：$finalClass）未完成冒烟；已自动重试 $InfraRetries 次仍未恢复。watcher 将在约 $([Math]::Ceiling($InfraCooldownSec / 60)) 分钟后自动重试同一 head，不要求作者改代码。`n`n<!-- smoke-infra-failed: pr-$n sha-$sha class-$finalClass -->"
+                    try { Invoke-GitHubApi "/repos/$Repo/issues/$n/comments" 'POST' @{ body = $alert } | Out-Null } catch { Write-WatchLog "PR #$n 基础设施告警评论失败：$($_.Exception.Message)" }
+                    $notified = '1'
+                }
+                $state['infraRetry'][$key] = "$sha|$retryAt|$notified"
+                Save-State $state
+                Write-WatchLog "PR #$n 基础设施失败（class=$finalClass，attempt=$attempt/$maxAttempts），不记代码失败；约 $([Math]::Ceiling($InfraCooldownSec / 60)) 分钟后自动重试同一 head。"
+                continue
+            }
             if ($report.Length -gt 60000) {
                 $report = $report.Substring(0, 60000) + "`n`n（报告过长已截断，完整版在 D:\02 的 TMP\smoke-pr-$n-$short.md）"
             }
@@ -877,9 +916,11 @@ function Invoke-OneCycle {
                 if ($current -notcontains 'smoke-passed') { $current += 'smoke-passed' }
                 Invoke-GitHubApi "/repos/$Repo/issues/$n/labels" 'PUT' @{ labels = $current } | Out-Null
                 $state['smoked'][$key] = $sha
+                if ($state['infraRetry'].ContainsKey($key)) { $state['infraRetry'].Remove($key) }
                 Write-WatchLog "PR #$n 已打 smoke-passed（head $short）。"
             } else {
                 $state['failed'][$key] = $sha
+                if ($state['infraRetry'].ContainsKey($key)) { $state['infraRetry'].Remove($key) }
                 Write-WatchLog "PR #$n 冒烟未通过，未打标签；等新 head 再跑。"
             }
             if ($issue -gt 0) {
