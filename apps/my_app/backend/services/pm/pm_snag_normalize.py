@@ -329,6 +329,37 @@ def _search_row(raw: dict, index: dict) -> dict:
     return row
 
 
+def _search_row_from_stored(row: dict) -> dict:
+    """用本地已规范化的 Snag 行构造与页面显示一致的检索索引。
+
+    页面把检查项名称与 ID 显示在 Snag 描述下方，因此检索索引把它们并入
+    snag_description；其余字段与导出/列过滤的列键保持一一对应。
+    """
+    check_item = " · ".join(
+        part for part in (_text(row.get("check_item_id")), _text(row.get("check_item"))) if part
+    )
+    out = {
+        "site_name": row.get("site_name"),
+        "county": row.get("county"),
+        "site_id": row.get("site_id"),
+        "category": row.get("category"),
+        "pm_date": row.get("pm_date"),
+        "snag_description": "\n".join(
+            part for part in (_text(row.get("snag_description")), check_item) if part
+        ) or None,
+        "action_taken": row.get("action_taken"),
+        "status": row.get("status"),
+        "plan_date": row.get("plan_date"),
+        "work_order": " ".join(
+            part for part in (_text(row.get("wo_num")), _text(row.get("parent_wo_num"))) if part
+        ) or None,
+    }
+    out["_search_text"] = _fold_search(" ".join(_text(out.get(key)) for key in (
+        *FILTER_FIELDS, "action_taken",
+    )))
+    return out
+
+
 def _matches_search(row: dict, query: str, filters: dict[str, str] | None = None) -> bool:
     """全局模糊搜索按空白拆词（所有词都命中）；列过滤逐列做包含匹配。"""
     tokens = _fold_search(query).split()

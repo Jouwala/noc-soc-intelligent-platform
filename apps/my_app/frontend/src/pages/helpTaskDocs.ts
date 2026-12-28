@@ -107,6 +107,42 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'pm_site_snag_sync', group: 'n', cron: '*/10 * * * *',
+    script: 'backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync',
+    zh: {
+      name: 'Site PM Snag 同步',
+      desc: '把 eFlow Punchlist 的 Site PM Snag 增量同步到本机 pm_site_snags 表，供 Site PM Snag Tracker 列表、搜索、筛选与全量导出直接读取；首次和每 24 小时全量对账',
+      flow: [
+        '每 10 分钟按 lastModifiedTime 水位向上游取变化工单（升序分页，最多本轮 5000 条）',
+        '只对新增、修改时间或状态变化的工单读取明细，其余工单跳过；明细规范化为一张工单一行后按 woId upsert',
+        '首次运行或距上次全量满 24 小时：扫描全部受关注状态的 Punchlist，删除本地已不在列表的工单，并校验修改时间变化项',
+        '单条明细失败保留旧行，水位回退到失败项之前供下次重试；全量列表超过 50000 条视为截断并失败，不删除任何本地数据',
+      ],
+      maintain: [
+        '明确禁止跳过 n 组的串行约束：本任务与 eflow_sync 共用 eFlow 会话，并发登录可能互踢',
+        '页面搜索、列过滤、分页、序号与全量导出都读本机表；照片字节仍按需从 eFlow 代取',
+        '本地表只有已脱敏的规范化字段，附件 JSON 的 _ftp_path 仅后端内部使用，API 输出前剥离',
+        '迁移 0017_pm_site_snags 新建 pm_site_snags 与单行 pm_site_snag_sync_state；回滚时先停任务再 downgrade',
+      ],
+    },
+    en: {
+      name: 'Site PM Snag Sync',
+      desc: 'Incrementally syncs eFlow Punchlist Site PM Snags into the local pm_site_snags table so the Site PM Snag Tracker list, search, filters and full export read local data; first run and every 24 hours reconcile in full',
+      flow: [
+        'Every 10 minutes fetch changed work orders from the upstream lastModifiedTime watermark (ascending pages, max 5,000 rows per run)',
+        'Fetch details only for new work orders or those whose modified time/status changed; normalize each work order into one row and upsert by woId',
+        'First run or 24 hours after the last full run: scan all Punchlist records in tracked statuses, delete local rows no longer returned, and verify changed rows',
+        'A failed detail keeps the old row and rewinds the watermark before the failed item for retry; a full list exceeding 50,000 rows fails as truncated without deleting local data',
+      ],
+      maintain: [
+        'Must stay serial in worker group n: shares the eFlow session with eflow_sync, and concurrent logins may kick each other',
+        'List search, column filters, pagination, serials and full export all read the local table; photo bytes are still fetched from eFlow on demand',
+        'The local table stores only sanitized normalized fields; attachment JSON keeps _ftp_path for backend use only and strips it before API output',
+        'Migration 0017_pm_site_snags creates pm_site_snags and the singleton pm_site_snag_sync_state; disable the task before downgrading on rollback',
+      ],
+    },
+  },
+  {
     id: 'ran_ume_daily', group: 'u', cron: '0 2 * * *',
     script: 'services/ran/ran_ume_service.py → run_ran_ume_full_task',
     zh: {

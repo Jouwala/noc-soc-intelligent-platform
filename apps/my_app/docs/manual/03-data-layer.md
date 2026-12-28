@@ -610,6 +610,18 @@ PG 直接 `UndefinedColumn` → 两个端点 500 → **GIS 地图与实时告警
 - **回归守卫**：`tests/test_master_site_supplementary.py`（补充列抢救与默认值）、
   `tests/test_gis_schema_tolerance.py`（缺列时 SELECT 退化、`supervisor` 改名兜底）。
 
+## Site PM Snag 本地同步表（2026-12-28）
+
+- `pm_site_snags`：eFlow Punchlist 的 Site PM Snag 规范化结果，一张 Punchlist 工单一行（`wo_id` 主键）。
+  由 `pm_site_snag_sync` 任务每 10 分钟按 `lastModifiedTime` 水位增量写入；首次与每 24 小时
+  全量对账，删除不再处于受关注状态的本地工单。页面列表、搜索、列过滤、分页与全量导出只读本表。
+- `pm_site_snag_sync_state`：单行同步状态（`watermark_ms` 水位、上次同步/全量时间、
+  上次总数与明细失败数）。单条明细失败时保留旧行并把水位回退到失败项之前，下次自动重试。
+- 附件元数据 JSON 中仅服务端保留 `_ftp_path`，API 输出前剥离；照片字节仍按需从 eFlow 代取。
+  本地不存联系人、电话、审核备注或原始响应。
+- 迁移：`alembic/versions/0017_pm_site_snags.py`（只新增两张表）；回滚先停
+  `pm_site_snag_sync`，再 `alembic downgrade 0016_alert_triage`。
+
 ## 运行时目录
 
 | 目录 | 内容 | 备注 |

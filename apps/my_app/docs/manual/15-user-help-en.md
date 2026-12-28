@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-26.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-28.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (94 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (95 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,12 +83,13 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (94 tasks)
+### 3.3 Full task catalog (95 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
 | eFlow Data Sync | `eflow_sync` | `22 * * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="delta")` |
 | eFlow Daily Full Sync | `eflow_sync_full` | `0 1 * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="full")` |
+| Site PM Snag Sync | `pm_site_snag_sync` | `*/10 * * * *` | n | `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync` |
 | RAN UME Daily Report | `ran_ume_daily` | `0 2 * * *` | u | `services/ran/ran_ume_service.py → run_ran_ume_full_task` |
 | RAN Asset Ledger by Device Email | `ran_inventory_device_email` | `30 4 * * *` | u | `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email` |
 | Site Outage Screenshot | `site_outage_screenshot` | `0 1 * * *` | m | `services/site/site_outage_service.py → run_site_outage_screenshot` |
@@ -223,6 +224,27 @@ Workflow & maintenance notes per task:
 - The window start is configurable; mind the fetch duration. Segment length via EFLOW_FULL_SEGMENT_DAYS (default 30d)
 - Fixed 2026-10-09: the TT/WO full export had been failing with 500 for days while the task still reported success=True (the missing key was silently skipped). Now a missing TT/WO writes an error → success=False
 - Reconcile delete added 2026-11-16: it previously only upserted and never deleted, so tickets removed in eFlow stayed forever (measured 11 extra TT / 54 extra WO rows). **The authoritative source is base/list lookup, not the full export** — the export was measured to miss ~43/27 live rows, which would cause false deletions. Four gates (full mode only / authoritative set must be complete / empty set skips that table / over-threshold skips that table) are documented in 03-data-layer.md; EFLOW_RECONCILE_DELETE=0 turns it off without a code change
+
+#### Site PM Snag Sync（`pm_site_snag_sync`）
+
+- Default cron: `*/10 * * * *`　|　worker group: **n**
+- Workflow script: `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync`
+
+**What it does**: Incrementally syncs eFlow Punchlist Site PM Snags into the local pm_site_snags table so the Site PM Snag Tracker list, search, filters and full export read local data; first run and every 24 hours reconcile in full
+
+**Workflow & data flow**:
+
+1. Every 10 minutes fetch changed work orders from the upstream lastModifiedTime watermark (ascending pages, max 5,000 rows per run)
+1. Fetch details only for new work orders or those whose modified time/status changed; normalize each work order into one row and upsert by woId
+1. First run or 24 hours after the last full run: scan all Punchlist records in tracked statuses, delete local rows no longer returned, and verify changed rows
+1. A failed detail keeps the old row and rewinds the watermark before the failed item for retry; a full list exceeding 50,000 rows fails as truncated without deleting local data
+
+**Maintenance**:
+
+- Must stay serial in worker group n: shares the eFlow session with eflow_sync, and concurrent logins may kick each other
+- List search, column filters, pagination, serials and full export all read the local table; photo bytes are still fetched from eFlow on demand
+- The local table stores only sanitized normalized fields; attachment JSON keeps _ftp_path for backend use only and strips it before API output
+- Migration 0017_pm_site_snags creates pm_site_snags and the singleton pm_site_snag_sync_state; disable the task before downgrading on rollback
 
 #### RAN UME Daily Report（`ran_ume_daily`）
 
@@ -2572,7 +2594,7 @@ PM Execution Analysis: shows preventive-maintenance work orders (PMT) by PM plan
 - A yellow banner appears when drill-down results are truncated — narrow the date range and retry rather than ignoring it
 - **Every number explains itself on hover** (2026-11-04): the ⓘ on each of the eight count cards states the SQL predicate behind that field, while the bubble on the number says "this figure = the matching field of the API summary" and that the backend counted it with SUM(CASE WHEN …) in a single query. The three rate cards' bubbles name the denominator (closure and overdue both divide by the total; started rate = (total − not started) ÷ total) and note that **a zero denominator returns null from the backend → the UI shows —, never 0%**
 - The two easiest misreadings are in the ⓘ: **"Overdue" takes the source table's own pmt_overdue verdict as-is — the page never recomputes it from plan versus actual dates**, so when upstream leaves that column empty this card stays 0 even though orders may really be late; and because the dynamically created eflow_pm table holds both cases of status, every predicate normalises with UPPER(TRIM(…)) first
-- Two site tables stay visible outside Analysis details: **Site PM Snag Tracker** reads real Punchlist descriptions (`relationEntities.remark`), dates and photo thumbnails from eFlow, one row per Punchlist work order (multiple check items share one Snag cell), with plan/date filters, server-side pagination and current-page export. Missing API fields such as spares, auditor and corrective notes show "—". Snag pending/placeholder notes do not occupy a content row: they live behind the **warning icon beside its card title**, opened by click or keyboard to reveal the full notes. The Assigned/Handled By column prefers names: candidate handlers and the Process operator are checked against the work order first, then employee IDs are mapped to names through the local personnel directory (`person.objectid` → `name`); the original principal code is kept only when no name can be found, and system accounts `admin`/`auto_robot` are excluded. The search box above Snag performs fuzzy search over the **entire matching work-order set** (case/accent-insensitive, all terms must match); funnels on nine columns with reliable sources apply per-column contains filters. Filters run before totals, pagination and serial numbers, and changing a condition returns to page 1. Export contains only currently visible/loaded rows under active conditions; data columns with no values anywhere on the current page are not rendered, and export columns follow the visible headers. Actual assignee/handler names (resolved from details), photo counts and Process operation notes are not searchable or filterable, and only columns with a funnel can be filtered.
+- Two site tables stay visible outside Analysis details: **Site PM Snag Tracker** reads its list, search, filters and exports from the local `pm_site_snags` table, which is incrementally synced from eFlow Punchlist by `pm_site_snag_sync` every 10 minutes using the `lastModifiedTime` watermark, with a full reconciliation on first run and every 24 hours. Descriptions come from `relationEntities.remark`; each row is one Punchlist work order (multiple check items share one Snag cell), with plan/date filters and server-side pagination. Photo bytes are still fetched from eFlow on demand. Missing API fields such as spares, auditor and corrective notes show "—". Snag pending/placeholder notes do not occupy a content row: they live behind the **warning icon beside its card title**, opened by click or keyboard to reveal the full notes. The Assigned/Handled By column prefers names: candidate handlers and the Process operator are checked against the work order first, then employee IDs are mapped to names through the local personnel directory (`person.objectid` → `name`); the original principal code is kept only when no name can be found, and system accounts `admin`/`auto_robot` are excluded. The search box performs fuzzy search over all local matching work orders under the active conditions (case/accent-insensitive, all terms must match); column funnels apply per-column contains filters. Filters run before totals, pagination and serial numbers, and changing a condition returns to page 1. **“Export all Excel” exports all matched rows under the current date, plan, search and column filters, regardless of pagination**; an export column is omitted only when no matched row has a value. Data columns with no values anywhere on the current page are not rendered and take no width. Actual assignee/handler names, photo counts and Process operation notes are not searchable or filterable, and only columns with a funnel can be filtered. Persistent warnings show when the local sync has not completed, has been stale for over an hour, or had detail failures in the last run.
 - **Site PM Progress** reads local PostgreSQL eflow_pm only; asset_id/site_name map upstream assetId/assetName. It first keeps the latest last_modified_time version of each PMT number, then selects the greatest actual plan quarter across the full table. An explicit quarter in the plan title takes precedence (for example, PM Task for Q4, 2026); without a title label it uses the date in PMPyyyymmddnnnn or an explicit YYYYQn. Conflicting title quarters for the same plan cause an explicit error. Top-of-page date and plan filters do not affect this table: in 2027 it still shows 2026Q4 until a later-quarter plan is synced. Source: aggregate_progress / plan_quarter in backend/services/pm/pm_site_progress.py
 - County attribution matches asset_id exactly to eflow_site.site_id and reads province_county, avoiding duplicate counts from repeated site names. PMTs without a unique county remain in an Unassigned row with a persistent warning. planned counts distinct PMT numbers in the selected quarter; closed counts orders whose normalized status is Closed; progress = Closed / PMT × 100. A zero denominator returns null and displays —. This is **work-order closure progress** and does not claim that every check item is complete
 - Weekly completion uses verified actual closure times with ISO week-year labels YYYY-Wnn: prefer last_close_time; when it is empty, use last_flm_leader_approve_time only if the final flm_leader_approve_detail action is FLM Leader Approve / Approve to Close / Closed and its timestamp matches that column. A rejected-then-approved order uses the final closure action. Last modified, process and other workflow times never substitute. If any Closed order in a county still lacks a verifiable time, all weekly values for that county are null (—) with a persistent anomaly warning. A county with no Closed orders has valid zero weekly counts. Orders closed in a later quarter retain their original plan quarter, and their actual completion week is appended

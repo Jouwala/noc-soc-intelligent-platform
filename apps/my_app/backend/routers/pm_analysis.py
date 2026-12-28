@@ -3,7 +3,7 @@
 
 对应页面：前端「运维监控 / PM 执行分析」（`frontend/src/pages/PmExecutionAnalysis.tsx`）。
 
-八个端点，全部只读：
+九个端点，全部只读：
   GET /api/pm-analysis/filters            筛选项（PM 计划 / 状态 / 站点 / 处理人 / 时间范围）
   GET /api/pm-analysis/overview           按 PM 计划 (pmp_no) 的聚合（KPI + 图表 + 表格）
   GET /api/pm-analysis/drilldown          明细下钻，卡片上的每个数字都能点进来
@@ -11,6 +11,7 @@
   GET /api/pm-analysis/workflow-drilldown 里程碑下钻（走过 / 当前停在该节点）
   GET /api/pm-analysis/site-progress     最新实际计划季度的县级进度与站点工单
   GET /api/pm-analysis/site-snags        Punchlist 问题工单
+  GET /api/pm-analysis/site-snags/export 当前筛选条件下的全部 Snag（全量导出）
   GET /api/pm-analysis/site-snags/{wo_id}/attachments/{attachment_id}  问题照片
 
 口径说明（字段语义陷阱、超期定义、下钻与概览如何保持一致）
@@ -35,6 +36,29 @@ from backend.services.pm import pm_workflow_service as wfs
 logger = logging.getLogger("pm_analysis")
 
 router = APIRouter(prefix="/api/pm-analysis", tags=["pm-analysis"])
+
+
+def _snag_query_args(plans: str, col_filters: str) -> tuple[list[str], dict[str, str]]:
+    """解析并校验 Snag 列表/导出共用的计划号与列过滤参数。"""
+    plan_values = [item.strip() for item in plans.split(",") if item.strip()]
+    if len(plan_values) > 30:
+        raise HTTPException(status_code=422, detail="计划号筛选最多 30 个")
+    filters: dict[str, str] = {}
+    if col_filters.strip():
+        try:
+            parsed = json.loads(col_filters)
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误") from exc
+        if not isinstance(parsed, dict) or len(parsed) > len(snags.FILTER_FIELDS):
+            raise HTTPException(status_code=422, detail="列过滤条件格式错误")
+        for key, value in parsed.items():
+            if key not in snags.FILTER_FIELDS:
+                raise HTTPException(status_code=422, detail="不支持的列过滤字段")
+            if not isinstance(value, str) or len(value) > 200:
+                raise HTTPException(status_code=422, detail="列过滤值格式错误")
+            if value.strip():
+                filters[key] = value.strip()
+    return plan_values, filters
 
 
 @router.get("/filters")
@@ -178,25 +202,8 @@ def site_snags(
     q: str = Query("", max_length=200, description="模糊搜索：忽略大小写与重音，多词全部命中"),
     col_filters: str = Query("", max_length=4000, description="列过滤 JSON：列键 → 包含文本"),
 ):
-    """Site PM Snag Tracker 的真实问题与附件元数据（只读 eFlow Punchlist）。"""
-    plan_values = [item.strip() for item in plans.split(",") if item.strip()]
-    if len(plan_values) > 30:
-        raise HTTPException(status_code=422, detail="计划号筛选最多 30 个")
-    filters: dict[str, str] = {}
-    if col_filters.strip():
-        try:
-            parsed = json.loads(col_filters)
-        except (json.JSONDecodeError, TypeError) as exc:
-            raise HTTPException(status_code=422, detail="列过滤条件格式错误") from exc
-        if not isinstance(parsed, dict) or len(parsed) > len(snags.FILTER_FIELDS):
-            raise HTTPException(status_code=422, detail="列过滤条件格式错误")
-        for key, value in parsed.items():
-            if key not in snags.FILTER_FIELDS:
-                raise HTTPException(status_code=422, detail="不支持的列过滤字段")
-            if not isinstance(value, str) or len(value) > 200:
-                raise HTTPException(status_code=422, detail="列过滤值格式错误")
-            if value.strip():
-                filters[key] = value.strip()
+    """Site PM Snag Tracker 当前页（读本机定时同步表，不再逐页请求 eFlow）。"""
+    plan_values, filters = _snag_query_args(plans, col_filters)
     try:
         return snags.list_site_snags(
             start, end, page=page, page_size=page_size,
@@ -204,7 +211,26 @@ def site_snags(
         )
     except Exception as exc:  # noqa: BLE001
         logger.exception("[pm-analysis/site-snags] 读取失败: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="eFlow Punchlist 读取失败，请稍后重试") from exc
+        raise HTTPException(status_code=503, detail="Snag 本地数据读取失败，请稍后重试") from exc
+
+
+@router.get("/site-snags/export")
+def site_snags_export(
+    start: str = Query("", description="Punchlist 创建起始日期 YYYY-MM-DD，空则用默认窗口"),
+    end: str = Query("", description="Punchlist 创建结束日期 YYYY-MM-DD，空则用默认窗口"),
+    plans: str = Query("", max_length=1200, description="逗号分隔的 PM 计划号，用于筛父 PMT"),
+    q: str = Query("", max_length=200, description="模糊搜索：忽略大小写与重音，多词全部命中"),
+    col_filters: str = Query("", max_length=4000, description="列过滤 JSON：列键 → 包含文本"),
+):
+    """按当前日期/计划/搜索/列过滤条件返回全部命中 Snag，不分页。"""
+    plan_values, filters = _snag_query_args(plans, col_filters)
+    try:
+        return snags.list_all_site_snags(
+            start, end, plans=plan_values, q=q, filters=filters,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("[pm-analysis/site-snags/export] 读取失败: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Snag 全量导出读取失败，请稍后重试") from exc
 
 
 @router.get("/site-snags/{wo_id}/attachments/{attachment_id}")
