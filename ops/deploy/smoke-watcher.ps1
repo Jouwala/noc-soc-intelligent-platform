@@ -323,7 +323,12 @@ function Enter-WatcherRunLock {
             $bytes = [Text.Encoding]::UTF8.GetBytes($msg)
             $fs.Write($bytes, 0, $bytes.Length)
             $fs.Flush()
-            $script:WatcherLockStream = $fs
+            # 写完立刻关闭句柄：锁语义由「文件存在 + pid 存活」承担。若保持写句柄打开，
+            # smoke-local 的 File.ReadAllText（默认 FileShare.Read）会被 Windows 共享模式
+            # 拒绝，父锁无法交接——2026-12-28 PR #529 首次实跑就因此自锁 1800s。
+            $fs.Close()
+            $fs.Dispose()
+            $script:WatcherLockStream = $null
             $script:WatcherLockOwned = $true
             Write-WatchLog "已获取运行锁：$msg"
             return $true
