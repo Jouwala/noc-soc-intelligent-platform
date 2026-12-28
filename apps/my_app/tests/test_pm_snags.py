@@ -254,6 +254,21 @@ def test_remark_formatting_and_result_mapping_are_uniform():
     assert row["result"] == "9, Fail (2)"  # 未知编码原样保留
 
 
+@pytest.mark.parametrize("remark,expected", [
+    ("-48V DC power supply", "-48V DC power supply."),
+    ("3.5kW load imbalance", "3.5kW load imbalance."),
+    ("48.2V battery low", "48.2V battery low."),
+    ("1) rust on bracket", "Rust on bracket."),
+    ("1. rust on bracket", "Rust on bracket."),
+    ("• loose cable", "Loose cable."),
+    ("- loose cable", "Loose cable."),
+    ("  - not working \n  properly  ", "Not working properly."),
+])
+def test_normalize_remark_keeps_numeric_values_and_strips_real_bullets(remark, expected):
+    """2026-12-28 审核退回：-48V / 3.5kW / 48.2V 等数值开头不能被规整正则改写。"""
+    assert norm._normalize_remark(remark) == expected
+
+
 @pytest.mark.parametrize("data,mime", [
     (b"\xff\xd8\xff\xe0demo", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\ndemo", "image/png"),
