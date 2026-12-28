@@ -1,0 +1,42 @@
+# 审核就绪邮件：当冒烟通过并打上 smoke-passed 标签时，再唤醒 Muse 2 审核。
+#
+# 为什么需要第二封邮件：PR 一开 Muse 2 就被 pr-opened-email 唤醒，但那时 CI/冒烟
+# 往往还没结果；首个 PR 的实测是 Muse 2 看完门禁状态后暂缓，等 smoke-passed 出现
+# 才真正开始审。新 head 返工会摘掉/重打 smoke-passed，本 workflow 再次触发。
+# 邮件只是唤醒，审核结论仍只认 PR 评论里绑定当前 head 的 review-result 标记。
+name: PR review ready email notify
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: >-
+      github.event.label.name == 'smoke-passed' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send review-ready email to Muse 2
+        uses: dawidd6/action-send-mail@27bf7a883db6de205849f760badd38a1a3ce0dd0 # v24
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.PR_NOTIFY_MAIL_USER }}
+          password: ${{ secrets.PR_NOTIFY_MAIL_PASS }}
+          to: jouwala-muse@muse.ai
+          from: ${{ secrets.PR_NOTIFY_MAIL_USER }}
+          subject: "[noc-soc] PR #${{ github.event.pull_request.number }} 审核就绪：CI 全绿 + smoke-passed"
+          body: |
+            PR #${{ github.event.pull_request.number }} 已可审核，请 Muse 2（如意）复核当前 head。
+            标题：${{ github.event.pull_request.title }}
+            作者：${{ github.event.pull_request.user.login }}
+            分支：${{ github.event.pull_request.head.ref }} -> ${{ github.event.pull_request.base.ref }}
+            Head SHA：${{ github.event.pull_request.head.sha }}
+            门禁：smoke-passed 刚打上；请确认 CI 全绿且冒烟结果绑定同一个 head SHA。
+            链接：${{ github.event.pull_request.html_url }}

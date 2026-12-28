@@ -87,11 +87,11 @@ function Test-QualityGreen {
 }
 
 function Get-State {
-    $state = @{ smoked = @{}; failed = @{} }
+    $state = @{ smoked = @{}; failed = @{}; fetchBlocked = @{} }
     if (Test-Path -LiteralPath $StateFile) {
         try {
             $raw = (Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json)
-            foreach ($prop in @('smoked', 'failed')) {
+            foreach ($prop in @('smoked', 'failed', 'fetchBlocked')) {
                 if ($null -ne $raw.$prop) {
                     foreach ($p in $raw.$prop.PSObject.Properties) { $state[$prop][$p.Name] = $p.Value }
                 }
@@ -150,6 +150,9 @@ foreach ($pr in $prs) {
     if ($labels -contains 'do-not-merge') {
         $status = 'blocked'
         $reason = 'do-not-merge'
+    } elseif ($state.fetchBlocked["$n"] -eq $sha) {
+        $status = 'blocked'
+        $reason = 'git fetch 连续失败已隔离，等新 head 或手工 -OnlyPr 重试'
     } elseif ($state.smoked["$n"] -eq $sha) {
         $status = 'done'
         $reason = '本机 state 已记录本 head 冒烟'

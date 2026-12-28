@@ -116,6 +116,7 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   不覆盖他人在途工作。Token 依次取 `SMOKE_GITHUB_TOKEN`/`GITHUB_TOKEN`/
   `GH_TOKEN`，都没有时回落本机 `gh auth token`（只在内存，不落盘）。
   开头有硬守卫：根目录落在 `D:\01_olbr_portal` 下、或缺 `.smoke-runner` 标记时直接拒绝执行。
+  **无人值守加固（2026-12-28）**：① `git fetch` 走 `lib\process-timeout.ps1`，硬超时 60s、有限重试 3 次（间隔 5/10s）、`GIT_TERMINAL_PROMPT=0`、超时杀进程树；连续失败的 PR 记 `fetchBlocked`、评论 + `smoke-fetch-blocked` 标签后隔离，后续 PR 继续处理，新 head 自动解除；② `smoke-local` 整次执行有总时限（默认 1800s），超时杀进程树 + `stop_all` 清理；③ `start-all-*` / `startup-timeout` / `smoke-timeout` 等基础设施失败自动退避重试（默认 2 次），不会误记为代码失败；④ 运行锁改由 watcher 在 checkout 之前取得并覆盖到回写结束，子 `smoke-local` 通过 `SMOKE_LOCK_OWNER_PID` 沿用，修掉 `-OnlyPr` 与常驻 watcher 并发切换同一工作树的竞态；⑤ 每次冒烟用 `SMOKE_PR_DB_NAME` 从基线库 `myapp` 克隆一次性 PostgreSQL 数据库（`smoke_pr_<PR>_<head8>_<attempt>`），不再让多个 PR 的迁移版本互相踩；旧的一次性库在下一次启动时自动清理。
 - `install-smoke-watcher.ps1`：把 watcher 注册成常驻计划任务 `OLBR_SmokeWatcher`
   （登录自启、崩溃每分钟重启、单实例）；`-Status` 查、`-Uninstall` 卸、
   **改 `smoke-watcher.ps1` 后跑 `-Start` 重启进程**（否则内存里仍是旧逻辑）。
@@ -205,7 +206,7 @@ Agent 在对话里长轮询 CI（`gh pr checks` 循环等待）**极耗 token，
 应交给 watcher 的 60 秒轮询。
 
 手工补跑（仍 0 Agent token）：`powershell -NoProfile -File ops\deploy\smoke-watcher.ps1 -OnlyPr <N> -Once`
-（`-OnlyPr` 不与常驻 watcher 抢 pid；并发靠 `TMP\smoke.lock`。）
+（`-OnlyPr` 与常驻 watcher 共用同一把 `TMP\smoke.lock` **运行锁**：从 checkout 前持有到回写结束；若已有冒烟在跑，本轮会跳过并写日志，不会并发切换工作树。运行锁的 pid 已死时下一次自动清理为 `smoke.lock.stale.<时间>` 再取锁。）
 - `smoke-queue-status.ps1`：只读冒烟队列（待跑 / 等 CI / 阻塞 / 已通过），
   不抢 watcher 单实例锁；Agent 值班先跑它，有 `ready` 再盯 watcher 或手工
   `smoke-local.ps1`。`gh pr list` 默认 remote 是别的仓，**查 PR 必须**

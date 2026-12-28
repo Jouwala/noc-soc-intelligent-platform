@@ -196,8 +196,21 @@ $WaAnalysisPort = [int](Get-Cfg 'WA_ANALYSIS_PORT' '9278')
 $FmsProxyPort = [int](Get-Cfg 'MY_APP_PROXY_FMS_PORT' '8887')
 $VmaxProxyPort = [int](Get-Cfg 'MY_APP_PROXY_VMAX_PORT' '8890')
 $PgUser = Get-Cfg 'MY_APP_DB_USER' 'myapp'
-$PgDb = Get-Cfg 'MY_APP_DB_NAME' 'myapp'
-if ($PgUser -notmatch '^[A-Za-z0-9_]+$' -or $PgDb -notmatch '^[A-Za-z0-9_]+$') {
+$BaseDb = Get-Cfg 'MY_APP_DB_NAME' 'myapp'
+$PgDb = $BaseDb
+$UseRunDb = $false
+# 无人值守冒烟（2026-12-28）：watcher 通过 SMOKE_PR_DB_NAME 指定一次性库，
+# 从基线库 $BaseDb 克隆（含业务种子数据），临时迁移、跑完由下次运行的清理扫掉；
+# 不再让各 PR 共享 myapp 的 alembic 版本（PR #520 -> #522 alembic-diverged 实测）。
+if ($env:SMOKE_PR_DB_NAME) {
+    $candidateDb = $env:SMOKE_PR_DB_NAME.Trim().ToLowerInvariant()
+    if ($candidateDb -notmatch '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,3}$') {
+        throw "SMOKE_PR_DB_NAME 非法：$candidateDb（只允许 smoke_pr_<PR>_<head8+>_<attempt>）"
+    }
+    $PgDb = $candidateDb
+    $UseRunDb = $true
+}
+if ($PgUser -notmatch '^[A-Za-z0-9_]+$' -or $PgDb -notmatch '^[A-Za-z0-9_]+$' -or $BaseDb -notmatch '^[A-Za-z0-9_]+$') {
     throw 'MY_APP_DB_USER / MY_APP_DB_NAME 只允许字母数字下划线（会被拼进 psql 命令）'
 }
 # 隔离熔断：副本端口绝不允许落在生产端口上，且彼此不得重复。
@@ -506,10 +519,33 @@ if (-not (Test-Path -LiteralPath $pgCtl)) {
         if ($ddNorm -ne $expNorm) {
             throw "便携 PG data_directory 不符（实际 '$dataDir'，期望 '$expectDir'）：可能连到别的实例，拒绝写入"
         }
+        if ($UseRunDb) {
+            # 清理之前失败/被杀掉留下的 smoke_pr_* 一次性库；绝不碰生产库和基线库。
+            # 只接受本脚本生成格式的名字，防 SQL 注入。
+            $staleDbs = @(& $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'smoke_pr_%' AND datname <> '$PgDb'" 2>$null)
+            foreach ($oldDbRaw in $staleDbs) {
+                $oldDb = "$oldDbRaw".Trim()
+                if ($oldDb -match '^smoke_pr_\d+_[0-9a-f]{8,40}_\d{1,3}$') {
+                    & $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "DROP DATABASE IF EXISTS `"$oldDb`" WITH (FORCE)" 2>&1 | Out-Null
+                    if ($LASTEXITCODE -eq 0) { Write-Host "  [run-db] 清理旧一次性库 $oldDb" }
+                }
+            }
+        }
         $dbExists = & $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$PgDb'" 2>$null
         if (-not $dbExists) {
             $createdb = Join-Path $PgBin 'createdb.exe'
-            & $createdb -h 127.0.0.1 -p $PgPort -U $PgUser $PgDb 2>&1 | ForEach-Object { Write-Host "  $_" }
+            if ($UseRunDb) {
+                $baseExists = & $psql -w -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$BaseDb'" 2>$null
+                if (-not $baseExists) { throw "一次性冒烟库需要基线库 $BaseDb（带种子数据），但当前实例里找不到；先修复 runner 基线库。" }
+                $createdOut = & $createdb -h 127.0.0.1 -p $PgPort -U $PgUser -T $BaseDb $PgDb 2>&1
+                foreach ($ln in @($createdOut)) { if ("$ln".Trim()) { Write-Host "  $ln" } }
+                if ($LASTEXITCODE -ne 0) { throw "从基线库 $BaseDb 克隆一次性冒烟库 $PgDb 失败（exit=$LASTEXITCODE）：$($createdOut -join ' | ')" }
+                Write-Ok "已从基线库 $BaseDb 克隆一次性冒烟库 $PgDb（不继承其他 PR 的迁移版本）"
+            } else {
+                $createdOut = & $createdb -h 127.0.0.1 -p $PgPort -U $PgUser $PgDb 2>&1
+                foreach ($ln in @($createdOut)) { if ("$ln".Trim()) { Write-Host "  $ln" } }
+                if ($LASTEXITCODE -ne 0) { throw "创建数据库 $PgDb 失败（exit=$LASTEXITCODE）：$($createdOut -join ' | ')" }
+            }
         }
         # P1-1：首次启动建 schema。alembic 迁移不带 schema 前缀，依赖 search_path 首位为 app；
         # 空库默认 search_path 只有 public，表会落错位置。两条语句均幂等，每次启动都跑，
