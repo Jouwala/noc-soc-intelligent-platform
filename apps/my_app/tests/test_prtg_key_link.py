@@ -634,3 +634,46 @@ def test_seven_day_null_rows_trigger_a_full_refill_once(monkeypatch):
     # 空值仍在（上游补不回来）时，同一进程内不再反复拉满 7 天
     assert K.load_seven_day()["filling"] is True
     assert calls == [([1], True), ([1], False)]
+
+
+def test_write_rows_null_never_overwrites_existing_good_value(monkeypatch):
+    """增量补数拿回空行时，不能把已归档的非空值抹成 NULL（2026-12-28 二次复查）。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from backend.models.prtg_keylink import PrtgKeylinkPoint
+    from backend.services.prtg import key_link_store as K
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
+    PrtgKeylinkPoint.__table__.create(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(K, "SessionLocal", Session)
+    monkeypatch.setattr(K, "DB_MODE", "sqlite")
+    slot = datetime(2026, 12, 2, 10, 0, 0)
+    cutoff = slot - timedelta(days=30)
+    key = {"sensor_objid": 1, "sample_time": slot}
+
+    K._write_rows([dict(key, in_kbit=100.0, out_kbit=50.0)], cutoff)
+    # 同刻度的全空行不能覆盖既有好值
+    K._write_rows([dict(key, in_kbit=None, out_kbit=None)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, slot))
+        assert (row.in_kbit, row.out_kbit) == (100.0, 50.0)
+
+    # 按通道更新：有值的一侧换新值，空值一侧保留旧值
+    K._write_rows([dict(key, in_kbit=120.0, out_kbit=None)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, slot))
+        assert (row.in_kbit, row.out_kbit) == (120.0, 50.0)
+
+    # 新时刻仍允许写入空行如实记录缺值；后续拿到好值可以补上
+    next_slot = slot + timedelta(minutes=5)
+    next_key = {"sensor_objid": 1, "sample_time": next_slot}
+    K._write_rows([dict(next_key, in_kbit=None, out_kbit=None)], cutoff)
+    K._write_rows([dict(next_key, in_kbit=1.0, out_kbit=2.0)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, next_slot))
+        assert (row.in_kbit, row.out_kbit) == (1.0, 2.0)
