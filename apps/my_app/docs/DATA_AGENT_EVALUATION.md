@@ -469,3 +469,30 @@ AND created_time > alarm_clear_time                              ← 悬空尾�
 - ✅ `SELECT * FROM history_alarm`（不写 LIMIT）→ **14271 行、未触顶**。
 - ✅ 测试 62 例通过；新增 4 例锁定「有效 LIMIT 解析」，1 例防回退
   （断言 `DEFAULT_LIMIT >= 10000`，防止有人把上限调回小数值）。
+
+
+## 十五、2026-12-28 修正：执行失败重试条件写反 + 超时/上下文/提示词/报错文案
+
+用户报「智能问答有时不回答问题」。排查后改了以下 6 处：
+
+1. **`ask()` 重试条件写反（bug）**：`if not msg.startswith("SQL 执行失败") or not sql: raise`
+   应为 `or sql`。原条件与注释意图相反 —— AI 生成的 SQL 执行失败（列名/类型错）直接抛错
+   不重试；手写/手改 SQL 失败却掉进 `generate_sql()`：手动模式 question 为空 → 报
+   「问题不能为空」吞掉真实 DB 报错，AI 模式编辑后重跑失败会用原问题重新生成 SQL 覆盖
+   用户改的 SQL。已用临时 sqlite 复现并修正；重试得到的新 SQL 也补上
+   `_normalize_ms_epoch_compare`（首轮做过、重试轮曾漏）。
+2. **超时错配**：一次提问最多 3 次 LLM 调用 × `NL2SQL_TIMEOUT`（默认 120s），而前端 axios
+   共享实例超时 120s → 长一点的提问前端先报 `timeout of 120000ms exceeded`。DataAgentBar
+   对 `/data-agent/ask` 单独设 `timeout: 400000`。
+3. **多轮上下文没接**：前端从不传 `history`（恒 `[]`），后端已支持 `history`。DataAgentBar
+   现保留最近 3 轮 `{question, sql}` 随下一次提问发送。
+4. **LIMIT 口径不一致**：`SYSTEM_PROMPT` 写 `max 1000`、护栏 `MAX_LIMIT=50000` → 提示词改为
+   `max 50000`（测试钉住二者同口径）；`max_tokens` 1200 → 4000（宽表多列 SQL 可能被截半句
+   → 语法错）。
+5. **上游报错人话化**：`_friendly_http_error()` —— 401/403、429、404、5xx 给中文原因并保留
+   截断后的 `error.message`；超时与连接失败单独文案。
+6. **schema 列元数据缓存**：`build_schema_context()` 每张表渲染好的行按 `SCHEMA_CACHE_TTL`
+   （300s）缓存；表清单每次仍实时取（新表现场取列，消失的表不残留）。
+
+新增测试：`tests/test_nl2sql_retry_path.py`、`tests/test_nl2sql_schema_cache.py`、
+`tests/test_nl2sql_prompt_and_provider_errors.py`（19 例）；相关 NL2SQL 测试共 115 例通过。

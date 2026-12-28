@@ -79,6 +79,9 @@ export default function DataAgentBar() {
   const [columns, setColumns] = useState<string[]>([])
   const [rowCount, setRowCount] = useState(0)
   const [truncated, setTruncated] = useState(false)
+  /** 最近几轮「问题 → 实际执行的 SQL」，随下一次提问发给后端做多轮上下文。
+   *  后端 `nl2sql_service.MAX_HISTORY = 3`，这里只保留最近 3 条。 */
+  const [history, setHistory] = useState<{ question: string; sql: string }[]>([])
 
   const onProviderChange = (p: string) => {
     setProvider(p)
@@ -111,9 +114,25 @@ export default function DataAgentBar() {
     setError('')
     try {
       const { data } = await api.post('/data-agent/ask', {
-        provider, api_key: apiKey, model, base_url: baseUrl.trim(), run: true, ...payload,
+        provider, api_key: apiKey, model, base_url: baseUrl.trim(), run: true,
+        history: history.slice(-3),
+        ...payload,
+      }, {
+        // 一次提问后端最多连调 3 次模型（生成 + 语义重写 + 报错重写），每次
+        // NL2SQL_TIMEOUT 默认 120s。api 实例共用的 120s 超时会在后端还在重试时先到点
+        // （页面只显示 "timeout of 120000ms exceeded"，看起来像它不回答），故按最坏
+        // 情况 3×120s 放宽这一条请求的超时。
+        timeout: 400000,
       })
       applyResult(data)
+      // 记录本轮「问题 → 实际执行的 SQL」，供下一问续上下文（手动模式 question 为空，不记）。
+      const q = typeof payload.question === 'string' ? payload.question.trim() : ''
+      if (q) {
+        setHistory((prev) => {
+          const rest = prev.filter((h) => h.question !== q)
+          return [...rest, { question: q, sql: data.sql || '' }].slice(-3)
+        })
+      }
     } catch (e: any) {
       const msg = e?.response?.data?.error || e?.message || String(e)
       setError(msg)

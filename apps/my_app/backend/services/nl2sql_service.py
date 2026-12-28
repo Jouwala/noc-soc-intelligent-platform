@@ -32,11 +32,12 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.database import get_raw_connection, list_tables
 from backend.services.sql_guard import (
-    DEFAULT_LIMIT, SqlGuardError, _strip_literals, enforce_limit, validate_sql,
+    DEFAULT_LIMIT, MAX_LIMIT, SqlGuardError, _strip_literals, enforce_limit, validate_sql,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,21 @@ MAX_COLS_PER_TABLE = 60
 #: history_alarm 有 175 列，全给约 1.1K tokens，换来模型能写对列名 ——
 #: 比省这点 token 值得多（列名猜错 = SQL 直接失败，2026-11-04 实测）。
 MAX_COLS_CORE_TABLE = 400
+
+#: 每次 LLM 调用的 max_tokens。
+#: 1200 对宽表（history_alarm 175 列）的多列 SELECT 偏紧，可能把 SQL 截成半句 → 执行必报语法错。
+NL2SQL_MAX_TOKENS = 4000
+
+#: `build_schema_context` 的列元数据缓存 TTL（秒）。
+#: 每次提问都逐表取 80 张表的列，实测是提问延迟的一大块；表结构几分钟内不会变。
+#: 短 TTL 换「少等几秒」，列变更最多滞后一个 TTL。
+SCHEMA_CACHE_TTL = 300.0
+_SCHEMA_LINE_CACHE: Dict[str, Tuple[float, str]] = {}
+
+
+def clear_schema_cache() -> None:
+    """清空列元数据缓存（测试用，或需要立刻感知表结构变更时）。"""
+    _SCHEMA_LINE_CACHE.clear()
 
 #: 列展示优先级（**顺序即权重**）。这些是运维高频问的字段，必须让模型看见，
 #: 否则模型只能瞎猜列名。
@@ -227,46 +243,61 @@ def build_schema_context(max_tables: int = MAX_TABLES_IN_PROMPT) -> Tuple[str, L
     """构造给模型的 schema 文本，返回 (schema_desc, 可用表名清单)。
 
     只包含表名 + 列名 + 类型，**不含任何数据行** —— 避免把业务数据送进第三方 API。
+
+    每张表渲染好的那一行按 `SCHEMA_CACHE_TTL` 缓存（模块级）；默认 TTL 内重复提问
+    不再逐表取列元数据。表清单本身（`_visible_tables()`）每次仍实时取 —— 新表
+    不在缓存里就现场渲染，缓存里也没有的旧表自然被丢弃。
     """
     tables = _visible_tables()[:max_tables]
     if not tables:
         return "", []
-    lines: List[str] = []
-    with get_raw_connection() as conn:
-        for t in tables:
-            try:
-                cols = _column_metadata(conn, t)
-            except Exception:  # noqa: BLE001
-                logger.warning("[nl2sql] 取列元数据失败: %s", t, exc_info=True)
-                continue
-            if not cols:
-                continue
-            # ⚠️ 展示顺序 = **优先级排序**，不是物理序。
-            # 宽表（history_alarm 175 列）按物理序展示时，级别/时间/编号这些
-            # 高频字段全在截断线之外，模型看不见就瞎猜列名（见 _col_priority）。
-            ordered = sorted(cols, key=lambda c: (_col_priority(c["name"]),))
-            limit = MAX_COLS_CORE_TABLE if _is_core_table(t) else MAX_COLS_PER_TABLE
-            shown = ordered[:limit]
-            col_txt = ", ".join(
-                "{}{}".format(c["name"], "" if (c.get("type") or "") == "" else f" {c['type']}")
-                for c in shown
-            )
-            if len(ordered) > len(shown):
-                col_txt += f" ...(共 {len(ordered)} 列)"
-            # ⚠️ 给时间列**标注格式**。写错格式不会报错，只会静默返回 0 行 ——
-            # 模型看不到格式就按「日期字符串」猜，答案会安静地变成 0。
-            hints = _SPECIAL_COL_HINTS.get(t.lower(), {})
-            if hints:
-                marked = []
-                for c in shown:
-                    h = hints.get(c["name"].lower())
-                    t_suffix = "" if (c.get("type") or "") == "" else f" {c['type']}"
-                    marked.append(
-                        f"{c['name']}{t_suffix}" + (f" [{h}]" if h else "")
-                    )
-                col_txt = ", ".join(marked)
-            lines.append(f"- {t}({col_txt})")
-        conn.close()
+
+    now = time.monotonic()
+    pending: List[str] = []
+    for t in tables:
+        hit = _SCHEMA_LINE_CACHE.get(t)
+        if not (hit and now - hit[0] < SCHEMA_CACHE_TTL):
+            pending.append(t)
+
+    if pending:
+        with get_raw_connection() as conn:
+            for t in pending:
+                try:
+                    cols = _column_metadata(conn, t)
+                except Exception:  # noqa: BLE001
+                    logger.warning("[nl2sql] 取列元数据失败: %s", t, exc_info=True)
+                    continue
+                if not cols:
+                    continue
+                # ⚠️ 展示顺序 = **优先级排序**，不是物理序。
+                # 宽表（history_alarm 175 列）按物理序展示时，级别/时间/编号这些
+                # 高频字段全在截断线之外，模型看不见就瞎猜列名（见 _col_priority）。
+                ordered = sorted(cols, key=lambda c: (_col_priority(c["name"]),))
+                limit = MAX_COLS_CORE_TABLE if _is_core_table(t) else MAX_COLS_PER_TABLE
+                shown = ordered[:limit]
+                col_txt = ", ".join(
+                    "{}{}".format(c["name"], "" if (c.get("type") or "") == "" else f" {c['type']}")
+                    for c in shown
+                )
+                if len(ordered) > len(shown):
+                    col_txt += f" ...(共 {len(ordered)} 列)"
+                # ⚠️ 给时间列**标注格式**。写错格式不会报错，只会静默返回 0 行 ——
+                # 模型看不到格式就按「日期字符串」猜，答案会安静地变成 0。
+                hints = _SPECIAL_COL_HINTS.get(t.lower(), {})
+                if hints:
+                    marked = []
+                    for c in shown:
+                        h = hints.get(c["name"].lower())
+                        t_suffix = "" if (c.get("type") or "") == "" else f" {c['type']}"
+                        marked.append(
+                            f"{c['name']}{t_suffix}" + (f" [{h}]" if h else "")
+                        )
+                    col_txt = ", ".join(marked)
+                _SCHEMA_LINE_CACHE[t] = (now, f"- {t}({col_txt})")
+            conn.close()
+
+    # 按 tables 的原顺序输出（与排序规则、优先级一致）。
+    lines = [_SCHEMA_LINE_CACHE[t][1] for t in tables if t in _SCHEMA_LINE_CACHE]
     return "\n".join(lines), tables
 
 
@@ -278,7 +309,7 @@ RULES (must follow, no exceptions):
 3. Only use tables and columns from the SCHEMA below. Never invent names.
 4. Never prefix a table with a schema (write `eflow_tt`, NOT `app.eflow_tt`).
 5. Use double quotes for identifiers that contain spaces or uppercase letters.
-6. Add a LIMIT clause (max 1000).
+6. Add a LIMIT clause (max 50000; use a smaller sensible LIMIT for top-N queries).
 7. Output the SQL only - no explanation, no markdown fences.
 
 8. ⚠️ **TIME COLUMNS ARE NOT ALL THE SAME FORMAT - getting this wrong silently
@@ -931,7 +962,7 @@ def _call_provider(provider: str, api_key: str, model: str,
         "model": model or _default_model(provider),
         "messages": messages,
         "temperature": 0,  # 取数要稳定，不要创造性
-        "max_tokens": 1200,
+        "max_tokens": NL2SQL_MAX_TOKENS,
     }
     # 超时：一次 NL2SQL 要连跑两次 LLM（生成 SQL + 结果解读），
     # 60s 在 OWU 冷启动时偏紧，故做成可配（NL2SQL_TIMEOUT，默认 120s）。
@@ -957,15 +988,58 @@ def _call_provider(provider: str, api_key: str, model: str,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json=payload, timeout=timeout, verify=verify,
         )
+    except requests.exceptions.Timeout as e:
+        raise Nl2SqlError(
+            f"AI 服务 {timeout:.0f} 秒内没有返回（超时），请稍后重试"
+        ) from e
+    except requests.exceptions.ConnectionError as e:
+        raise Nl2SqlError(
+            "连不上 AI 服务（网络不可达或推理端点地址不对），请检查 base_url 或网络"
+        ) from e
     except requests.exceptions.RequestException as e:
         raise Nl2SqlError(f"请求 AI 服务失败: {e}") from e
 
     if r.status_code != 200:
-        raise Nl2SqlError(f"AI 服务返回 {r.status_code}: {r.text[:200]}")
+        raise Nl2SqlError(_friendly_http_error(r.status_code, r.text))
     try:
         return (r.json()["choices"][0]["message"]["content"] or "").strip()
     except Exception as e:  # noqa: BLE001
         raise Nl2SqlError(f"无法解析 AI 响应: {e}") from e
+
+
+def _friendly_http_error(status: int, body: str) -> str:
+    """把上游 HTTP 状态码翻成用户能看懂的中文原因，并保留可排查的细节。
+
+    原始报错（如 `AI 服务返回 401: {"error": ...}`）对用户没有指导意义；
+    这里按类给一句可操作的话，body 里的 message 截断后附在后面（供反馈排障）。
+    """
+    detail = ""
+    try:
+        data = json.loads(body or "")
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict):
+                detail = str(err.get("message") or err.get("type") or "")
+            elif err:
+                detail = str(err)
+            else:
+                detail = str(data.get("message") or "")
+    except Exception:  # noqa: BLE001 — 非 JSON 就退回原文
+        detail = ""
+    detail = detail or (body or "").strip().replace("\n", " ")
+    detail = detail[:160]
+
+    if status in (401, 403):
+        hint = "API Key 无效或没有权限"
+    elif status == 429:
+        hint = "请求太频繁或额度不足，请稍后再试"
+    elif status == 404:
+        hint = "模型或推理端点不存在，请检查模型名和 base_url"
+    elif status >= 500:
+        hint = "AI 服务暂时不可用，请稍后重试"
+    else:
+        hint = "AI 服务返回错误"
+    return f"{hint}（HTTP {status}）: {detail}" if detail else f"{hint}（HTTP {status}）"
 
 
 def _default_model(provider: str) -> str:
@@ -1183,13 +1257,20 @@ def ask(question: str, provider: str, api_key: str, model: str = "",
         exec_result = execute_readonly(gen["sql"])
     except Nl2SqlError as e:
         # 只有**数据库执行错误**才回传报错让模型重写一次 SQL。
-        # 护栏拒绝（写操作 / 未知表 / 多语句）重试也没用 —— 那不是模型能改的。
+        # 护栏拒绝（写操作 / 未知表 / 多语句）重试也没用 —— 那不是模型能改的；
+        # 用户手改/手动输入 SQL（sql 非空）是他的本意，也不能拿模型生成的结果替换掉。
+        # ⚠️ 2026-12-28 修正：此条件原写作 `or not sql`（写反）——
+        #   AI 生成的 SQL 执行失败时立刻抛错、从不重试；反而用户手写 SQL 报错时掉进
+        #   generate_sql()（手动模式 question 为空 → 报「问题不能为空」屏蔽真实报错；
+        #   AI 模式编辑后重跑失败 → 用原问题重新生成 SQL 覆盖用户改的 SQL）。
         msg = str(e)
-        if not msg.startswith("SQL 执行失败") or not sql:
+        if not msg.startswith("SQL 执行失败") or sql:
             raise
         logger.warning("[nl2sql] 生成的 SQL 执行失败，回传报错让模型重试一次: %s", msg)
         gen = generate_sql(question, provider, api_key, model, base_url, history,
                            error_hint=msg)
+        # 重试得到的新 SQL 也要走毫秒时间戳改写（首轮在进 try 前做过，这里曾漏掉）。
+        gen["sql"] = _normalize_ms_epoch_compare(gen["sql"])
         result["sql"] = gen["sql"]
         result["tables_referenced"] = gen["tables_referenced"]
         exec_result = execute_readonly(gen["sql"])
