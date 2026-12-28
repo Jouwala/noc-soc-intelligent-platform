@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Statistic, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import {
-  DownloadOutlined, ReloadOutlined, SearchOutlined, TrophyOutlined, RightOutlined,
-  ArrowUpOutlined, ArrowDownOutlined, WarningOutlined, FireOutlined,
-  SafetyOutlined, ClockCircleOutlined,
+  DownloadOutlined, ReloadOutlined, SearchOutlined, TrophyOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { exportAoaReport, exportReport, type ReportSheetSpec } from '../utils/excelReport'
@@ -15,8 +13,8 @@ import {
 } from '../api'
 import { useI18n, numLocale } from '../i18n'
 import DraggableClickModal from '../components/DraggableClickModal'
-import { ChartCard, CardBase } from '../components/cards'
-import { ExplainCorner, ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
+import { ChartCard } from '../components/cards'
+import { ExplainIcon, ExplainLabel, ExplainPopover } from '../components/MetricExplain'
 import { useTheme, WH, darkTooltip, axisLabel, axisLine, splitLine, cardStyle, pageWrap } from '../theme'
 
 const { Text } = Typography
@@ -54,111 +52,6 @@ const TECHS = [{ value: 'G', label: '2G' }, { value: 'U', label: '3G' }, { value
 const fmt = (value: unknown) => value == null || value === '' ? '-' : String(value)
 /** 接口取不到时显示 —，不显示 0（AGENTS.md 第六节第 6 条） */
 const dash = (v: unknown): string | number => (v == null ? '—' : (v as number))
-
-// ============ olbrportal 风格卡片 ============
-// 参考 /olbrportal/ 的 .card：左侧渐变竖条 + 图标徽标 + 标题 + 描述 + meta 行 + hover 高亮，
-// 并叠加 AlarmDashboard 的 ExplainCorner / 下钻提示，保证与本项目既有看板视觉一致。
-const OlbrCard = ({ rank, rankColor, icon, title, sub, metrics, onClick, explain, hint }: {
-  rank?: number
-  rankColor?: string
-  icon: React.ReactNode
-  title: string
-  sub?: string
-  metrics: { label: string; value: string; color?: string }[]
-  onClick: (e: React.MouseEvent) => void
-  explain?: string
-  hint: string
-}) => (
-  <Card
-    size="small"
-    hoverable
-    onClick={onClick}
-    className="wh-card-interactive"
-    style={{ ...cardStyle, cursor: 'pointer', position: 'relative', overflow: 'hidden', height: '100%' }}
-    onMouseEnter={e => { (e.currentTarget as HTMLElement).style.border = WH.cardBorderHover }}
-    onMouseLeave={e => { (e.currentTarget as HTMLElement).style.border = WH.cardBorder }}
-  >
-    {/* olbrportal 的卡片左侧渐变竖条 */}
-    <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: WH.accentGrad, opacity: 0.9 }} />
-    {explain && <ExplainCorner text={explain} />}
-
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--wh-space-sm)' }}>
-      {/* 图标徽标（olbr .c-ico） */}
-      <span style={{
-        display: 'grid', placeItems: 'center', width: 32, height: 32, flexShrink: 0,
-        borderRadius: 'var(--wh-radius-sm)', background: WH.teal20,
-        color: rankColor || WH.teal, fontSize: '1rem',
-      }}>{icon}</span>
-
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--wh-space-xs)' }}>
-          {rank != null && (
-            <span style={{
-              font: '700 0.625rem/1 var(--wh-font-mono, monospace)', letterSpacing: '.08em',
-              padding: '3px 6px', borderRadius: 4, flexShrink: 0,
-              color: rankColor || WH.teal, background: WH.teal20,
-            }}>#{rank}</span>
-          )}
-          <Tooltip title={title}>
-            <span style={{
-              fontSize: '0.8125rem', fontWeight: 600, color: WH.text, lineHeight: 1.35,
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>{title}</span>
-          </Tooltip>
-        </div>
-        {sub && (
-          <div style={{
-            fontSize: '0.6875rem', color: WH.textDim, marginTop: 3, lineHeight: 1.45,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-          }}>{sub}</div>
-        )}
-      </div>
-    </div>
-
-    {/* meta 指标行（olbr .meta） */}
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap',
-      marginTop: 'var(--wh-space-sm)', fontVariantNumeric: 'tabular-nums',
-      fontSize: '0.6875rem', color: WH.textMuted,
-    }}>
-      {metrics.map((m, i) => (
-        <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {i > 0 && <span style={{ opacity: 0.45 }}>·</span>}
-          {/* 数字本身也问得到（AGENTS.md 三.3c）：角上的 ⓘ 讲这张榜，停在数值上出同一段口径 */}
-          <ExplainPopover placement="top" text={explain || ''}>
-            <span style={{ color: m.color || WH.textMuted, fontWeight: m.color ? 700 : 500 }}>{m.value}</span>
-          </ExplainPopover>
-          <span>{m.label}</span>
-        </span>
-      ))}
-    </div>
-
-    <div style={{
-      textAlign: 'right', fontSize: '0.625rem', color: WH.teal, fontWeight: 600,
-      marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 2,
-    }}>
-      {hint} <RightOutlined style={{ fontSize: '0.5625rem' }} />
-    </div>
-  </Card>
-)
-
-// 分区标题（Warehouse 青蓝渐变图标，与 AlarmDashboard 一致）
-const SectionTitle = ({ icon, title, sub }: { icon: React.ReactNode; title: string; sub?: string }) => (
-  <div style={{
-    display: 'flex', alignItems: 'center', gap: 'var(--wh-space-sm)',
-    margin: '0.75rem 0 0.5rem', padding: '0 0 0.5rem',
-    borderBottom: '1px solid rgba(0, 217, 255,0.18)',
-  }}>
-    <span style={{
-      width: 28, height: 28, borderRadius: 'var(--wh-radius-sm)',
-      background: WH.accentGrad,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      color: '#06222e', fontSize: '0.875rem',
-    }}>{icon}</span>
-    <span style={{ fontSize: '1rem', fontWeight: 700, color: WH.text, letterSpacing: '-0.3px' }}>{title}</span>
-    {sub && <span style={{ fontSize: '0.75rem', color: WH.textDim, marginLeft: 4 }}>{sub}</span>}
-  </div>
-)
 
 export default function FmeRanking() {
   const { t, locale } = useI18n()
@@ -227,7 +120,7 @@ export default function FmeRanking() {
   // SLA 颜色：达成率 < 90% 视为需要关注（红），否则绿
   const slaColor = useCallback((row: { sla_rate: number | null }) => row.sla_rate == null ? WH.textDim : row.sla_rate < 0.9 ? WH.danger : WH.ok, [])
 
-  // ========== 前/后三名 ==========
+  // ========== 前/后三名（页面卡片已移除，仅供页面级 Excel 导出的榜单 sheet 使用） ==========
   // 三张榜的名次**一律用后端下发的 rank 字段**（availability_rank / wo_rank / sla_rank），
   // 前端不再按数值重排：后端可用率并列时还有「SLA 高者在前、再按名字」两级决胜
   // （`services/fme_data/fme_ranking_service.py:255-271`），前端只按数值排会与之对不上，
@@ -460,9 +353,9 @@ export default function FmeRanking() {
       columnWidths: [34, 26],
     })
 
-    // ---------- Sheet 2：榜单（页面上三组 Top3 / Bottom3 卡片，按页面顺序） ----------
+    // ---------- Sheet 2：榜单（原页面三组 Top3 / Bottom3 卡片的数据；卡片已移除，导出仍保留） ----------
     const boardRows: (string | number)[][] = []
-    // 卡片上只显示 5 个指标，这里保持同一口径与同一顺序
+    // 每组保留 5 个指标，与原卡片口径和顺序一致
     const pushBoard = (
       group: string, row: FmeRow, rank: number,
       hint: string, kpi: (string | number)[][],
@@ -680,64 +573,13 @@ export default function FmeRanking() {
     }
   }, [isDark, palette, t])
 
-  // 图 1：可用率 Top5
-  const topChartRows = useMemo(() => availRanked.slice(0, 5), [availRanked])
-  // 图 2：可用率尾部 5 个（不排除与 Top5 重叠：站点总量少于 10 个时重叠是事实，
+  // 图 1：可用率 Top10
+  const topChartRows = useMemo(() => availRanked.slice(0, 10), [availRanked])
+  // 图 2：可用率尾部 10 个（不排除与 Top10 重叠：站点总量少于 20 个时重叠是事实，
   // 与其擅自隐藏不如如实呈现）
-  const bottomChartRows = useMemo(() => availRanked.slice(-5).reverse(), [availRanked])
+  const bottomChartRows = useMemo(() => availRanked.slice(-10).reverse(), [availRanked])
   const topChart = useMemo(() => buildBarOption(topChartRows, 'top'), [buildBarOption, topChartRows])
   const bottomChart = useMemo(() => buildBarOption(bottomChartRows, 'bottom'), [buildBarOption, bottomChartRows])
-
-  // 卡片渲染辅助
-  // span: 大屏下每张卡占的列数（一行 6 张 = 4）；divider: 在该卡左侧画一条分隔线，
-  // 用于把同一行里的 Top 3 与 Bottom 3 分开（第 4 张卡，即 Bottom 的第一张）
-  const cardHint = t('fme.drillFmeHint')
-  const renderCard = (row: FmeRow, rank: number, kind: 'avail' | 'wo' | 'sla', tone: 'top' | 'bottom', accent: string, icon: React.ReactNode, explain: string, span: number = 4, divider: boolean = false) => (
-    <Col
-      xs={24} sm={12} lg={span}
-      key={`${kind}-${tone}-${row.fme_name}`}
-      style={{
-        marginBottom: 'var(--wh-space-sm)',
-        // 用内左边框 + 内边距做分隔，避免影响栅格宽度导致换行
-        borderLeft: divider ? '1px solid rgba(0, 217, 255, 0.25)' : undefined,
-        paddingLeft: divider ? 'calc(var(--wh-space-sm) + 4px)' : undefined,
-      }}
-    >
-      <OlbrCard
-        rank={rank}
-        rankColor={accent}
-        icon={icon}
-        title={row.fme_name}
-        sub={row.supervisors.length ? row.supervisors.join(', ') : t('fme.col.supervisor')}
-        explain={explain}
-        hint={cardHint}
-        metrics={kind === 'avail'
-          ? [
-              { label: t('fme.col.availability'), value: fmtPct(row.availability), color: accent },
-              { label: t('fme.col.slaRate'), value: fmtSla(row), color: slaColor(row) },
-              { label: t('fme.stat.sites'), value: String(row.site_count) },
-              { label: t('fme.col.below'), value: String(row.sites_below_threshold), color: row.sites_below_threshold ? WH.danger : undefined },
-              { label: t('fme.col.wo'), value: String(row.wo_total) },
-            ]
-          : kind === 'wo'
-          ? [
-              { label: t('fme.col.wo'), value: String(row.wo_total), color: accent },
-              { label: t('fme.col.open'), value: String(row.wo_open), color: row.wo_open ? WH.danger : undefined },
-              { label: t('fme.col.slaRate'), value: fmtSla(row), color: slaColor(row) },
-              { label: t('fme.col.availability'), value: fmtPct(row.availability) },
-              { label: t('fme.stat.sites'), value: String(row.site_count) },
-            ]
-          : [
-              { label: t('fme.col.slaRate'), value: fmtSla(row), color: accent },
-              { label: t('fme.col.wo'), value: `${row.sla_pass}/${row.sla_total}`, color: row.sla_fail ? WH.danger : undefined },
-              { label: t('fme.col.availability'), value: fmtPct(row.availability) },
-              { label: t('fme.col.wo'), value: String(row.wo_total) },
-              { label: t('fme.stat.sites'), value: String(row.site_count) },
-            ]}
-        onClick={(e) => openFmeDrilldown(e, row.fme_name, kind === 'wo' ? 'wo' : 'sites')}
-      />
-    </Col>
-  )
 
   const columns = [
     { title: <ExplainLabel label={t('fme.col.rank')} text={t('fme.tip.rank.avail')} />, dataIndex: 'availability_rank', width: 72, sorter: (a: FmeRow, b: FmeRow) => a.availability_rank - b.availability_rank, render: (v: number) => v <= 3 ? <Tag color={v === 1 ? 'gold' : v === 2 ? 'blue' : 'purple'} icon={<TrophyOutlined />}>{v}</Tag> : v },
@@ -776,60 +618,6 @@ export default function FmeRanking() {
       {error && <Alert type="error" showIcon message={error} />}
       {data?.meta.warnings?.map(w => <Alert key={w} type="warning" showIcon message={fmtWarning(w, t)} />)}
 
-      {/* ====== 前 / 后三名卡片（置于图表上方；一行 6 张，左 3 张 Top，右 3 张 Bottom） ====== */}
-      {!!availRanked.length && (
-        <>
-          {/* 可用率：一行 6 张 */}
-          <Row gutter={[12, 12]} align="stretch" justify="space-between" style={{ marginBottom: 0 }}>
-            <Col xs={24} xl={12}>
-              <SectionTitle icon={<TrophyOutlined />} title={t('fme.topAvail')} sub={t('fme.topAvailSub')} />
-            </Col>
-            <Col xs={24} xl={12}>
-              <SectionTitle icon={<WarningOutlined />} title={t('fme.bottomAvail')} sub={t('fme.bottomAvailSub')} />
-            </Col>
-          </Row>
-          <Row gutter={[12, 12]} align="stretch">
-            {topAvail.map((row, i) => renderCard(row, row.availability_rank, 'avail', 'top', [WH.sev.Warning, WH.blue, WH.indigo][i] || WH.teal, <TrophyOutlined />, t('fme.explain.topAvail'), 4))}
-            {bottomAvail.map((row, i) => renderCard(row, row.availability_rank, 'avail', 'bottom', WH.sev.Critical, <ArrowDownOutlined />, t('fme.explain.bottomAvail'), 4, i === 0))}
-          </Row>
-
-          {/* WO：一行 6 张 */}
-          <Row gutter={[12, 12]} align="stretch" style={{ marginTop: 'var(--wh-space-sm)', marginBottom: 0 }}>
-            <Col xs={24} xl={12}>
-              <SectionTitle icon={<FireOutlined />} title={t('fme.topWo')} sub={t('fme.topWoSub')} />
-            </Col>
-            <Col xs={24} xl={12}>
-              <SectionTitle icon={<ArrowDownOutlined />} title={t('fme.bottomWo')} sub={t('fme.bottomWoSub')} />
-            </Col>
-          </Row>
-          <Row gutter={[12, 12]} align="stretch">
-            {/* 徽章上的名次 = 后端 wo_rank 原值（与表列 `WO 名次` 同一个数），不再是 i+1。
-                「最多前三名」取的是升序榜的末尾三名，所以它们的名次是 #N、#N-1… —— 这是真实名次，
-                不是把「最少」那头的 1/2/3 反过来贴上去。 */}
-            {topWo.map((row, i) => renderCard(row, row.wo_rank, 'wo', 'top', WH.sev.Major, <ArrowUpOutlined />, t('fme.explain.topWo'), 4))}
-            {bottomWo.map((row, i) => renderCard(row, row.wo_rank, 'wo', 'bottom', WH.ok, <ArrowDownOutlined />, t('fme.explain.bottomWo'), 4, i === 0))}
-          </Row>
-
-          {/* SLA 达成率：一行 6 张（小样本 FME 已由后端排除，不参与名次） */}
-          {!!slaRanked.length && (
-            <>
-              <Row gutter={[12, 12]} align="stretch" style={{ marginTop: 'var(--wh-space-sm)', marginBottom: 0 }}>
-                <Col xs={24} xl={12}>
-                  <SectionTitle icon={<SafetyOutlined />} title={t('fme.topSla')} sub={t('fme.topSlaSub')} />
-                </Col>
-                <Col xs={24} xl={12}>
-                  <SectionTitle icon={<ClockCircleOutlined />} title={t('fme.bottomSla')} sub={t('fme.bottomSlaSub')} />
-                </Col>
-              </Row>
-              <Row gutter={[12, 12]} align="stretch">
-                {topSla.map((row, i) => renderCard(row, row.sla_rank ?? 0, 'sla', 'top', WH.ok, <SafetyOutlined />, t('fme.explain.topSla'), 4))}
-                {bottomSla.map((row, i) => renderCard(row, row.sla_rank ?? 0, 'sla', 'bottom', WH.sev.Critical, <ClockCircleOutlined />, t('fme.explain.bottomSla'), 4, i === 0))}
-              </Row>
-            </>
-          )}
-        </>
-      )}
-
       {/* 同排 KPI 卡等高：SLA 达成率多一行“pass / total”，不填满 Col 时会把整排拉成高低错落。 */}
       <Row gutter={[12, 12]}>
         <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.fmeCount')}><Statistic title={<ExplainLabel label={t('fme.stat.fme')} text={t('fme.tip.fmeCount')} />} value={dash(data?.summary.fme_count)} /></ExplainPopover></Card></Col>
@@ -857,10 +645,11 @@ export default function FmeRanking() {
         <Col xs={12} sm={8} lg={4}><Card style={{ ...cardStyle, height: '100%' }}><ExplainPopover placement="top" text={t('fme.tip.slaFail')}><Statistic title={<ExplainLabel label={t('fme.stat.slaFail')} text={t('fme.tip.slaFail')} />} value={dash(data?.summary.sla_fail)} valueStyle={{ color: data?.summary.sla_fail ? WH.danger : WH.ok }} /></ExplainPopover></Card></Col>
       </Row>
 
-      {/* ====== 可用率条形图：Top5 与尾部 5 个 ======
+      {/* ====== 可用率条形图：Top10 与尾部 10 个 ======
           2026-09-26 改版：原为单张「前 15 名」混合图（柱=可用率 + 两条折线=WO/SLA）。
           折线在类目轴上跨越无关的 FME，容易被读成趋势；改成两张条形图各看一端，
-          可用率用组内真实值域放大差异，WO/SLA 仅在组内确有差异时才叠加。 */}
+          可用率用组内真实值域放大差异，WO/SLA 仅在组内确有差异时才叠加。
+          2026-12-28：按用户要求由 5 个改为 10 个，图高相应加高以容纳 10 根横条。 */}
       <Row gutter={[12, 12]}>
         <Col xs={24} xl={12}>
           <ChartCard
@@ -871,7 +660,7 @@ export default function FmeRanking() {
             {topChartRows.length
               ? <ReactECharts
                   option={topChart}
-                  style={{ height: 320 }}
+                  style={{ height: 460 }}
                   notMerge
                   onEvents={{ click: (p: any) => { if (p?.name) openFmeDrilldown(p, String(p.name), 'sites') } }}
                 />
@@ -887,7 +676,7 @@ export default function FmeRanking() {
             {bottomChartRows.length
               ? <ReactECharts
                   option={bottomChart}
-                  style={{ height: 320 }}
+                  style={{ height: 460 }}
                   notMerge
                   onEvents={{ click: (p: any) => { if (p?.name) openFmeDrilldown(p, String(p.name), 'sites') } }}
                 />
