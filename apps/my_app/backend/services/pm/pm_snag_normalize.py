@@ -18,8 +18,12 @@ _ATTACHMENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,100}$")
 # 列表扩展字段可支撑的列过滤键；只接受这些规范化后的视图字段，不暴露原始响应。
 FILTER_FIELDS = (
     "site_name", "county", "site_id", "category", "pm_date",
-    "snag_description", "status", "plan_date", "work_order",
+    "snag_description", "result", "status", "plan_date", "work_order",
 )
+
+# Punchlist relation 的 result 原始编码 → 展示文本。保留原始编码，未知编码原样显示，
+# 避免把上游新增枚举猜错；processResult 是整改后的另一字段，不能冒充初始 Result。
+_RESULT_LABELS = {"1": "Pass", "2": "Fail"}
 
 
 def _text(value: Any) -> str:
@@ -238,6 +242,46 @@ def _first_text(*values: Any) -> str | None:
     return None
 
 
+def _result_text(value: Any) -> str | None:
+    raw = _text(value)
+    if not raw:
+        return None
+    label = _RESULT_LABELS.get(raw)
+    return f"{label} ({raw})" if label else raw
+
+
+def _normalize_remark(value: Any) -> str | None:
+    """把自由填写的 Snag 备注规整成统一的一句话。
+
+    - 连续空白/换行折叠为单个空格，去首尾空白；
+    - 去掉开头的项目符号/数字编号（项目符号必须后跟空白）；
+      数值开头的备注保持原样：-48V / 3.5kW / 48.2V 不能被当成列表符号改写；
+    - 首字母大写（保留 FCE/RRU 等原有大写缩写，不整体小写）；
+    - 去掉结尾重复标点，统一以一个英文句号结束。
+    """
+    text = re.sub(r"\s+", " ", _text(value)).strip()
+    # 项目符号必须后跟空白（避免 -48V → 48V）；
+    # 数字编号后若紧跟数字是数值（3.5kW / 48.2V），不能把前缀当编号剥掉。
+    text = re.sub(r"^(?:[-*•·]\s+|\d+[.)、](?!\d)\s*)", "", text).strip()
+    if not text:
+        return None
+    if text[0].isalpha():
+        text = text[0].upper() + text[1:]
+    text = re.sub(r"[.!?。！？,;:，；：\s]+$", "", text)
+    return f"{text}." if text else None
+
+
+def _relation_description(relation: dict) -> str | None:
+    """单个检查项统一成 `检查项ID · 检查项名称: 规整后的问题描述`。"""
+    item_id = _text(relation.get("contentId"))
+    item_name = re.sub(r"\s+", " ", _text(relation.get("contentName"))).strip()
+    label = " · ".join(part for part in (item_id, item_name) if part)
+    remark = _normalize_remark(relation.get("remark"))
+    if label and remark:
+        return f"{label}: {remark}"
+    return label or remark
+
+
 def _row_from_detail(detail: dict, fallback: dict, index: dict) -> dict:
     """一张 Punchlist 工单对应一行；多个检查项合并到同一 Snag 单元格。"""
     flow, asset = detail["flow"], detail["asset"]
@@ -268,12 +312,23 @@ def _row_from_detail(detail: dict, fallback: dict, index: dict) -> dict:
                 values.append(value)
         return sep.join(values) or None
 
+    descriptions: list[str] = []
+    results: list[str] = []
+    for relation in relations:
+        line = _relation_description(relation)
+        if line and line not in descriptions:
+            descriptions.append(line)
+        result = _result_text(relation.get("result"))
+        if result and result not in results:
+            results.append(result)
+
     return {
         **common, "row_key": f"{wo_id}:punchlist",
         "check_item_id": joined("contentId", ", "),
         "check_item": joined("contentName", "; "),
         "check_item_type": joined("contentTypeName", "; "),
-        "snag_description": joined("remark"),
+        "snag_description": "\n".join(descriptions) or None,
+        "result": ", ".join(results) or None,
         "action_taken": _first_text(
             joined("processRemark", "; "), flow.get("handlingResult"),
             flow.get("processImplementationResult"), detail.get("action_note"),
@@ -312,7 +367,10 @@ def _search_row(raw: dict, index: dict) -> dict:
         "site_id": site_id or None,
         "category": category,
         "pm_date": _date_from_ms(raw.get("createTime")),
-        "snag_description": snag_description or None,
+        "snag_description": _relation_description({
+            "contentId": item_id, "contentName": item_name, "remark": remark,
+        }) or snag_description or None,
+        "result": _result_text(raw.get("result")),
         "action_taken": _first_text(
             raw.get("processRemark"), raw.get("handlingResult"),
             raw.get("processImplementationResult"),
@@ -327,6 +385,38 @@ def _search_row(raw: dict, index: dict) -> dict:
         *FILTER_FIELDS, "action_taken",
     )))
     return row
+
+
+def _search_row_from_stored(row: dict) -> dict:
+    """用本地已规范化的 Snag 行构造与页面显示一致的检索索引。
+
+    页面把检查项名称与 ID 显示在 Snag 描述下方，因此检索索引把它们并入
+    snag_description；其余字段与导出/列过滤的列键保持一一对应。
+    """
+    check_item = " · ".join(
+        part for part in (_text(row.get("check_item_id")), _text(row.get("check_item"))) if part
+    )
+    out = {
+        "site_name": row.get("site_name"),
+        "county": row.get("county"),
+        "site_id": row.get("site_id"),
+        "category": row.get("category"),
+        "pm_date": row.get("pm_date"),
+        "snag_description": "\n".join(
+            part for part in (_text(row.get("snag_description")), check_item) if part
+        ) or None,
+        "result": row.get("result"),
+        "action_taken": row.get("action_taken"),
+        "status": row.get("status"),
+        "plan_date": row.get("plan_date"),
+        "work_order": " ".join(
+            part for part in (_text(row.get("wo_num")), _text(row.get("parent_wo_num"))) if part
+        ) or None,
+    }
+    out["_search_text"] = _fold_search(" ".join(_text(out.get(key)) for key in (
+        *FILTER_FIELDS, "action_taken",
+    )))
+    return out
 
 
 def _matches_search(row: dict, query: str, filters: dict[str, str] | None = None) -> bool:

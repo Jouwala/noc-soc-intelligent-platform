@@ -24,7 +24,7 @@ export function hasCellData(value: unknown): boolean {
 export interface SnagVisibilityRow {
   site_name?: unknown; county?: unknown; site_id?: unknown; category?: unknown
   auditor?: unknown; pm_date?: unknown; snag_description?: unknown; check_item?: unknown
-  action_taken?: unknown; status?: unknown; spare_needed?: unknown; plan_date?: unknown
+  result?: unknown; action_taken?: unknown; status?: unknown; spare_needed?: unknown; plan_date?: unknown
   attachments?: readonly unknown[]; wo_num?: unknown; parent_wo_num?: unknown
   assigned_to?: readonly unknown[]; processed_by?: readonly unknown[]
 }
@@ -44,6 +44,7 @@ export function snagColumnVisibility(rows: readonly SnagVisibilityRow[]) {
     auditor: keep(any(row => row.auditor)),
     pm_date: keep(any(row => row.pm_date)),
     snag_description: keep(any(row => row.snag_description || row.check_item)),
+    result: keep(any(row => row.result)),
     action_taken: keep(any(row => row.action_taken)),
     status: keep(any(row => row.status)),
     spare_needed: keep(any(row => row.spare_needed)),

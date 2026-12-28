@@ -143,6 +143,13 @@ export function getPmSiteSnags(params: {
   return api.get('/pm-analysis/site-snags', { params, signal })
 }
 
+// 导出全量：与列表相同的日期/计划/搜索/列过滤条件，但后端不分页，返回全部命中本地行。
+export function getPmSiteSnagsExport(params: {
+  start?: string; end?: string; plans?: string; q?: string; col_filters?: string
+}, signal?: AbortSignal) {
+  return api.get('/pm-analysis/site-snags/export', { params, signal })
+}
+
 // 照片由本系统后端代取；不把 eFlow Cookie 或上游地址交给浏览器。
 export function getPmSnagAttachmentUrl(woId: number, attachmentId: string) {
   const base = String(api.defaults.baseURL || '/api').replace(/\/$/, '')

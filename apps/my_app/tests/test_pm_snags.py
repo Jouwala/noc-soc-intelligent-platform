@@ -61,7 +61,7 @@ def _index():
 
 
 def test_detail_maps_snag_remark_and_only_uses_confirmed_person_fields():
-    detail = svc._sanitize_detail(_sample_detail())
+    detail = norm._sanitize_detail(_sample_detail())
     assert detail["assigned_to"] == ["Emmanuel Egbe"]
     assert detail["processed_by"] == ["Emmanuel Egbe"]
     assert detail["action_note"] == "Replaced fan"
@@ -188,7 +188,8 @@ def test_relation_becomes_row_with_site_reference_and_no_invented_fields():
     assert row["parent_wo_num"] == "PMT202606230162"
     assert row["site_id"] == "4295" and row["site_name"] == "Gbarnga City"
     assert row["county"] == "Bong" and row["category"] == "REGULAR" and row["site_matched"]
-    assert row["snag_description"] == "cabinet fan is not working"
+    assert row["snag_description"] == "G.108 · Cabinet Fans working: Cabinet fan is not working."
+    assert row["result"] == "Fail (2)"
     assert row["check_item_id"] == "G.108"
     assert row["action_taken"] == "Replaced fan"
     assert row["status"] == "WaitProcess"
@@ -218,8 +219,54 @@ def test_multiple_check_items_stay_in_one_punchlist_row():
     second = dict(raw["relationEntities"][0], id=337504, remark="second snag")
     raw["relationEntities"].append(second)
     row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
-    assert row["snag_description"] == "cabinet fan is not working\nsecond snag"
+    assert row["snag_description"] == (
+        "G.108 · Cabinet Fans working: Cabinet fan is not working.\n"
+        "G.108 · Cabinet Fans working: Second snag."
+    )
+    assert row["result"] == "Fail (2)"
     assert row["row_key"] == "2798:punchlist"
+
+
+def test_remark_formatting_and_result_mapping_are_uniform():
+    raw = _sample_detail()
+    rel = raw["relationEntities"][0]
+    rel["remark"] = "  - not working \n  properly  "
+    rel["result"] = "1"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["snag_description"] == "G.108 · Cabinet Fans working: Not working properly."
+    assert row["result"] == "Pass (1)"
+
+    second = dict(rel, id=337504, remark="not working, no light installed", result="2")
+    raw["relationEntities"].append(second)
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["snag_description"] == (
+        "G.108 · Cabinet Fans working: Not working properly.\n"
+        "G.108 · Cabinet Fans working: Not working, no light installed."
+    )
+    assert row["result"] == "Pass (1), Fail (2)"
+
+    rel["result"] = ""
+    rel["processResult"] = "2"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["result"] == "Fail (2)"  # 只取第二个检查项的 result，不拿 processResult 冒充
+    rel["result"] = "9"
+    row = norm._row_from_detail(norm._sanitize_detail(raw), {}, _index())
+    assert row["result"] == "9, Fail (2)"  # 未知编码原样保留
+
+
+@pytest.mark.parametrize("remark,expected", [
+    ("-48V DC power supply", "-48V DC power supply."),
+    ("3.5kW load imbalance", "3.5kW load imbalance."),
+    ("48.2V battery low", "48.2V battery low."),
+    ("1) rust on bracket", "Rust on bracket."),
+    ("1. rust on bracket", "Rust on bracket."),
+    ("• loose cable", "Loose cable."),
+    ("- loose cable", "Loose cable."),
+    ("  - not working \n  properly  ", "Not working properly."),
+])
+def test_normalize_remark_keeps_numeric_values_and_strips_real_bullets(remark, expected):
+    """2026-12-28 审核退回：-48V / 3.5kW / 48.2V 等数值开头不能被规整正则改写。"""
+    assert norm._normalize_remark(remark) == expected
 
 
 @pytest.mark.parametrize("data,mime", [
@@ -249,74 +296,8 @@ def datetime_from_ms(value):
     return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
 
 
-def test_list_reads_all_short_pages_even_when_total_is_low_or_missing(monkeypatch):
-    """上游 total 只作元数据，少报或缺失不能造成提前停止；分页按工单计数。"""
-    source = [{"woId": str(i), "parentWoNum": f"PMT{i}"} for i in range(1200)]
-    starts = []
-
-    def fake_post(path, payload):
-        start, length = payload["start"], payload["length"]
-        starts.append(start)
-        return {"result": source[start:start + length], "total": 10}
-
-    svc._LIST_CACHE.clear()
-    monkeypatch.setattr(svc, "_post_json", fake_post)
-    rows, _reported, truncated = svc._get_list(1, 2)
-    assert len(rows) == 1200 and [r["woId"] for r in rows] == [r["woId"] for r in source]
-    assert starts == [0, 500, 1000]
-    assert truncated is False
-
-
-def test_raw_row_cap_sets_truncated_not_hidden_loss(monkeypatch):
-    """5200 条原始行中每 50 条一条非 PMT；到 5000 上限必须告警，不能看过滤后数量猜。"""
-    source = [
-        {"woId": str(i), "parentWoNum": f"PMT{i}" if i % 50 else "OTHER"}
-        for i in range(5200)
-    ]
-
-    def fake_post(path, payload):
-        start, length = payload["start"], payload["length"]
-        return {"result": source[start:start + length], "total": 5200}
-
-    svc._LIST_CACHE.clear()
-    monkeypatch.setattr(svc, "_post_json", fake_post)
-    rows, total, truncated = svc._get_list(3, 4)
-    assert len(rows) == 4900
-    assert total == 5200 and truncated is True
-    assert all(str(r["woId"]) != "5000" for r in rows)
-
-
-def test_one_punchlist_with_many_relations_is_one_page_row(monkeypatch):
-    """分页、总数与序号都以 Punchlist 工单为单位，不再被检查项放大。"""
-    raw = _sample_detail()
-    raw["relationEntities"].append(dict(raw["relationEntities"][0], id=337504, remark="second snag"))
-    detail = norm._sanitize_detail(raw)
-    support = {"woId": "2798", "parentWoNum": "PMT202606230162"}
-    monkeypatch.setattr(svc, "_get_list", lambda start, end: ([support], 1, False))
-    monkeypatch.setattr(svc, "_site_index", lambda: _index())
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
-    result = svc.list_site_snags("2026-12-01", "2026-12-15", page=1, page_size=20)
-    assert result["total"] == 1 and len(result["rows"]) == 1
-    assert result["rows"][0]["serial"] == 1
-    assert result["rows"][0]["snag_description"] == "cabinet fan is not working\nsecond snag"
-
-
-def test_detail_failure_uses_stable_warning_code_and_keeps_serial_gap(monkeypatch):
-    """前端按稳定码翻译告警；坏一条明细不能伪装成整页无问题或重排剩余序号。"""
-    detail = norm._sanitize_detail(_sample_detail())
-    source = [{"woId": str(i), "parentWoNum": "PMT1"} for i in (1, 2, 3)]
-    monkeypatch.setattr(svc, "_get_list", lambda start, end: (source, 3, False))
-    monkeypatch.setattr(svc, "_site_index", lambda: {})
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: (_ for _ in ()).throw(RuntimeError()) if str(wo_id) == "2" else detail)
-    result = svc.list_site_snags("2026-12-01", "2026-12-15", page=1, page_size=20)
-    assert result["total"] == 3 and result["meta"]["failed_details"] == 1
-    assert [row["serial"] for row in result["rows"]] == [1, 3]
-    assert "snag_detail_failed" in result["meta"]["warnings"]
-
-
 def test_attachment_must_belong_to_verified_punchlist(monkeypatch):
-    detail = norm._sanitize_detail(_sample_detail())
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
+    monkeypatch.setattr(svc, "_find_stored_attachment", lambda wo_id, attachment_id: None)
     with pytest.raises(svc.SnagNotFoundError):
         svc.get_attachment(2798, "00000000-0000-0000-0000-000000000000")
     with pytest.raises(svc.SnagNotFoundError):
@@ -326,7 +307,7 @@ def test_attachment_must_belong_to_verified_punchlist(monkeypatch):
 def test_attachment_returns_only_verified_image_bytes(monkeypatch):
     detail = norm._sanitize_detail(_sample_detail())
     valid_id = detail["attachments"][0]["id"]
-    monkeypatch.setattr(svc, "_get_detail", lambda wo_id: detail)
+    monkeypatch.setattr(svc, "_find_stored_attachment", lambda wo_id, attachment_id: detail["attachments"][0])
     monkeypatch.setattr(svc, "_post_raw", lambda path, payload: ({}, b"\xff\xd8\xff\xe0jpeg"))
     content, mime = svc.get_attachment(2798, valid_id)
     assert content.startswith(b"\xff\xd8\xff") and mime == "image/jpeg"
@@ -343,7 +324,7 @@ def _list_index_raw(**overrides):
         "remark": "cabinet fan is not working and it's heating", "contentId": "G.108",
         "contentName": "Cabinet Fans working Properly", "processRemark": "",
         "handlingResult": "", "processImplementationResult": "", "severity": "Major",
-        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102",
+        "candidateOperatorRealName": "P:FE_FE_118,P:FE_MG_102", "result": "2",
     }
     row.update(overrides)
     return row
@@ -353,10 +334,11 @@ def test_search_index_maps_extended_list_fields_to_display_columns():
     row = norm._search_row(_list_index_raw(), _index())
     assert row["county"] == "Bong" and row["category"] == "REGULAR"
     assert row["site_name"] == "Gbarnga City" and row["pm_date"] == "2026-12-14"
-    assert "cabinet fan is not working" in row["snag_description"]
+    assert "cabinet fan is not working" in row["snag_description"].lower()
     assert "G.108" in row["snag_description"] and "Cabinet Fans" in row["snag_description"]
     assert "PL202612140024" in row["work_order"] and "PMT202606230162" in row["work_order"]
     assert row["status"] == "WaitProcess"
+    assert row["result"] == "Fail (2)"
 
 
 def test_fuzzy_search_folds_case_accents_and_requires_all_terms():
@@ -384,40 +366,6 @@ def test_column_filters_are_per_column_case_insensitive_contains():
     assert norm._matches_search(row, "", {"county": "nimba"}) is False
     with pytest.raises(ValueError):
         norm._matches_search(row, "", {"raw_secret": "x"})
-
-
-def test_search_filters_full_result_before_serial_and_pagination(monkeypatch):
-    first = _list_index_raw()
-    second = _list_index_raw(
-        woId=2797, woNum="PL202612140023", remark="Node B not grounded",
-        contentId="H.103", status="WaitApprove",
-    )
-    source = [first, second]
-    requested = []
-
-    def fake_detail(wo_id):
-        requested.append(int(wo_id))
-        raw = _sample_detail()
-        raw["flowEntity"]["woId"] = int(wo_id)
-        raw["flowEntity"]["woNum"] = f"PL-{wo_id}"
-        return norm._sanitize_detail(raw)
-
-    monkeypatch.setattr(svc, "_get_list", lambda start, end: (source, 2, False))
-    monkeypatch.setattr(svc, "_site_index", lambda: _index())
-    monkeypatch.setattr(svc, "_get_detail", fake_detail)
-    found = svc.list_site_snags(
-        "2026-12-01", "2026-12-15", page=1, page_size=1, q="NODE grounded",
-    )
-    assert found["total"] == 1 and found["meta"]["source_rows"] == 2
-    assert found["meta"]["matched_rows"] == 1
-    assert [row["serial"] for row in found["rows"]] == [1]
-    assert requested == [2797]
-    requested.clear()
-    filtered = svc.list_site_snags(
-        "2026-12-01", "2026-12-15", page=1, page_size=1, filters={"status": "approve"},
-    )
-    assert filtered["total"] == 1 and requested == [2797]
-    assert filtered["rows"][0]["wo_num"] == "PL-2797"
 
 
 def test_route_validates_column_filters_and_forwards_search(monkeypatch):

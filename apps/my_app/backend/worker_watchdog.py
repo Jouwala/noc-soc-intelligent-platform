@@ -389,7 +389,9 @@ GROUP_TASK_MAP = {
         # 「先采集完、再同步知识库」的先后关系，无需额外加锁。
         "whatsapp_kb_sync_push_rules,whatsapp_kb_sync_alarm_rules,"
         "whatsapp_kb_sync_tt_rules,"
-        "ume_in_osg_report"),
+        "ume_in_osg_report,"
+        # pm_site_snag_sync 2026-12-28 注册：读 eFlow Punchlist，共用 eFlow 会话，归 n 组串行。
+        "pm_site_snag_sync"),
     "s": (  # SP 备件 SFTP 组（2026-09-27 从 n 组拆出）：上游是**独立 SFTP 服务器**
         # （get_sp_table.py:68 SFTP_HOST，独占 channel），成功后另做 UNC 网络路径镜像
         # 写 FineBI 的 WareHouseDashBoard/inventory.db（get_sp_table.py:86-88）。

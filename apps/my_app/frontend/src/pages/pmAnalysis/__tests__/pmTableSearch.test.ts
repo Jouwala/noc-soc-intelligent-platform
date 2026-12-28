@@ -33,6 +33,7 @@ describe('pmTableSearch', () => {
     expect(emptyPhotos.auditor).toBe(false)
     expect(emptyPhotos.spare_needed).toBe(false)
     expect(emptyPhotos.action_taken).toBe(false)
+    expect(emptyPhotos.result).toBe(false)
     expect(emptyPhotos.site_name).toBe(true)
     expect(emptyPhotos.status).toBe(true)
     const withPhoto = snagColumnVisibility([
@@ -43,6 +44,8 @@ describe('pmTableSearch', () => {
     const withAction = snagColumnVisibility([{ attachments: [], action_taken: 'Replaced fan' }])
     expect(withAction.photos).toBe(false)
     expect(withAction.action_taken).toBe(true)
+    const withResult = snagColumnVisibility([{ attachments: [], result: 'Fail (2)' }])
+    expect(withResult.result).toBe(true)
     const noRows = snagColumnVisibility([])
     expect(Object.values(noRows).every(Boolean)).toBe(true)
   })

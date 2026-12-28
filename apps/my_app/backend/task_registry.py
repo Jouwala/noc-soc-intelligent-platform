@@ -1295,6 +1295,16 @@ TASK_SPECS = [
          description="每周日 04:00（排在 02:00 的 ngi_param_coverage_sync 之后）读 PostgreSQL 的 app.ngi_coverage_grid（50 m 覆盖网格）与 LTE/NR/2G/3G 工参表（站点坐标），与 data/composite/pop_hrsl_200m.npz 里预先汇总的 Meta HRSL 人口合成到 UTM 29N 的 200 m 方格（覆盖 RSRP / 用户样本数 / 最近站点距离 / 人口 四个维度分档），给每格一个综合标签（覆盖缺口 / 容量风险 / 拓展用户（促销）/ 无数据但有人 / 无数据 / 正常），写 composite_200m.png、composite_200m.json、composite_200m_cells.bin 到 frontend/public/layers 与 _fe_dist/layers（原子替换，立即生效）以及 data/composite/cells.csv.gz。只读 SELECT、不访问外部系统；有样本的格 <5000 或人口 <100 万视为数据异常，直接判失败且不覆盖现有图层",
          description_en="Sundays at 04:00 (after the 02:00 ngi_param_coverage_sync), read app.ngi_coverage_grid (50 m coverage grid) and the LTE/NR/2G/3G site tables from PostgreSQL, combine them with the Meta HRSL population pre-aggregated in data/composite/pop_hrsl_200m.npz onto 200 m UTM 29N squares (coverage RSRP / user-sample count / nearest-site distance / population, each classified), give every cell a composite label (coverage gap / capacity risk / user growth (promotion) / no data but populated / no data / normal) and write composite_200m.png, composite_200m.json and composite_200m_cells.bin to frontend/public/layers and _fe_dist/layers (atomic replace, effective immediately) plus data/composite/cells.csv.gz. SELECT only and no external system; fewer than 5,000 cells with samples or under 1 million people is treated as bad data and fails the run without overwriting the existing layer",
          default_cron="0 4 * * sun", category="ngi_data"),
+
+    # Site PM Snag 本地同步（2026-12-28）：eFlow Punchlist → app.pm_site_snags。
+    # 每 10 分钟按 lastModifiedTime 水位增量；首次/每 24 小时全量对账删除已消失工单。
+    # 与 eflow_sync 共用 eFlow 会话，必须归 n 组串行。
+    dict(task_id="pm_site_snag_sync", name="Site PM Snag 同步",
+         name_en="Site PM Snag Sync",
+         loader=("backend.services.pm.pm_snag_sync", "run_pm_site_snag_sync"),
+         description="从 eFlow Punchlist 增量同步 Site PM Snag 到本机 pm_site_snags 表：每 10 分钟按 lastModifiedTime 水位取变化工单，只对变化项重取明细；首次和每 24 小时全量对账，删除已不在受关注状态列表中的本地工单。单条明细失败保留旧行并下次重试，列表截断不删数据",
+         description_en="Incrementally sync Site PM Snags from eFlow Punchlist into the local pm_site_snags table every 10 minutes by lastModifiedTime watermark, fetching details only for changed work orders; first run and every 24 hours perform a full reconciliation that removes records no longer in the tracked-status list. Detail failures keep the old row for retry and a truncated list never deletes local data",
+         default_cron="*/10 * * * *", category="eflow"),
 ]
 
 # ========== 网关分组（按「获取数据的外部系统」归类，与 category 平行） ==========

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Image, Input, Space, Table, Typography } from 'antd'
+import { Alert, Button, Image, Input, Space, Table, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
-  getPmSiteSnags, getPmSnagAttachmentUrl,
+  getPmSiteSnags, getPmSiteSnagsExport, getPmSnagAttachmentUrl,
 } from '../../api'
 import { useI18n } from '../../i18n'
 import { CardBase, CardTitle } from '../../components/cards'
@@ -23,7 +23,7 @@ type SnagRow = {
   category: string | null; site_matched: boolean
   pm_date: string | null; plan_date: string | null
   check_item_id: string | null; check_item: string | null
-  snag_description: string | null; action_taken: string | null
+  snag_description: string | null; result: string | null; action_taken: string | null
   status: string | null; severity: string | null
   auditor: string | null; spare_needed: string | null
   assigned_to: string[]; processed_by: string[]; attachments: SnagAttachment[]
@@ -35,6 +35,11 @@ type SnagPage = {
 const { Text } = Typography
 const dash = (value: unknown) => value == null || value === '' ? '—' : String(value)
 const joinDash = (values: string[]) => values.length ? values.join(', ') : '—'
+const hasFormattedCheckItem = (row: { snag_description?: string | null; check_item_id?: string | null }) => {
+  const ids = String(row.check_item_id || '').split(/\s*,\s*/).filter(Boolean)
+  const description = String(row.snag_description || '')
+  return ids.length > 0 && ids.every(id => description.includes(id))
+}
 
 export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const { t } = useI18n()
@@ -44,6 +49,7 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [failedDetails, setFailedDetails] = useState(0)
@@ -98,6 +104,8 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     if (code === 'snag_list_truncated') return t('pm.site.warnListTruncated')
     if (code === 'snag_site_reference_unavailable') return t('pm.site.warnSiteReference')
     if (code === 'snag_detail_failed') return t('pm.site.warnDetailFailed', { n: failedDetails })
+    if (code === 'snag_sync_not_ready') return t('pm.site.warnSyncNotReady')
+    if (code === 'snag_sync_stale') return t('pm.site.warnSyncStale')
     return code
   }), [warnings, failedDetails, t])
 
@@ -149,13 +157,17 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     }),
     ...maybe(populated.snag_description, {
       title: filteredHeading(t('pm.site.snag'), 'snag_description'),
-      dataIndex: 'snag_description', width: 300,
+      dataIndex: 'snag_description', width: 360,
       render: (value, row) => <Space direction="vertical" size={0}>
         <span style={{ whiteSpace: 'pre-line' }}>{dash(value)}</span>
-        {row.check_item && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
+        {row.check_item && !hasFormattedCheckItem(row) && <Text type="secondary" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>
           {row.check_item_id ? `${row.check_item_id} · ` : ''}{row.check_item}
         </Text>}
       </Space>,
+    }),
+    ...maybe(populated.result, {
+      title: filteredHeading(t('pm.site.result'), 'result'),
+      dataIndex: 'result', width: 120, render: dash,
     }),
     ...maybe(populated.action_taken, {
       title: t('pm.site.action'), dataIndex: 'action_taken', width: 170, render: dash,
@@ -198,40 +210,63 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
   ]
   const snagScrollX = columns.reduce((sum, column) => sum + (typeof column.width === 'number' ? column.width : 0), 0)
 
-  const exportSnags = () => {
-    if (!rows.length) return
-    // 导出列跟随当前可见表头，空列不导出成全“—”；行仍只含当前已加载页。
-    const visibleKeys = new Set(columns.map(column => String(
-      column.key ?? ('dataIndex' in column ? column.dataIndex ?? '' : ''),
-    )))
-    const definitions: { key: string; header: string; numeric?: boolean; value: (row: SnagRow) => string | number }[] = [
-      { key: 'serial', header: t('pm.site.serial'), numeric: true, value: row => row.serial },
-      { key: 'site_name', header: t('pm.site.name'), value: row => dash(row.site_name) },
-      { key: 'county', header: t('pm.site.county'), value: row => dash(row.county) },
-      { key: 'site_id', header: t('pm.site.id'), value: row => dash(row.site_id) },
-      { key: 'category', header: t('pm.site.category'), value: row => dash(row.category) },
-      { key: 'auditor', header: t('pm.site.auditor'), value: row => dash(row.auditor) },
-      { key: 'pm_date', header: t('pm.site.pmDate'), value: row => dash(row.pm_date) },
-      { key: 'snag_description', header: t('pm.site.snag'), value: row => [
-        row.snag_description || '—', row.check_item ? `[${row.check_item}]` : '',
-      ].filter(Boolean).join(' ') },
-      { key: 'action_taken', header: t('pm.site.action'), value: row => dash(row.action_taken) },
-      { key: 'status', header: t('pm.site.status'), value: row => dash(row.status) },
-      { key: 'spare_needed', header: t('pm.site.spare'), value: row => dash(row.spare_needed) },
-      { key: 'plan_date', header: t('pm.site.planDate'), value: row => dash(row.plan_date) },
-      { key: 'photos', header: t('pm.site.photos'), numeric: true, value: row => row.attachments.length },
-      { key: 'workOrder', header: t('pm.site.workOrder'), value: row => `${row.wo_num} / ${row.parent_wo_num}` },
-      { key: 'assigned', header: t('pm.site.assigned'),
-        value: row => joinDash(row.processed_by.length ? row.processed_by : row.assigned_to) },
-    ]
-    const shown = definitions.filter(definition => visibleKeys.has(definition.key))
-    void exportAoaReport({
-      filename: `Site_PM_Snag_Tracker_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`,
-      sheetName: 'Site PM Snag Tracker', title: t('pm.site.trackerTitle'),
-      header: shown.map(definition => definition.header),
-      rows: rows.map(row => shown.map(definition => definition.value(row))),
-      numericCols: shown.flatMap((definition, index) => definition.numeric ? [index] : []),
-    })
+  const exportSnags = async () => {
+    if (exporting || !total) return
+    setExporting(true)
+    try {
+      // 导出当前日期/计划/搜索/列过滤条件下的全部命中行，不受分页影响。
+      const response = await getPmSiteSnagsExport({
+        start, end, plans: plansKey || undefined,
+        q: query || undefined, col_filters: colFiltersKey === '{}' ? undefined : colFiltersKey,
+      })
+      const allRows = (response.data?.rows || []) as SnagRow[]
+      if (!allRows.length) {
+        message.warning(t('pm.site.exportEmpty'))
+        return
+      }
+      // 导出列取“全部命中行”中真实有值的列，避免当前页为空但其他页有数据的列被漏掉。
+      const populatedAll = snagColumnVisibility(allRows)
+      const columnPopulated: Record<string, boolean> = {
+        ...populatedAll, workOrder: populatedAll.work_order,
+      }
+      const definitions: { key: string; header: string; numeric?: boolean; value: (row: SnagRow) => string | number }[] = [
+        { key: 'serial', header: t('pm.site.serial'), numeric: true, value: row => row.serial },
+        { key: 'site_name', header: t('pm.site.name'), value: row => dash(row.site_name) },
+        { key: 'county', header: t('pm.site.county'), value: row => dash(row.county) },
+        { key: 'site_id', header: t('pm.site.id'), value: row => dash(row.site_id) },
+        { key: 'category', header: t('pm.site.category'), value: row => dash(row.category) },
+        { key: 'auditor', header: t('pm.site.auditor'), value: row => dash(row.auditor) },
+        { key: 'pm_date', header: t('pm.site.pmDate'), value: row => dash(row.pm_date) },
+        { key: 'snag_description', header: t('pm.site.snag'), value: row => {
+          const description = dash(row.snag_description)
+          return row.check_item && !hasFormattedCheckItem(row)
+            ? `${description} [${row.check_item}]` : description
+        } },
+        { key: 'result', header: t('pm.site.result'), value: row => dash(row.result) },
+        { key: 'action_taken', header: t('pm.site.action'), value: row => dash(row.action_taken) },
+        { key: 'status', header: t('pm.site.status'), value: row => dash(row.status) },
+        { key: 'spare_needed', header: t('pm.site.spare'), value: row => dash(row.spare_needed) },
+        { key: 'plan_date', header: t('pm.site.planDate'), value: row => dash(row.plan_date) },
+        { key: 'photos', header: t('pm.site.photos'), numeric: true, value: row => row.attachments.length },
+        { key: 'workOrder', header: t('pm.site.workOrder'), value: row => `${row.wo_num} / ${row.parent_wo_num}` },
+        { key: 'assigned', header: t('pm.site.assigned'),
+          value: row => joinDash(row.processed_by.length ? row.processed_by : row.assigned_to) },
+      ]
+      const shown = definitions.filter(definition =>
+        definition.key === 'serial' || columnPopulated[definition.key] !== false)
+      await exportAoaReport({
+        filename: `Site_PM_Snag_Tracker_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`,
+        sheetName: 'Site PM Snag Tracker', title: t('pm.site.trackerTitle'),
+        header: shown.map(definition => definition.header),
+        rows: allRows.map(row => shown.map(definition => definition.value(row))),
+        numericCols: shown.flatMap((definition, index) => definition.numeric ? [index] : []),
+      })
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail
+      message.error(t('pm.site.exportFailed') + (typeof detail === 'string' ? `: ${detail}` : ''))
+    } finally {
+      setExporting(false)
+    }
   }
   const clearColumnFilters = () => {
     setColFilters({})
@@ -252,7 +287,10 @@ export default function PmSiteTables({ start, end, plans, refreshKey }: Props) {
     </Space>} extra={<Space wrap>
       <Text type="secondary" style={{ fontSize: 12 }}>{t('pm.site.total', { n: total })}</Text>
       <Button icon={<ReloadOutlined />} onClick={() => setRetry(value => value + 1)} loading={loading}>{t('pm.filter.refresh')}</Button>
-      <Button icon={<DownloadOutlined />} onClick={exportSnags} disabled={loading || !rows.length}>{t('common.exportExcel')}</Button>
+      <Button icon={<DownloadOutlined />} onClick={() => { void exportSnags() }}
+        loading={exporting} disabled={loading || !total}>
+        {exporting ? t('pm.site.exporting') : t('pm.site.exportAll', { n: total })}
+      </Button>
     </Space>}>
       <Space direction="vertical" style={{ width: '100%' }}>
         {error && <Alert showIcon type="error" message={t('pm.site.snagLoadError')} description={error} />}

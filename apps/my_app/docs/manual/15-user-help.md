@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-26。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-28。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（94 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（95 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,12 +83,13 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（94 个）
+### 3.3 全量任务清单（95 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
 | eFlow 数据同步 | `eflow_sync` | `22 * * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="delta")` |
 | eFlow 每日全量同步 | `eflow_sync_full` | `0 1 * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="full")` |
+| Site PM Snag 同步 | `pm_site_snag_sync` | `*/10 * * * *` | n | `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync` |
 | RAN UME 日报 | `ran_ume_daily` | `0 2 * * *` | u | `services/ran/ran_ume_service.py → run_ran_ume_full_task` |
 | RAN 资产台账按设备邮件 | `ran_inventory_device_email` | `30 4 * * *` | u | `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email` |
 | Site Outage 截图 | `site_outage_screenshot` | `0 1 * * *` | m | `services/site/site_outage_service.py → run_site_outage_screenshot` |
@@ -223,6 +224,27 @@
 - 全量窗口起点可配置，调整时注意拉取时长；段长由 EFLOW_FULL_SEGMENT_DAYS 控制（默认 30 天）
 - 2026-10-09 修复：此前 TT/WO 全量导出连续多日 500 失败，而任务仍报 success=True（缺失键被静默 continue）。现 TT/WO 缺失即写 errors → success=False
 - 2026-11-16 新增对账删除：此前只 upsert 从不删除，eFlow 删掉的单永久残留（实测本地多出 TT 11 行 / WO 54 行）。**权威源走 base/list 直查而非全量导出** —— 实测导出比直查少约 43/27 行正常单，用导出会误删。四道闸门（只在 full 模式做 / 权威集合必须扫全 / 空集合跳过该表 / 超阈值跳过该表）见 03-data-layer.md；EFLOW_RECONCILE_DELETE=0 可零改码关闭
+
+#### Site PM Snag 同步（`pm_site_snag_sync`）
+
+- 默认 cron: `*/10 * * * *`　|　worker 组: **n**
+- 工作流脚本: `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync`
+
+**功能**: 把 eFlow Punchlist 的 Site PM Snag 增量同步到本机 pm_site_snags 表，供 Site PM Snag Tracker 列表、搜索、筛选与全量导出直接读取；首次和每 24 小时全量对账
+
+**工作流与数据流**:
+
+1. 每 10 分钟按 lastModifiedTime 水位向上游取变化工单（升序分页，最多本轮 5000 条）
+1. 只对新增、修改时间或状态变化的工单读取明细，其余工单跳过；明细规范化为一张工单一行后按 woId upsert
+1. 首次运行或距上次全量满 24 小时：扫描全部受关注状态的 Punchlist，删除本地已不在列表的工单，并校验修改时间变化项
+1. 单条明细失败保留旧行：增量把水位回退到失败项之前下次重试；全量水位不低于既有水位、不推进 last_full_at，下一轮继续全量重试并保留失败告警。全量列表超过 50000 条或异常为空（本地非空时）都失败回滚，不删除任何本地数据
+
+**维护要点**:
+
+- 明确禁止跳过 n 组的串行约束：本任务与 eflow_sync 共用 eFlow 会话，并发登录可能互踢
+- 页面搜索、列过滤、分页、序号与全量导出都读本机表；照片字节仍按需从 eFlow 代取
+- 本地表只有已脱敏的规范化字段，附件 JSON 的 _ftp_path 仅后端内部使用，API 输出前剥离
+- 迁移 0017_pm_site_snags 新建 pm_site_snags 与单行 pm_site_snag_sync_state；回滚时先停任务再 downgrade
 
 #### RAN UME 日报（`ran_ume_daily`）
 
@@ -2573,7 +2595,7 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它
 - **每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**
 - 两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比
-- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出。API 未返回的备件、审核人和整改备注显示「—」。Snag 表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。指派/处理人列优先显示姓名：候选处理人与 Process 操作人先查同单名单，再按本机人员目录（`person.objectid` → `name`）还原工号，仍查不到才保留原对象标识，系统账号 `admin`/`auto_robot` 不计入。Snag 表顶部的搜索框对**全量命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），9 个有可靠来源的列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。导出只包含当前可见/已加载行并受条件影响；当前页整列为空的数据列不渲染，导出列跟随可见表头；实际指派/处理人姓名（需从明细解析）、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤
+- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 的列表、搜索、列过滤与导出都读取本机 `pm_site_snags` 表；该表由 `pm_site_snag_sync` 每 10 分钟从 eFlow Punchlist 按 `lastModifiedTime` 增量同步，首次和每 24 小时全量对账一次。Snags Description 每个检查项统一为“检查项ID · 检查项名称: 规整后的问题描述”（折叠连续空白、去掉开头项目符号/编号、首字母大写、结尾统一句号，多个检查项各占一行）；Result 取 `relationEntities.result`（1→Pass (1)、2→Fail (2)，未知编码原样显示，多个检查项去重合并，不把 `processResult` 当作 Result）。每张 Punchlist 一行，支持计划/日期筛选与服务端分页。照片字节仍按需从 eFlow 代取。API 未返回的备件、审核人和整改备注显示「—」。Snag 表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。指派/处理人列优先显示姓名：候选处理人与 Process 操作人先查同单名单，再按本机人员目录（`person.objectid` → `name`）还原工号，仍查不到才保留原对象标识，系统账号 `admin`/`auto_robot` 不计入。Snag 表顶部的搜索框对**当前条件下的全部本地命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。**“导出全部 Excel”导出当前日期/计划/搜索/列过滤条件下的全部命中行，不受分页限制**；导出列只在全部命中行都没有值时才省略。当前页整列为空的数据列不渲染、不占宽度。实际指派/处理人姓名、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤。本地同步未完成、超过 1 小时未同步或上次有明细读取失败时，页面常驻显示告警
 - **Site PM Progress** 只读本机 PG 的 eflow_pm，asset_id/site_name 对应上游 assetId/assetName。先按 PMT 单号保留 last_modified_time 最新版本，再从全表计划选择实际最大季度：标题明确季度优先（如 PM Task for Q4, 2026），无标签时用 PMPyyyymmddnnnn 计划号日期或显式 YYYYQn；同一计划标题季度冲突会报错。此表独立于页面顶部日期/计划筛选；2027 年无更晚季度计划时仍显示 2026Q4。实现出处：backend/services/pm/pm_site_progress.py 的 aggregate_progress / plan_quarter
 - 县归属只按 asset_id 精确关联 eflow_site.site_id 取 province_county，避免重名站点放大计数；无法唯一匹配的 PMT 保留「未归属」行并常驻 warning。planned = 该季度去重后的 PMT 单号数，closed = 归一化状态为 Closed 的单数，progress = Closed / PMT × 100；分母为 0 时返回 null、显示 —。这里表示**工单关闭进度**，不宣称所有检查项已完成
 - 周完成按已核实的实际关单时间归入带 ISO 周年的 YYYY-Wnn：优先用 last_close_time；为空时，仅当 flm_leader_approve_detail 的最后一次审批动作为 FLM Leader Approve / Approve to Close / Closed，且动作时间与 last_flm_leader_approve_time 一致，才采用该最终关单审批时间。先驳回后批准取最终关单动作；不使用 last_modified_time、last_process_time 或其他流程时间代替。仍无法核实时间的 Closed 会使该县各周显示 —（null）并常驻异常；没有 Closed 的县各周为有效的 0。跨季关闭仍归原计划季度，同时追加实际完成周
