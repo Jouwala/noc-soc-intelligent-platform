@@ -127,15 +127,21 @@ const TIMEOUT_MS = Number(process.env.TT_TIMEOUT_MS || 180000);
  * PCT 专利文献号，煞有介事地回答「资料里没有该专利的技术内容」——
  * 一个自信的、跨领域的错误答案。而底层脚本本来就支持 WO
  * （eflow_tt.wo_no 列可反查父单），属于纯路由遗漏。
+ *
+ * ⚠️ 2026-12-28 线上事故：`TT 202612270042`（前缀与数字间有空格，群成员常见
+ * 写法）曾被这条正则漏掉，规则层弃权后模型层把它误路由到 query_tickets，
+ * 答成「2026-12-28 tickets: 0」—— 静默答错而不是答不出。因此允许前缀与
+ * 数字之间有空白或 :/#/- 分隔符，并在 extractTtNos 里归一化掉分隔符。
+ * 仍保留 `\b` 词边界，避免把 `ATT202609150077` 这类粘连串误判成单号。
  */
-const TT_RE = /\b(?:TT|WO)\d{6,}\b/gi;
+const TT_RE = /\b(?:TT|WO)[\s:#-]*\d{6,}\b/gi;
 
-/** 从问题里抽出**所有**工单号（去重、保序、大写）；没有则返回 [] */
+/** 从问题里抽出**所有**工单号（去重、保序、大写、无分隔符）；没有则返回 [] */
 export function extractTtNos(text) {
   const found = String(text || '').match(TT_RE) || [];
   const out = [];
   for (const raw of found) {
-    const no = raw.toUpperCase();
+    const no = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
     if (!out.includes(no)) out.push(no);
   }
   return out;

@@ -13,6 +13,7 @@
  */
 import { extractTtNo, extractTtNos, MAX_TICKETS_PER_QUESTION } from '../src/tt.js';
 import { routeAnswer, describeRoute } from '../src/answer.js';
+import { parseByRule } from '../src/tools.js';
 
 let pass = 0;
 let fail = 0;
@@ -41,6 +42,11 @@ check(extractTtNo('please analysis TT202609160068') === 'TT202609160068', '英�
 check(extractTtNo('TT202609230055请分析下') === 'TT202609230055', '单号紧贴中文（无空格）');
 check(extractTtNo('please analysis:TT202609040052') === 'TT202609040052', '冒号分隔');
 check(extractTtNo('tt202609150077') === 'TT202609150077', '小写单号 → 统一大写');
+// 2026-12-28 线上事故：群成员写成 `TT 202612270042`（中间带空格），旧正则漏抽，
+// 规则层弃权后模型层误路由到 query_tickets，答成「2026-12-28 tickets: 0」。
+check(extractTtNo('TT 202612270042') === 'TT202612270042', 'TT 与数字间有空格 → 归一化为紧贴写法');
+check(extractTtNo('TT: 202612270042') === 'TT202612270042', 'TT 与数字间有冒号');
+check(extractTtNo('tt 202612270042') === 'TT202612270042', '小写 + 空格 → 统一大写');
 
 /* ---------------------------- 单号抽取：WO ---------------------------- */
 
@@ -51,7 +57,9 @@ check(
 );
 check(extractTtNo('分析 WO202609220055') === 'WO202609220055', '中文语境下的 WO 单号');
 check(extractTtNo('wo202609220055') === 'WO202609220055', '小写 wo → 统一大写');
+check(extractTtNo('WO 202609220055') === 'WO202609220055', 'WO 与数字间有空格');
 check(extractTtNos('WO202609220055 and TT202609220113').length === 2, 'WO 与 TT 混用都能抽到');
+check(extractTtNos('WO 202609220055 and TT 202609220113').length === 2, '带空格的 WO 与 TT 混用都能抽到');
 
 /* ------------------------------ 边界与误判 ------------------------------ */
 
@@ -67,6 +75,7 @@ check(extractTtNos('TT202609150077').length === 1, '单个单号 → 长度 1');
 
 // 词边界：避免把 "ATT202609150077" 这类粘连词误判
 check(extractTtNos('ATT202609150077').length === 0, '前接字母的粘连串不误判（词边界生效）');
+check(extractTtNos('ATT 202609150077').length === 0, '前接字母 + 空格的粘连串不误判（词边界仍生效）');
 
 /* -------------------------------- 多单 -------------------------------- */
 
@@ -90,6 +99,16 @@ console.log('\n[4] 多单抽取（真实提问形态）');
 /* ---------------------------- 路由分流（不查库） ---------------------------- */
 
 console.log('\n[5] 路由分流：单号问题走工单通道，其余走知识库');
+{
+  // 规则层直出（纯函数，不依赖模型/数据库）：带空格单号必须在规则层就被接住，
+  // 不能弃权给模型层去猜（2026-12-28 事故中模型层把它猜成了 query_tickets）。
+  const ttCall = parseByRule('TT 202612270042');
+  check(ttCall?.tool === 'analyze_ticket' && ttCall.args?.tt_no === 'TT202612270042',
+    '带空格 TT 单号 → 规则层直出 analyze_ticket', JSON.stringify(ttCall));
+  const woCall = parseByRule('WO 202609220055');
+  check(woCall?.tool === 'query_wo' && woCall.args?.wo_no === 'WO202609220055',
+    '带空格 WO 单号 → 规则层直出 query_wo', JSON.stringify(woCall));
+}
 {
   // 用一个空索引 + 桩，只验证"分流方向"，不触发真实查库/嵌入
   const idx = { chunks: [], vectors: [], meta: { chunks: 0, files: 0 } };
