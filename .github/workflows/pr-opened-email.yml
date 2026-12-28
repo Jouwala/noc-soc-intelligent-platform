@@ -1,3 +1,4 @@
+# Secrets: PR_NOTIFY_MAIL_USER / PR_NOTIFY_MAIL_PASS（主人已配置）
 name: PR opened email notify
 on:
   pull_request:
