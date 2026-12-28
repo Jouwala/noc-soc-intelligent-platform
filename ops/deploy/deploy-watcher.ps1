@@ -23,7 +23,9 @@ param(
     [int]$BuildTimeoutSec = 420,
     [int]$RestartTimeoutSec = 900,
     [int]$VerifyTimeoutSec = 240,
-    [int]$PollSeconds = 60
+    [int]$PollSeconds = 60,
+    # 人工确认问题已处理后，显式重试同一个失败过的 target（计划任务默认不带此开关）。
+    [switch]$RetryFailed
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -56,11 +58,14 @@ function Write-DeployLog {
 }
 
 function Get-DeployState {
-    $s = @{ deployedSha = ''; lastAttemptSha = ''; status = 'idle'; reason = ''; updatedAt = ''; pendingRunnerSync = '0' }
+    $s = @{
+        deployedSha = ''; lastAttemptSha = ''; status = 'idle'; reason = ''; updatedAt = ''
+        pendingRunnerSync = '0'; failedSha = ''; inflightChanged = ''; inflightPrev = ''
+    }
     if (Test-Path -LiteralPath $StateFile) {
         try {
             $raw = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
-            foreach ($k in @('deployedSha', 'lastAttemptSha', 'status', 'reason', 'updatedAt', 'pendingRunnerSync')) {
+            foreach ($k in @('deployedSha', 'lastAttemptSha', 'status', 'reason', 'updatedAt', 'pendingRunnerSync', 'failedSha', 'inflightChanged', 'inflightPrev')) {
                 if ($null -ne $raw.$k) { $s[$k] = [string]$raw.$k }
             }
         } catch { }
@@ -135,6 +140,7 @@ function Test-ProductionHealthy {
         @{ Url = 'http://127.0.0.1:7038/api/health'; MustMatch = '"status":"ok"' },
         @{ Url = 'http://127.0.0.1:7090/myapp/'; MustMatch = '' },
         @{ Url = 'http://127.0.0.1:9267/uniplam/'; MustMatch = '' },
+        @{ Url = 'http://127.0.0.1:9269/health'; MustMatch = '"ok":true' },
         @{ Url = 'http://127.0.0.1/'; MustMatch = '' }
     )
     foreach ($c in $checks) {
@@ -204,6 +210,53 @@ function Invoke-RunnerSync {
     }
 }
 
+function Set-DeployAlert {
+    param([string]$Message)
+    try { Set-Content -LiteralPath (Join-Path $TmpDir 'deploy-watcher-ALERT.txt') -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) -Encoding UTF8 } catch { }
+    Write-DeployLog "ALERT: $Message"
+}
+function Clear-DeployAlert {
+    try { Remove-Item -LiteralPath (Join-Path $TmpDir 'deploy-watcher-ALERT.txt') -Force -ErrorAction SilentlyContinue } catch { }
+}
+
+function Get-BlockedDependencyChanges {
+    param([string[]]$Changed)
+    return @($Changed | Where-Object {
+        $_ -match '(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$' -or $_ -match '(^|/)requirements[^/]*\.txt$'
+    })
+}
+
+function Invoke-PostMergeDeploy {
+    # 合入/恢复共用：构建受影响前端 → 迁移 → 根导航 → 重启 → 四项健康实测。
+    # 先置位 touched 标志：即使构建中途失败，回滚也要重建旧前端。
+    param([string[]]$Changed)
+    $changedArr = @($Changed | Where-Object { $_ })
+    $feChanged = @($changedArr | Where-Object { $_ -like 'apps/my_app/frontend/*' }).Count -gt 0
+    $portalChanged = @($changedArr | Where-Object { $_ -like 'apps/portal/*' -and $_ -notlike 'apps/portal/docs/*' -and $_ -notlike 'apps/portal/TMP/*' }).Count -gt 0
+    $botChanged = @($changedArr | Where-Object { $_ -like 'apps/whatsapp-kb-bot/*' }).Count -gt 0
+    $hasMigration = @($changedArr | Where-Object { $_ -like 'apps/my_app/alembic/versions/*' }).Count -gt 0
+    $script:DeployDidFe = $feChanged
+    $script:DeployDidPortal = $portalChanged
+    if ($feChanged) {
+        [void](Invoke-Checked -FilePath $env:ComSpec -Arguments @('/c', 'npm run build') -WorkingDirectory (Join-Path $Root 'apps\my_app\frontend') -TimeoutSec $BuildTimeoutSec -Label '重建 my_app 前端')
+    }
+    if ($portalChanged) {
+        [void](Invoke-Checked -FilePath $env:ComSpec -Arguments @('/c', 'npm run build') -WorkingDirectory (Join-Path $Root 'apps\portal') -TimeoutSec $BuildTimeoutSec -Label '重建门户前端')
+    }
+    if ($hasMigration) {
+        [void](Invoke-Checked -FilePath 'python.exe' -Arguments @('-m', 'alembic', 'upgrade', 'head') -WorkingDirectory (Join-Path $Root 'apps\my_app') -TimeoutSec 600 -Label '生产库 alembic upgrade head')
+    }
+    Sync-RootNav
+    $needsRestart = $feChanged -or $portalChanged -or $botChanged -or (@($changedArr | Where-Object { $_ -like 'apps/my_app/backend/*' -or $_ -like 'apps/my_app/*.txt' -or $_ -like 'apps/portal/server/*' -or $_ -like 'apps/portal/start*' -or $_ -like 'apps/portal/stop*' -or $_ -like 'apps/whatsapp-kb-bot/*' -or $_ -like 'nginx-1.28.0/conf/*' -or $_ -like 'ops/deploy/portal-ctl.ps1' }).Count -gt 0)
+    if ($needsRestart -or $hasMigration) {
+        $ctl = Join-Path $Root 'ops\deploy\portal-ctl.ps1'
+        [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ctl, '-Action', 'restart') -WorkingDirectory $Root -TimeoutSec $RestartTimeoutSec -Label '重启生产栈')
+        $script:DeployRestarted = $true
+    } else { $script:DeployRestarted = $false }
+    Invoke-HealthOrThrow -Stage '发布'
+    return @{ FeChanged = $feChanged; PortalChanged = $portalChanged; BotChanged = $botChanged; HasMigration = $hasMigration; Restarted = $script:DeployRestarted }
+}
+
 function Restore-Previous {
     # 回滚：绝不 reset --hard；--keep 会保留无关的本地脏文件，若会覆盖则自身拒绝。
     param([string]$PrevSha, [bool]$RebuildFe, [bool]$RebuildPortal)
@@ -238,11 +291,14 @@ function Invoke-DeployCycle {
 
     # 首次运行：把当前生产 HEAD 记为已部署基线，不重放历史。
     if (-not $state.deployedSha) {
-        $state.deployedSha = $head
-        $state.status = 'baseline'
-        $state.reason = '首次运行：以当前生产 HEAD 为基线'
+        $state.deployedSha = $head; $state.status = 'baseline'; $state.reason = '首次运行：以当前生产 HEAD 为基线'
         Save-DeployState $state
         Write-DeployLog "首次运行：基线 deployedSha=$($head.Substring(0,8))"
+        return
+    }
+    # 回滚失败是最高级阻断：绝不能走“按现场 HEAD 校准”把坏版本当基线。持续报警直到人工处理。
+    if ($state.status -eq 'rollback-failed') {
+        Set-DeployAlert "CRITICAL 回滚失败状态保持阻断：deployed=$($state.deployedSha.Substring(0,8))，现场 HEAD=$($head.Substring(0,8))；不会自动校准或重试。请检查 TMP\deploy-watcher.log 并人工修复。"
         return
     }
     if ($state.pendingRunnerSync -eq '1') {
@@ -250,21 +306,45 @@ function Invoke-DeployCycle {
         $state.pendingRunnerSync = '0'; Save-DeployState $state
         Write-DeployLog '待办的 .smoke runner 同步完成'
     }
-    # 外部手工部署 / 崩溃恢复：若 HEAD 已是 lastAttempt 且状态 deploying，则只做健康核验。
+    # 外部手工部署 / 中断发布恢复。
     if ($head -ne $state.deployedSha) {
-        if ($state.lastAttemptSha -eq $head -and $state.status -eq 'deploying') {
-            if (Wait-ProductionHealthy -TimeoutSec 30) {
-                $state.deployedSha = $head; $state.status = 'recovered'; $state.reason = '上次发布中断，health 通过后补记成功'
-                Save-DeployState $state; Add-DeployHistory @{ at = $state.updatedAt; sha = $head; prev = $state.deployedSha; status = 'recovered' }
-                Write-DeployLog "崩溃恢复：$($head.Substring(0,8)) 健康，记为已部署"
-            } else {
-                $null = Restore-Previous -PrevSha $state.deployedSha -RebuildFe $true -RebuildPortal $true
-                $state.status = 'rolled-back'; $state.reason = '上次发布中断且健康检查失败，已回滚'
-                Save-DeployState $state
+        if ($state.status -eq 'deploying' -and $state.lastAttemptSha -eq $head) {
+            $prev = $state.deployedSha
+            if ($state.inflightPrev) { $prev = $state.inflightPrev }
+            $changedRec = @("$($state.inflightChanged)" -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
+            Write-DeployLog "发现中断的发布 $($head.Substring(0,8))（prev=$($prev.Substring(0,8))，$($changedRec.Count) 个改动）：重跑构建/迁移/重启/实测，不直接记成功"
+            $script:DeployDidFe = $false; $script:DeployDidPortal = $false
+            try {
+                if ($curBranch -ne 'main') { throw "中断恢复时生产根不在 main（$curBranch）" }
+                $recInfo = Invoke-PostMergeDeploy -Changed $changedRec
+                $state.deployedSha = $head; $state.lastAttemptSha = $head; $state.failedSha = ''
+                $state.status = 'recovered'; $state.reason = '中断发布已重跑构建/重启并实测通过'
+                $state.inflightChanged = ''; $state.inflightPrev = ''
+                $runnerNeeded = @($changedRec | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
+                if ($runnerNeeded -and -not (Invoke-RunnerSync)) { $state.pendingRunnerSync = '1' } else { $state.pendingRunnerSync = '0' }
+                Clear-DeployAlert; Save-DeployState $state
+                Add-DeployHistory @{ at = $state.updatedAt; sha = $head; prev = $prev; status = 'recovered'; changed = $changedRec.Count }
+                Write-DeployLog "崩溃恢复完成：$($head.Substring(0,8)) 已重建/重启并健康"
+            } catch {
+                $err = $_.Exception.Message
+                Write-DeployLog "中断恢复失败：$err"
+                $rbOk = Restore-Previous -PrevSha $prev -RebuildFe $script:DeployDidFe -RebuildPortal $script:DeployDidPortal
+                $state.deployedSha = $prev; $state.failedSha = $head
+                $state.inflightChanged = ''; $state.inflightPrev = ''; $state.reason = $err
+                if ($rbOk) {
+                    $state.status = 'rolled-back'
+                    Save-DeployState $state
+                    Set-DeployAlert "中断恢复失败，已回滚到 $($prev.Substring(0,8))；失败 target $($head.Substring(0,8)) 不再自动重试，需新 commit 或人工确认后 -RetryFailed。"
+                } else {
+                    $state.status = 'rollback-failed'
+                    Save-DeployState $state
+                    Set-DeployAlert "CRITICAL 中断恢复与回滚均失败：现场 HEAD=$($head.Substring(0,8))，上个成功=$($prev.Substring(0,8))。保持阻断并持续报警，需人工修复。"
+                }
+                Add-DeployHistory @{ at = $state.updatedAt; sha = $head; prev = $prev; status = $state.status; error = $err }
             }
         } else {
             Write-DeployLog "当前 HEAD $($head.Substring(0,8)) 与状态记录 $($state.deployedSha.Substring(0,8)) 不同，按现场 HEAD 校准基线（可能为人工变更）。"
-            $state.deployedSha = $head; $state.status = 'reconciled'; $state.reason = '按现场 HEAD 校准'
+            $state.deployedSha = $head; $state.failedSha = ''; $state.status = 'reconciled'; $state.reason = '按现场 HEAD 校准'
             Save-DeployState $state
         }
         return
@@ -274,6 +354,12 @@ function Invoke-DeployCycle {
     $remoteHead = Get-RemoteHead
     if (-not $remoteHead) { return }
     if ($remoteHead -eq $state.deployedSha) { return }
+    # 同一 target 失败抑制：停在该 sha，不每分钟重试；等新 commit 或人工 -RetryFailed。
+    if ($state.failedSha -and ($state.failedSha -eq $remoteHead) -and (-not $RetryFailed)) { return }
+    if ($RetryFailed -and $state.failedSha -and ($state.failedSha -eq $remoteHead)) {
+        Write-DeployLog "人工 -RetryFailed：重试此前失败的 target $($remoteHead.Substring(0,8))"
+        $state.failedSha = ''; Save-DeployState $state; Clear-DeployAlert
+    }
 
     Write-DeployLog "检测到 main 更新：$($state.deployedSha.Substring(0,8)) → $($remoteHead.Substring(0,8))"
     $refspec = ("refs/heads/{0}:refs/remotes/{1}/{0}" -f $Branch, $Remote)
@@ -288,35 +374,44 @@ function Invoke-DeployCycle {
     $targetR = Invoke-GitLocal -GitArgs @('rev-parse', ("refs/remotes/{0}/{1}" -f $Remote, $Branch)) -TimeoutSec 20
     $target = $targetR.StdOut.Trim()
     if ($target -ne $remoteHead) { Write-DeployLog "fetch 后远端 ref（$($target.Substring(0,8))）与 ls-remote（$($remoteHead.Substring(0,8))）不一致，下轮再试"; return }
+    if ($state.failedSha -and ($state.failedSha -eq $target) -and (-not $RetryFailed)) { return }
 
     $anc = Invoke-GitLocal -GitArgs @('merge-base', '--is-ancestor', $state.deployedSha, $target) -TimeoutSec 30
     if ($anc.ExitCode -ne 0) { $state.status = 'blocked'; $state.reason = "main 非快进（$($state.deployedSha.Substring(0,8)) 不是 $($target.Substring(0,8)) 的祖先），拒绝强推"; Save-DeployState $state; Write-DeployLog $state.reason; return }
     $changedR = Invoke-GitLocal -GitArgs @('diff', '--name-only', ("{0}..{1}" -f $state.deployedSha, $target)) -TimeoutSec 30
     $changed = @($changedR.StdOut -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
+    $deps = @(Get-BlockedDependencyChanges -Changed $changed)
+    if ($deps.Count -gt 0) {
+        $msg = "本次目标改动含依赖清单（$($deps -join ', ')），自动安装依赖未纳入 v1 安全回滚；按策略阻断整次发布（不 merge、不重启）。请人工更新依赖后同步并清理状态。"
+        $state.status = 'blocked'; $state.reason = $msg; Save-DeployState $state; Set-DeployAlert $msg; return
+    }
     # 脏文件（含未跟踪）与本次目标改动有交集就拒绝，绝不覆盖在途工作。
-    $dirtyR = Invoke-GitLocal -GitArgs @('status', '--porcelain', '--untracked-files=no') -TimeoutSec 30
+    $dirtyR = Invoke-GitLocal -GitArgs @('status', '--porcelain', '--untracked-files=all') -TimeoutSec 30
     $dirty = @()
     foreach ($ln in @($dirtyR.StdOut -split "`r?`n")) {
         if ($ln.Length -gt 3) { $dirty += $ln.Substring(3).Trim().Trim('"') }
     }
     $overlap = @($changed | Where-Object { $dirty -contains $_ })
     if ($overlap.Count -gt 0) {
-        $state.status = 'blocked'; $state.reason = "目标改动与生产树未提交文件重叠：$($overlap -join ', ')；拒绝自动部署"
-        Save-DeployState $state; Write-DeployLog $state.reason; return
+        $msg = "目标改动与生产树未提交/未跟踪文件重叠：$($overlap -join ', ')；拒绝自动部署"
+        $state.status = 'blocked'; $state.reason = $msg; Save-DeployState $state; Set-DeployAlert $msg; return
     }
     if (-not (Test-ProductionHealthy)) {
-        $state.status = 'blocked'; $state.reason = '发布前生产健康检查本就不通过；拒绝把新提交混入故障，先修好当前生产'
-        Save-DeployState $state; Write-DeployLog $state.reason; return
+        $msg = '发布前生产健康检查本就不通过；拒绝把新提交混入故障，先修好当前生产'
+        $state.status = 'blocked'; $state.reason = $msg; Save-DeployState $state; Set-DeployAlert $msg; return
     }
     if ($DryRun) {
         Write-DeployLog ("[dry-run] 将发布 {0}，改动 {1} 个文件，脏文件不重叠：{2}" -f $target, $changed.Count, (($dirty | Select-Object -First 6) -join ', '))
         return
     }
     if (-not (Enter-DeployLock)) { Write-DeployLog '发布锁被占用，本轮跳过'; return }
-    $state.status = 'deploying'; $state.lastAttemptSha = $target; $state.reason = ''; Save-DeployState $state
     $started = Get-Date
     $prev = $state.deployedSha
-    $didFe = $false; $didPortal = $false; $merged = $false; $restarted = $false
+    $state.status = 'deploying'; $state.lastAttemptSha = $target; $state.reason = ''
+    $state.inflightChanged = ($changed -join "`n"); $state.inflightPrev = $prev
+    Save-DeployState $state
+    $script:DeployDidFe = $false; $script:DeployDidPortal = $false
+    $merged = $false
     try {
         $mg = Invoke-GitLocal -GitArgs @('merge', '--ff-only', $target) -TimeoutSec 60
         if ($mg.ExitCode -ne 0) { throw "ff-only 合入失败：$($mg.StdErr.Trim()) $($mg.StdOut.Trim())" }
@@ -324,48 +419,33 @@ function Invoke-DeployCycle {
         $after = (Invoke-GitLocal -GitArgs @('rev-parse', 'HEAD') -TimeoutSec 20).StdOut.Trim()
         if ($after -ne $target) { throw "合入后 HEAD=$after 不是目标 $target" }
 
-        $feChanged = @($changed | Where-Object { $_ -like 'apps/my_app/frontend/*' }).Count -gt 0
-        $portalChanged = @($changed | Where-Object { $_ -like 'apps/portal/*' -and $_ -notlike 'apps/portal/docs/*' -and $_ -notlike 'apps/portal/TMP/*' }).Count -gt 0
-        if ($feChanged) {
-            # 先置位：构建失败也可能已写坏 _fe_dist，回滚时必须重建旧前端。
-            $didFe = $true
-            [void](Invoke-Checked -FilePath $env:ComSpec -Arguments @('/c', 'npm run build') -WorkingDirectory (Join-Path $Root 'apps\my_app\frontend') -TimeoutSec $BuildTimeoutSec -Label '重建 my_app 前端')
-        }
-        if ($portalChanged) {
-            $didPortal = $true
-            [void](Invoke-Checked -FilePath $env:ComSpec -Arguments @('/c', 'npm run build') -WorkingDirectory (Join-Path $Root 'apps\portal') -TimeoutSec $BuildTimeoutSec -Label '重建门户前端')
-        }
-        $hasMigration = @($changed | Where-Object { $_ -like 'apps/my_app/alembic/versions/*' }).Count -gt 0
-        if ($hasMigration) {
-            [void](Invoke-Checked -FilePath 'python.exe' -Arguments @('-m', 'alembic', 'upgrade', 'head') -WorkingDirectory (Join-Path $Root 'apps\my_app') -TimeoutSec 600 -Label '生产库 alembic upgrade head')
-        }
-        Sync-RootNav
-        $needsRestart = $feChanged -or $portalChanged -or ($changed | Where-Object { $_ -like 'apps/my_app/backend/*' -or $_ -like 'apps/my_app/*.txt' -or $_ -like 'apps/portal/server/*' -or $_ -like 'apps/portal/start*' -or $_ -like 'apps/portal/stop*' -or $_ -like 'nginx-1.28.0/conf/*' -or $_ -like 'ops/deploy/portal-ctl.ps1' }).Count -gt 0
-        if ($needsRestart -or $hasMigration) {
-            $ctl = Join-Path $Root 'ops\deploy\portal-ctl.ps1'
-            [void](Invoke-Checked -FilePath $PsExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ctl, '-Action', 'restart') -WorkingDirectory $Root -TimeoutSec $RestartTimeoutSec -Label '重启生产栈')
-            $restarted = $true
-        }
-        Invoke-HealthOrThrow -Stage '发布'
-        $state.deployedSha = $target; $state.status = 'success'; $state.reason = ''
+        $info = Invoke-PostMergeDeploy -Changed $changed
+        $state.deployedSha = $target; $state.status = 'success'; $state.reason = ''; $state.failedSha = ''
+        $state.inflightChanged = ''; $state.inflightPrev = ''
         $runnerNeeded = @($changed | Where-Object { $_ -like 'ops/deploy/smoke-*.ps1' -or $_ -eq 'ops/deploy/start_all.ps1' -or $_ -like 'ops/deploy/lib/*' -or $_ -like 'ops/smoke/*' -or $_ -eq 'ops/deploy/maintain-smoke-runner.ps1' }).Count -gt 0
         if ($runnerNeeded -and -not (Invoke-RunnerSync)) { $state.pendingRunnerSync = '1' } else { $state.pendingRunnerSync = '0' }
-        Save-DeployState $state
+        Clear-DeployAlert; Save-DeployState $state
         Add-DeployHistory @{ at = $state.updatedAt; sha = $target; prev = $prev; status = 'success'; changed = $changed.Count; seconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
-        Write-DeployLog ("发布成功：{0}（{1} 个文件，{2}s；fe={3} portal={4} migrate={5} restart={6}）" -f $target, $changed.Count, [Math]::Round(((Get-Date) - $started).TotalSeconds, 1), $didFe, $didPortal, $hasMigration, $restarted)
+        Write-DeployLog ("发布成功：{0}（{1} 个文件，{2}s；fe={3} portal={4} bot={5} migrate={6} restart={7}）" -f $target, $changed.Count, [Math]::Round(((Get-Date) - $started).TotalSeconds, 1), $info.FeChanged, $info.PortalChanged, $info.BotChanged, $info.HasMigration, $info.Restarted)
     } catch {
         $err = $_.Exception.Message
         Write-DeployLog "发布失败：$err"
         $rbOk = $false
-        if ($merged) {
-            $rbOk = Restore-Previous -PrevSha $prev -RebuildFe $didFe -RebuildPortal $didPortal
+        if ($merged) { $rbOk = Restore-Previous -PrevSha $prev -RebuildFe $script:DeployDidFe -RebuildPortal $script:DeployDidPortal }
+        $state.deployedSha = $prev; $state.failedSha = $target
+        $state.inflightChanged = ''; $state.inflightPrev = ''; $state.reason = $err
+        if ($rbOk -or -not $merged) {
+            $state.status = 'rolled-back'
+            Save-DeployState $state
+            Add-DeployHistory @{ at = $state.updatedAt; sha = $target; prev = $prev; status = $state.status; error = $err; seconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
+            if ($merged) { Set-DeployAlert "发布 $target 失败并已回滚到 $prev；同一 sha 已停止自动重试，需新 commit 或人工修复后 -RetryFailed。" }
+            else { Set-DeployAlert "ff-only 合入 $target 失败（未改生产）；同一 sha 已停止自动重试，需新 commit 或人工处理后 -RetryFailed。" }
+        } else {
+            $state.status = 'rollback-failed'
+            Save-DeployState $state
+            Add-DeployHistory @{ at = $state.updatedAt; sha = $target; prev = $prev; status = $state.status; error = $err; seconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
+            Set-DeployAlert "CRITICAL 发布失败且回滚未恢复健康：target=$target prev=$prev。保持阻断并持续报警，不会自动校准；请检查 TMP\deploy-watcher.log 人工修复。"
         }
-        $state.deployedSha = $prev
-        $state.status = if ($rbOk -or -not $merged) { 'rolled-back' } else { 'rollback-failed' }
-        $state.reason = $err
-        Save-DeployState $state
-        Add-DeployHistory @{ at = $state.updatedAt; sha = $target; prev = $prev; status = $state.status; error = $err; seconds = [Math]::Round(((Get-Date) - $started).TotalSeconds, 1) }
-        if ($state.status -eq 'rollback-failed') { Write-DeployLog '回滚未恢复健康，已写 rollback-failed 状态，请检查 TMP\deploy-watcher.log' }
     } finally {
         Exit-DeployLock
     }

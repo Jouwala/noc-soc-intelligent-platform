@@ -124,17 +124,22 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   否则这个常驻任务会在桌面上一直挂一个控制台黑框。
   日志 `TMP\smoke-watcher.log`。
 - `deploy-watcher.ps1` + `install-deploy-watcher.ps1`（2026-12-28，无人值守合入后自动发布）：
-  计划任务 `OLBR_DeployWatcher` 每分钟跑一次 `-Once`，只轮询 `platform/main`；
-  新 commit 通过快进/脏文件不重叠预检后，ff-only 更新生产根，按改动重建受影响前端、
-  仅迁移变更时跑 `alembic upgrade head`、同步根导航页、`portal-ctl restart`，
-  最后实测 `/api/health`、`/myapp/`、`/uniplam/`、根导航；任一步失败自动 `git reset --keep`
-  回滚代码、重建旧前端、重启并复检，状态/历史写 `TMP\deploy-watcher-state.json`、
-  `TMP\deploy-history.jsonl`、日志 `TMP\deploy-watcher.log`。首次运行把当前 HEAD
-  记为基线、不重放历史；不覆盖生产树脏文件（交集则 `blocked`）；`-Once -DryRun`
-  只打印将发布什么。若本次改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*`，
-  生产健康通过后还会调用 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；
-  `.smoke` 正忙（`smoke.lock`）则记 `pendingRunnerSync=1`，下轮空闲时补做。
-  安装/状态：`powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
+  计划任务 `OLBR_DeployWatcher` 每分钟跑一次 `-Once`，只轮询 `platform/main`；新 commit 依次过预检：
+  当前在 main、目标为已部署基线的快进后代、改动与生产树未提交/未跟踪文件不重叠、发布前生产健康、
+  不含依赖清单变更（`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` / `requirements*.txt`
+  一律 `blocked` 并写 `TMP\deploy-watcher-ALERT.txt`，因为自动装依赖未纳入可回滚范围）。通过后 ff-only 更新生产根，
+  按改动重建 my_app / 门户前端；仅 `alembic/versions/*` 变更时 `alembic upgrade head`；同步根导航页；
+  有前端/后端/nginx/WhatsApp bot/迁移等改动时 `portal-ctl restart`，实测 `/api/health`（status ok）、
+  `/myapp/`、`/uniplam/`、`9269/health`（`"ok":true`）与根导航。任一步失败：
+  自动 `git reset --keep` 回滚代码、重建已动旧前端、重启并复检；**同一 target 失败后写 `failedSha` 抑制重试**，
+  不再每分钟重启/回滚，等新 commit 或人工确认后 `deploy-watcher.ps1 -Once -RetryFailed`；
+  `rollback-failed` 为最高阻断，禁止自动校准并持续报警。`status=deploying` 且 HEAD 已是目标的中断现场
+  不会只凭健康记成功：恢复路径会重跑构建/迁移/重启/健康，失败则回滚。首次运行把当前 HEAD 记为基线；
+  `-Once -DryRun` 只打印将发布什么。状态/历史/日志在 `TMP\deploy-watcher-state.json`、`TMP\deploy-history.jsonl`、
+  `TMP\deploy-watcher.log`。改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*` 时，
+  发布健康后另调 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；`.smoke` 正忙
+  （`smoke.lock`）则记 `pendingRunnerSync=1` 下轮补做。安装/状态：
+  `powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
 - `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
   以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
   **计划任务的 Action 只要是控制台程序就该经它拉起**：交互式身份（InteractiveToken）
