@@ -8551,10 +8551,10 @@ subtitle 写全 8 项筛选：月份 / Supervisor / FME / 制式 / 视图 / 阈�
 </ul>
 <p><a id="ch-11-s43"></a></p>
 <h3>14j. FME 排名（<code>?page=fme_ranking</code>）</h3>
-<p>按 FME（现场维护工程师）看可用率 / 工单量 / SLA 三类排名与前后三名榜单。</p>
+<p>按 FME（现场维护工程师）看可用率 / 工单量 / SLA 三类排名，并用两张条形图展示可用率 Top 10 与 Bottom 10。</p>
 <ul>
 <li>
-<p><strong>数字悬浮说明（2026-11-05，<code>AGENTS.md</code> 三.3c）</strong>：18 张榜单卡的 <code>ExplainCorner</code> 早就有，本次补的是
+<p><strong>数字悬浮说明（2026-11-05，<code>AGENTS.md</code> 三.3c）</strong>：
 <strong>六张概览统计卡</strong>（<code>fme.tip.fmeCount|siteCount|woTotal|woOpen|slaRate|slaFail</code>）与<strong>三个名次列头</strong>的 ⓘ
 （<code>fme.tip.rank.avail|wo|sla</code>）。同时修掉 <code>|| 0</code>：六张卡取不到时原先显示 <code>0</code>，现在按第六节第 6 条显示 <code>—</code>
 （<code>0</code> 与「没数据」在这一页含义不同 —— 本月没有可归属的工单是真 0，接口缺字段是 —）。
@@ -8569,14 +8569,15 @@ WO 的时间窗是**「月初 ≤ t &lt; 次月初」左闭右开**、时间字�
 <p>时间维度只有月度（<code>FmeRanking.tsx</code> 的 month 选择器）；维度下拉有 制式 / Supervisor / FME，另有搜索框。</p>
 </li>
 <li>
-<p>三组榜单（可用率、WO、SLA）各取<strong>前 3 与后 3</strong>；
-⚠ <strong>名次一律用后端下发的 rank 字段</strong>（<code>availability_rank</code> / <code>wo_rank</code> / <code>sla_rank</code>），
-卡片徽章与导出里的名次、表格列同源（2026-11-05 改，此前是前端 <code>i + 1</code> / <code>length - i</code> 自己编号）。
+<p><strong>前/后三名卡片已按用户要求于 2026-12-28 从页面移除</strong>：原「可用率、WO、SLA 各取前 3 与后 3」的三行 18 张卡片不再展示，首屏只保留筛选、六张概览统计卡、两张条形图与排名明细表；页面级导出里的 <code>榜单（前/后三名）</code> sheet 仍保留原数据。</p>
+</li>
+<li>
+<p><strong>可用率条形图改为 Top 10 / Bottom 10</strong>（2026-12-28，由 5 改为 10）：左图 Top 10、右图 Bottom 10，横向条形按名次自上而下排列，条端直接标出可用率数值；图高随条数加高，点击条形可下钻。</p>
+</li>
+<li>
+<p>⚠ <strong>名次一律用后端下发的 rank 字段</strong>（<code>availability_rank</code> / <code>wo_rank</code> / <code>sla_rank</code>），导出里的名次与表格列同源（2026-11-05 改，此前是前端 <code>i + 1</code> / <code>length - i</code> 自己编号）。
 后端判据（<code>services/fme_data/fme_ranking_service.py:255-273</code>）：可用率<strong>降序</strong>、并列时先比 SLA 达成率再比名字；
-<strong><code>wo_rank</code> 按工单数升序、#1 = 名下工单最少</strong>；SLA 达成率降序，且<strong>分母不足 5 条的 FME 不参与名次</strong>（<code>sla_rank</code> 为 null）。
-这一条同时修掉一个<strong>自相矛盾</strong>：卡片原先按 <code>wo_total</code> 降序标 #1（= 工单最多的人），
-而同页表列 <code>wo_rank</code> 按升序（#1 = 最少），一页上两个「第 1 名」指的相反。用户拍定「以表列为准」，
-所以「WO 最多前三名」这三张卡的徽章现在是 #41/#42/#43 这类靠后名次 —— <code>fme.explain.topWo</code> 里把这点写明，免得被读成「排名第一」。</p>
+<strong><code>wo_rank</code> 按工单数升序、#1 = 名下工单最少</strong>；SLA 达成率降序，且<strong>分母不足 5 条的 FME 不参与名次</strong>（<code>sla_rank</code> 为 null）。</p>
 </li>
 <li>
 <p><strong>页面级导出</strong>（2026-09-27 重写，位置未变，仍是工具栏刷新按钮之后）：3 个 sheet ——
@@ -8585,7 +8586,7 @@ WO 的时间窗是**「月初 ≤ t &lt; 次月初」左闭右开**、时间字�
 排名表取 <code>data.rows</code> <strong>全量</strong>，不受搜索框分页影响。</p>
 </li>
 <li>
-<p><strong>此前该按钮只导排名主表，且用的是已被搜索框过滤的 <code>rows</code></strong>，6 张统计卡与三组榜单卡全都没进文件 —— 现在补齐。</p>
+<p><strong>此前该按钮只导排名主表，且用的是已被搜索框过滤的 <code>rows</code></strong>，6 张统计卡与三组榜单数据全都没进文件 —— 现在补齐。</p>
 </li>
 <li>
 <p>后端未返回的指标<strong>整行跳过</strong>，不用 <code>0</code> 冒充&quot;确实是 0&quot;；<code>availability</code>/<code>sla_rate</code> 为 <code>null</code> 时输出 <code>-</code>。</p>
@@ -23122,13 +23123,13 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <h5>fme_ranking（<code>fme_ranking</code>）</h5>
 <p>FME 排名看板：按 FME 统计站点可用率、工单量与 SLA 达成率，并排名。</p>
 <ul>
-<li>Top3 / Bottom3 卡片与排名表可点击下钻该 FME 的站点级可用率与 WO 明细</li>
-<li>两张条形图分别看可用率「Top5」与「尾部 5 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异</li>
+<li>两张条形图与排名表可点击下钻该 FME 的站点级可用率与 WO 明细</li>
+<li>两张条形图分别看可用率「Top 10」与「尾部 10 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异</li>
 <li>条形图里的 WO 数量（蓝线）与 SLA 达成率（橙虚线）只在<strong>该组内确实存在差异</strong>时才出现；若全组数值相同则不画，避免一条贴地直线占满图例被误读成趋势</li>
 <li>点条形图的任一条可下钻到该 FME 的站点明细；下钻弹窗内还可切换到 WO 维度</li>
 <li><strong>每个数字都能悬浮看算法</strong>（2026-11-05）：六张概览统计卡与三个名次列头都挂了说明；同时修掉 <code>|| 0</code> —— 取不到显示 <code>—</code>，因为「真 0」与「接口没数据」在这一页含义不同</li>
 <li>口径要点：<strong>SLA 达成率 = (Pass + Within SLA) ÷ (Pass + Failed)</strong>，<code>sla_status</code> 为空或其它值的记录两边都不进分母 —— 所以分母不是「本月全部工单」，卡上那行 <code>x/y</code> 的 y 才是真分母；工单时间窗是「月初 ≤ t &lt; 次月初」左闭右开、时间字段由后端自动识别，归属优先 <code>site_id</code>、缺失时退回规范化站名（折叠空白 + 小写），<strong>换个月份这些数会整批变，不是累计</strong></li>
-<li><strong>名次一律用后端 rank</strong>（2026-11-05 修）：可用率降序（并列时先比 SLA 达成率、再比名字）、<code>wo_rank</code> <strong>升序、#1 = 名下工单最少</strong>、<code>sla_rank</code> 降序且分母不足 5 条的 FME 不参与名次。此前卡片按工单数降序标 #1，与同页表列方向相反，等于一页上两个「第 1 名」—— 现在「WO 最多前三名」那三张卡的徽章是 #41/#42/#43 这类靠后名次，别读成排名第一</li>
+<li><strong>名次一律用后端 rank</strong>：可用率降序（并列时先比 SLA 达成率、再比名字）、<code>wo_rank</code> <strong>升序、#1 = 名下工单最少</strong>、<code>sla_rank</code> 降序且分母不足 5 条的 FME 不参与名次；排名表直接采用后端字段，前端不自行重排</li>
 <li>「未关闭」是全站三套判据之一（本页按行状态字段判），与备件报表（按单号去重 + 全词表）、仓库看板（精确等值）的同名指标不可互相对账</li>
 </ul>
 <p><a id="ch-15-s142"></a></p>

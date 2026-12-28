@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本机服务导航</title>
+<script>
+/* 主题首帧防闪烁：默认深色（与 /uniplam/ 门户一致），记忆用户选择 */
+(function () {
+  try {
+    var saved = localStorage.getItem('nav_theme_dark');
+    var dark = saved === null ? true : saved === 'true';
+    if (dark) document.documentElement.classList.add('dark');
+  } catch (e) { document.documentElement.classList.add('dark'); }
+})();
+</script>
+<style>
+/* ============ Design Tokens（对齐 /uniplam/ Tailwind @theme） ============ */
+:root{
+  --sl50:#f8fafc; --sl100:#f1f5f9; --sl200:#e2e8f0; --sl300:#cbd5e1; --sl400:#94a3b8;
+  --sl500:#64748b; --sl600:#475569; --sl700:#334155; --sl800:#1e293b; --sl900:#0f172a;
+  --navy800:#112540; --navy900:#0d2138; --navy950:#0a1929;
+  --teal500:#14b8a6; --teal600:#0d9488; --cyan500:#06b6d4; --cyan600:#0891b2; --sky400:#38bdf8;
+  --emerald500:#10b981; --amber400:#fbbf24;
+  color-scheme: light;
+}
+html.dark{ color-scheme: dark; }
+
+/* ============ Global Base（对齐 /uniplam/ index.css） ============ */
+html{ scroll-behavior:smooth; font-size:clamp(14px, .55vw + 12.2px, 18px); }
+body{
+  margin:0; min-height:100vh; display:flex; flex-direction:column; overflow-x:hidden;
+  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  background:var(--sl100); color:var(--sl900);
+  transition:background-color .2s ease, color .2s ease;
+}
+html.dark body{ background:var(--navy950); color:var(--sl100); }
+::selection{ background:rgba(20,184,166,.28); }
+::-webkit-scrollbar{ width:8px; height:8px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:rgba(13,148,136,.35); border-radius:8px; }
+::-webkit-scrollbar-thumb:hover{ background:rgba(13,148,136,.6); }
+html.dark ::-webkit-scrollbar-thumb{ background:rgba(100,255,218,.25); }
+html.dark ::-webkit-scrollbar-thumb:hover{ background:rgba(100,255,218,.45); }
+
+/* ============ Top Navbar（sticky + backdrop-blur，同 /uniplam/ Navbar） ============ */
+.topbar{
+  position:sticky; top:0; z-index:40;
+  background:rgba(255,255,255,.9); border-bottom:1px solid rgba(226,232,240,.9);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+}
+html.dark .topbar{ background:rgba(13,33,56,.9); border-bottom-color:rgba(17,37,64,.9); }
+.topbar-in{
+  max-width:1280px; margin:0 auto; min-height:56px;
+  padding:10px 12px; display:flex; align-items:center; justify-content:space-between;
+  gap:8px 16px; flex-wrap:wrap;
+}
+.brand{ display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.logo{
+  width:32px; height:32px; border-radius:12px; flex-shrink:0; color:#fff;
+  background:linear-gradient(to top right,var(--teal500),var(--cyan500),var(--sky400));
+  display:grid; place-items:center; box-shadow:0 4px 6px -1px rgba(20,184,166,.25);
+}
+.brand-row{ display:flex; align-items:center; gap:6px; }
+h1{ margin:0; font-size:14px; font-weight:800; letter-spacing:-.025em; white-space:nowrap; }
+.live{
+  display:none; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;
+  font-size:10px; font-weight:700; white-space:nowrap; flex-shrink:0;
+  background:#f0fdfa; color:#0f766e; border:1px solid rgba(153,246,228,.8);
+}
+html.dark .live{ background:rgba(4,47,46,.8); color:#5eead4; border-color:rgba(16,94,88,.8); }
+.dot{ width:6px; height:6px; border-radius:50%; background:var(--emerald500); flex-shrink:0;
+  animation:pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+@keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.4} }
+.sub{ margin:2px 0 0; font-size:11px; color:var(--sl500); display:none; }
+html.dark .sub{ color:var(--sl400); }
+.icon-btn{
+  width:38px; height:38px; border-radius:12px; cursor:pointer;
+  border:1px solid var(--sl200); background:transparent; color:var(--sl600);
+  display:grid; place-items:center; transition:all .15s;
+}
+.icon-btn:hover{ background:var(--sl100); }
+html.dark .icon-btn{ border-color:var(--sl700); color:var(--sl300); }
+html.dark .icon-btn:hover{ background:var(--sl800); }
+/* ============ 语言切换（2026-12-06 加） ============
+   与门户 /v3/olbrportal/ 顶栏的 .seg / .seg-btn 同一形态，只是配色换成
+   本页的 Tailwind 令牌，避免两处语言开关长得不像同一个站。 */
+.tools{ display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.seg{
+  display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:12px;
+  background:var(--sl100); border:1px solid var(--sl200);
+}
+html.dark .seg{ background:rgba(30,41,59,.6); border-color:var(--sl700); }
+.seg-btn{
+  border:0; background:transparent; cursor:pointer; font:inherit;
+  font-size:11px; font-weight:700; line-height:1; color:var(--sl500);
+  padding:6px 10px; border-radius:9px; transition:all .15s;
+}
+.seg-btn:hover{ color:var(--sl700); }
+html.dark .seg-btn{ color:var(--sl400); }
+html.dark .seg-btn:hover{ color:var(--sl200); }
+.seg-btn[aria-pressed="true"]{ background:#fff; color:var(--teal600); box-shadow:0 1px 2px rgba(15,23,42,.1); }
+html.dark .seg-btn[aria-pressed="true"]{ background:var(--sl800); color:#5eead4; }
+/* 窄屏顶栏允许换行时，语言/主题两个工具仍作为一组靠右 */
+@media(max-width:639px){ .tools{ margin-left:auto; } }
+
+.ic-sun{ display:none; } .ic-moon{ display:block; }
+html.dark .ic-sun{ display:block; } html.dark .ic-moon{ display:none; }
+
+/* ============ Main ============ */
+.main{ flex:1; width:100%; max-width:1280px; margin:0 auto; padding:16px 12px; }
+.intro{ margin:0 0 16px; font-size:12px; line-height:1.6; color:var(--sl500); }
+html.dark .intro{ color:var(--sl400); }
+
+/* ============ Card Grid（同 /uniplam/ DashboardCard 风格） ============ */
+.grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(248px,1fr)); gap:16px; }
+.card{
+  position:relative; display:flex; flex-direction:column; justify-content:space-between;
+  text-decoration:none; color:inherit; overflow:hidden;
+  background:#fff; border:1px solid rgba(226,232,240,.9); border-radius:16px; padding:16px;
+  box-shadow:0 1px 2px rgba(0,0,0,.05);
+  transition:all .3s ease; animation:slideUp .35s ease-out both;
+}
+html.dark .card{ background:var(--sl900); border-color:rgba(30,41,59,.9); }
+.card::before{ content:""; position:absolute; inset:0; background:var(--grad); pointer-events:none; }
+.card:hover{
+  border-color:var(--ac); transform:translateY(-2px);
+  box-shadow:0 20px 25px -5px rgba(0,0,0,.1), 0 8px 10px -6px rgba(0,0,0,.1);
+}
+.card:nth-child(1){animation-delay:.02s}.card:nth-child(2){animation-delay:.06s}
+.card:nth-child(3){animation-delay:.10s}.card:nth-child(4){animation-delay:.14s}
+.card:nth-child(5){animation-delay:.18s}.card:nth-child(6){animation-delay:.22s}
+@keyframes slideUp{ from{opacity:0; transform:translateY(12px)} to{opacity:1; transform:translateY(0)} }
+
+/* 主题色（对齐 DashboardCard colorStyles：teal/indigo/blue/emerald/amber） */
+.th-teal{   --ac:#0d9488; --ac-strong:#0f766e; --ac-soft:#f0fdfa;  --ac-bd:rgba(153,246,228,.8); --grad:linear-gradient(180deg,rgba(13,148,136,.06),transparent 55%); }
+.th-indigo{ --ac:#4f46e5; --ac-strong:#4338ca; --ac-soft:#eef2ff;  --ac-bd:rgba(199,210,254,.8); --grad:linear-gradient(180deg,rgba(79,70,229,.06),transparent 55%); }
+.th-blue{   --ac:#2563eb; --ac-strong:#1d4ed8; --ac-soft:#eff6ff;  --ac-bd:rgba(191,219,254,.8); --grad:linear-gradient(180deg,rgba(37,99,235,.06),transparent 55%); }
+.th-emerald{--ac:#059669; --ac-strong:#047857; --ac-soft:#ecfdf5;  --ac-bd:rgba(167,243,208,.8); --grad:linear-gradient(180deg,rgba(5,150,105,.06),transparent 55%); }
+.th-amber{  --ac:#d97706; --ac-strong:#b45309; --ac-soft:#fffbeb;  --ac-bd:rgba(253,230,138,.8); --grad:linear-gradient(180deg,rgba(217,119,6,.06),transparent 55%); }
+/* 2026-12-06 加 th-purple（对齐 DashboardCard 的 purple）：v3 卡片原先用的 th-amber
+   与 CXO 团队门户**同色**，两张卡又正好挨在一起，看不出是两套入口。改紫后与
+   amber 明显区分；团队门户那五色 teal/indigo/blue/emerald/amber 保持不动。 */
+.th-purple{ --ac:#9333ea; --ac-strong:#7e22ce; --ac-soft:#faf5ff;  --ac-bd:rgba(233,213,255,.9); --grad:linear-gradient(180deg,rgba(147,51,234,.06),transparent 55%); }
+/* ⚠ 2026-11-06 补：th-cyan 此前**只有深色版**（见下一行 html.dark .th-cyan），
+   浅色主题下 --ac/--ac-soft 为空 → MsPortal / olbrportal / v1 / v2 四张卡的
+   徽章与图标块没有颜色。这里补上浅色变量，行为与 th-teal 等对称。 */
+.th-cyan{   --ac:#0891b2; --ac-strong:#0e7490; --ac-soft:#ecfeff;  --ac-bd:rgba(165,243,252,.8); --grad:linear-gradient(180deg,rgba(8,145,178,.06),transparent 55%); }
+html.dark .th-teal{   --ac:#2dd4bf; --ac-strong:#5eead4; --ac-soft:rgba(4,47,46,.72);  --ac-bd:rgba(16,94,88,.9);  --grad:linear-gradient(180deg,rgba(45,212,191,.07),transparent 55%); }
+html.dark .th-indigo{ --ac:#818cf8; --ac-strong:#a5b4fc; --ac-soft:rgba(30,27,75,.72); --ac-bd:rgba(49,46,129,.9); --grad:linear-gradient(180deg,rgba(129,140,248,.08),transparent 55%); }
+html.dark .th-blue{   --ac:#60a5fa; --ac-strong:#93c5fd; --ac-soft:rgba(23,37,84,.72); --ac-bd:rgba(30,58,138,.9); --grad:linear-gradient(180deg,rgba(96,165,250,.08),transparent 55%); }
+html.dark .th-emerald{--ac:#34d399; --ac-strong:#6ee7b7; --ac-soft:rgba(2,44,34,.72);  --ac-bd:rgba(6,78,59,.9);   --grad:linear-gradient(180deg,rgba(52,211,153,.07),transparent 55%); }
+html.dark .th-amber{  --ac:#fbbf24; --ac-strong:#fcd34d; --ac-soft:rgba(69,26,3,.72);  --ac-bd:rgba(120,53,15,.9); --grad:linear-gradient(180deg,rgba(251,191,36,.07),transparent 55%); }
+html.dark .th-purple{ --ac:#c084fc; --ac-strong:#d8b4fe; --ac-soft:rgba(59,7,100,.72); --ac-bd:rgba(107,33,168,.9); --grad:linear-gradient(180deg,rgba(192,132,252,.08),transparent 55%); }
+html.dark .th-cyan{   --ac:#06b6d4; --ac-strong:#0891b2; --ac-soft:rgba(2,44,64,.72);  --ac-bd:rgba(14,116,144,.9);  --grad:linear-gradient(180deg,rgba(6,182,212,.07),transparent 55%); }
+
+.badge{
+  display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:999px;
+  font-size:11px; font-weight:600; background:var(--ac-soft); color:var(--ac-strong);
+  border:1px solid var(--ac-bd);
+}
+.bdot{ width:6px; height:6px; border-radius:50%; background:var(--ac); animation:pulse 2s infinite; }
+.card-top{ display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.title-row{ display:flex; align-items:flex-start; gap:12px; margin-bottom:10px; }
+.tile{
+  padding:10px; border-radius:12px; flex-shrink:0; background:var(--ac-soft); color:var(--ac);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.04); transition:transform .3s;
+}
+.card:hover .tile{ transform:scale(1.05); }
+.card h3{ margin:0; font-size:15px; font-weight:700; line-height:1.35; color:var(--sl900); transition:color .15s; }
+html.dark .card h3{ color:var(--sl100); }
+.card:hover h3{ color:var(--ac); }
+.meta{ margin-top:3px; font-size:11px; color:var(--sl500); display:flex; align-items:center; gap:5px; }
+html.dark .meta{ color:var(--sl400); }
+.desc{ margin:0; font-size:12px; line-height:1.625; color:var(--sl600); min-height:38px; }
+html.dark .desc{ color:var(--sl400); }
+.tags{ display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 14px; }
+.tag{ padding:2px 8px; border-radius:6px; font-size:11px; background:var(--sl100); color:var(--sl600); }
+html.dark .tag{ background:rgba(30,41,59,.8); color:var(--sl400); }
+.bottom{ border-top:1px solid var(--sl100); padding-top:12px; }
+html.dark .bottom{ border-top-color:rgba(30,41,59,.9); }
+.pill{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:11px; background:var(--sl50); border:1px solid rgba(226,232,240,.6);
+  border-radius:8px; padding:6px 10px;
+}
+html.dark .pill{ background:rgba(30,41,59,.5); border-color:rgba(51,65,85,.6); }
+.pill .u{
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--sl500);
+}
+html.dark .pill .u{ color:var(--sl400); }
+.copy{
+  border:none; background:none; padding:2px; cursor:pointer; flex-shrink:0;
+  color:var(--sl400); display:grid; place-items:center; transition:color .15s;
+}
+.copy:hover{ color:var(--sl700); }
+html.dark .copy:hover{ color:var(--sl200); }
+.copy.ok{ color:var(--emerald500); }
+
+/* ============ Footer（同 /uniplam/ 底栏：blur + border-t） ============ */
+.footer{
+  margin-top:32px; padding:12px 0; font-size:12px; color:var(--sl500);
+  border-top:1px solid rgba(226,232,240,.9); background:rgba(255,255,255,.7);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+}
+html.dark .footer{ border-top-color:rgba(30,41,59,.9); background:rgba(15,23,42,.7); color:var(--sl400); }
+.footer-in{
+  max-width:1280px; margin:0 auto; padding:0 12px;
+  display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:8px;
+}
+.f-left{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center; }
+.f-left b{ font-weight:600; color:var(--sl700); }
+html.dark .f-left b{ color:var(--sl300); }
+.f-sep{ color:var(--sl300); } html.dark .f-sep{ color:var(--sl700); }
+
+/* ============ Responsive（对齐 /uniplam/ 断点） ============ */
+@media(min-width:640px){
+  .topbar-in{ min-height:64px; padding:0 24px; flex-wrap:nowrap; }
+  .brand{ gap:12px; }
+  h1{ font-size:16px; }
+  .live{ display:inline-flex; }
+  .main{ padding:24px; }
+  .intro{ font-size:14px; }
+  .grid{ gap:20px; }
+  .footer-in{ padding:0 24px; flex-direction:row; }
+}
+@media(min-width:1024px){
+  .topbar-in{ padding:0 32px; }
+  .main{ padding:24px 32px; }
+  h1{ font-size:18px; }
+  .sub{ display:block; }
+  .footer-in{ padding:0 32px; }
+}
+@media(min-width:1280px){
+  .topbar-in{ padding:0 40px; }
+  .main{ padding:24px 40px; }
+  .footer-in{ padding:0 40px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ======== 顶部导航（对齐 /uniplam/ Navbar） ======== -->
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+      </div>
+      <div>
+        <div class="brand-row">
+          <h1 data-i18n="nav.title">本机服务导航</h1>
+          <span class="live"><span class="dot"></span>Local Services</span>
+        </div>
+        <p class="sub" data-i18n="nav.sub">本机统一入口 · 80 端口按路径区分服务</p>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" class="seg-btn" data-lang="zh" aria-pressed="true">中文</button>
+        <button type="button" class="seg-btn" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <button class="icon-btn" id="themeBtn" title="切换深色/浅色模式">
+        <svg class="ic-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="ic-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ======== 服务卡片（对齐 /uniplam/ DashboardCard） ======== -->
+<main class="main">
+  <p class="intro" data-i18n="nav.intro">所有服务都收在 80 端口，用路径区分，浏览器里无需输入端口号、不依赖子域名。</p>
+  <div class="grid">
+
+    <a class="card th-teal" href="/myapp/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.myapp.badge">任务调度</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></div>
+          <div>
+            <h3 data-i18n="c.myapp.title">my_app 任务管理器</h3>
+            <div class="meta" data-i18n="c.myapp.meta">前端 7090 · 后端 7038</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.myapp.desc">定时任务看板 / 执行 / 日志</p>
+        <div class="tags"><span class="tag">#fastapi</span><span class="tag">#react</span><span class="tag">#rpa</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/myapp/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/myapp/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-indigo" href="/digital-ops-platform.html">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.dop.badge">运维工作台</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></svg></div>
+          <div>
+            <h3 data-i18n="c.dop.title">数字化运维平台</h3>
+            <div class="meta" data-i18n="c.dop.meta">单文件工作台 · 后端 7038</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.dop.desc">定时任务 · 巡检 · 排障 · 周报</p>
+        <div class="tags"><span class="tag" data-i18n="c.dop.tag1">#巡检</span><span class="tag" data-i18n="c.dop.tag2">#排障</span><span class="tag" data-i18n="c.dop.tag3">#周报</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/digital-ops-platform.html</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/digital-ops-platform.html"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-blue" href="/uniplam/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.uniplam.badge">数据门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg></div>
+          <div>
+            <h3 data-i18n="c.uniplam.title">uniplam 数据看板</h3>
+            <div class="meta" data-i18n="c.uniplam.meta">后端 9267 · nginx 子路径</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.uniplam.desc">Liberia NOC/SOC 数据看板统一门户</p>
+        <div class="tags"><span class="tag">#finebi</span><span class="tag">#noc</span><span class="tag">#soc</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/uniplam/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/uniplam/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+      <a class="card th-cyan" href="/MsPortal/">
+        <div>
+          <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.msportal.badge">自动化门户</span></span></div>
+          <div class="title-row">
+            <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></div>
+            <div>
+              <h3 data-i18n="c.msportal.title">MsPortal 自动化工具平台</h3>
+              <div class="meta" data-i18n="c.msportal.meta">静态高可用 · ZTE OLR MS 视图</div>
+            </div>
+          </div>
+          <p class="desc" data-i18n="c.msportal.desc">ZTE OLR MS Management Platform (49个核心看板聚合)</p>
+          <div class="tags"><span class="tag">#msportal</span><span class="tag">#cxo</span><span class="tag">#zte</span><span class="tag">#noc</span></div>
+        </div>
+        <div class="bottom">
+          <div class="pill">
+            <span class="u">localhost/MsPortal/</span>
+            <button type="button" class="copy" title="复制链接" data-url="http://localhost/MsPortal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+          </div>
+        </div>
+      </a>
+
+    <!-- olbrportal 是 MsPortal 的只读展示版（同一个 ZTE OLR MS 平台、各自独立目录），
+         与上面 MsPortal 卡片并列。两者共用 /MsPortal/assets 下的静态资产与接口，
+         但用各自的 localStorage 键（olbr.* vs msportal.*），故可同时打开互不干扰。
+         配色沿用 th-cyan（与 MsPortal 同族，表明是同一平台的两个视图）。 -->
+    <a class="card th-cyan" href="/olbrportal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.olbr.badge">只读展示版</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div>
+            <h3 data-i18n="c.olbr.title">OLR MS 门户（只读）</h3>
+            <div class="meta" data-i18n="c.olbr.meta">静态高可用 · ZTE OLR MS 视图</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.olbr.desc">ZTE OLR MS Management Platform（只读展示版）</p>
+        <div class="tags"><span class="tag">#olbrportal</span><span class="tag">#cxo</span><span class="tag">#zte</span><span class="tag">#noc</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/olbrportal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/olbrportal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <!-- v1 改版：/olbrportal/ 的改造副本（2026-09-24 新建）。
+         与上面「只读」卡片并列，但版式已按需求改过：去掉 L1 视图区与 CXO/SP 焦点区、
+         告警改为简化卡片、新增 6 张 KPI 与 6 个视图入口、地图与报告文件并排各占一半。
+         与 /olbrportal/ 共用同一份目录数据与接口（这是刻意要的），
+         只是各自独立的静态目录，改 v1 不会影响原版。
+         配色用 th-cyan（同族，表明是同一平台的另一个版式）。 -->
+    <a class="card th-cyan" href="/v1/olbrportal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.v1.badge">改版 v1</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div>
+            <h3 data-i18n="c.v1.title">OLR MS 门户（改版 v1）</h3>
+            <div class="meta" data-i18n="c.v1.meta">静态高可用 · ZTE OLR MS 视图</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.v1.desc">ZTE OLR MS Management Platform（改版 v1 · 精简版式）</p>
+        <div class="tags"><span class="tag">#olbrportal</span><span class="tag">#v1</span><span class="tag">#cxo</span><span class="tag">#zte</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v1/olbrportal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v1/olbrportal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <!-- v2 改版：/olbrportal/ 的第二版改造（2026-09-28 新建）。
+         与 v1 并列，各自独立的静态目录，共用同一份目录数据与接口。
+         配色用 th-blue（蓝系，与 v1 的 teal 区分，同族但不同色调）。 -->
+    <a class="card th-blue" href="/v2/olbrportal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.v2.badge">改版 v2</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div>
+            <h3 data-i18n="c.v2.title">OLR MS 门户（改版 v2）</h3>
+            <div class="meta" data-i18n="c.v2.meta">静态高可用 · ZTE OLR MS 视图</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.v2.desc">ZTE OLR MS Management Platform（改版 v2 · 第二版式）</p>
+        <div class="tags"><span class="tag">#olbrportal</span><span class="tag">#v2</span><span class="tag">#cxo</span><span class="tag">#zte</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v2/olbrportal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v2/olbrportal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <!-- Ollama 本地大模型服务：2026-12-06 按用户要求与「改版 v3」互换位置 ——
+         Ollama 移到 v2 之后（紧邻主系统卡片），v3 挪到列表末尾。
+         地址是另一台机器（.27），不在本机 nginx 的 location 清单里，故卡片直连 IP。 -->
+    <a class="card th-emerald" href="http://192.168.100.27/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.ollama.badge">LLM 服务</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></div>
+          <div>
+            <h3 data-i18n="c.ollama.title">Ollama</h3>
+            <div class="meta" data-i18n="c.ollama.meta">本地推理 · 端口 11434</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.ollama.desc">本地大模型服务</p>
+        <div class="tags"><span class="tag">#llm</span><span class="tag" data-i18n="c.ollama.tag1">#本地推理</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">192.168.100.27/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://192.168.100.27/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <!-- ================= 五个团队门户（2026-11-06 补登导航） =================
+         ⚠ 与 2026-10-18 那次 /v3/olbrportal/ 是**同一个坑**：nginx 的五条
+           `location /v3/{fo,bo,flm,smc,cxo}_portal/` 早就配好、URL 可直接访问，
+           但首页一直没有入口 —— 于是被当成「页面不存在 / 没发布」。
+         ⚠ 未登录时返回的是**同页登录页**（/v3/team-login.html），
+           HTTP 状态 200、地址栏仍是 /v3/<team>_portal/ —— 不是页面坏了，
+           是没登录或该账号不属于这个团队（fail-closed，admin 无 team 也会被拒）。
+         ⚠ 五个 URL 共用同一套资产 v3/team_portal/（alias），
+           故此处统一图标 + 不同色调，表达「同族五个入口」而不是五套系统。 -->
+    <a class="card th-teal" href="/v3/fo_portal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.team.badge">团队门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <div>
+            <h3 data-i18n="c.fo.title">FO 团队门户</h3>
+            <div class="meta" data-i18n="c.fo.meta">Front office · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.fo.desc">现场运维视图，按 FO 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#fo</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/fo_portal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/fo_portal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-indigo" href="/v3/bo_portal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.team.badge">团队门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <div>
+            <h3 data-i18n="c.bo.title">BO 团队门户</h3>
+            <div class="meta" data-i18n="c.bo.meta">Back Office · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.bo.desc">后台支撑视图，按 BO 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#bo</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/bo_portal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/bo_portal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-blue" href="/v3/flm_portal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.team.badge">团队门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <div>
+            <h3 data-i18n="c.flm.title">FLM 团队门户</h3>
+            <div class="meta" data-i18n="c.flm.meta">Front Line Maintenance · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.flm.desc">一线维护视图，按 FLM 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#flm</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/flm_portal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/flm_portal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-emerald" href="/v3/smc_portal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.team.badge">团队门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <div>
+            <h3 data-i18n="c.smc.title">SMC 团队门户</h3>
+            <div class="meta" data-i18n="c.smc.meta">Service Management · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.smc.desc">服务管理视图，按 SMC 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#smc</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/smc_portal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/smc_portal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <a class="card th-amber" href="/v3/cxo_portal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.team.badge">团队门户</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <div>
+            <h3 data-i18n="c.cxo.title">CXO 团队门户</h3>
+            <div class="meta" data-i18n="c.cxo.meta">CXO 视图 · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.cxo.desc">管理层视图，按 CXO 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#cxo</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/cxo_portal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/cxo_portal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    <!-- PD Portal（原 v3 改版）：/olbrportal/ 的第三版改造（2026-10-16 新建，2026-10-18 补登导航）。
+         2026-12-06 按用户要求与 Ollama 卡片互换位置 —— v3 从 v2 之后挪到列表末尾，
+         Ollama 移到上面 v2 之后。与 v1/v2 共用同一份目录数据与接口，各自独立的静态目录。
+         配色由 th-amber 改为 th-purple：换到末尾后与 CXO 团队门户（同为 th-amber）
+         紧挨着、颜色分不开（2026-12-06 用户指出）；与 v1 的 teal、v2 的 blue 仍明显区分。
+         2026-12-28 按用户要求改名为 MS PD Portal：角标 PD Portal，备注/说明按团队门户口径。 -->
+    <a class="card th-purple" href="/v3/olbrportal/">
+      <div>
+        <div class="card-top"><span class="badge"><span class="bdot"></span><span data-i18n="c.v3.badge">PD Portal</span></span></div>
+        <div class="title-row">
+          <div class="tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></div>
+          <div>
+            <h3 data-i18n="c.v3.title">MS PD Portal</h3>
+            <div class="meta" data-i18n="c.v3.meta">PD 视图 · 需团队账号</div>
+          </div>
+        </div>
+        <p class="desc" data-i18n="c.v3.desc">PD 团队视图，按 PD 团队权限裁剪看板与区块</p>
+        <div class="tags"><span class="tag">#v3</span><span class="tag">#team</span><span class="tag">#pd</span></div>
+      </div>
+      <div class="bottom">
+        <div class="pill">
+          <span class="u">localhost/v3/olbrportal/</span>
+          <button type="button" class="copy" title="复制链接" data-url="http://localhost/v3/olbrportal/"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
+      </div>
+    </a>
+
+    </div>
+</main>
+
+<!-- ======== 底栏（对齐 /uniplam/ Footer） ======== -->
+<footer class="footer">
+  <div class="footer-in">
+    <div class="f-left">
+      <b data-i18n="footer.brand">本机服务导航</b>
+      <span class="f-sep">·</span>
+      <span data-i18n="footer.count">共 14 个服务入口</span>
+      <span class="f-sep">·</span>
+      <span class="f-sep" data-i18n="footer.nginx">nginx :80 统一入口</span>
+    </div>
+    <div class="f-left">
+      <span data-i18n="footer.hint">新增服务：编辑 nginx.conf 加一个 location 块，复制模板改路径与端口即可。</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* 深色/浅色切换（默认深色，localStorage 记忆 —— 同 /uniplam/ 行为） */
+(function () {
+  var btn = document.getElementById('themeBtn');
+  btn.addEventListener('click', function () {
+    var root = document.documentElement;
+    var dark = !root.classList.contains('dark');
+    root.classList.toggle('dark', dark);
+    try { localStorage.setItem('nav_theme_dark', String(dark)); } catch (e) {}
+  });
+})();
+
+/* ===== 中英文切换（2026-12-06 新增） =====
+   口径与门户 /v3/olbrportal/ 的 guessLang 一致：
+     · 语言优先级：?lang= > localStorage 'olbr.lang' > 浏览器语言（zh* 算中文）；
+     · 用户点选后写回 'olbr.lang'，从门户点回本页时语言不会跳回另一种；
+     · 同时切 html[lang]（zh-CN / en）、<title>、按钮 title 与 aria-pressed。
+   中文文案留在 HTML 里做兜底（JS 没加载也能读），英文只补 I18N.en；
+   新增/改名卡片时给文案元素加 data-i18n="c.<slug>.xxx"，并**两份字典都补键**。
+   ⚠ 本页源码已收进仓库 ops/deploy/root-nav/index.html，部署时同步到
+     nginx-1.28.0/html/index.html（nginx 目录不进 git）；不在门户 React 构建链里，
+     check-i18n.mjs 扫不到 —— 改完必须手工切到 EN 把整页看一遍。 */
+var I18N = {
+  zh: {
+    'page.title': '本机服务导航',
+    'nav.title': '本机服务导航',
+    'nav.sub': '本机统一入口 · 80 端口按路径区分服务',
+    'nav.intro': '所有服务都收在 80 端口，用路径区分，浏览器里无需输入端口号、不依赖子域名。',
+    'nav.theme': '切换深色/浅色模式',
+    'copy.tip': '复制链接',
+    'copy.prompt': '复制此链接：',
+    'footer.brand': '本机服务导航',
+    'footer.count': '共 14 个服务入口',
+    'footer.nginx': 'nginx :80 统一入口',
+    'footer.hint': '新增服务：编辑 nginx.conf 加一个 location 块，复制模板改路径与端口即可。',
+
+    'c.myapp.badge': '任务调度',
+    'c.myapp.title': 'my_app 任务管理器',
+    'c.myapp.meta': '前端 7090 · 后端 7038',
+    'c.myapp.desc': '定时任务看板 / 执行 / 日志',
+
+    'c.dop.badge': '运维工作台',
+    'c.dop.title': '数字化运维平台',
+    'c.dop.meta': '单文件工作台 · 后端 7038',
+    'c.dop.desc': '定时任务 · 巡检 · 排障 · 周报',
+    'c.dop.tag1': '#巡检',
+    'c.dop.tag2': '#排障',
+    'c.dop.tag3': '#周报',
+
+    'c.uniplam.badge': '数据门户',
+    'c.uniplam.title': 'uniplam 数据看板',
+    'c.uniplam.meta': '后端 9267 · nginx 子路径',
+    'c.uniplam.desc': 'Liberia NOC/SOC 数据看板统一门户',
+
+    'c.msportal.badge': '自动化门户',
+    'c.msportal.title': 'MsPortal 自动化工具平台',
+    'c.msportal.meta': '静态高可用 · ZTE OLR MS 视图',
+    'c.msportal.desc': 'ZTE OLR MS Management Platform (49个核心看板聚合)',
+
+    'c.olbr.badge': '只读展示版',
+    'c.olbr.title': 'OLR MS 门户（只读）',
+    'c.olbr.meta': '静态高可用 · ZTE OLR MS 视图',
+    'c.olbr.desc': 'ZTE OLR MS Management Platform（只读展示版）',
+
+    'c.v1.badge': '改版 v1',
+    'c.v1.title': 'OLR MS 门户（改版 v1）',
+    'c.v1.meta': '静态高可用 · ZTE OLR MS 视图',
+    'c.v1.desc': 'ZTE OLR MS Management Platform（改版 v1 · 精简版式）',
+
+    'c.v2.badge': '改版 v2',
+    'c.v2.title': 'OLR MS 门户（改版 v2）',
+    'c.v2.meta': '静态高可用 · ZTE OLR MS 视图',
+    'c.v2.desc': 'ZTE OLR MS Management Platform（改版 v2 · 第二版式）',
+
+    'c.v3.badge': 'PD Portal',
+    'c.v3.title': 'MS PD Portal',
+    'c.v3.meta': 'PD 视图 · 需团队账号',
+    'c.v3.desc': 'PD 团队视图，按 PD 团队权限裁剪看板与区块',
+
+    'c.team.badge': '团队门户',
+    'c.fo.title': 'FO 团队门户',
+    'c.fo.meta': 'Front office · 需团队账号',
+    'c.fo.desc': '现场运维视图，按 FO 团队权限裁剪看板与区块',
+    'c.bo.title': 'BO 团队门户',
+    'c.bo.meta': 'Back Office · 需团队账号',
+    'c.bo.desc': '后台支撑视图，按 BO 团队权限裁剪看板与区块',
+    'c.flm.title': 'FLM 团队门户',
+    'c.flm.meta': 'Front Line Maintenance · 需团队账号',
+    'c.flm.desc': '一线维护视图，按 FLM 团队权限裁剪看板与区块',
+    'c.smc.title': 'SMC 团队门户',
+    'c.smc.meta': 'Service Management · 需团队账号',
+    'c.smc.desc': '服务管理视图，按 SMC 团队权限裁剪看板与区块',
+    'c.cxo.title': 'CXO 团队门户',
+    'c.cxo.meta': 'CXO 视图 · 需团队账号',
+    'c.cxo.desc': '管理层视图，按 CXO 团队权限裁剪看板与区块',
+
+    'c.ollama.badge': 'LLM 服务',
+    'c.ollama.title': 'Ollama',
+    'c.ollama.meta': '本地推理 · 端口 11434',
+    'c.ollama.desc': '本地大模型服务',
+    'c.ollama.tag1': '#本地推理'
+  },
+  en: {
+    'page.title': 'Local Services',
+    'nav.title': 'Local Services',
+    'nav.sub': 'Unified local entry · services split by path on port 80',
+    'nav.intro': 'All services share port 80 and are split by path — no port numbers to type, and no subdomains required.',
+    'nav.theme': 'Toggle dark/light mode',
+    'copy.tip': 'Copy link',
+    'copy.prompt': 'Copy this link:',
+    'footer.brand': 'Local Services',
+    'footer.count': '14 service entries',
+    'footer.nginx': 'nginx :80 unified entry',
+    'footer.hint': 'To add a service: add a location block in nginx.conf, then copy a card template and change its path and port.',
+
+    'c.myapp.badge': 'Task Scheduling',
+    'c.myapp.title': 'my_app Task Manager',
+    'c.myapp.meta': 'Frontend 7090 · Backend 7038',
+    'c.myapp.desc': 'Scheduled-task dashboards / execution / logs',
+
+    'c.dop.badge': 'Ops Workbench',
+    'c.dop.title': 'Digital Ops Platform',
+    'c.dop.meta': 'Single-file workbench · backend 7038',
+    'c.dop.desc': 'Scheduled tasks · inspection · troubleshooting · weekly reports',
+    'c.dop.tag1': '#inspection',
+    'c.dop.tag2': '#troubleshooting',
+    'c.dop.tag3': '#weekly-report',
+
+    'c.uniplam.badge': 'Data Portal',
+    'c.uniplam.title': 'uniplam Dashboards',
+    'c.uniplam.meta': 'Backend 9267 · nginx sub-path',
+    'c.uniplam.desc': 'Unified Liberia NOC/SOC dashboard portal',
+
+    'c.msportal.badge': 'Automation Portal',
+    'c.msportal.title': 'MsPortal Automation Platform',
+    'c.msportal.meta': 'Static HA · ZTE OLR MS view',
+    'c.msportal.desc': 'ZTE OLR MS Management Platform (49 core dashboards)',
+
+    'c.olbr.badge': 'Read-only View',
+    'c.olbr.title': 'OLR MS Portal (read-only)',
+    'c.olbr.meta': 'Static HA · ZTE OLR MS view',
+    'c.olbr.desc': 'ZTE OLR MS Management Platform (read-only view)',
+
+    'c.v1.badge': 'Redesign v1',
+    'c.v1.title': 'OLR MS Portal (redesign v1)',
+    'c.v1.meta': 'Static HA · ZTE OLR MS view',
+    'c.v1.desc': 'ZTE OLR MS Management Platform (redesign v1 · simplified layout)',
+
+    'c.v2.badge': 'Redesign v2',
+    'c.v2.title': 'OLR MS Portal (redesign v2)',
+    'c.v2.meta': 'Static HA · ZTE OLR MS view',
+    'c.v2.desc': 'ZTE OLR MS Management Platform (redesign v2 · second layout)',
+
+    'c.v3.badge': 'PD Portal',
+    'c.v3.title': 'MS PD Portal',
+    'c.v3.meta': 'PD view · team account required',
+    'c.v3.desc': 'PD team view; boards and blocks trimmed by PD team permissions',
+
+    'c.team.badge': 'Team Portal',
+    'c.fo.title': 'FO Team Portal',
+    'c.fo.meta': 'Front office · team account required',
+    'c.fo.desc': 'Front office view; boards and blocks trimmed by FO team permissions',
+    'c.bo.title': 'BO Team Portal',
+    'c.bo.meta': 'Back Office · team account required',
+    'c.bo.desc': 'Back-office support view; boards and blocks trimmed by BO team permissions',
+    'c.flm.title': 'FLM Team Portal',
+    'c.flm.meta': 'Front Line Maintenance · team account required',
+    'c.flm.desc': 'Front-line maintenance view; boards and blocks trimmed by FLM team permissions',
+    'c.smc.title': 'SMC Team Portal',
+    'c.smc.meta': 'Service Management · team account required',
+    'c.smc.desc': 'Service-management view; boards and blocks trimmed by SMC team permissions',
+    'c.cxo.title': 'CXO Team Portal',
+    'c.cxo.meta': 'CXO view · team account required',
+    'c.cxo.desc': 'Management view; boards and blocks trimmed by CXO team permissions',
+
+    'c.ollama.badge': 'LLM Service',
+    'c.ollama.title': 'Ollama',
+    'c.ollama.meta': 'Local inference · port 11434',
+    'c.ollama.desc': 'Local large-model service',
+    'c.ollama.tag1': '#local-inference'
+  }
+};
+
+function detectLang() {
+  var q = null;
+  try { q = new URLSearchParams(location.search).get('lang'); } catch (e) { q = null; }
+  if (q === 'zh' || q === 'en') return q;
+  var saved = null;
+  try { saved = localStorage.getItem('olbr.lang'); } catch (e) { saved = null; }
+  if (saved === 'zh' || saved === 'en') return saved;
+  var nav = (navigator.language || navigator.userLanguage || 'zh') + '';
+  return nav.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+}
+
+var LANG = detectLang();
+
+function t(key, lang) {
+  var dict = I18N[lang || LANG] || I18N.zh;
+  if (Object.prototype.hasOwnProperty.call(dict, key)) return dict[key];
+  return Object.prototype.hasOwnProperty.call(I18N.zh, key) ? I18N.zh[key] : key;
+}
+
+function applyLang(lang) {
+  LANG = lang;
+  var dict = I18N[lang] || I18N.zh;
+  document.documentElement.setAttribute('lang', lang === 'en' ? 'en' : 'zh-CN');
+  document.documentElement.setAttribute('data-lang', lang);
+  document.title = t('page.title', lang);
+  document.querySelectorAll('[data-i18n]').forEach(function (el) {
+    var k = el.getAttribute('data-i18n');
+    if (Object.prototype.hasOwnProperty.call(dict, k)) el.textContent = dict[k];
+  });
+  var themeBtn = document.getElementById('themeBtn');
+  if (themeBtn) themeBtn.setAttribute('title', t('nav.theme', lang));
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.setAttribute('title', t('copy.tip', lang));
+  });
+  document.querySelectorAll('.seg-btn[data-lang]').forEach(function (b) {
+    b.setAttribute('aria-pressed', b.getAttribute('data-lang') === lang ? 'true' : 'false');
+  });
+}
+
+applyLang(LANG);
+
+document.querySelectorAll('.seg-btn[data-lang]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var lang = b.getAttribute('data-lang');
+    try { localStorage.setItem('olbr.lang', lang); } catch (e) {}
+    applyLang(lang);
+  });
+});
+
+/* 复制链接（阻止冒泡，不触发卡片跳转；成功后短暂显示 ✓） */
+document.querySelectorAll('.copy').forEach(function (b) {
+  b.addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var url = b.getAttribute('data-url');
+    var done = function () {
+      b.classList.add('ok');
+      b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      setTimeout(function () {
+        b.classList.remove('ok');
+        b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+      }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done).catch(function () { window.prompt(t('copy.prompt'), url); });
+    } else {
+      window.prompt(t('copy.prompt'), url);
+    }
+  });
+});
+</script>
+</body>
+</html>

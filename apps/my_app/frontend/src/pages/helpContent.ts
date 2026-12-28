@@ -894,13 +894,13 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     fme_ranking: {
       desc: 'FME 排名看板：按 FME 统计站点可用率、工单量与 SLA 达成率，并排名。',
       usage: [
-        'Top3 / Bottom3 卡片与排名表可点击下钻该 FME 的站点级可用率与 WO 明细',
-        '两张条形图分别看可用率「Top5」与「尾部 5 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异',
+        '两张条形图与排名表可点击下钻该 FME 的站点级可用率与 WO 明细',
+        '两张条形图分别看可用率「Top 10」与「尾部 10 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异',
         '条形图里的 WO 数量（蓝线）与 SLA 达成率（橙虚线）只在**该组内确实存在差异**时才出现；若全组数值相同则不画，避免一条贴地直线占满图例被误读成趋势',
         '点条形图的任一条可下钻到该 FME 的站点明细；下钻弹窗内还可切换到 WO 维度',
         '**每个数字都能悬浮看算法**（2026-11-05）：六张概览统计卡与三个名次列头都挂了说明；同时修掉 `|| 0` —— 取不到显示 `—`，因为「真 0」与「接口没数据」在这一页含义不同',
         '口径要点：**SLA 达成率 = (Pass + Within SLA) ÷ (Pass + Failed)**，`sla_status` 为空或其它值的记录两边都不进分母 —— 所以分母不是「本月全部工单」，卡上那行 `x/y` 的 y 才是真分母；工单时间窗是「月初 ≤ t < 次月初」左闭右开、时间字段由后端自动识别，归属优先 `site_id`、缺失时退回规范化站名（折叠空白 + 小写），**换个月份这些数会整批变，不是累计**',
-        '**名次一律用后端 rank**（2026-11-05 修）：可用率降序（并列时先比 SLA 达成率、再比名字）、`wo_rank` **升序、#1 = 名下工单最少**、`sla_rank` 降序且分母不足 5 条的 FME 不参与名次。此前卡片按工单数降序标 #1，与同页表列方向相反，等于一页上两个「第 1 名」—— 现在「WO 最多前三名」那三张卡的徽章是 #41/#42/#43 这类靠后名次，别读成排名第一',
+        '**名次一律用后端 rank**：可用率降序（并列时先比 SLA 达成率、再比名字）、`wo_rank` **升序、#1 = 名下工单最少**、`sla_rank` 降序且分母不足 5 条的 FME 不参与名次；排名表直接采用后端字段，前端不自行重排',
         '「未关闭」是全站三套判据之一（本页按行状态字段判），与备件报表（按单号去重 + 全词表）、仓库看板（精确等值）的同名指标不可互相对账',
       ],
     },
@@ -1856,13 +1856,13 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
     fme_ranking: {
       desc: 'FME ranking board: site availability, work-order volume and SLA achievement per FME, ranked.',
       usage: [
-        'Top3 / Bottom3 cards and the ranking table drill into that FME\'s site-level availability and WO details',
-        'Two bar charts show availability for the "Top 5" and the "Bottom 5": horizontal bars are ordered by rank from top to bottom and print the availability value at the end of each bar. Each chart scales to its own real value range instead of a fixed 0–100, otherwise bars would all look the same length when the whole group sits above 99%',
+        'The two bar charts and the ranking table drill into that FME\'s site-level availability and WO details',
+        'Two bar charts show availability for the "Top 10" and the "Bottom 10": horizontal bars are ordered by rank from top to bottom and print the availability value at the end of each bar. Each chart scales to its own real value range instead of a fixed 0–100, otherwise bars would all look the same length when the whole group sits above 99%',
         'The WO count (blue line) and SLA achievement (orange dashed line) appear only when values actually differ inside that group; when the whole group is identical the series is omitted rather than drawn as a flat line that reads like a trend',
         'Click any bar to drill into that FME\'s site details; the drill-down modal can also switch to the WO dimension',
         '**Every number explains itself on hover** (2026-11-05): the six summary stat cards and the three rank column headers carry notes; the null-coalescing to 0 was removed — a missing value now shows —, because "a real zero" and "the API sent nothing" mean different things on this page',
         'Caliber essentials: **SLA achievement = (Pass + Within SLA) ÷ (Pass + Failed)**, and records whose `sla_status` is empty or another value enter **neither side** — so the denominator is not "every order of the month"; the y in the `x/y` line under the card is the real denominator. The WO window is "first of month ≤ t < first of next month", the time column is detected from the schema, and attribution prefers `site_id` with a **normalised site name** fallback (whitespace collapsed, lower-cased), so **changing the month moves these figures as a batch — they are not cumulative**',
-        '**All ranks now come from the backend** (corrected 2026-11-05): availability descending (ties broken first by SLA rate, then by name), `wo_rank` **ascending with #1 = fewest WOs**, and `sla_rank` descending with FMEs under 5 samples excluded. The cards used to mark #1 by the highest WO count, the opposite of the column on the same page — two different "number ones" on one screen. So the "Top 3 by WO count" cards now show late badges such as #41/#42/#43; they are not "first place"',
+        '**All ranks come from the backend**: availability descending (ties broken first by SLA rate, then by name), `wo_rank` **ascending with #1 = fewest WOs**, and `sla_rank` descending with FMEs under 5 samples excluded; the ranking table uses the backend fields directly and the frontend does not re-sort them',
         'The "open" figure is one of **three** definitions of open on the platform (this page tests the row status field, the spare-parts report de-duplicates by document number with a word list, the warehouse board compares exactly), so the three are not meant to reconcile',
       ],
     },
