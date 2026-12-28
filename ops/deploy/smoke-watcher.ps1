@@ -118,6 +118,12 @@ if (-not (Test-Path -LiteralPath $ProcessTimeoutLib)) {
 }
 . $ProcessTimeoutLib
 
+$SmokeRetryLib = Join-Path $PSScriptRoot 'lib\smoke-retry.ps1'
+if (-not (Test-Path -LiteralPath $SmokeRetryLib)) {
+    throw "缺少冒烟失败分类模块：$SmokeRetryLib（runner 代码可能过旧，先更新 runner）"
+}
+. $SmokeRetryLib
+
 # 工作树状态判定（行尾噪声不算在途改动）与 core.autocrlf 收敛，见 Issue #365。
 $GitStateLib = Join-Path $PSScriptRoot 'lib\git-worktree-state.ps1'
 if (-not (Test-Path -LiteralPath $GitStateLib)) {
@@ -815,9 +821,9 @@ function Invoke-OneCycle {
             $finalClass = ''
             $reportFile = Join-Path $TmpDir ("smoke-pr-{0}-{1}.md" -f $n, $short)
             $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $retryableClasses = @('start-all-error', 'start-all-timeout', 'startup-timeout', 'smoke-timeout')
             while ($attempt -lt $maxAttempts) {
                 $attempt++
+                $finalClass = ''
                 $attemptDb = "{0}{1}" -f $dbName, $attempt
                 $smokeArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $SmokeScript, '-PrNumber', "$n", '-HeadSha', $sha)
                 if ($issue -gt 0) { $smokeArgs += @('-IssueNumber', "$issue") }
@@ -847,7 +853,7 @@ function Invoke-OneCycle {
                         if ($rtxt -match '失败分类：([A-Za-z0-9_-]+)') { $klass = $Matches[1] }
                     } catch { }
                 }
-                if ($klass -and ($retryableClasses -contains $klass) -and $attempt -lt $maxAttempts) {
+                if ($klass -and (Test-RetryableSmokeClass -FailureClass $klass) -and $attempt -lt $maxAttempts) {
                     Write-WatchLog ("PR #$n 第 {0}/{1} 次属基础设施类失败（{2}），{3}s 后自动重试，不记代码失败。" -f $attempt, $maxAttempts, $klass, $RetryDelaySec)
                     $finalClass = $klass
                     Start-Sleep -Seconds $RetryDelaySec
@@ -881,7 +887,7 @@ function Invoke-OneCycle {
                 Write-WatchLog "PR #$n 冒烟期间 head 变了（$short -> $($fresh.head.sha.Substring(0,7))），本次结果作废、不贴标签，下一轮重跑。"
                 continue
             }
-            $infraFailure = $runTimedOut -or ($retryableClasses -contains $finalClass)
+            $infraFailure = Test-SmokeInfraFailure -ExitCode $smokeExit -TimedOut $runTimedOut -FailureClass $finalClass
             if ($infraFailure) {
                 # 基础设施失败（超时/启动失败）不是代码结论：不写 failed、不贴 result=failed 标记、
                 # 不驱动 QA 失败/auto-fix；按 head 冷却后由 watcher 自动重试同一 head。
