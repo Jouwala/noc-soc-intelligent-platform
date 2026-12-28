@@ -1,4 +1,4 @@
-﻿# QA / 修复闭环实现映射（TASK-06-D，2026-11-15）
+# QA / 修复闭环实现映射（TASK-06-D，2026-11-15）
 
 本文把「自动测试 → Review → 失败修复 → 重新验收」这条闭环落成**实现映射**：每一环由谁执行、在什么触发下做什么、幂等与去重口径是什么、依据在哪个文件的哪一行。协议条款本身（消息格式、状态机、返工规则）写在 `docs/workspace/agent-protocol.md` 第二/三/四节，本文不重复，只指实现。
 
@@ -31,8 +31,8 @@
 | 合并门禁 | GitHub Actions `auto-merge.yml` | 周期轮询 open PR：有 `smoke-passed`、无 `do-not-merge` 才继续；取 PR 评论里最后一条 `smoke-result … result=passed` 标记的 SHA 与当前 head 比对，无标记或对不上都跳过；再验该 head 的 quality 与全部 check-runs 全绿才合并，合并请求带 `sha` 锁定 | 门禁只认绑定标记不认标签本身，head 一变旧结果自动过期；判定顺序由契约测试锁定（标签 → 绑定 → 合并） | `.github/workflows/auto-merge.yml:143`（取 head SHA）、`:152-153`（标签与否决）、`:160-162`（绑定提取与比对）、`:189`（带 sha 合并） |
 | 合并回写 | GitHub Actions `pr-merged-writeback.yml` | PR 关闭（已合并）事件或 auto-merge 显式 dispatch：给 Issue 打 `state:merged`、摘其余 `state:` 标签、发 PR_MERGED（`from: github-actions`）、关闭 Issue | 以 PR merged 状态为准，重复触发结果一致 | `.github/workflows/pr-merged-writeback.yml:32`（触发）、`:126`（PR_MERGED 消息头） |
 | 修复触发 | GitHub Actions `auto-fix.yml` | `state:qa-failed` 被打上（`issues: labeled`）或人工 `workflow_dispatch` 重放；动手前复核双信号：标签在 + 评论里有最新一条 QA_FAILED，从其正文解析 PR 编号（`qa-result: pr-<N>`）、HEAD SHA（首个 40 位十六进制串）、失败项（`  - ` 行） | 已带 `needs-replan` 的 Issue 整体跳过 | `.github/workflows/auto-fix.yml:44-61`（触发与 job 条件）、`:86-109`（复核与解析） |
-| 建修复 Issue | auto-fix 工作流 | 按 `agent-task.md` 模板八节建 Issue：标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`，正文带 `depends on #<原 Issue>`、失败项逐条转验收项、验收含「在原 Issue 发 FIX_COMPLETED」；回派只认原 Issue 的 `agent:muse-2`/`agent:muse-3` 标签，取不到不派任何人 | 同一根任务 + 同一失败 HEAD SHA 只建一个（标记里带 sha，建前查） | `.github/workflows/auto-fix.yml:111-124`（计数与幂等）、`:149-154`（回派判定）、`:156-208`（正文与创建） |
-| 修复请求回写 | auto-fix 工作流 | 在原 Issue 发 FIX_REQUESTED（`from: auto-fix`）：新 Issue 编号、失败报告链接、轮次（第 R 次 / 上限 3）、负责人或「请 Muse 1 介入指派」 | 随建 Issue 同一步发生，幂等跳过时不重发 | `.github/workflows/auto-fix.yml:210-227` |
+| 建修复 Issue | auto-fix 工作流 | 按 `agent-task.md` 模板八节建 Issue：标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`，正文带 `depends on #<原 Issue>`、失败项逐条转验收项、验收含「在原 Issue 发 FIX_COMPLETED」；回派优先原 Issue 上可用的开发标签 `agent:muse-1/3/4/5`（排除只审核的 muse-2），取不到默认派 `muse-1` 并请协调者复核 | 同一根任务 + 同一失败 HEAD SHA 只建一个（标记里带 sha，建前查） | `.github/workflows/auto-fix.yml:111-124`（计数与幂等）、`:149-154`（回派判定）、`:156-208`（正文与创建） |
+| 修复请求回写 | auto-fix 工作流 | 在原 Issue 发 FIX_REQUESTED（`from: auto-fix`）：新 Issue 编号、失败报告链接、轮次（第 R 次 / 上限 3）、负责人（默认 `muse-1`，请协调者复核是否改派） | 随建 Issue 同一步发生，幂等跳过时不重发 | `.github/workflows/auto-fix.yml:210-227` |
 | 轮次计数 | auto-fix 工作流 | 计数源 = 全仓 Issue 正文里的标记 `<!-- auto-fix: for-issue-<直属> root-issue-<根> round-<R> sha-<HEAD> -->`，按 `root-issue` 数：链式返工（修复 Issue 再失败）继续算在根任务头上，整链共用 3 次上限 | 计数只读 GitHub 单点，不依赖任何机器的本地文件 | `.github/workflows/auto-fix.yml:15-24`（设计说明）、`:111-119`（实现） |
 | 达上限停手 | auto-fix 工作流 | 已有 3 轮修复 Issue 后再失败（第 4 次）：只打 `needs-replan` + 发说明评论（根任务、报告链接、PR、SHA），不建 Issue、退出 | `needs-replan` 是终止标记，带它的 Issue 后续触发整体跳过 | `.github/workflows/auto-fix.yml:126-146` |
 | 修复完成回写 | 修复 Agent（人工动作） | 在**原 Issue** 发 FIX_COMPLETED：修复内容、新提交、回归自检结果；修复 PR 重新走 CI → 冒烟全链 | 无自动去重，靠评论本身留痕 | 要求写在修复 Issue 验收清单里：`.github/workflows/auto-fix.yml:187`；协议第 10 类：`docs/workspace/agent-protocol.md` 第二节 |
@@ -42,7 +42,7 @@
 以下情况系统不会自己处理，必须有人出手（括号内是出手方）：
 
 1. **`needs-replan` 已打上**（Muse 1）：自动修复达 3 次上限后停手，等 Muse 1 重新规划——拆分任务、换方案或升级给用户。系统不会自动摘这个标签，也不会再建修复 Issue。
-2. **取不到原开发 Agent**（Muse 1）：原 Issue 没有可用开发标签（`agent:muse-1/3/4/5`）时，auto-fix 现在按 2026-12-28 角色切换默认回派 `agent:muse-1` 并注明请协调者复核；Muse 2 只审核不接修复。Muse 1 补上负责人后，修复 Issue 才会被认领。
+2. **取不到原开发 Agent**（Muse 1）：原 Issue 没有可用开发标签（`agent:muse-1/3/4/5`）时，auto-fix 现在按 2026-12-28 角色切换默认回派 `agent:muse-1` 并注明请协调者复核；Muse 2 只审核不接修复。若默认的 muse-1 也不是期望负责人，由协调者改派标签；不会再出现无负责人分支。
 3. **`do-not-merge` 在场**（打标签的人 / 用户）：auto-merge 一票否决跳过，冒烟与 QA 回写照常；要合必须先由人摘掉该标签，没有任何自动化会摘它。
 4. **`risk:high` 任务**（用户）：标签与状态并存，合并前须用户明确批准；auto-merge 不区分 risk 等级，批准动作本身在 GitHub 之外（用户口头/评论确认后由 Muse 1 把关放行或摘除阻挡标签）。
 5. **冒烟因环境原因无效**（D:\02 操作者 / Muse 1）：D:\02 被其他任务占用、工作树有他人在途改动、MSNOC1 掉线等导致冒烟中断或被跳过时，该次不算通过也不算失败，不触发 auto-fix；需要人确认环境恢复后等 watcher 下一轮，或人工 `workflow_dispatch` 重放相关环节。

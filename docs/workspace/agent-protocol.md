@@ -1,4 +1,4 @@
-﻿# Agent 协作协议（第一阶段，2026-11-13）
+# Agent 协作协议（第一阶段，2026-11-13）
 
 > 适用：Muse 1（Coding Worker 兼总指挥，可写代码）、Muse 3/4/5（Coding Worker）、Muse 2（专职独立审核者，不写代码）、Grok Bot（原 QA Worker，2026-11-14 已退役；QA 现由 D:\02 本机 smoke-watcher 承担）。
 > 唯一任务中心是 GitHub Issues，PR 是代码交付载体。
@@ -96,7 +96,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 ## 四、失败与返工流程
 
 1. **QA 失败（信号成立）**：D:\02 本机 smoke-watcher 发 QA_FAILED 结构化报告（PR、HEAD SHA、失败项、错误信息、报告入口），打 `state:qa-failed` 标签（TASK-06-A #48，`Send-QaResult`）。下游只认**双信号**：标签 + 最新一条 QA_FAILED 机器可读头评论同时成立，缺一不动手。
-2. **自动建修复 Issue（auto-fix 工作流，TASK-06-B #49）**：`.github/workflows/auto-fix.yml` 在 `state:qa-failed` 被打上时触发（或人工 `workflow_dispatch` 重放，`:44-61`）。它解析 QA_FAILED 拿到 PR/SHA/失败项，按 `agent-task.md` 模板八节建修复 Issue：正文写 `依赖：depends on #<原 Issue>`、失败项逐条转成验收项、标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`；回派只认原 Issue 上的 `agent:muse-2` / `agent:muse-3` 标签（Muse 1 是协调者不回派），取不到就**不派给任何人**、在正文与 FIX_REQUESTED 里注明请 Muse 1 介入指派，绝不猜人（`:149-154`、`:210-227`）。建完在原 Issue 发 FIX_REQUESTED（第 9 类，`from: auto-fix`），带新 Issue 编号、失败报告链接与轮次。**幂等**：同一根任务 + 同一失败 HEAD SHA 只建一个修复 Issue，重复触发直接跳过（`:111-124`）。
+2. **自动建修复 Issue（auto-fix 工作流，TASK-06-B #49）**：`.github/workflows/auto-fix.yml` 在 `state:qa-failed` 被打上时触发（或人工 `workflow_dispatch` 重放，`:44-61`）。它解析 QA_FAILED 拿到 PR/SHA/失败项，按 `agent-task.md` 模板八节建修复 Issue：正文写 `依赖：depends on #<原 Issue>`、失败项逐条转成验收项、标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`；回派只认真实可用的开发负责人标签 `agent:muse-1` / `agent:muse-3` / `agent:muse-4` / `agent:muse-5`（2026-12-28 角色切换：Muse 2 只审核必须排除，Muse 1 可写代码可回派）；取不到可用开发标签时默认派 `muse-1` 并注明请协调者复核，禁止创建无 agent 标签的修复 Issue（`:145-153`、`:210-227`）。建完在原 Issue 发 FIX_REQUESTED（第 9 类，`from: auto-fix`），带新 Issue 编号、失败报告链接与轮次。**幂等**：同一根任务 + 同一失败 HEAD SHA 只建一个修复 Issue，重复触发直接跳过（`:111-124`）。
 3. **修复与回写**：原开发 Agent 认领修复 Issue、修复、开修复 PR；修完在**原 Issue** 发 FIX_COMPLETED（第 10 类，新提交 + 回归自检结果）。修复 PR 重新走 quality + 冒烟全流程（同一状态机递归，见第三节）。
 4. **链式返工按根任务计数**：修复 Issue 的 PR 再失败时，QA_FAILED 落在修复 Issue 上，auto-fix 照样触发；轮次不按单个 Issue 数，而按**根任务**数——修复 Issue 正文首行带机器可读标记 `<!-- auto-fix: for-issue-<直属任务> root-issue-<根任务> round-<R> sha-<失败HEAD> -->`，计数 = 全仓 Issue 里 `root-issue` 等于本链根任务的标记数（`:15-24`、`:156`），整条链共用一个 3 次上限，不会无限套娃。修复 Issue 与原 Issue 的依赖关系有两条：正文 `depends on #<直属任务>`，以及标记里的 `root-issue` 指回链首任务。
 5. **达上限停手**：已有 3 轮修复 Issue 后再出现 QA 失败（即第 4 次失败），auto-fix **不再建 Issue**，只给当前 Issue 打 `needs-replan` + 发说明评论（根任务、失败报告、PR 与 SHA），然后退出（`:126-146`）。之后由 Muse 1 重新规划（拆分任务、换方案或升级给用户）[人/Agent]，系统不再自动重派。

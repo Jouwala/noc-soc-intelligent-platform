@@ -1,4 +1,4 @@
-﻿"""auto-dispatch：并发只登记一次、重复投递幂等、超时对账、全量分页。"""
+"""auto-dispatch：并发只登记一次、重复投递幂等、超时对账、全量分页。"""
 
 from __future__ import annotations
 

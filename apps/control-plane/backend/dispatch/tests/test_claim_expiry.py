@@ -1,4 +1,4 @@
-﻿"""认领 / 分派超时过期：4 小时无进展 → CLAIM_EXPIRED + 标签回 state:todo。
+"""认领 / 分派超时过期：4 小时无进展 → CLAIM_EXPIRED + 标签回 state:todo。
 
 同时验证 lease-reaper CLI 的 `--claim-expiry` 接线（注入假客户端，不访问网络）。
 """

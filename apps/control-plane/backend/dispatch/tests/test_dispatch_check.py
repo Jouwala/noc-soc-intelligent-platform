@@ -1,4 +1,4 @@
-﻿"""dispatch-check：分页、幂等标签/评论、失败显式、依赖方搜索。"""
+"""dispatch-check：分页、幂等标签/评论、失败显式、依赖方搜索。"""
 
 from __future__ import annotations
 

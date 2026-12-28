@@ -1,4 +1,4 @@
-﻿"""QA 触发：head SHA 去重并发只登记一次、失败回滚、分页、安全阀。"""
+"""QA 触发：head SHA 去重并发只登记一次、失败回滚、分页、安全阀。"""
 
 from __future__ import annotations
 

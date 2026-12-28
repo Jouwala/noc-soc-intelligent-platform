@@ -1,8 +1,8 @@
 """分派白名单：注册表解析 + 真实文件回归。
 
 `docs/workspace/agent-registry.md` 是白名单的唯一真相源；本测试同时验证
-解析规则（Worker / 未退役）与真实文件（Muse 1、3、4、5 在；Muse 2 转专职审核
-不在、已退役的 Grok Bot 不在）。注册表改格式时这里会先红，避免分派静默变成“谁都不派”。
+解析规则（Worker / 未退役）与真实文件（Muse 1、3、4、5 在；Muse 2 专职审核不在；
+已退役的 Grok Bot 不在）。注册表改格式时这里会先红，避免分派静默变成“谁都不派”。
 """
 
 from __future__ import annotations

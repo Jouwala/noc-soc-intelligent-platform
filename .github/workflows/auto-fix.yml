@@ -143,6 +143,8 @@ jobs:
           # 原开发 Agent：认原 Issue 上的任意 agent:muse-N 标签（2026-12-28 起
           # Muse 1 可写代码、Muse 2 专职审核，因此排除 muse-2；默认 muse-1），
           # 禁止创建无 agent 标签的修复 Issue（P0-3）。
+          # 注意：[0-9]+ 比当前白名单宽是给未来新 Muse 编号预留；真正可派单的
+          # 白名单仍由 builder_registry（注册表）在 auto-dispatch 处强校验。
           AGENT="$(echo "$LABELS" | grep -oE '^agent:muse-[0-9]+$' | grep -vx 'agent:muse-2' | head -n 1 | sed 's/^agent://' || true)"
           DEFAULTED=""
           if [ -z "$AGENT" ]; then
