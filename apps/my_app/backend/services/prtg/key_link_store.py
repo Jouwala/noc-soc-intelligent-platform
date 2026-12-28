@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.database import DB_MODE, SessionLocal
@@ -363,6 +364,13 @@ def load_p90_baselines(
 
 
 def _write_rows(rows: list[dict[str, Any]], cutoff: datetime) -> None:
+    """写入 5 分钟归档点；冲突更新时 NULL 不覆盖已有非空值。
+
+    PRTG 偶发返回同刻度的空行（尤其短窗口增量补数）。旧实现无条件用新行覆盖，
+    会把已经归档好的正常值抹成 NULL，页面出现断线且不会自动恢复。
+    这里按通道 COALESCE：上游明确给出非空值才更新该通道；
+    新时刻的 NULL 行仍会插入（如实保留缺值），后续拿到好值再覆盖。
+    """
     if DB_MODE == "pg":
         from sqlalchemy.dialects.postgresql import insert as dialect_insert
     else:
@@ -377,8 +385,8 @@ def _write_rows(rows: list[dict[str, Any]], cutoff: datetime) -> None:
             stmt = stmt.on_conflict_do_update(
                 index_elements=["sensor_objid", "sample_time"],
                 set_={
-                    "in_kbit": stmt.excluded.in_kbit,
-                    "out_kbit": stmt.excluded.out_kbit,
+                    "in_kbit": func.coalesce(stmt.excluded.in_kbit, table.c.in_kbit),
+                    "out_kbit": func.coalesce(stmt.excluded.out_kbit, table.c.out_kbit),
                 },
             )
             db.execute(stmt)
