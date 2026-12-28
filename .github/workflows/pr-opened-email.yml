@@ -6,10 +6,11 @@ permissions:
   contents: read
 jobs:
   notify:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Send email to Muse mailbox
-        uses: dawidd6/action-send-mail@v3
+        uses: dawidd6/action-send-mail@27bf7a883db6de205849f760badd38a1a3ce0dd0 # v24
         with:
           server_address: smtp.gmail.com
           server_port: 465
