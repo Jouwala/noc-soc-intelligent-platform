@@ -47,6 +47,11 @@ CATALOG_INTERVAL_SECONDS = 3600
 DETAIL_INTERVAL_SECONDS = 300
 AGGREGATE_INTERVAL_SECONDS = 300
 ANOMALY_INTERVAL_SECONDS = 300
+
+# 2026-12-29 用户确认：聚合表保留期收紧到 180 / 400 天（原 365 / 1000）。
+# 原始采样 30 天由 raw_retention_days 控制；5m/1h 仍长期保留，但不再铺满一年/三年。
+BUCKET_5M_RETENTION_DAYS = 180
+BUCKET_1H_RETENTION_DAYS = 400
 SLA_INTERVAL_SECONDS = 86400
 PRUNE_INTERVAL_SECONDS = 86400
 LOOP_TICK_SECONDS = 5
@@ -384,8 +389,10 @@ class PrtgCollector:
         result = {
             "raw": store.delete_samples_before("raw", raw_cutoff),
             "historic": store.delete_samples_before("historic", raw_cutoff),
-            "5m": store.delete_bucket_before("5m", now - timedelta(days=365)),
-            "1h": store.delete_bucket_before("1h", now - timedelta(days=1000)),
+            "5m": store.delete_bucket_before(
+                "5m", now - timedelta(days=BUCKET_5M_RETENTION_DAYS)),
+            "1h": store.delete_bucket_before(
+                "1h", now - timedelta(days=BUCKET_1H_RETENTION_DAYS)),
         }
         store.set_state(
             "prune", status="ok", last_run_at=now, last_success_at=now,

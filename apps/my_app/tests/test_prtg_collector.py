@@ -303,6 +303,11 @@ def test_prune_deletes_old_raw_samples(collector, db_session):
         assert len(remaining) == 1
 
 
+def test_prtg_aggregate_retention_windows():
+    assert collector_mod.BUCKET_5M_RETENTION_DAYS == 180
+    assert collector_mod.BUCKET_1H_RETENTION_DAYS == 400
+
+
 def test_sync_state_records_error_on_failure(collector, db_session):
     class BrokenClient(FakeClient):
         def table_json(self, content, **kwargs):

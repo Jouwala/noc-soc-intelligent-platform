@@ -33,7 +33,7 @@ my_app 页面 ?page=prtg_links（门户目录卡片 PRTG Link Health）
 | `prtg_sensor_status` | 状态采样（**仅状态变化 + 每小时心跳**，避免 25 行/分钟） | 长期 |
 | `prtg_channel_samples` | 60 秒原始采样（每传感器每通道一行，唯一键幂等） | 90 天（`PRTG_RAW_RETENTION_DAYS`） |
 | `prtg_historical_samples` | historicdata 回填原始行 | 90 天 |
-| `prtg_channel_samples_5m` / `_1h` | 5 分钟 / 小时聚合（avg + max + 样本数） | 1 年 / 1000 天 |
+| `prtg_channel_samples_5m` / `_1h` | 5 分钟 / 小时聚合（avg + max + 样本数） | 180 / 400 天（2026-12-29 由 365 / 1000 收紧） |
 | `prtg_sensor_events` | Up/Unusual/Down 变化事件 | 长期 |
 | `prtg_sensor_mapping` / `prtg_blindspot_device` | #226 映射与盲区（人工维护；盲区 owner 先按设备组给暂定责任方，人工可改） | 长期 |
 | `network_link_capacity` | 利用率分母（PRTG 没有；来源只允许 `snmp_ifspeed` / `manual`） | 长期 |

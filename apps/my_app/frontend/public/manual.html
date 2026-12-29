@@ -2440,7 +2440,7 @@ python tests/test_doc_consistency.py
 </tr>
 <tr>
 <td><code>pg_retention_cleanup</code></td>
-<td>PG 大表保留期清理（ipran_ume 15 分钟表 35 天 / <code>rnc_kpi_hourly</code> 30 天；分批删除，不可恢复）</td>
+<td>PG 大表保留期清理（ipran_ume 15 分钟表 35 天 / cn_kpi 5 分钟表 90 天 / <code>rnc_kpi_hourly</code> 30 天；分批删除，不可恢复）</td>
 <td><code>52 3 * * *</code></td>
 <td>m</td>
 </tr>
@@ -14493,7 +14493,8 @@ EMS 段只读 <code>*_EMS</code> 表、UME 段只读 <code>*_UME</code> 表，�
 （区间右端点，标签比统计日早一天），两个新页面按正确口径取。</li>
 <li><strong>日表</strong> SUM（流量/用户数）或 AVG（比率）；<strong>小时表</strong>（MGW32、xGW Capacity、
 xGW License）按天 AVG（容量/利用率不能跨小时相加，也不是峰值）；
-<strong>15 分钟表</strong>（<code>5mins_*</code>）保留原始时间点看毛刺；<strong>月表</strong>（<code>1month_*</code>）固定
+<strong>5 分钟表</strong>（<code>5mins_*</code>，2026-12-29 起由 <code>pg_retention_cleanup</code> 保留 90 天）
+保留原始时间点看毛刺；<strong>月表</strong>（<code>1month_*</code>）固定
 「近 13 个月」，不受页面日期区间影响，卡片标「月粒度」。</li>
 <li>上游数值列是 TEXT：<code>CASE WHEN TRIM(col) GLOB '*[0-9]*' THEN CAST(... AS REAL) END</code>
 把空串/非数值变成 NULL（断线），<strong>不会变成 0</strong>。</li>
@@ -16269,7 +16270,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 </tr>
 <tr>
 <td>采集</td>
-<td><code>backend/services/prtg/runner.py</code> + <code>collector.py</code>，线程 <strong>60 秒</strong>一轮；原始采样保留 30 天（2026-12-29 由 90 天收紧，5m/1h 聚合仍保留 365/1000 天）</td>
+<td><code>backend/services/prtg/runner.py</code> + <code>collector.py</code>，线程 <strong>60 秒</strong>一轮；原始采样保留 30 天，5m/1h 聚合保留 180/400 天（2026-12-29 由 90、365/1000 天收紧）</td>
 </tr>
 <tr>
 <td>聚合</td>
@@ -22481,7 +22482,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <li>默认 cron: <code>52 3 * * *</code>　|　worker 组: <strong>m</strong></li>
 <li>工作流脚本: <code>services/cleanup/pg_retention.py → run_pg_retention_cleanup</code></li>
 </ul>
-<p><strong>功能</strong>: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复</p>
+<p><strong>功能</strong>: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复</p>
 <p><strong>工作流与数据流</strong>:</p>
 <ol>
 <li>每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除</li>
@@ -22490,7 +22491,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 </ol>
 <p><strong>维护要点</strong>:</p>
 <ul>
-<li>PRTG 原始采样 90→30 天由 prtg collector 自己的 prune 执行，ipt_power 快照 7→3 天由 ipt_power_collector 自己执行，本任务不重复删</li>
+<li>PRTG 原始采样 30 天、5m/1h 聚合 180/400 天由 prtg collector 自己的 prune 执行，ipt_power 快照 3 天由 ipt_power_collector 自己执行，本任务不重复删</li>
 <li>本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表</li>
 <li>DELETE 只释放页给复用，磁盘真正变小还要低峰 VACUUM/REINDEX 或 pg_repack；本任务不自动 VACUUM FULL</li>
 <li>新增/调整保留期必须同时核对页面最大回溯窗口、帮助文案与 tests/test_pg_retention.py</li>

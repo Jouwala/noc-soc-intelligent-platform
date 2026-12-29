@@ -66,6 +66,14 @@ def test_rules_cover_confirmed_retention_windows():
     assert [(r.table, r.retention_days, r.time_column) for r in rnc] == [
         ("rnc_kpi_hourly", 30, "begin_time")
     ]
+    cn = [r for r in pr.RULES if r.schema == "cn_kpi"]
+    assert len(cn) == 8
+    assert all(r.retention_days == 90 for r in cn)
+    assert all(r.time_column == "Begin Time" and r.time_style == "space" for r in cn)
+    assert {r.table for r in cn} >= {
+        "5mins_FREE_RATING_GROUP_TEMPLATE_OSS_update_UME",
+        "5mins_4G_FDD_DATA_TRAFFIC_TEMPLATE_OSS_UME",
+    }
 
 
 def test_clean_rule_dry_run_only_counts():

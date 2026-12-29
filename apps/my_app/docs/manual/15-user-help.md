@@ -1814,7 +1814,7 @@
 - 默认 cron: `52 3 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
 
-**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
+**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
 
 **工作流与数据流**:
 
@@ -1824,7 +1824,7 @@
 
 **维护要点**:
 
-- PRTG 原始采样 90→30 天由 prtg collector 自己的 prune 执行，ipt_power 快照 7→3 天由 ipt_power_collector 自己执行，本任务不重复删
+- PRTG 原始采样 30 天、5m/1h 聚合 180/400 天由 prtg collector 自己的 prune 执行，ipt_power 快照 3 天由 ipt_power_collector 自己执行，本任务不重复删
 - 本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表
 - DELETE 只释放页给复用，磁盘真正变小还要低峰 VACUUM/REINDEX 或 pg_repack；本任务不自动 VACUUM FULL
 - 新增/调整保留期必须同时核对页面最大回溯窗口、帮助文案与 tests/test_pg_retention.py

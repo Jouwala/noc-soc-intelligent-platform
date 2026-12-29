@@ -1166,8 +1166,8 @@ TASK_SPECS = [
     dict(task_id="pg_retention_cleanup", name="PG 大表保留期清理",
          name_en="PostgreSQL Table Retention Cleanup",
          loader=("backend.services.cleanup.pg_retention", "run_pg_retention_cleanup"),
-         description="按用户确认的保留口径分批删除本机 PG 大表历史行：ipran_ume 9 张 15 分钟原始表保留 35 天、ran_kpi.rnc_kpi_hourly 保留 30 天；时间列均为 TEXT 且格式不统一，按各表格式生成 UTC 截断值比较；删除不可恢复，PG_RETENTION_DRY_RUN=1 只统计",
-         description_en="Batch-delete historical rows from large local PG tables: the 9 ipran_ume 15-minute raw tables keep 35 days and ran_kpi.rnc_kpi_hourly keeps 30 days; TEXT time columns use per-table UTC cutoff formats (deletion is irreversible; PG_RETENTION_DRY_RUN=1 only reports counts)",
+         description="按用户确认的保留口径分批删除本机 PG 大表历史行：ipran_ume 9 张 15 分钟原始表保留 35 天、cn_kpi 8 张 5 分钟原始表保留 90 天、ran_kpi.rnc_kpi_hourly 保留 30 天；时间列均为 TEXT 且格式不统一，按各表格式生成 UTC 截断值比较；删除不可恢复，PG_RETENTION_DRY_RUN=1 只统计",
+         description_en="Batch-delete historical rows from large local PG tables: the 9 ipran_ume 15-minute raw tables keep 35 days, the 8 cn_kpi 5-minute raw tables keep 90 days and ran_kpi.rnc_kpi_hourly keeps 30 days; TEXT time columns use per-table UTC cutoff formats (deletion is irreversible; PG_RETENTION_DRY_RUN=1 only reports counts)",
          default_cron="52 3 * * *", category="general"),
 
     # 45. TTs and MTTR 月粒度报表生成（每天 07:20，2026-10-04 新增）
