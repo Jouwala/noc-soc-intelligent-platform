@@ -357,6 +357,19 @@ def run_rework(
         return state_cache[issue_number]
 
     searched = find_open_tickets(client, repo, owner, pr_number)
+    def _supersede(keep: int) -> list[int]:
+        closed_old: list[int] = []
+        seen_old: set[int] = set()
+        for item in list(existing) + list(searched):
+            if int(item["pr"]) != pr_number: continue
+            num = int(item["issue"])
+            if num == keep or num in seen_old: continue
+            seen_old.add(num)
+            if _issue_state(num) == "open":
+                _close_issue(client, repo, num, f"PR #{pr_number} 已有新的审核结论（head `{head_sha}`，verdict={verdict}），旧返工单自动关闭以免重复改同一分支。")
+                state_cache[num] = "closed"; closed_old.append(num)
+        return closed_old
+
     if verdict == "passed":
         closed: list[int] = []
         seen: set[int] = set()
@@ -388,12 +401,14 @@ def run_rework(
             and item["verdict"] == verdict
             and _issue_state(item["issue"]) == "open"
         ):
-            return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）"}
+            superseded = _supersede(int(item["issue"]))
+            return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）", "issue": int(item["issue"]), "superseded": superseded}
     # 幂等②（覆盖部分失败）：建单成功但 PR 评论标记没贴上时，用受信创建者的搜索
     # 找到已存在的 open 孤儿工单；补记 PR 标记后返回 reconciled，绝不重复建第二张。
     same_searched = [i for i in searched if i["sha"] == head_sha and i["verdict"] == verdict]
     if same_searched:
         existing_number = int(same_searched[0]["issue"])
+        superseded = _supersede(existing_number)
         known = any(i["issue"] == existing_number for i in existing)
         if not known:
             note = f"已存在对应的返工/阻断事件单 #{existing_number}（上次执行部分失败后对账补记，不重复建单）。"
@@ -407,6 +422,7 @@ def run_rework(
             "verdict": verdict,
             "issue": existing_number,
             "marker_posted": not known,
+            "superseded": superseded,
         }
 
     payload, label, defaulted = build_ticket(
@@ -416,22 +432,7 @@ def run_rework(
     issue_number = int(issue["number"])
     state_cache[issue_number] = "open"
     # 新结论替代同一 PR 的旧返工单：关闭旧的 open 单，避免两个 builder 同时改同一分支。
-    superseded: list[int] = []
-    seen: set[int] = set()
-    for item in list(existing) + list(searched):
-        num = int(item["issue"])
-        if item["pr"] != pr_number or num == issue_number or num in seen:
-            continue
-        seen.add(num)
-        if _issue_state(num) == "open":
-            _close_issue(
-                client,
-                repo,
-                num,
-                f"PR #{pr_number} 已有新的审核结论（head `{head_sha}`，verdict={verdict}），旧返工单自动关闭以免重复改同一分支。",
-            )
-            state_cache[num] = "closed"
-            superseded.append(num)
+    superseded = _supersede(issue_number)
     if verdict == "changes-requested":
         note = f"已自动建立返工单 #{issue_number}，负责人 {label}"
         if defaulted:

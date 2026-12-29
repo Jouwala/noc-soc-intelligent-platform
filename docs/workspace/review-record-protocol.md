@@ -221,6 +221,8 @@ qa-failed）与审核状态并行存在，互不覆盖。
   `<!-- review-rework: pr-N sha-SHA verdict-… -->` 搜索受信创建者的 open 工单并只补记 PR 标记（对账，不重复建单）。
   `passed` 关闭和新 head 替代旧单都会合并「PR 评论标记」与「搜索到的受信 open 工单」并按 issue 号去重，
   所以即使 PR 评论回写失败留下孤儿单，也能在 passed 后关闭或被新 head 结论替代关闭。
+  幂等命中（已有同 head/verdict 的 open 单）与 reconciled 提前返回前同样先 supersede 其他旧单、保留当前单，
+  不让旧 head 的工单和当前单并存导致两个 builder 同时改同一分支；且关闭前核对 `pr` 号属于当前 PR。
   工单必须包含 `agent-task.md` 的八节：任务说明/负责人/优先级/文件修改范围/依赖任务/验收标准/所属分支/当前状态。
   本工作流不写代码、不贴 `review-result`、不改变 auto-merge/review-gate 门禁；即使建单失败，
   门禁仍按原审核标记阻断，绝不自动通过。

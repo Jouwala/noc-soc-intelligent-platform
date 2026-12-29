@@ -332,3 +332,35 @@ def test_passed_does_not_close_ticket_referenced_for_another_pr() -> None:
                      comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
     assert res["action"] == "noop-passed" and res["closed"] == []
     assert client.issues[777]["state"] == "open"
+
+
+def _seed_ticket(client: FakeClient, number: int, sha: str, *, comment_marker: bool) -> None:
+    body = f"<!-- review-rework: pr-77 sha-{sha} verdict-changes-requested -->"
+    client.issues[number] = {
+        "number": number, "state": "open", "title": f"工单 {number}", "body": body,
+        "labels": [], "user": {"login": "github-actions[bot]"}, "author_association": "NONE",
+    }
+    if comment_marker:
+        marker = f"<!-- review-rework-opened: pr-77 sha-{sha} verdict-changes-requested issue-{number} -->"
+        client.comments.append(FakeClient._trusted(marker))
+
+
+def test_idempotent_early_return_still_supersedes_old_head_ticket() -> None:
+    client = FakeClient(_pr())
+    _seed_ticket(client, 901, OLD_SHA, comment_marker=True)
+    _seed_ticket(client, 902, SHA, comment_marker=True)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                     comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res["action"] == "skip" and res["issue"] == 902 and res["superseded"] == [901]
+    assert client.issues[901]["state"] == "closed" and client.issues[902]["state"] == "open"
+
+
+def test_reconciled_early_return_supersedes_old_head_ticket() -> None:
+    client = FakeClient(_pr())
+    _seed_ticket(client, 901, OLD_SHA, comment_marker=True)
+    _seed_ticket(client, 902, SHA, comment_marker=False)  # 当前 head 的孤儿单
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                     comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res["action"] == "reconciled" and res["issue"] == 902
+    assert res["marker_posted"] is True and res["superseded"] == [901]
+    assert client.issues[901]["state"] == "closed" and client.issues[902]["state"] == "open"
