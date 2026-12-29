@@ -403,7 +403,7 @@ def run_rework(
             and _issue_state(item["issue"]) == "open"
         ):
             superseded = _supersede(int(item["issue"]))
-            return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）", "issue": int(item["issue"]), "superseded": superseded}
+            return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）", "issue": int(item["issue"]), "superseded": superseded, "dispatch_issue": int(item["issue"]) if verdict == "changes-requested" else 0}
     # 幂等②（覆盖部分失败）：建单成功但 PR 评论标记没贴上时，用受信创建者的搜索
     # 找到已存在的 open 孤儿工单；补记 PR 标记后返回 reconciled，绝不重复建第二张。
     same_searched = [i for i in searched if i["sha"] == head_sha and i["verdict"] == verdict]
@@ -418,13 +418,9 @@ def run_rework(
                 f"审核跟进（review-rework 自动对账）：{note}"
             )
             client.request("POST", f"/repos/{repo}/issues/{pr_number}/comments", {"body": marker_comment})
-        return {
-            "action": "reconciled",
-            "verdict": verdict,
-            "issue": existing_number,
-            "marker_posted": not known,
-            "superseded": superseded,
-        }
+        return {"action": "reconciled", "verdict": verdict, "issue": existing_number,
+                "marker_posted": not known, "superseded": superseded,
+                "dispatch_issue": existing_number if verdict == "changes-requested" else 0}
 
     payload, label, defaulted = build_ticket(
         pr=pr, marker=marker, comment_url=comment_url, builders=builders
@@ -446,7 +442,8 @@ def run_rework(
     )
     client.request("POST", f"/repos/{repo}/issues/{pr_number}/comments", {"body": pr_comment})
     return {"action": "created", "verdict": verdict, "issue": issue_number,
-            "label": label, "defaulted": defaulted, "superseded": superseded}
+            "label": label, "defaulted": defaulted, "superseded": superseded,
+            "dispatch_issue": issue_number if verdict == "changes-requested" else 0}
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="审核 verdict → 返工/阻断事件单")

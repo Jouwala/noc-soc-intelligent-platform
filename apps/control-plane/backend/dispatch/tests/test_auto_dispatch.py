@@ -460,6 +460,22 @@ def test_run_from_env_schedule_event(fake: FakeGitHub) -> None:
     assert result["event"] == "schedule"
 
 
+def test_run_from_env_workflow_dispatch_issue_scan_runs_issue_event(fake: FakeGitHub) -> None:
+    """review-rework 经 workflow_dispatch + issue_scan=true 触发：走 issue-event 幂等扫描
+    （仍然由 auto-dispatch 工作流全局 concurrency 串行），不要求已合并 PR。"""
+    fake.seed_ready_issue(7)
+    env = {"REPO": fake.repo, "EVENT": "workflow_dispatch", "ISSUE_SCAN": "true"}
+    first = run_from_env(env, client=fake)
+    assert first["status"] == "dispatched" and first["event"] == "issues" and first["issue"] == 7
+    assert len(fake.refs_with_prefix(ISSUE_REF_PREFIX)) == 1
+    second = run_from_env(env, client=fake)
+    assert second["status"] == "no-ready"
+    assert len(fake.markers(7, ASSIGNED)) == 1
+    # issue_scan=false/缺省时保持原 workflow_dispatch 语义：没有 pr_number 就跳过 PR 路径
+    legacy = run_from_env({"REPO": fake.repo, "EVENT": "workflow_dispatch", "ISSUE_SCAN": "false"}, client=fake)
+    assert legacy["status"] == "skip"
+
+
 # --------------------------------------------------------------------- Issue 事件触发（P1-3 即时分派）
 ISSUE_REF_PREFIX = "refs/heads/dispatch/issue-event/"
 

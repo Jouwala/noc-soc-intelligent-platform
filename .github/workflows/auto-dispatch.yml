@@ -65,9 +65,15 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: '已合入 main 的 PR 编号'
-        required: true
+        description: '已合入 main 的 PR 编号（issue_scan=true 时忽略；默认 0=不走 PR 路径）'
+        required: false
+        default: 0
         type: number
+      issue_scan:
+        description: 'true=忽略 pr_number，按 issue-event 幂等扫描就绪任务（review-rework 建单后触发；仍在全局 concurrency 内串行）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -94,6 +100,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER_EVENT: ${{ github.event.pull_request.number }}
           PR_NUMBER_INPUT: ${{ inputs.pr_number }}
+          ISSUE_SCAN: ${{ inputs.issue_scan }}
           MERGE_SHA_EVENT: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           python apps/control-plane/backend/dispatch/auto_dispatch.py

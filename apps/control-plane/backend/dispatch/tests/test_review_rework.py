@@ -402,3 +402,21 @@ def test_markers_pointing_to_missing_issue_404_are_skipped_and_do_not_block_crea
                      comment_body=_marker(), comment_url="", builders=BUILDERS)
     assert res["action"] == "created" and res["issue"] == 901
     assert client.issues[901]["state"] == "open"
+
+
+def test_dispatch_issue_returned_only_for_changes_requested_tickets_and_reruns() -> None:
+    client = FakeClient(_pr())
+    first = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                       comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert first["action"] == "created" and first["dispatch_issue"] == 901
+    # 原评论重跑（幂等跳过）仍返回 dispatch_issue → workflow 可再次触发派单恢复失败
+    again = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                       comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert again["action"] == "skip" and again["dispatch_issue"] == 901
+    passed = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                        comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert passed["action"] == "closed" and not passed.get("dispatch_issue")
+    blocked_client = FakeClient(_pr())
+    blocked = run_rework(blocked_client, repo=REPO, pr_number=77, comment_trusted=True,
+                         comment_body=_marker(verdict="blocked"), comment_url="", builders=BUILDERS)
+    assert blocked["action"] == "created" and not blocked.get("dispatch_issue")
