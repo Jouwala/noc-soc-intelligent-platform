@@ -1352,15 +1352,11 @@
       "motid": "BNCTN.PMP",
       "nfctid": "bn.me.ZXR10.15K-M6000-8S-Plus",
       "items": [
-        "C023312331",
         "C019901990",
-        "C019911991",
-        "C023342334",
-        "C031893189",
-        "C031923192"
+        "C019911991"
       ],
-      "itemsposition": "0,0,0,0,0,0",
-      "itemsposition1": "0,0,0,0,0,0",
+      "itemsposition": "0,0",
+      "itemsposition1": "0,0",
       "containvcell": 0,
       "indexfillingtype": "zeroDenominator",
       "uilocations": [

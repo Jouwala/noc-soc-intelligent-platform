@@ -287,7 +287,10 @@ def test_ipcore_routers_uses_template_payload():
         "4ae0d686-5a63-447f-a73c-0e631c7e4302",
         "f6be7645-ab04-4d58-8a2b-0b0d8b0eb8fd",
     }
-    assert "C019901990" in payload["items"] and "C019911991" in payload["items"]
+    # 模板自带 6 个计数器，这里只收回 topo_traffic 实际消费的 2 个收发速率
+    assert payload["items"] == ["C019901990", "C019911991"]
+    assert payload["itemsposition"] == [0, 0]
+    assert payload["itemsposition1"] == [0, 0]
 
 
 def test_favorite_query_payload_keeps_id():

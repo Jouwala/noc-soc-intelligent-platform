@@ -1814,7 +1814,7 @@ Workflow & maintenance notes per task:
 - Default cron: `52 3 * * *`　|　worker group: **m**
 - Workflow script: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
 
-**What it does**: Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 9 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), the 8 cn_kpi 5-minute raw tables keep 90 days, ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible
+**What it does**: Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 10 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), the 8 cn_kpi 5-minute raw tables keep 90 days, ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible
 
 **Workflow & data flow**:
 

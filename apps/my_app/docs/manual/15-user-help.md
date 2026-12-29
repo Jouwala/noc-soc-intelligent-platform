@@ -1814,7 +1814,7 @@
 - 默认 cron: `52 3 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
 
-**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
+**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 10 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
 
 **工作流与数据流**:
 
