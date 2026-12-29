@@ -59,7 +59,7 @@
 - **实测 split-brain**：前端 chunk 已含 `col_filters`（列头筛选），而 live 后端的 `/api/tables/{t}/data` OpenAPI 参数里**没有** `col_filters`、也没有 `/column-values` 路由 → 用户看到「列头筛选点了没反应」「选值模式永远显示没有可选值」，是**完全坏掉的新功能**而不是报错。
 - 正确做法：重建前端 + 重启后端 + 读 live OpenAPI 对照源码，三者都做才算数。
 
-**脚本不自动重启服务** —— 重启会打断正在看数据的人（第四节第 6 条）。需要重启时由人显式执行。
+**手工启停脚本不自动重启服务**（重启会打断正在看数据的人，第四节第 6 条）。**唯一受控自动例外**是生产自动发布 Worker `OLBR_DeployWatcher`：仅在 PR 三门禁齐合入 main 后按变更清单自动 `portal-ctl restart` 并健康实测/失败回滚（见 1d 第 6 步）；其他脚本或普通会话不得自行重启生产。
 
 > （历史做法：根 `sync-now.bat` 曾把 `D:\01_RPA` 的源码同步进来，批 C 已随同步链一起删除；现在改代码直接在本仓库改。）
 
@@ -137,7 +137,7 @@
    - **门户的 `.gitignore` 与 `vite.config.ts` 的 `server.watch.ignored`（约 :242-267）是同一套判断的两个副本。** 那份 watch 清单早就把「什么不是源码、什么会触发无意义整页刷新」逐条写了理由，只是从没同步给 git，于是同一个文件在 dev 里被当垃圾、在版本库里却被当源码跟踪。**改一个必须改另一个**，否则两边立刻重新分叉。
    - 提交前用 `git status --porcelain` 复查有没有被忽略规则漏掉的运行时文件混进来。
 5. **不要新增第二个真相源。** 现状文档以各子系统的 `docs/manual/` 与 `README.md` 为准；`docs\archive\PROJECT_DOCS.md`（151KB）是**历史档案**（迁移计划、架构评估、i18n 审计、失败复盘），其自身 README 已声明「现状以 `docs/manual/` 为准」。**不要**把现状写回 `PROJECT_DOCS.md`。
-6. **破坏性操作先确认。** 删除目录、批量移动、改数据库、动 nginx 配置、重启生产服务（7038/7090/9267）前，先说明影响面并取得确认。工作区里有多个 `start.bat` / `stop.bat` / `*_ensure.bat`，误跑会打断在看板上看数据的人。
+6. **破坏性操作先说明影响面。** 删除目录、批量移动、改数据库、动 nginx 配置、直接手工重启生产服务（7038/7090/9267）前，先说明影响面；工作区里有多个 `start.bat` / `stop.bat` / `*_ensure.bat`，误跑会打断在看板上看数据的人。**唯一自动例外**：PR 通过三门禁合入后，由 `OLBR_DeployWatcher` 按变更清单自动部署/重启属于已授权的无人值守流程（见 1d 第 6 步），不逐次确认；手工直接操作仍须说明影响面并遵守本约束。
 6b. **本机（MSNOC1 / .20）nginx 的生效目录是 `D:\02_olbr_portal\nginx-1.28.0\`（2026-11-18/19 切生产后）。** 这条经历过两次事故，务必按现状操作：
    - **生效位置**：`D:\02_olbr_portal\nginx-1.28.0\`，80/443 的 nginx 进程 `ExecutablePath` 来自这里。**改本机配置只改 `D:\02_olbr_portal\nginx-1.28.0\conf\nginx.conf`。**
    - **历史（2026-10-01 ~ 2026-11-18）**：那时 80/443 由 `D:\01_RPA\nginx-1.28.0\` 持有；`D:\01_RPA\nginx-1.28.0\` 现在**已不持有 80/443**，不要再改它。`D:\01_olbr_portal\nginx-1.28.0\` 更只是切换前的旧线，只作为回退目标存在。
@@ -282,7 +282,7 @@
 
 - `risk:high`（生产库、VMAX 数仓、nginx、生产服务重启、发布/打包、
   数据库迁移与凭据、改 CI/门禁本身）是**加严追踪标签，不是人工审批门禁**（2026-12-28 用户取消人工确认）：
-  必须满足全部门禁（CI 全绿 + 冒烟绑定当前 head + 独立审核 passed），自动部署后必须实测健康，失败自动回滚并报警；物理世界需要人操作的事项（如扫码、现场检查）仍如实通知用户，不伪装自动完成；
+  必须满足全部门禁（CI 全绿 + 冒烟绑定当前 head + 独立审核 passed），自动部署后必须实测健康，失败自动回滚并报警；物理世界需要人操作的事项（如扫码、现场检查）仍如实通知用户，不伪装自动完成；**授权范围仍只覆盖当次列明的任务与文件，不得借无人值守名义扩大范围。**
 - 禁止直接推 `main`；合并只能走 `auto-merge.yml` 的三门禁
   （CI 全绿 + `smoke-passed` 绑定当前 head + 审核记录）；不得手动合并。
 - 所有任务（含 `risk:high`）三门禁齐后 auto-merge 自动合入，不再等用户说「到合并」（见 1c 第 6 条）。
@@ -396,20 +396,23 @@ head + 审核记录），Agent 自身不得手动合并。
   不要声称完成；只有 GitHub 显示 `merged=true` 且合并 commit 进了 `main`
   才算合入完成。
 
-**第 6 步 · 合入 ≠ 上线：生产部署（在 MSNOC1 根目录做）**
-- 合入后代码还没进生产。部署顺序固定：
-  1. 根目录 `git switch main` → `git fetch platform --prune` →
-     `git merge --ff-only platform/main`（根目录必须干净，有本地改动先处理归属，
-     不许覆盖丢弃）。
-  2. 改了前端源码 → 重建前端（构建产物 `apps\_fe_dist`）；改了后端 →
-     重启对应常驻进程（my_app 后端 7038、前端 7090、门户 9267，
-     启停走 `ops\deploy\portal-ctl.ps1`，生产树禁用 `start_all.ps1`/`stop_all.ps1`）。
-  3. 只改源码、只重建、只重启一个进程都不算部署完成（见第二节 split-brain 事故）。
-  4. 部署后实测：读 live 接口/OpenAPI 对照源码、打开页面确认新功能/新文案真的出现，
-     结果贴回 PR 或任务记录。
-- **生产重启自动化（2026-12-28 用户新口径）**：由已安装的 `OLBR_DeployWatcher`（每分钟 -Once）在 main 三门禁合入后
-  自动拉取、按改动重建/迁移/同步根导航、`portal-ctl restart`、健康实测；失败自动回滚/报警。agent 不再等用户定重启窗口，
-  只需核对 `TMP\deploy-watcher-state.json`、`TMP\deploy-history.jsonl` 和实测证据后报告。
+**第 6 步 · 合入 ≠ 上线：自动部署（OLBR_DeployWatcher）与例外**
+- 默认且唯一的常规发布通道是已安装的生产计划任务 `OLBR_DeployWatcher`（每分钟 `deploy-watcher.ps1 -Once`，生产根 `D:\02_olbr_portal` 的 `PRODUCTION.flag` 守卫）。PR 经三门禁 auto-merge 进入 main 后，Worker 自动：
+  1. `git merge --ff-only <target>` 更新生产根；
+  2. 前端/门户源码改动则 `npm run build` 重建对应构建产物；`alembic/versions/*` 改动则 `python -m alembic upgrade head`；`root-nav` 改动则同步 nginx 根导航；
+  3. 任何 `apps/*`、nginx conf 或 `portal-ctl.ps1` 变更则 `portal-ctl restart`（生产树禁用 `start_all.ps1`/`stop_all.ps1`）；
+  4. 健康实测 `/api/health`、`/myapp/`、`/uniplam/`、`9269/health`、`/`；失败则 `git reset --keep <prev>` + 重建旧前端 + `portal-ctl restart` + 再次健康实测；
+  5. 记录 `TMP\deploy-watcher.log`、`TMP\deploy-history.jsonl`、`TMP\deploy-watcher-state.json`，不能回滚或恢复时写 `TMP\deploy-watcher-ALERT.txt`。
+- agent **不再等待用户定重启窗口，也不手工重复部署**；合入后轮询 `TMP\deploy-watcher-state.json`/历史直到 `status=success` 且 `deployedSha` 等于合并 commit，再读 live 接口/OpenAPI 对照源码或页面实测并写回报告。只改源码、只重建、只重启一个进程都不算部署完成。
+- **自动部署的例外（Worker 会阻断/回滚并报警，不自动硬闯；需人工处理）**：
+  - 依赖清单变更（`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` / `requirements*.txt`）不会自动安装依赖，Worker 在合入前 blocked + ALERT；
+  - 目标 commit 改动与生产根未提交/未跟踪文件有交集、生产根不干净、目标不是已部署 HEAD 的后代、或发布前生产健康已不健康 → blocked + ALERT；
+  - 同一 target 发布失败后 `failedSha` 抑制自动重试，需新 commit 或人工 `deploy-watcher.ps1 -Once -RetryFailed`；
+  - 回滚失败 `rollback-failed` 持续阻断并报警，绝不把现场 HEAD 校准成已部署；
+  - 数据库迁移失败时自动回滚代码/重启，但**不自动 downgrade 数据库**，需人工按迁移方案处理；
+  - 物理扫码、外部账号操作、VMAX 数仓写入等需外部动作的事项仍通知用户；
+  - 非生产根 / 隔离副本 / 未安装或停止的 Worker 不走自动部署。
+- 出现上述例外或 Worker 未运行：状态只能报「已合入未部署」并说明阻塞，不得谎称上线；手工恢复须遵守第四节第 6 条并记录影响面。
 
 **第 7 步 · 收尾报告与完成判定**
 - 只有以下两种情况才可收尾：
