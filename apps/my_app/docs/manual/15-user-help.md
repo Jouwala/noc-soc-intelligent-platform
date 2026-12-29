@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-28。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-29。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（95 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（96 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（95 个）
+### 3.3 全量任务清单（96 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -173,6 +173,7 @@
 | WhatsApp 知识库同步（TT 级别规则） | `whatsapp_kb_sync_tt_rules` | `35 4 * * *` | n | `services/whatsapp/whatsapp_kb_service.py → run_whatsapp_kb_sync_after_tt_rules → whatsapp-kb-bot/scripts/sync-kb.mjs` |
 | 日志文件清理 | `log_cleanup` | `17 3 * * *` | m | `services/cleanup/log_cleanup.py → run_log_cleanup` |
 | 临时产物清理 | `tmp_cleanup` | `47 3 * * *` | m | `services/cleanup/tmp_cleanup.py → run_tmp_cleanup` |
+| PG 大表保留期清理 | `pg_retention_cleanup` | `52 3 * * *` | m | `services/cleanup/pg_retention.py → run_pg_retention_cleanup` |
 | TTs and MTTR 报表生成 | `tt_mttr_report_generate` | `20 7 * * *` | m | `services/tt/tt_mttr_report.py → run_tt_mttr_report` |
 | RAN 用户身份清单（VoLTE/N78） | `gp_ran_user_sync` | `20 13 * * *` | g | `services/gp_ran/gp_ran_sync.py → run_gp_ran_user_sync` |
 | IPT 站点电源采集 | `ipt_power_collect` | `*/5 * * * *` | m | `services/ipt_data/ipt_power_collector.py → run_ipt_power_collect` |
@@ -1808,6 +1809,26 @@
 - 2026-11-20 起并入 data/ 残留：此前 data/cnn_ume/exports 的 2026-07-31 导出文件躺了四个月无人发现（写入方改内存模式、删除逻辑只删刚读到的那一个、data/ 被 gitignore 挡住）
 - 与 log_cleanup（03:17）错峰，避免同一时段两次全盘扫描
 
+#### PG 大表保留期清理（`pg_retention_cleanup`）
+
+- 默认 cron: `52 3 * * *`　|　worker 组: **m**
+- 工作流脚本: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
+
+**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
+
+**工作流与数据流**:
+
+1. 每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除
+1. 按每张表自己的 TEXT 时间格式生成 UTC 截断值（Metro_ring 是 ISO-T+00:00，其余是空格格式），并加 2000-01-01 同格式下界与整串格式正则；空串/脏值/另一种格式不会被误删
+1. 按 ctid 每次最多删 5 万行、每表单次最多 100 万行；单表失败只记错误，不拖垮其他表
+
+**维护要点**:
+
+- PRTG 原始采样 90→30 天由 prtg collector 自己的 prune 执行，ipt_power 快照 7→3 天由 ipt_power_collector 自己执行，本任务不重复删
+- 本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表
+- DELETE 只释放页给复用，磁盘真正变小还要低峰 VACUUM/REINDEX 或 pg_repack；本任务不自动 VACUUM FULL
+- 新增/调整保留期必须同时核对页面最大回溯窗口、帮助文案与 tests/test_pg_retention.py
+
 #### TTs and MTTR 报表生成（`tt_mttr_report_generate`）
 
 - 默认 cron: `20 7 * * *`　|　worker 组: **m**
@@ -1872,7 +1893,7 @@
 1. 弹性（11-06 复盘）：cron */2 → */5 留出上游喘息窗口；整轮硬上限 100→240s 把空出的 200s 用起来，慢轮不再提前放弃尾部站；filter-map 增加 1 次短重试与「上轮站点清单」降级，瞬时抖动不再整轮判失败；连续 3 轮完全无法采集才告警，数据陈旧由 20 分钟巡检兜底
 1. 弹性（11-05 复盘）：池内单请求 20s 超时（12s 会误杀「慢但会成功」的请求并形成超时风暴）+ popup 失败站在硬上限内补采一轮 + 单轮 popup 成功率 <25% 视为上游被压垮并计入退避；退避按连续失败 5/10/20 分钟（封顶 30），退避期整轮静默跳过、不发失败通知，任一轮成功自动清零
 1. 合成落库：全站每轮各写一条快照（popup KPI 为底、有 diagram 的站覆盖明细列，source 记 popup/diagram；popup 行 raw 不落 JSON 控表体积，diagram 明细另存 ipt_power_site_detail 每站最新一条，已剥设备凭据）
-1. 清理 7 天前旧快照（2026-11-08 由 2 天放宽，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor
+1. 清理 3 天前旧快照（2026-12-29 由 7 天收紧到 3 天，页面时间窗同步收窄为 6h/24h/72h，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor
 
 **维护要点**:
 
@@ -1881,7 +1902,7 @@
 - 凭据：环境变量 IPT_USERNAME / IPT_PASSWORD 优先，缺省读同目录 url.txt 头部「用户名：/密码：」两行；url.txt 含明文密码，已被 gitignore（url*.txt 规则）覆盖不会入库
 - 密码模式（password grant）实测被拒（unauthorized_client），只有 rubix-web 允许授权码/隐式流 → 登录走表单模拟；若登录页结构变化，任务会报「登录页结构变化」
 - 单站失败只计数不阻断本轮（popup 失败下轮自然重试，diagram 失败由游标下一轮补）；改采集器代码后需重启 m 组 worker，只改 watch_sites.json 不用重启
-- 快照保留 7 天（RETENTION_DAYS，2026-11-08 由 2 天放宽，让页面 72h/7d 时间窗真能看到 7 天曲线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常
+- 快照保留 3 天（RETENTION_DAYS，2026-12-29 由 7 天收紧；页面时间窗与接口上限同步收到 72h，7d 档已下线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常
 - 消费方：?page=ipt_power（站点电源查询页，左 3/5 地图 + 右 2/5 清单表）；「立即刷新」按钮走 routers/ipt_power.py 的 /refresh 实时直查，与本任务共用登录缓存
 
 #### RAN 网元管理表同步（`ran_element_management_sync`）
@@ -3081,10 +3102,10 @@ XDR 查询自检（入口：网络 → XDR 查询自检（地址 ?page=vmax_self
 - 地图卡标题右侧的「县底色」下拉有三档：**按县分色（默认）** = 15 个县各一种类别色 + 县名与站点数标签，色表与人员地图页（?page=person）共用同一份，颜色只表示「这是哪个县」、不带数值含义；**平均 SOC** = 该县「有 SOC 快照的站点」的平均 SOC，≥80% 绿 / 60~80% 黄 / <60% 红，参与平均不足 3 站归灰；**不填充** = 素底图。鼠标停在县块上看该县站点数与平均 SOC，完整口径见「数据口径说明」第 4 段
 - 主表 = 全站清单 + 每站**最新一条**电源快照；「连接状态」来自平台的 filter-map（每 5 分钟刷新一次），online/offline 直接反映站点网关的可达性
 - ⚡ 图标 = 关注站点：watch_sites.json 的 sites 内站点每轮必采 diagram 完整明细；其余站点的明细由 full_shard 分片轮采覆盖（约 20 分钟一轮），KPI 快照（SOC/负载/太阳能/柴油/告警）每轮全站尽力采集，上游承压时由 kpi_cursor 环形续采（等效每站 5~15 分钟）。配置在 backend/services/ipt_data/watch_sites.json，**不要在 sites 里配 "*"**
-- 单站详情是**右侧通高抽屉**（形态同 MW 微波实时点链路、GIS 地图点站点：贴右滑入 + 遮罩 + 与 GIS 抽屉同宽、桌面约 810px + 内容区自己滚动），标题栏带「立即刷新」与 ×，Esc / 点遮罩 / × 均可关闭；抽屉顶部有站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新），下面依次是六张数字卡（一行 3 张）+ **设备明细卡**（一行 2 张：发电机 R/S/T 相电压相电流与运行模式 / 电池组容量与今日电压 / 油箱油位 / 主源状态）+ 活动告警列表 + 近 N 小时趋势曲线，时间范围 6h/24h/72h/7d 可切
+- 单站详情是**右侧通高抽屉**（形态同 MW 微波实时点链路、GIS 地图点站点：贴右滑入 + 遮罩 + 与 GIS 抽屉同宽、桌面约 810px + 内容区自己滚动），标题栏带「立即刷新」与 ×，Esc / 点遮罩 / × 均可关闭；抽屉顶部有站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新），下面依次是六张数字卡（一行 3 张）+ **设备明细卡**（一行 2 张：发电机 R/S/T 相电压相电流与运行模式 / 电池组容量与今日电压 / 油箱油位 / 主源状态）+ 活动告警列表 + 近 N 小时趋势曲线，时间范围 6h/24h/72h 可切（快照保留 3 天，7d 档已下线）
 - **「立即刷新」是实时直查平台**（绕开 5 分钟节拍与分片轮次），查完自动补一条快照与明细——任何站点都能用它立即取数
 - 太阳能口径：无太阳能设备的站显示「-」；有设备的站**夜间（当地约 18:30~06:30）为 0 W 属正常**，白天常见 6~14 kW
-- 采集异常（任务未运行/上一轮失败）会在页面顶部出黄色横幅；快照默认保留 7 天，超期自动清理
+- 采集异常（任务未运行/上一轮失败）会在页面顶部出黄色横幅；快照保留 3 天（2026-12-29 由 7 天收紧），超期自动清理，页面时间窗为 6h/24h/72h
 - 「导出 Excel」出主表全列（含 SOC/负载/太阳能/柴油/告警数/快照时间）
 - 搜索词、时间范围、选中站点都写进 URL（iptKw / iptHrs / iptSite），刷新或把链接发给同事后条件还在
 

@@ -1157,6 +1157,19 @@ TASK_SPECS = [
          description_en="Two-stage cleanup: quarantine TMP entries idle beyond retention (default 7 days) and per-run byproducts under data/ (UME export intermediates, temp browser profiles, corrupt mirror snapshots, run summaries; per-rule retention), then purge expired quarantine; service paths whitelisted",
          default_cron="47 3 * * *", category="general"),
 
+    # 44b. PG 大表保留期清理（每天 03:52，2026-12-29 新增）
+    #      本机 PG 是唯一权威库（KPI_REMOTE_WRITE=0），删掉的历史补不回来。
+    #      ipran_ume 9 张 15 分钟表保留 35 天（看板默认 31 天 + 缓冲），
+    #      ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；分批删除、
+    #      每张表按自己的 TEXT 时间格式比较，避免格式混用误删或索引失效。
+    #      PRTG 原始 90→30 天由 collector.prune、ipt_power 7→3 天由采集器自己删。
+    dict(task_id="pg_retention_cleanup", name="PG 大表保留期清理",
+         name_en="PostgreSQL Table Retention Cleanup",
+         loader=("backend.services.cleanup.pg_retention", "run_pg_retention_cleanup"),
+         description="按用户确认的保留口径分批删除本机 PG 大表历史行：ipran_ume 9 张 15 分钟原始表保留 35 天、ran_kpi.rnc_kpi_hourly 保留 30 天；时间列均为 TEXT 且格式不统一，按各表格式生成 UTC 截断值比较；删除不可恢复，PG_RETENTION_DRY_RUN=1 只统计",
+         description_en="Batch-delete historical rows from large local PG tables: the 9 ipran_ume 15-minute raw tables keep 35 days and ran_kpi.rnc_kpi_hourly keeps 30 days; TEXT time columns use per-table UTC cutoff formats (deletion is irreversible; PG_RETENTION_DRY_RUN=1 only reports counts)",
+         default_cron="52 3 * * *", category="general"),
+
     # 45. TTs and MTTR 月粒度报表生成（每天 07:20，2026-10-04 新增）
     #     读 eflow_sync 每小时产出的 Site Down hourly Report（Processed Data 页），
     #     产出「分月 TTs / MTTR / SLA 目标」组合图工作簿给 EmailReports 页签下载。
