@@ -6730,7 +6730,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
   - **宽度与 GIS 下钻抽屉同宽，与 MW 页只是「同公式」**：本页 `DRAWER_WIDTH` 与 `pages/gismap/SiteDrilldownDrawer.tsx` 都写 `min(95vw, 45rem)`，同一根字号 → 像素级一致（桌面 **810px**）。`public/mw_real_time.html` 那份 legacy HTML 用的是同一个表达式，但它没设 `html{font-size}`，按浏览器默认 16px 算 = **720px**；站内根字号是 `index.css:680` 的 `clamp(14px,.55vw+12.2px,18px)`，桌面取到 18px。该文件 :187 的注释「45rem = 720px，与 GIS 抽屉保持一致」只对了前半句，GIS 那侧实际是 810px —— 位置与观感一致，宽度差 90px。
   - 另一档先例：`pages/personmap/PersonDrilldownDrawer.tsx` 刻意用 `min(95vw, 24rem)`，因为那页要求抽屉一像素都不挡地图；本页地图在左列，45rem 不冲突，所以跟 GIS 那一档。
   - **`iptSite` URL 参数即抽屉开关**：点开写入、关闭清除，带该参数的深链刷新后直接弹出对应站点。原先的「电源详情」常驻卡片已从页面下半屏删除，地图高度相应加大。
-- 抽屉内容：顶部紧凑站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新时间——「连接状态更新」原在弹窗标题栏，抽屉 header 只留标题 + 按钮，meta 收进这里）+ 六张数字卡（SOC / 电池电压 / 充电状态 / 负载 / 太阳能 / 发电机，**一行 3 张**）+ **设备明细卡**（发电机：名称/状态与保持时长/运行模式/额定容量/R-S-T 相电压相电流；电池组：名称/容量 Ah/系统电压/电量/今日电压 Min-Max/温度；油箱：油位/容量/比例/更新时间；市电与整流器：主源开关（AC Off 判定）/主源功率/整流电流/市电电压，**一行 2 张**）+ 活动告警标签列表 + **电源趋势曲线**（负载、太阳能左轴 W，SOC 右轴 %；时间窗 6h/24h/72h/7d 的 `Segmented` 在**曲线右上角**——2026-12-09 从页面筛选条搬进来，因为抽屉带遮罩、页面上的下拉在抽屉打开时点不到，用户因此以为曲线只有 24 小时；6~24h 画 5 分钟原始快照，72h 按 30 分钟均值、7d 按 1 小时均值降采样，纯函数在 `pages/iptPower/trendSeries.ts`，均值只算非空样本、整桶为空保持断线）。栅格刻意不写 `lg` 档：断点是**视口**的而不是容器的，照 1100px 弹窗排的 `lg=4`/`lg=6` 在 810px 抽屉里会变成一行 6 格 / 4 格，每格只剩 120~200px，数字卡标题会被挤成竖排。数据加载中显示 Spin，换站失败不再残留上一站内容。
+- 抽屉内容：顶部紧凑站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新时间——「连接状态更新」原在弹窗标题栏，抽屉 header 只留标题 + 按钮，meta 收进这里）+ 六张数字卡（SOC / 电池电压 / 充电状态 / 负载 / 太阳能 / 发电机，**一行 3 张**）+ **设备明细卡**（发电机：名称/状态与保持时长/运行模式/额定容量/R-S-T 相电压相电流；电池组：名称/容量 Ah/系统电压/电量/今日电压 Min-Max/温度；油箱：油位/容量/比例/更新时间；市电与整流器：主源开关（AC Off 判定）/主源功率/整流电流/市电电压，**一行 2 张**）+ 活动告警标签列表 + **电源趋势曲线**（负载、太阳能左轴 W，SOC 右轴 %；时间窗 6h/24h/72h 的 `Segmented` 在**曲线右上角**——2026-12-09 从页面筛选条搬进来，因为抽屉带遮罩、页面上的下拉在抽屉打开时点不到，用户因此以为曲线只有 24 小时；2026-12-29 快照保留期 7→3 天后 7d 档下线，旧链接的 168 回落为 24；6~24h 画 5 分钟原始快照，72h 按 30 分钟均值降采样，纯函数在 `pages/iptPower/trendSeries.ts`，均值只算非空样本、整桶为空保持断线）。栅格刻意不写 `lg` 档：断点是**视口**的而不是容器的，照 1100px 弹窗排的 `lg=4`/`lg=6` 在 810px 抽屉里会变成一行 6 格 / 4 格，每格只剩 120~200px，数字卡标题会被挤成竖排。数据加载中显示 Spin，换站失败不再残留上一站内容。
 - 采集状态横幅：任务未运行过或上一轮失败时黄色常驻告警（说「这次算错/没算」→ 常驻；口径解释 → `CalcChainNote` 默认收起，现放在页面数字卡之前，不随抽屉关闭而消失）。
 
 ### 41.3 注意事项
@@ -6752,7 +6752,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/ipt-power/sites?keyword=&watch_only=` | 站点清单 + 最新快照摘要（LEFT JOIN 各站 MAX(snap_time)，含告警/柴油/太阳能口径列） |
-| GET | `/api/ipt-power/site/{site_id}?hours=` | 单站详情 + 最新 diagram 明细（`ipt_power_site_detail`）+ 历史序列（`hours` 上限 192，7 天窗口传 168）；**不再下发 raw** |
+| GET | `/api/ipt-power/site/{site_id}?hours=` | 单站详情 + 最新 diagram 明细（`ipt_power_site_detail`）+ 历史序列（`hours` 上限 72，与 3 天快照保留期一致）；**不再下发 raw** |
 | POST | `/api/ipt-power/refresh` | 实时直查平台并落快照 + 明细（body: `{"query": "站名"}`） |
 | GET | `/api/ipt-power/status` | 采集运行状态（`ipt_power_meta.last_run`） |
 | GET | `/api/ipt-power/watch` | 当前关注清单 |
@@ -6885,7 +6885,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 | 环节 | 位置 |
 | --- | --- |
 | 上游 | PRTG API（只读账号；传感器目录 / 通道采样 / 状态事件） |
-| 采集 | `backend/services/prtg/runner.py` + `collector.py`，线程 **60 秒**一轮；原始采样保留 90 天 |
+| 采集 | `backend/services/prtg/runner.py` + `collector.py`，线程 **60 秒**一轮；原始采样保留 30 天（2026-12-29 由 90 天收紧，5m/1h 聚合仍保留 365/1000 天） |
 | 聚合 | `backend/services/prtg/collector.py` 的 `aggregate()`：60 秒 → 5 分钟 → 1 小时，供 24h / 7d / 30d 使用 |
 | 查询 | `backend/services/prtg/dashboard.py` |
 | 路由 | `backend/routers/prtg.py`：`/api/prtg/overview`、`/api/prtg/links`、`/api/prtg/links/{sensor_id}`、`/api/prtg/collector/status` |

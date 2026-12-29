@@ -1357,7 +1357,13 @@ def save_data_to_db_or_api(table_name: str, headers: list, data: list, api_failu
             logger.info(f"[DB][API] {table_name}: Written {rows_written} rows (pk={pk_cols})")
             # 远端成功 ≠ 本机有数据：看板要读本机 PG，必须主动镜像一份。
             # 镜像失败只告警，不影响任务成败（远端仍是权威库）。
-            if WRITE_LOCAL_MIRROR:
+            # 2026-12-29：db_writer_client.write_data() 现在会先经 local_kpi_write
+            # 直写本机 PG；在那之后若本地已成功，不能再调 mirror_rows_to_local，
+            # 否则同一批数据会被 upsert 两遍（WAL / 死元组 / 索引 churn 翻倍）。
+            # 只有本机直写未完成（失败或 skipped）时才走镜像兜底。
+            local_res = res.get("local") or {}
+            local_written = bool(local_res.get("ok")) and not local_res.get("skipped")
+            if WRITE_LOCAL_MIRROR and not local_written:
                 try:
                     n = mirror_rows_to_local(table_name, headers, data)
                     logger.info(f"[DB][MIRROR] {table_name}: {n} rows -> local PG")

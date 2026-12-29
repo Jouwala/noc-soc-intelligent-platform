@@ -129,8 +129,9 @@ type StatusInfo = {
   }
 }
 
-/** 曲线时间窗（小时）：抽屉里用分段开关切，值仍写进 URL 的 iptHrs（旧深链 6/72 可用）。 */
-const TREND_WINDOWS = [6, 24, 72, 168]
+/** 曲线时间窗（小时）：抽屉里用分段开关切，值仍写进 URL 的 iptHrs（旧深链 6/72 可用）。
+ *  2026-12-29 快照保留期 7→3 天，7d 档随之下线；旧链接里的 168 由未知值回落为 24。 */
+const TREND_WINDOWS = [6, 24, 72]
 /** 利比里亚国土中心（与 GISMap 的 LB_CENTER 同源：bbox 3.9,-11.7 ~ 8.75,-7.3）。
  *  县名标签的避让投影也吃这两个常量，故 zoom 必须提为模块级常量（引用相等性），
  *  不能只写在 JSX 的 `zoom={8}` 里另给图层传一份字面量 —— 两处漂移会让标签错位。 */
@@ -352,7 +353,7 @@ export default function IptPowerQuery() {
   /* ---- 曲线：左轴功率（W），右轴 SOC（%）----
    * 简化为双 y 轴：左 = load_power / solar_power（W），右 = battery_soc（%，0-1 → ×100）。
    * 电压/温度走详情数字卡，不进曲线（量纲太多互相压扁）。
-   * 长窗口先降采样（./iptPower/trendSeries.ts）：72 小时按 30 分钟均值、7 天按 1 小时均值，
+   * 长窗口先降采样（./iptPower/trendSeries.ts）：72 小时按 30 分钟均值，
    * 否则近 1900 个 5 分钟点在 810px 抽屉里每点不到半个像素。 */
   const trendRows = useMemo(() => downsample(history, hours), [history, hours])
   const chartOption = useMemo(() => {
@@ -363,7 +364,7 @@ export default function IptPowerQuery() {
       grid: { left: 56, right: 56, top: 36, bottom: 56 },
       xAxis: {
         type: 'category', data: xs,
-        /* 7 天 / 72 小时是等间隔的均值桶，标签不必斜排；hideOverlap 让 ECharts
+        /* 72 小时是等间隔的均值桶，标签不必斜排；hideOverlap 让 ECharts
            自己抽稀（否则百余个 "MM-DD HH:00" 会糊成一条黑带）。 */
         axisLabel: { ...axisLabel(isDark), rotate: hours > 24 ? 0 : 35, hideOverlap: true },
         axisLine: axisLine(isDark),
@@ -391,7 +392,6 @@ export default function IptPowerQuery() {
     { value: 6, label: t('ipt.win.h6') },
     { value: 24, label: t('ipt.win.h24') },
     { value: 72, label: t('ipt.win.h72') },
-    { value: 168, label: t('ipt.win.h168') },
   ], [t])
 
   const exportRows = useCallback(() => {

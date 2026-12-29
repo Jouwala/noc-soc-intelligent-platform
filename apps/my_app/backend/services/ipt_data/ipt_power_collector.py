@@ -62,12 +62,11 @@ SITES_TABLE = "ipt_power_sites"
 SNAP_TABLE = "ipt_power_snapshots"
 DETAIL_TABLE = "ipt_power_site_detail"
 META_TABLE = "ipt_power_meta"
-RETENTION_DAYS = 7           # 快照保留期（超出即删）。2026-11-03 原定 2 天控表体积，
-                             # 2026-11-08 如意要求改 7 天：页面时间窗本就有 168h(7d) 档、
-                             # 接口 hours 上限 192h，2 天保留期让 72h/7d 两档永远只能看到
-                             # 2 天曲线。当天实测 513 站 × 288 轮/天，2 天 = 33.7 万行 /
-                             # 555MB（含索引），线性外推 7 天约 103 万行 / 1.9GB；
-                             # popup 行 raw=NULL 仍是控体积的关键（当前仅 4.5 万行有 raw）。
+RETENTION_DAYS = 3           # 快照保留期（超出即删）。2026-12-29 用户确认由 7 天缩到 3 天：
+                             # 7 天约 100 万行 / 1.3GB，是 PG 里靠前的体积来源；
+                             # 页面/接口同步收窄到 72h 以内（7d/192h 档已移除），
+                             # 避免「选了 7 天却只有 3 天曲线」的误导。
+                             # popup 行 raw=NULL 仍是控体积的关键。
 
 # ---- 全站 popup KPI 层（2026-11-04：全站 5 分钟分辨率，2026-11-06 降频）----
 KPI_DEFAULT_WORKERS = 8      # 2026-11-05 复盘：12+8=20 并发把上游拖垮（顺序探测

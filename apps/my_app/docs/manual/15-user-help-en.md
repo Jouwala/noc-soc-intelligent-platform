@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-28.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-29.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (95 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (96 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (95 tasks)
+### 3.3 Full task catalog (96 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -173,6 +173,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | WhatsApp KB Sync (TT Level Rules) | `whatsapp_kb_sync_tt_rules` | `35 4 * * *` | n | `services/whatsapp/whatsapp_kb_service.py → run_whatsapp_kb_sync_after_tt_rules → whatsapp-kb-bot/scripts/sync-kb.mjs` |
 | Log Files Cleanup | `log_cleanup` | `17 3 * * *` | m | `services/cleanup/log_cleanup.py → run_log_cleanup` |
 | Temp Artifacts Cleanup | `tmp_cleanup` | `47 3 * * *` | m | `services/cleanup/tmp_cleanup.py → run_tmp_cleanup` |
+| PostgreSQL Table Retention Cleanup | `pg_retention_cleanup` | `52 3 * * *` | m | `services/cleanup/pg_retention.py → run_pg_retention_cleanup` |
 | TTs and MTTR Report Generate | `tt_mttr_report_generate` | `20 7 * * *` | m | `services/tt/tt_mttr_report.py → run_tt_mttr_report` |
 | RAN User Identity Lists (VoLTE/N78) | `gp_ran_user_sync` | `20 13 * * *` | g | `services/gp_ran/gp_ran_sync.py → run_gp_ran_user_sync` |
 | IPT Site Power Collect | `ipt_power_collect` | `*/5 * * * *` | m | `services/ipt_data/ipt_power_collector.py → run_ipt_power_collect` |
@@ -1808,6 +1809,26 @@ Workflow & maintenance notes per task:
 - data/ residue was folded in on 2026-11-20: a 2026-07-31 export sat in data/cnn_ume/exports for four months (writer switched to in-memory mode, delete logic only removed the file it had just read, and data/ is gitignored)
 - Staggered against log_cleanup (03:17) so the two full scans do not overlap
 
+#### PostgreSQL Table Retention Cleanup（`pg_retention_cleanup`）
+
+- Default cron: `52 3 * * *`　|　worker group: **m**
+- Workflow script: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
+
+**What it does**: Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 9 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible
+
+**Workflow & data flow**:
+
+1. Daily 03:52 scan the rows to delete using the built-in rules; PG_RETENTION_DRY_RUN=1 only reports counts
+1. Build a UTC cutoff in each table’s own TEXT time format (Metro_ring is ISO-T+00:00, the rest use a space), comparing the time column < cutoff so the index is usable
+1. Delete at most 50k rows per batch, 1M rows per table per run via ctid; a single-table failure is recorded without blocking others
+
+**Maintenance**:
+
+- PRTG raw 90->30 days is pruned by the PRTG collector itself, and ipt_power snapshots 7->3 days by ipt_power_collector; this task does not delete them again
+- Only the tables explicitly listed in RULES are touched; a missing table/time column is recorded as a failure — never guessed or created
+- DELETE only frees pages for reuse; real disk savings still need an off-peak VACUUM/REINDEX or pg_repack; this task never runs VACUUM FULL automatically
+- Changing a retention window requires checking the page maximum lookback, help text and tests/test_pg_retention.py together
+
 #### TTs and MTTR Report Generate（`tt_mttr_report_generate`）
 
 - Default cron: `20 7 * * *`　|　worker group: **m**
@@ -1871,7 +1892,7 @@ Workflow & maintenance notes per task:
 1. The popup KPI pool runs in the foreground: GET /popup for every site (8 threads, rotated via the kpi_cursor ring cursor so sites dropped at the hard deadline resume next round) concurrently with the diagram pool; both pools are bounded by the 240s round hard deadline (raised from 100s on 2026-11-06 to use the 200s freed by the */5 cadence; 300s period leaves 60s, no extra request pressure)
 1. Resilience (11-05 review): pooled requests use a 20s per-request timeout (12s killed slow-but-valid requests and caused a timeout storm) + one bounded retry pass for failed popups; a round with <25% popup success is treated as an overloaded upstream and counts toward the circuit breaker; backoff is exponential (5/10/20 min, capped 30 min) and silently skips whole rounds without failure notifications, auto-clearing on the first successful round
 1. Write one snapshot row per site per round (popup KPI as the base, sites with a diagram get the detail columns; source marks popup/diagram; popup rows store no raw JSON to control volume, diagram detail is kept per site in ipt_power_site_detail with device credentials stripped)
-1. Prune snapshots older than 7 days (widened from 2 days on 2026-11-08; pruned history cannot be recovered); write the run result to ipt_power_meta.last_run and the next start position to ipt_power_meta.shard_cursor
+1. Prune snapshots older than 3 days (tightened from 7 days on 2026-12-29; page windows and the API limit are reduced to 72h and the 7d option is removed; pruned history cannot be recovered); write the run result to ipt_power_meta.last_run and the next start position to ipt_power_meta.shard_cursor
 
 **Maintenance**:
 
@@ -1880,7 +1901,7 @@ Workflow & maintenance notes per task:
 - Credentials: env IPT_USERNAME / IPT_PASSWORD take priority, otherwise the “user/password” header lines of the local url.txt; url.txt contains a plaintext password — already gitignored via the url*.txt rule
 - The password grant is rejected upstream (unauthorized_client); only rubix-web allows code/implicit flows -> login is a form simulation; if the login page changes, the task reports a structure error
 - A single-site failure only increments counters and never aborts the round (popup retries next round naturally, diagram sites are retried by the cursor); restart the m-group worker after collector code changes, watch_sites.json changes need no restart
-- Snapshots are kept 7 days (RETENTION_DAYS, widened from 2 days on 2026-11-08 so the 72h/7d time windows actually show 7-day curves); PK (site_id, snap_time) dedupes re-runs; solar caliber: solarSets and rectifiers solarPower are the same mirrored value (max is taken), sites without solar have solar_available=0 and show "-", 0 W at night is normal
+- Snapshots are kept 3 days (RETENTION_DAYS, tightened from 7 days on 2026-12-29; page windows and the API limit are reduced to 72h and the 7d option is removed); PK (site_id, snap_time) dedupes re-runs; solar caliber: solarSets and rectifiers solarPower are the same mirrored value (max is taken), sites without solar have solar_available=0 and show "-", 0 W at night is normal
 - Consumer: ?page=ipt_power (map on the left 3/5, site table on the right 2/5); its "Refresh now" button goes through routers/ipt_power.py /refresh (live query) and shares the login cache
 
 #### RAN Element Management Sync（`ran_element_management_sync`）
