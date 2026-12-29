@@ -11,6 +11,9 @@
 # 不贴任何 review-result 标记、不改 auto-merge/review-gate 判定，门禁真相源不变。
 # 注意：issue_comment 工作流只在文件已位于默认分支 main 时才会被 GitHub 调度；
 # 本 PR 自身的复审发生在合入前，首次真实事件验证将是本工作流上线后的下一笔审核评论。
+# 2026-12-29 线上实测：创建 Issue 用 GITHUB_TOKEN，issues[opened] 事件不会触发 auto-dispatch，
+# 只能等不可靠的小时 schedule；因此 changes-requested 建单成功后立即在本 workflow 内执行一次
+# auto-dispatch 的 issue-event 扫描（同一套幂等 CAS/就绪判定，不是另写派单逻辑）。
 name: review-rework
 
 on:
@@ -18,7 +21,7 @@ on:
     types: [created]
 
 permissions:
-  contents: read
+  contents: write   # auto-dispatch 登记 refs/heads/dispatch/... 需要
   issues: write
   pull-requests: write
 
@@ -45,4 +48,9 @@ jobs:
           PYTHONPATH: apps/control-plane/backend
         run: |
           set -euo pipefail
-          python -m dispatch.review_rework --repo "${{ github.repository }}"
+          OUT="$(python -m dispatch.review_rework --repo "${{ github.repository }}")"
+          printf '%s\n' "$OUT"
+          if printf '%s' "$OUT" | python -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("action")=="created" and d.get("verdict")=="changes-requested" else 1)'; then
+            echo "返工工单已创建，立即触发 auto-dispatch（issue-event 扫描，幂等）"
+            EVENT=issues python apps/control-plane/backend/dispatch/auto_dispatch.py
+          fi
