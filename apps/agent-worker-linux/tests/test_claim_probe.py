@@ -1,4 +1,4 @@
-﻿"""CLI 集成：`--claim-probe` 单行 JSON / `--check` / `verify_concurrent_claim.py`。"""
+"""CLI 集成：`--claim-probe` 单行 JSON / `--check` / `verify_concurrent_claim.py`。"""
 
 from __future__ import annotations
 
@@ -160,18 +160,29 @@ def test_verify_concurrent_claim_tool_and_cleanup(fake_github, tmp_path):
     assert _refs(fake_github, "refs/heads/agent-lease/issue-1/")
 
     cleanup = _run([str(VERIFY_CLI), "--cleanup-winner", str(winner_file)])
-    assert cleanup.returncode == 0, cleanup.stdout + cleanup.stderr
-    assert _refs(fake_github, "refs/heads/agent-lease/issue-1/") == []
     # HWM 是只增不减的代次序列，这里不断言「恰好 1 条」：并发交错下，失败者可能
     # 在赢家「HWM 已建、lease 未建」的窗口里读到代次并推进到 token 2（ADR-7 §3.3
-    # 窗口；control-plane 的 test_ref_concurrency 有确定性复现用例），那条 ref
-    # 合法存在、cleanup 也只删 lease 不删 HWM。原断言 ==1 只在失败者恰好先读到
-    # 旧代次时成立，是 CI 偶发 assert 2 == 1 的根因。协议真不变量是：token 恰为
-    # 1..N 连续序列（每次铸造都是当前 max+1），且赢家的 token 在其中。
+    # 窗口；control-plane 的 test_ref_concurrency 有确定性复现用例）。HWM 只增不减，
+    # 认领用例的两个合法结果必须按协议都接受：
+    #   1) 失败者没抢到新代次 → 赢家 token 仍是 current → cleanup 成功、lease 清空；
+    #   2) 失败者已把 HWM 推进到 token 2 → 赢家的 token 1 已不是 current →
+    #      release 必须按安全边界抛 StaleFencing 拒绝旧 token 释放，残留 lease 等
+    #      TTL 到期后由 reaper 清理（fixture 时间不前进，本用例不模拟过期）。
+    # 只接受「cleanup 失败 + HWM 确实前进 + StaleFencing + 赢家 lease 仍在」这一种
+    # 竞态，其它 cleanup 失败仍判失败，不放宽门禁。
+    lease_refs = _refs(fake_github, "refs/heads/agent-lease/issue-1/")
     hwm_refs = _refs(fake_github, "refs/heads/agent-hwm/issue-1/")
     tokens = sorted(int(ref.rsplit("/", 1)[1]) for ref in hwm_refs)
     assert tokens == list(range(1, len(tokens) + 1)), hwm_refs
     assert int(winner["token"]) in tokens
+    if cleanup.returncode == 0:
+        assert lease_refs == []
+    else:
+        combined = cleanup.stdout + cleanup.stderr
+        assert "StaleFencing" in combined, combined
+        assert int(winner["token"]) < tokens[-1], (winner["token"], tokens)
+        lease_tokens = sorted(int(ref.split("/")[4]) for ref in lease_refs)
+        assert int(winner["token"]) in lease_tokens, (winner["token"], lease_refs)
 
 
 def test_worker_module_imports_without_repo_side_effects():
