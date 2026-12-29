@@ -9,6 +9,8 @@
 #   passed             → 自动关闭该 PR 仍开着的返工/阻断单。
 # 幂等：PR 评论里写 review-rework-opened 标记；同一 (pr, sha, verdict) 只建一次。
 # 不贴任何 review-result 标记、不改 auto-merge/review-gate 判定，门禁真相源不变。
+# 注意：issue_comment 工作流只在文件已位于默认分支 main 时才会被 GitHub 调度；
+# 本 PR 自身的复审发生在合入前，首次真实事件验证将是本工作流上线后的下一笔审核评论。
 name: review-rework
 
 on:
