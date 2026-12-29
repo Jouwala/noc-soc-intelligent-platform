@@ -319,3 +319,16 @@ def test_new_head_supersedes_trusted_orphan_ticket_after_pr_comment_failure() ->
     assert res["action"] == "created" and res["issue"] == 902 and res["superseded"] == [901]
     assert client.issues[901]["state"] == "closed"
     assert client.issues[902]["state"] == "open"
+
+
+def test_passed_does_not_close_ticket_referenced_for_another_pr() -> None:
+    other_marker = f"<!-- review-rework-opened: pr-88 sha-{SHA} verdict-changes-requested issue-777 -->"
+    client = FakeClient(_pr(), comments=[other_marker])
+    client.issues[777] = {
+        "number": 777, "state": "open", "title": "其他 PR 的返工单", "body": "",
+        "labels": [], "user": {"login": "github-actions[bot]"}, "author_association": "NONE",
+    }
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                     comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert res["action"] == "noop-passed" and res["closed"] == []
+    assert client.issues[777]["state"] == "open"

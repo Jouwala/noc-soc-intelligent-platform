@@ -361,6 +361,8 @@ def run_rework(
         closed: list[int] = []
         seen: set[int] = set()
         for item in list(existing) + list(searched):
+            if int(item["pr"]) != pr_number:
+                continue
             num = int(item["issue"])
             if num in seen or _issue_state(num) != "open":
                 continue
