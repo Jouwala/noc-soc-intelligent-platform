@@ -129,7 +129,13 @@ def test_background_failure_keeps_old_value_and_resets_flag():
 
     res = portal_qc._serve_cached(cache, boom, refresh=False, label="test")
     assert res["generated_at"] == "old" and res["stale"] is True
-    assert _wait_until(lambda: not cache["refreshing"]), "失败后 refreshing 没有复位"
+    # 等后台线程真正结束再断言：轮询 refreshing 在冒烟机高负载下会超时误报（#528），
+    # join 线程是确定性等待，不依赖机器速度。
+    for t in threading.enumerate():
+        if t.name == "qc-refresh-test":
+            t.join(10)
+            assert not t.is_alive(), "后台刷新线程 10s 内没有结束"
+    assert cache["refreshing"] is False, "失败后 refreshing 没有复位"
     assert cache["payload"]["generated_at"] == "old", "失败不应把旧值清掉"
 
 
@@ -199,7 +205,11 @@ def test_background_failure_marks_failed_and_next_request_surfaces_error():
 
     first = portal_qc._serve_cached(cache, boom, refresh=False, label="test")
     assert first["stale"] is True                    # 这一次仍给旧值，不砸面板
-    assert _wait_until(lambda: not cache["refreshing"])
+    for t in threading.enumerate():                  # 确定性等后台线程结束（#528）
+        if t.name == "qc-refresh-test":
+            t.join(10)
+            assert not t.is_alive(), "后台刷新线程 10s 内没有结束"
+    assert cache["refreshing"] is False
     assert cache["failed_at"] is not None
 
     with pytest.raises(RuntimeError):
