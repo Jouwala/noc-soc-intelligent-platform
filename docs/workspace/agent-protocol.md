@@ -90,7 +90,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 - **审核与 QA 并行**：`state:in-review` 表示“PR 已开、待独立审核”（Phase 2 P2-1，#131），由开发 Agent 在 TASK_COMPLETED 时打上；watcher 在冒烟开始时按上条摘掉它（既有行为，QA 状态单值化），此后审核状态不由 Issue 标签承载，而由 PR 评论里的 review-result 标记承载（passed / changes-requested / blocked，绑定 head SHA），与 QA 标签并行存在、互不覆盖。`state:in-review` 的进入/退出仍是“开发 Agent 打、watcher 摘”，不是审核者打的——这是已知缺口，待 Phase 2 后续收口。
 - `state:blocked` 可从任何状态进入（依赖未满足、等用户决定），解除阻塞后回到原状态。
 - `needs-replan` 不是状态，是终止标记：进入条件是**同一根任务第 4 次 QA 失败**（已有 3 轮修复 Issue 后再失败），由 auto-fix 打上并停手（`.github/workflows/auto-fix.yml:126-146`）；已带 `needs-replan` 的 Issue，auto-fix 整体跳过（`:90-93`）。退出只能靠 Muse 1 重新规划后人工处理 [人/Agent]。
-- `risk:high` 与状态标签并存：涉及生产环境、数据库结构、VMAX、nginx、生产服务重启的任务必须打，合并前须用户明确批准。
+- `risk:high` 与状态标签并存：涉及生产环境、数据库结构、VMAX、nginx、生产服务重启的任务必须打，作为加严追踪标签；**不是人工审批门禁**（2026-12-28 用户取消人工确认）。仍必须 CI 全绿 + 冒烟绑定当前 head + 独立审核 passed 三门禁齐才能由 auto-merge 自动合入，合并后由自动发布 Worker 部署实测并在失败时回滚报警。
 - `do-not-merge` 一票否决：有它在，`auto-merge.yml` 绝不合并（`.github/workflows/auto-merge.yml:153`）。
 
 ## 四、失败与返工流程
