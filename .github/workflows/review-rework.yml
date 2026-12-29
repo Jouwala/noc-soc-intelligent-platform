@@ -31,6 +31,9 @@ jobs:
     if: >-
       github.event.issue.pull_request != null &&
       github.event.comment.user.login != 'github-actions[bot]' &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'COLLABORATOR') &&
       contains(github.event.comment.body, 'review-result:')
     runs-on: ubuntu-latest
     timeout-minutes: 10

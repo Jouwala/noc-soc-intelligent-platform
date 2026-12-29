@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ AUTHOR_RE = re.compile(r"执行者标识\s*[:：]\s*([^\n]+)")
 AGENT_PREFIX_RE = re.compile(r"^\s*(?:Agent\s*[:：]\s*)?", re.I)
 NAME_RE = re.compile(r"([A-Za-z0-9_-]+(?:\s+[0-9]+)?)")
 BRANCH_AGENT_RE = re.compile(r"^agent/(muse-[1-5]|msnoc1-claude|lead)-")
+TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
 class GitHubError(RuntimeError):
@@ -94,6 +96,29 @@ class GitHubClient:
             if len(data) < 100:
                 break
         return all_comments
+
+    def search_issues(self, query: str) -> list[dict[str, Any]]:
+        data = self.request(
+            "GET",
+            "/search/issues?q=" + urllib.parse.quote(query, safe="") + "&per_page=100",
+        )
+        return list((data or {}).get("items") or [])
+
+
+def is_trusted_comment(comment: Any, repo_owner: str) -> bool:
+    """只信任仓库 owner（其下所有 Agent 共用账号）与 GitHub Actions 机器人。
+
+    公开仓任何外部用户都能评论；独占行 review-result / review-rework-opened
+    标记若不校验作者，可被用来伪造返工单或伪造「已建单」关掉真工单。
+    """
+    if not isinstance(comment, dict):
+        return False
+    user = comment.get("user")
+    login = str((user or {}).get("login") or comment.get("user_login") or "").strip().lower()
+    if login and login in (repo_owner.strip().lower(), "github-actions[bot]"):
+        return True
+    association = str(comment.get("author_association") or "").strip().upper()
+    return association in TRUSTED_ASSOCIATIONS
 
 
 def parse_rework_markers(bodies: list[str]) -> list[dict[str, Any]]:
@@ -190,9 +215,17 @@ def build_ticket(
                 "",
                 owner_line,
                 "",
+                "## 优先级",
+                "",
+                "P1",
+                "",
                 "## 文件修改范围",
                 "",
                 "以审核评论逐条列出的阻塞项涉及的文件为准；在原 PR 分支修改，不做无关重构。",
+                "",
+                "## 依赖任务",
+                "",
+                "无（本工单直接跟进原 PR 审核意见，不挂在其他任务依赖链下）",
                 "",
                 "## 验收标准",
                 "",
@@ -225,10 +258,30 @@ def build_ticket(
             f"审核评论：{link}",
             f"原执行者标识：{author or '未声明'}",
             "",
+            "## 负责人",
+            "",
+            "无（阻断事件单不自动派单；由协调者/责任人处理）",
+            "",
+            "## 优先级",
+            "",
+            "P0（审核阻断）",
+            "",
+            "## 文件修改范围",
+            "",
+            "本单只做事件跟踪，不自动改代码；如需改代码须另建合法任务并重新审核。",
+            "",
+            "## 依赖任务",
+            "",
+            "无",
+            "",
             "## 验收标准",
             "",
             "- [ ] 审核阻断原因被处理（若需用户/外部决定，保留证据）",
             "- [ ] 重新完成独立审核并对新 head 贴 `passed` 标记",
+            "",
+            "## 所属分支",
+            "",
+            f"`{branch}`（原 PR 分支）",
             "",
             "## 当前状态",
             "",
@@ -252,11 +305,18 @@ def run_rework(
     comment_body: str,
     comment_url: str,
     builders: list[str] | tuple[str, ...],
+    comment_trusted: bool = False,
 ) -> dict[str, Any]:
-    """处理一条 PR 评论；返回可断言的动作结果。"""
+    """处理一条 PR 评论；返回可断言的动作结果。
+
+    `comment_trusted` 必须由调用方按 GitHub 评论作者身份计算；默认 False
+    （公开仓外部用户伪造独占行标记不能建单/关单）。
+    """
     pr = client.request("GET", f"/repos/{repo}/pulls/{pr_number}")
     if pr.get("state") != "open":
         return {"action": "skip", "reason": "PR 非 open"}
+    if not comment_trusted:
+        return {"action": "skip", "reason": "评论作者不在受信名单（OWNER/MEMBER/COLLABORATOR/github-actions[bot]）"}
     markers = parse_review_markers([comment_body])
     if not markers:
         return {"action": "skip", "reason": "无合规 review-result 独占行标记"}
@@ -265,62 +325,109 @@ def run_rework(
     if marker["pr"] != pr_number or marker["sha"] != head_sha:
         return {"action": "skip", "reason": "审核标记属于旧 head 或别的 PR"}
     verdict = marker["verdict"]
+    owner = repo.split("/", 1)[0]
     existing_comments = client.list_issue_comments(repo, pr_number)
-    existing = parse_rework_markers([c.get("body") or "" for c in existing_comments])
+    trusted_comments = [c for c in existing_comments if is_trusted_comment(c, owner)]
+    existing = parse_rework_markers([c.get("body") or "" for c in trusted_comments])
+    state_cache: dict[int, str] = {}
+
+    def _issue_state(issue_number: int) -> str:
+        if issue_number not in state_cache:
+            issue = client.request("GET", f"/repos/{repo}/issues/{issue_number}")
+            state_cache[issue_number] = str(issue.get("state") or "")
+        return state_cache[issue_number]
 
     if verdict == "passed":
         closed: list[int] = []
         for item in existing:
-            if item["pr"] != pr_number:
+            if item["pr"] != pr_number or _issue_state(item["issue"]) != "open":
                 continue
-            issue = client.request("GET", f"/repos/{repo}/issues/{item['issue']}")
-            if issue.get("state") == "open":
-                _close_issue(
-                    client,
-                    repo,
-                    item["issue"],
-                    f"审核对 PR #{pr_number} 当前 head `{head_sha}` 给出 passed，自动关闭返工/阻断单。\n\n"
-                    f"<!-- review-rework-closed: pr-{pr_number} sha-{head_sha} issue-{item['issue']} -->",
-                )
-                closed.append(item["issue"])
+            _close_issue(
+                client,
+                repo,
+                item["issue"],
+                f"审核对 PR #{pr_number} 当前 head `{head_sha}` 给出 passed，自动关闭返工/阻断单。\n\n"
+                f"<!-- review-rework-closed: pr-{pr_number} sha-{head_sha} issue-{item['issue']} -->",
+            )
+            closed.append(item["issue"])
         return {"action": "closed" if closed else "noop-passed", "closed": closed}
 
     if verdict not in ("changes-requested", "blocked"):
         return {"action": "skip", "reason": f"verdict={verdict} 不处理"}
-    if any(i["pr"] == pr_number and i["sha"] == head_sha and i["verdict"] == verdict for i in existing):
-        return {"action": "skip", "reason": "该 pr/head/verdict 已建过事件单（幂等）"}
+
+    # 幂等①：PR 评论里受信作者写的 opened 标记，且对应工单仍 open。
+    # 旧单已关闭（passed 后同 head 改判/重开）不算重复，允许建新单或重新打开事件单。
+    for item in existing:
+        if (
+            item["pr"] == pr_number
+            and item["sha"] == head_sha
+            and item["verdict"] == verdict
+            and _issue_state(item["issue"]) == "open"
+        ):
+            return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）"}
+
+    # 幂等②（覆盖部分失败）：建单成功但 PR 评论标记没贴上时，按 Issue 正文里的
+    # `<!-- review-rework: pr-N sha-... verdict-... -->` 搜索已存在的 open 工单；
+    # 找到就补记 PR 标记并返回 reconciled，绝不重复建第二张。
+    query = (
+        f'repo:{repo} is:issue is:open in:body '
+        f'"review-rework: pr-{pr_number} sha-{head_sha} verdict-{verdict}"'
+    )
+    found_tickets: list[dict[str, Any]] = []
+    if hasattr(client, "search_issues"):
+        for item in client.search_issues(query):
+            body = str(item.get("body") or "")
+            if item.get("pull_request"):
+                continue
+            if f"<!-- review-rework: pr-{pr_number} sha-{head_sha} verdict-{verdict} -->" in body:
+                found_tickets.append(item)
+    if found_tickets:
+        existing_number = int(found_tickets[0]["number"])
+        known = any(i["pr"] == pr_number and i["issue"] == existing_number for i in existing)
+        if not known:
+            note = f"已存在对应的返工/阻断事件单 #{existing_number}（上次执行部分失败后对账补记，不重复建单）。"
+            marker_comment = (
+                f"<!-- review-rework-opened: pr-{pr_number} sha-{head_sha} verdict-{verdict} issue-{existing_number} -->\n"
+                f"审核跟进（review-rework 自动对账）：{note}"
+            )
+            client.request("POST", f"/repos/{repo}/issues/{pr_number}/comments", {"body": marker_comment})
+        return {
+            "action": "reconciled",
+            "verdict": verdict,
+            "issue": existing_number,
+            "marker_posted": not known,
+        }
 
     payload, label, defaulted = build_ticket(
         pr=pr, marker=marker, comment_url=comment_url, builders=builders
     )
     issue = client.request("POST", f"/repos/{repo}/issues", payload)
     issue_number = int(issue["number"])
-    # 新结论替代同一 PR 的旧 head 返工单：关闭旧单，避免两个 builder 同时改同一分支。
+    state_cache[issue_number] = "open"
+    # 新结论替代同一 PR 的旧返工单：关闭旧的 open 单，避免两个 builder 同时改同一分支。
     superseded: list[int] = []
     for item in existing:
-        if item["pr"] != pr_number:
+        if item["pr"] != pr_number or item["issue"] == issue_number:
             continue
-        old = client.request("GET", f"/repos/{repo}/issues/{item['issue']}")
-        if old.get("state") == "open":
+        if _issue_state(item["issue"]) == "open":
             _close_issue(
                 client,
                 repo,
                 item["issue"],
                 f"PR #{pr_number} 已有新的审核结论（head `{head_sha}`，verdict={verdict}），旧返工单自动关闭以免重复改同一分支。",
             )
+            state_cache[item["issue"]] = "closed"
             superseded.append(item["issue"])
     if verdict == "changes-requested":
         note = f"已自动建立返工单 #{issue_number}，负责人 {label}"
         if defaulted:
             note += "（默认回派，请协调者复核）"
         note += "。请按审核意见修复后推送新 head，等待复审。"
-        issue_title = payload["title"]
     else:
         note = f"已自动建立审核阻断事件单 #{issue_number}（state:blocked，不自动派单、不自动合入）。请协调者/责任人处理。"
-        issue_title = payload["title"]
     pr_comment = (
         f"<!-- review-rework-opened: pr-{pr_number} sha-{head_sha} verdict-{verdict} issue-{issue_number} -->\n"
-        f"审核跟进（review-rework 自动）：{note}\n\n- 事件单：{issue_title} #{issue_number}"
+        f"审核跟进（review-rework 自动）：{note}\n\n- 事件单：{payload['title']} #{issue_number}"
     )
     client.request("POST", f"/repos/{repo}/issues/{pr_number}/comments", {"body": pr_comment})
     return {
@@ -347,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     pr_number = args.pr
     body = ""
     url = args.comment_url
+    comment_trusted = False
     if args.event and Path(args.event).is_file():
         event = json.loads(Path(args.event).read_text(encoding="utf-8"))
         comment = event.get("comment") or {}
@@ -357,6 +465,7 @@ def main(argv: list[str] | None = None) -> int:
         pr_number = int(issue.get("number") or pr_number)
         body = str(comment.get("body") or "")
         url = url or str(comment.get("html_url") or "")
+        comment_trusted = is_trusted_comment(comment, args.repo.split("/", 1)[0])
     if args.comment_file:
         body = Path(args.comment_file).read_text(encoding="utf-8")
     if not pr_number or not body:
@@ -374,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
         comment_body=body,
         comment_url=url,
         builders=builders,
+        comment_trusted=comment_trusted,
     )
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return 0

@@ -24,6 +24,7 @@ SAMPLE = """\
 | Muse 1 | Coding Worker（可写代码）兼 Orchestrator | 独立 VM | x | 已注册 | — |
 | Muse 2 | 独立审核者（Reviewer）：不写代码 | 独立 VM | x | 已注册 | reviewer-muse-2 |
 | Muse 9 | 只读审查者（Reviewer） | 待确认 | x | 已注册（2026-11-16） | — |
+| lead | 本机 Coding Agent：角色不含 `Worker`，不进自动分派白名单 | 本机 | x | 已注册 | — |
 | Grok Bot | QA Worker | — | x | **已退役（2026-11-14）** | — |
 """
 
@@ -44,6 +45,7 @@ def test_live_registry_contains_all_active_workers() -> None:
     assert "agent:muse-4" in builders
     assert "agent:muse-5" in builders
     assert "agent:muse-2" not in builders  # Muse 2 专职独立审核，不再写代码
+    assert "agent:lead" not in builders  # lead 角色说明里的反引号示例 Worker 不算 Worker
     assert "agent:grok-bot" not in builders  # 已退役
 
 

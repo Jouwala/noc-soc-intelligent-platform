@@ -6,8 +6,8 @@ import pytest
 
 from dispatch.review_gate import format_review_marker
 from dispatch.review_rework import (
-    build_ticket,
     extract_author,
+    is_trusted_comment,
     normalize_agent_name,
     parse_rework_markers,
     run_rework,
@@ -22,18 +22,28 @@ REPO = "Jouwala/noc-soc-intelligent-platform"
 class FakeClient:
     def __init__(self, pr: dict, comments: list[str] | None = None) -> None:
         self.pr = pr
-        self.comments = [{"body": b} for b in (comments or [])]
+        self.comments = [self._trusted(b) for b in (comments or [])]
         self.next_issue = 900
         self.issues: dict[int, dict] = {}
         self.requests: list[tuple[str, str]] = []
+        self.fail_next_pr_comment = False
+
+    @staticmethod
+    def _trusted(body: str, login: str = "github-actions[bot]", assoc: str = "NONE") -> dict:
+        return {"body": body, "user": {"login": login}, "author_association": assoc}
 
     def list_issue_comments(self, repo: str, number: int) -> list[dict]:
         return list(self.comments) if number == self.pr["number"] else []
+
+    def search_issues(self, query: str) -> list[dict]:
+        return self.request("GET", "/search/issues?q=" + query)["items"]
 
     def request(self, method: str, path: str, payload: dict | None = None):
         self.requests.append((method, path))
         if method == "GET" and path.endswith(f"/pulls/{self.pr['number']}"):
             return self.pr
+        if method == "GET" and path.startswith("/search/issues?q="):
+            return {"items": [x for x in self.issues.values() if x["state"] == "open"]}
         if method == "GET" and "/issues/" in path and path.endswith("/comments"):
             return []
         if method == "POST" and path.endswith("/issues"):
@@ -50,7 +60,10 @@ class FakeClient:
         if method == "POST" and "/comments" in path:
             body = payload["body"]
             if path.endswith(f"/issues/{self.pr['number']}/comments"):
-                self.comments.append({"body": body})
+                if self.fail_next_pr_comment:
+                    self.fail_next_pr_comment = False
+                    raise RuntimeError("simulated: PR comment post failed after issue create")
+                self.comments.append(self._trusted(body))
             return {"id": len(self.comments)}
         if method == "GET" and "/issues/" in path:
             issue_no = int(path.rsplit("/", 1)[1])
@@ -85,24 +98,24 @@ def _labels(issue: dict) -> list[str]:
 
 def test_non_marker_and_inline_marker_are_ignored() -> None:
     client = FakeClient(_pr())
-    assert run_rework(client, repo=REPO, pr_number=77, comment_body="普通评论", comment_url="", builders=BUILDERS)["action"] == "skip"
+    assert run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body="普通评论", comment_url="", builders=BUILDERS)["action"] == "skip"
     inline = f"示例：`{_marker()}` 不算"
-    assert run_rework(client, repo=REPO, pr_number=77, comment_body=inline, comment_url="", builders=BUILDERS)["action"] == "skip"
+    assert run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=inline, comment_url="", builders=BUILDERS)["action"] == "skip"
     assert not client.issues
 
 
 def test_stale_head_or_other_pr_marker_is_ignored() -> None:
     client = FakeClient(_pr())
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(sha=OLD_SHA), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(sha=OLD_SHA), comment_url="", builders=BUILDERS)
     assert res["action"] == "skip" and "旧 head" in res["reason"]
-    res2 = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(pr=78), comment_url="", builders=BUILDERS)
+    res2 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(pr=78), comment_url="", builders=BUILDERS)
     assert res2["action"] == "skip"
     assert not client.issues
 
 
 def test_changes_requested_creates_rework_issue_for_lead_default_muse1() -> None:
     client = FakeClient(_pr())
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="https://x/comment/1", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="https://x/comment/1", builders=BUILDERS)
     assert res["action"] == "created" and res["verdict"] == "changes-requested"
     assert res["issue"] == 901 and res["label"] == "agent:muse-1" and res["defaulted"] is True
     issue = client.issues[901]
@@ -117,7 +130,7 @@ def test_changes_requested_creates_rework_issue_for_lead_default_muse1() -> None
 def test_changes_requested_dispatches_to_builder_author() -> None:
     pr = _pr(body="执行者标识：Agent: Muse 3\n", labels=[{"name": "agent:muse-3"}])
     client = FakeClient(pr)
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
     assert res["issue"] == 901 and res["label"] == "agent:muse-3" and res["defaulted"] is False
     assert _labels(client.issues[901]) == ["state:todo", "agent:muse-3"]
 
@@ -125,22 +138,22 @@ def test_changes_requested_dispatches_to_builder_author() -> None:
 def test_muse2_author_is_never_assigned_on_changes_requested() -> None:
     pr = _pr(body="执行者标识：Agent: Muse 2\n")
     client = FakeClient(pr)
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
     assert res["label"] == "agent:muse-1" and res["defaulted"] is True
     assert "agent:muse-2" not in _labels(client.issues[901])
 
 
 def test_same_head_verdict_is_idempotent() -> None:
     client = FakeClient(_pr())
-    run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
     assert res["action"] == "skip" and "幂等" in res["reason"]
     assert len(client.issues) == 1
 
 
 def test_blocked_creates_event_ticket_without_agent_assignment() -> None:
     client = FakeClient(_pr())
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(verdict="blocked"), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict="blocked"), comment_url="", builders=BUILDERS)
     assert res["action"] == "created" and res["verdict"] == "blocked" and res["issue"] == 901
     issue = client.issues[901]
     assert _labels(issue) == ["state:blocked"]  # 无 state:todo、无 agent 标签 → 不自动派单/不自动通过
@@ -150,21 +163,21 @@ def test_blocked_creates_event_ticket_without_agent_assignment() -> None:
 
 def test_passed_closes_open_rework_issue_and_is_idempotent() -> None:
     client = FakeClient(_pr())
-    run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
     assert client.issues[901]["state"] == "open"
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
     assert res["action"] == "closed" and res["closed"] == [901]
     assert client.issues[901]["state"] == "closed"
-    res2 = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    res2 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
     assert res2["action"] == "noop-passed" and res2["closed"] == []
 
 
 def test_new_head_changes_requested_supersedes_old_ticket() -> None:
     client = FakeClient(_pr())
-    run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
     new_sha = "c" * 40
     client.pr["head"]["sha"] = new_sha
-    res = run_rework(client, repo=REPO, pr_number=77, comment_body=_marker(sha=new_sha), comment_url="", builders=BUILDERS)
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(sha=new_sha), comment_url="", builders=BUILDERS)
     assert res["action"] == "created" and res["issue"] == 902 and res["superseded"] == [901]
     assert client.issues[901]["state"] == "closed"
     assert client.issues[902]["state"] == "open"
@@ -182,3 +195,82 @@ def test_parse_rework_markers_requires_full_exclusive_line() -> None:
     good = "<!-- review-rework-opened: pr-77 sha-" + SHA + " verdict-changes-requested issue-901 -->"
     assert parse_rework_markers([good])[0]["issue"] == 901
     assert parse_rework_markers(["说明 " + good]) == []
+
+
+def test_trusted_comment_identity_and_forged_markers_are_rejected() -> None:
+    assert is_trusted_comment({"user": {"login": "Jouwala"}, "author_association": "OWNER"}, "Jouwala")
+    assert is_trusted_comment({"user": {"login": "github-actions[bot]"}, "author_association": "NONE"}, "Jouwala")
+    assert is_trusted_comment({"user": {"login": "collab"}, "author_association": "COLLABORATOR"}, "Jouwala")
+    assert not is_trusted_comment({"user": {"login": "evil"}, "author_association": "NONE"}, "Jouwala")
+    assert not is_trusted_comment({"user": {"login": "Jouwala-fan"}, "author_association": "CONTRIBUTOR"}, "Jouwala")
+
+    client = FakeClient(_pr())
+    # 1) 外部用户的“审核评论”即使有独占行标记也不能建单
+    res = run_rework(
+        client, repo=REPO, pr_number=77, comment_trusted=False,
+        comment_body=_marker(), comment_url="", builders=BUILDERS,
+    )
+    assert res["action"] == "skip" and "受信名单" in res["reason"]
+    assert not client.issues
+    # 2) 外部用户伪造的 review-rework-opened 不能关掉真实存在的工单
+    client.issues[901] = {"number": 901, "state": "open", "title": "真工单", "body": "", "labels": []}
+    forged = f"<!-- review-rework-opened: pr-77 sha-{SHA} verdict-changes-requested issue-901 -->"
+    client.comments.append({"body": forged, "user": {"login": "evil"}, "author_association": "NONE"})
+    res2 = run_rework(
+        client, repo=REPO, pr_number=77, comment_trusted=True,
+        comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS,
+    )
+    assert res2["action"] == "noop-passed"
+    assert client.issues[901]["state"] == "open"
+
+
+def test_same_head_reclassification_after_passed_reopens_rework_ticket() -> None:
+    client = FakeClient(_pr())
+    r1 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert r1["action"] == "created" and r1["issue"] == 901
+    r2 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert r2["action"] == "closed" and client.issues[901]["state"] == "closed"
+    # 同一 head 重新 changes-requested：旧单已关闭，必须建新单而不是被历史标记幂等吞掉
+    r3 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert r3["action"] == "created" and r3["issue"] == 902 and r3["superseded"] == []
+    assert client.issues[902]["state"] == "open"
+
+
+def test_same_head_open_changes_requested_then_blocked_creates_blocking_event() -> None:
+    client = FakeClient(_pr())
+    run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    res = run_rework(
+        client, repo=REPO, pr_number=77, comment_trusted=True,
+        comment_body=_marker(verdict="blocked"), comment_url="", builders=BUILDERS,
+    )
+    assert res["action"] == "created" and res["verdict"] == "blocked" and res["issue"] == 902
+    assert res["superseded"] == [901]
+    assert client.issues[901]["state"] == "closed"
+    assert _labels(client.issues[902]) == ["state:blocked"]
+
+
+def test_partial_failure_after_issue_created_reconciles_without_duplicate() -> None:
+    client = FakeClient(_pr())
+    client.fail_next_pr_comment = True
+    with pytest.raises(RuntimeError):
+        run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert len(client.issues) == 1 and 901 in client.issues
+    assert client.comments == []
+    # 评论回写失败 → 下一次同评论重放：按 Issue 正文标记找到 901，只补记 PR 标记
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res["action"] == "reconciled" and res["issue"] == 901 and res["marker_posted"] is True
+    assert len(client.issues) == 1
+    assert "review-rework-opened: pr-77" in client.comments[-1]["body"]
+    res2 = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res2["action"] == "skip"
+    assert len(client.issues) == 1
+
+
+def test_ticket_contains_all_required_template_sections() -> None:
+    required = ["## 任务说明", "## 负责人", "## 优先级", "## 文件修改范围", "## 依赖任务", "## 验收标准", "## 所属分支", "## 当前状态"]
+    for verdict in ("changes-requested", "blocked"):
+        client = FakeClient(_pr())
+        run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict=verdict), comment_url="", builders=BUILDERS)
+        body = next(iter(client.issues.values()))["body"]
+        for section in required:
+            assert section in body, f"{verdict} ticket missing {section}"

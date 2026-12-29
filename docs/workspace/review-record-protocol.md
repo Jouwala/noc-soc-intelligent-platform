@@ -210,8 +210,15 @@ qa-failed）与审核状态并行存在，互不覆盖。
 - **blocked**：只建 `state:blocked` 事件单（**不带** `state:todo`/agent 标签，不自动派单、不自动通过/合入），
   等协调者/责任人处理后重审。
 - **passed**：自动关闭该 PR 仍开着的返工/阻断单，闭环。
+- **受信作者**：只有仓库 owner（Jouwala，及其下所有 Agent 共用账号）或 `github-actions[bot]`、
+  以及 OWNER/MEMBER/COLLABORATOR 的评论才被采信；外部用户伪造独占行标记既不建单也不能关单。
+  workflow 的 `if` 先按 `author_association` 过滤，Python 侧再按评论作者二次校验（fail-closed）。
 - **幂等与上限**：PR 评论里的 `review-rework-opened: pr-N sha-SHA verdict-… issue-…` 独占行标记保证
-  同一 `(pr, sha, verdict)` 只建一次；新 head/新结论会关闭旧返工单避免两个 builder 同时改同一分支。
+  同一 `(pr, sha, verdict)` 在对应工单仍 **open** 时只建一次；旧单已关闭（如 passed 后同 head 重新
+  changes-requested/blocked）不算重复，会再次建新单/事件单。新 head/新结论会关闭旧返工单避免两个
+  builder 同时改同一分支。建单成功但 PR 评论回写失败时，下一次重放按 Issue 正文
+  `<!-- review-rework: pr-N sha-SHA verdict-… -->` 搜索 open 工单并只补记 PR 标记（对账，不重复建单）。
+  工单必须包含 `agent-task.md` 的八节：任务说明/负责人/优先级/文件修改范围/依赖任务/验收标准/所属分支/当前状态。
   本工作流不写代码、不贴 `review-result`、不改变 auto-merge/review-gate 门禁；即使建单失败，
   门禁仍按原审核标记阻断，绝不自动通过。
 
