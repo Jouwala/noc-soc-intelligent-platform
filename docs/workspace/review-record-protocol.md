@@ -206,7 +206,12 @@ qa-failed）与审核状态并行存在，互不覆盖。
 - **changes-requested**：自动建 `state:todo` 返工 Issue，标题 `[审核返工] PR #N：…`，正文带审核评论链接、
   逐条验收与原 PR 分支；负责人优先回派原执行者（PR 标签/正文「执行者标识」/分支推断），若作者不是
   builder（如 lead、未知、已转审核的 muse-2）则默认回派 `agent:muse-1` 并在正文/评论注明请协调者复核。
-  `auto-dispatch` 会像普通就绪任务一样派单；返工提交仍推原 PR 分支，不另开 PR。
+  因 `GITHUB_TOKEN` 建的 Issue 不会触发 `issues[opened]` 工作流，`review-rework` 在建单/幂等命中/对账返回
+  `dispatch_issue` 时立即用 `gh workflow run auto-dispatch.yml -f issue_scan=true` 触发一次
+  `auto-dispatch` 的 issue_scan 模式（2026-12-29 线上发现小时 schedule 经常延迟/跳过）。它仍走
+  `auto-dispatch.yml` 的全局 `concurrency: auto-dispatch` 串行与同一套幂等 CAS/就绪判定，不在
+  `review-rework` 里内联执行绕过；派单工作流失败或原评论重跑时仍会重新触发并可恢复，
+  `blocked` 仅事件单不会触发。返工提交仍推原 PR 分支，不另开 PR。
 - **blocked**：只建 `state:blocked` 事件单（**不带** `state:todo`/agent 标签，不自动派单、不自动通过/合入），
   等协调者/责任人处理后重审。
 - **passed**：自动关闭该 PR 仍开着的返工/阻断单，闭环。
