@@ -81,6 +81,7 @@ IPRAN_15MIN_TABLES: tuple[tuple[str, str], ...] = (
     ("Gbarnga_Buchanna_RIA_Kakata_me_15mins", "space"),
     ("HQ_M6K_FW_bnctp_15mins", "space"),
     ("IPCORE_HQ_ODC_bnctp_15mins", "space"),
+    ("IPCORE_ROUTERS_me_15mins", "space"),
     ("IPCORE_SWITCHES_ip_interface_15mins", "space"),
     ("IPRAN_ALL_me_15mins", "space"),
     ("Metro_ring_me_15mins", "iso_t"),

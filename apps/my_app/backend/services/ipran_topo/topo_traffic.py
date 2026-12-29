@@ -23,7 +23,7 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
 | 交换机 PM | 有 `Rx Rate(bits/s)` / `Tx Rate(bits/s)` 两列 | 速率 /1e6 转 Mbps；有 `Rx/Tx Utilization(%)` 时直接用 UME 的百分比（`Measure Object` 是 ifName，见下） |
 
 只取**每个网元各自最新的一个 `Begin Time`**（`GROUP BY "ME"` 取各自 MAX，再按
-时刻取行；为什么不能用全表 MAX 见 `read_snapshot` 的 docstring），实测 8 张表合计
+时刻取行；为什么不能用全表 MAX 见 `read_snapshot` 的 docstring），实测 9 张表合计
 ~2.4s，不扫历史。原来写的是「每张表最新的一个 Begin Time」，2026-12-07 因为网元
 之间时钟快慢不一（差 8 小时）把覆盖率塌掉才发现，已改。
 
@@ -55,9 +55,12 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
   `IPRAN_ALL_PORTS`（94 个网元、`filterlayer=me`、回看 24 小时），实测 ipran 层
   **138/144 条边、165/171 个端口**有流量（改之前只有 50 条边 —— 老配置只采 6 个
   查询/约 13 个网元）。剩下 6 条边是 `ETH:` 端口，端口速率解析不出，本来也只能 N/A。
-- **其它层仍是部分覆盖**：metro 45/51、ipcore 6/126。ipcore 那 120 条边不是配置能补的
-  —— UME 对 ZXR10 交换机（5960/5950/9904S…）的这组性能计数器直接 499
-  `Granularity is invalid` 拒绝，需网管侧先开性能采集或换采集源，详见
+- **其它层仍是部分覆盖**：metro 45/51；ipcore 自 2026-12-29 起新增
+  `IPCORE_ROUTERS`（UME 模板 `IPCORE-Routers_KPI_NEW`，id `1728025183899`，
+  `BNCTN.PMP`、4 台 M6000-8S-Plus、回看 2 小时），模板试查后覆盖从 114/126 提到
+  **120/126** 条边（补上 6 条 M6000-8S-Plus 路由器侧链路）。其余 6 条是 5 条
+  ZXR10 交换机侧边（UME 对 5960/5950/9904S 的 `BNCTN.PMP` 直接 499
+  `Granularity is invalid`）和 1 条 ETH 口边，仍未覆盖，详见
   `port_kpi_config.py` 的「已知边界」。
 - `Measure Object` 与拓扑端口名是**字符串精确匹配**（大小写不敏感）。型号或板卡
   命名有差异时会 miss，`traffic_partial` 的数字会跟着变，不猜近似名。

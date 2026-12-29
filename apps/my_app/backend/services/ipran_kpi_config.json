@@ -1339,6 +1339,56 @@
       "invaliditems": [],
       "table_name": "IPCORE_SWITCHES_ip_interface_15mins",
       "lookback_hours": 2
+    },
+    {
+      "key": "IPCORE_ROUTERS",
+      "favoriteconditionname": "IPCORE-Routers_KPI_NEW",
+      "templateid": "1728025183899",
+      "templatename": "IPCORE-Routers_KPI_NEW",
+      "filterlayer": "me",
+      "grouplayer": "me,bnctp",
+      "gr": "900",
+      "displaymode": 1,
+      "motid": "BNCTN.PMP",
+      "nfctid": "bn.me.ZXR10.15K-M6000-8S-Plus",
+      "items": [
+        "C023312331",
+        "C019901990",
+        "C019911991",
+        "C023342334",
+        "C031893189",
+        "C031923192"
+      ],
+      "itemsposition": "0,0,0,0,0,0",
+      "itemsposition1": "0,0,0,0,0,0",
+      "containvcell": 0,
+      "indexfillingtype": "zeroDenominator",
+      "uilocations": [
+        {
+          "id": "a89538d7-63ed-4d03-ad20-eefbf9bae62f",
+          "moc": "bn.me.ZXR10.15K-M6000-8S-Plus",
+          "model": "wlme"
+        },
+        {
+          "id": "f72f2173-766a-4ae2-9215-c33fd7fe2b07",
+          "moc": "bn.me.ZXR10.15K-M6000-8S-Plus",
+          "model": "wlme"
+        },
+        {
+          "id": "4ae0d686-5a63-447f-a73c-0e631c7e4302",
+          "moc": "bn.me.ZXR10.15K-M6000-8S-Plus",
+          "model": "wlme"
+        },
+        {
+          "id": "f6be7645-ab04-4d58-8a2b-0b0d8b0eb8fd",
+          "moc": "bn.me.ZXR10.15K-M6000-8S-Plus",
+          "model": "wlme"
+        }
+      ],
+      "reslocation": [],
+      "invaliditems": [],
+      "table_name": "IPCORE_ROUTERS_me_15mins",
+      "lookback_hours": 2
     }
   ]
 }

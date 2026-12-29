@@ -222,3 +222,40 @@ def test_annotate_skips_ambiguous_ifname_keys():
         [edge], {"a": "5950_BSC_SW02", "b": "5950_BSC_SW01"}, snapshot, layers.LAYERS["ipcore"])
     assert stats["matchedEdges"] == 0
     assert "rxUtil" not in edge
+
+
+# ---------------------------------------------------------------------------
+# IPCORE_ROUTERS（2026-12-29）：用 UME 性能模板补 M6000-8S-Plus 路由器端口流量
+# ---------------------------------------------------------------------------
+def test_ipcore_routers_uses_template_payload():
+    from backend.services.ipran.ipran_ume_kpi_service import (
+        IPRAN_KPI_QUERY_CONFIGS, build_ipran_kpi_payload,
+    )
+
+    cfg = IPRAN_KPI_QUERY_CONFIGS["IPCORE_ROUTERS"]
+    payload = build_ipran_kpi_payload(cfg)
+    assert payload["templateid"] == "1728025183899"
+    assert payload["templatename"] == "IPCORE-Routers_KPI_NEW"
+    assert "id" not in payload
+    assert payload["motid"] == "BNCTN.PMP"
+    assert payload["nfctid"] == "bn.me.ZXR10.15K-M6000-8S-Plus"
+    assert payload["grouplayer"] == "me,bnctp"
+    assert payload["gr"] == "900"
+    assert {u["id"] for u in payload["uilocations"]} == {
+        "a89538d7-63ed-4d03-ad20-eefbf9bae62f",
+        "f72f2173-766a-4ae2-9215-c33fd7fe2b07",
+        "4ae0d686-5a63-447f-a73c-0e631c7e4302",
+        "f6be7645-ab04-4d58-8a2b-0b0d8b0eb8fd",
+    }
+    assert "C019901990" in payload["items"] and "C019911991" in payload["items"]
+
+
+def test_favorite_query_payload_keeps_id():
+    from backend.services.ipran.ipran_ume_kpi_service import (
+        IPRAN_KPI_QUERY_CONFIGS, build_ipran_kpi_payload,
+    )
+
+    cfg = IPRAN_KPI_QUERY_CONFIGS["IPCORE_HQ_ODC"]
+    payload = build_ipran_kpi_payload(cfg)
+    assert payload["id"] == cfg["favorite_id"]
+    assert "templateid" not in payload

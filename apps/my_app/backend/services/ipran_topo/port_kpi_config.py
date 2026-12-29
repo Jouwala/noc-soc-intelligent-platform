@@ -70,6 +70,12 @@ UME 以 499 `Granularity is invalid` 拒绝（换 60/300/600/900/1800/3600/86400
 由 `topo_traffic` 的 ifName↔端口标签映射贴到边上 —— 不要再用本工具给 ipcore 生成
 `BNCTN.PMP` 条目，那条路仍然会被 499。
 
+2026-12-29：M6000-8S-Plus 路由器侧已改用 UME 性能模板 `IPCORE-Routers_KPI_NEW`
+（`templateid=1728025183899`，`IPCORE_ROUTERS` 条目），模板自带端口级 Receive/Send
+Traffic Rate(Mbps) 与端口利用率计数器，4 台 M6000-8S-Plus 实测有数，模板试查可把
+ipcore 覆盖从 114/126 提到 120/126 条边；它仍走 `BNCTN.PMP`，但不需要本工具另造
+`uilocations` 条目。
+
 先用 `--check` 验证再落配置：UME 接受返回 0，被拒会把 499 原因打出来。
 """
 from __future__ import annotations
