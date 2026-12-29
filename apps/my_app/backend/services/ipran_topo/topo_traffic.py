@@ -23,7 +23,7 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
 | 交换机 PM | 有 `Rx Rate(bits/s)` / `Tx Rate(bits/s)` 两列 | 速率 /1e6 转 Mbps；有 `Rx/Tx Utilization(%)` 时直接用 UME 的百分比（`Measure Object` 是 ifName，见下） |
 
 只取**每个网元各自最新的一个 `Begin Time`**（`GROUP BY "ME"` 取各自 MAX，再按
-时刻取行；为什么不能用全表 MAX 见 `read_snapshot` 的 docstring），实测 8 张表合计
+时刻取行；为什么不能用全表 MAX 见 `read_snapshot` 的 docstring），实测 9 张表合计
 ~2.4s，不扫历史。原来写的是「每张表最新的一个 Begin Time」，2026-12-07 因为网元
 之间时钟快慢不一（差 8 小时）把覆盖率塌掉才发现，已改。
 
@@ -41,7 +41,8 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
    `10GE/25GE/100GE`），解析不出就**不给数字**，界面显示 N/A —— 不拿 `gb=None`
    去凑一个 0。
 4. **交换机端口名要翻译**：拓扑链路名里的端口是标签（`SUB-5950-36TM-E[0-0-1-1]-GE:24`），
-   交换机 PM 表的 `Measure Object` 却是 ifName（`gei-0/1/1/24`）。按
+   交换机 PM 表的 `Measure Object` 却是 ifName（`gei-0/1/1/24`，常带 UME 描述后缀
+   `gei-0/1/1/1 [to][5950_gul02][...]`，取首个空白前的一段）。按
    `port_label_key()` / `ifname_key()` 的结构键对齐（数字逐位相等才认，见常量注释），
    对不上就跳过 —— 不做模糊匹配。
 5. **折叠边取组内最大**：一条边折叠了 n 条物理链路时，`rxUtil`/`txUtil` 取组内
@@ -55,12 +56,22 @@ r"""拓扑链路流量利用率（Weathermap 口径）：把 iPRAN KPI 端口速
   `IPRAN_ALL_PORTS`（94 个网元、`filterlayer=me`、回看 24 小时），实测 ipran 层
   **138/144 条边、165/171 个端口**有流量（改之前只有 50 条边 —— 老配置只采 6 个
   查询/约 13 个网元）。剩下 6 条边是 `ETH:` 端口，端口速率解析不出，本来也只能 N/A。
-- **其它层仍是部分覆盖**：metro 45/51、ipcore 6/126。ipcore 那 120 条边不是配置能补的
-  —— UME 对 ZXR10 交换机（5960/5950/9904S…）的这组性能计数器直接 499
-  `Granularity is invalid` 拒绝，需网管侧先开性能采集或换采集源，详见
-  `port_kpi_config.py` 的「已知边界」。
-- `Measure Object` 与拓扑端口名是**字符串精确匹配**（大小写不敏感）。型号或板卡
-  命名有差异时会 miss，`traffic_partial` 的数字会跟着变，不猜近似名。
+- **其它层仍是部分覆盖**：metro 45/51；ipcore 自 2026-12-29 起做了两件事：
+  ① 修复 UME 接口表 `Measure Object` 带描述后缀（`gei-0/1/1/1 [to][...]`）时
+     `ifname_key` 认不出首个 ifName 的问题（取首个空白前的一段），并针对
+     Leaf-03/Leaf-04 之间 UME 把链路名首端写成 `Leaf-043` 的粘连做了逐条还原；
+  ② 新增 `IPCORE_ROUTERS`（UME 模板 `IPCORE-Routers_KPI_NEW`，id `1728025183899`，
+     `BNCTN.PMP`、4 台 M6000-8S-Plus、回看 2 小时）。只修 ① 时实测 114/126 →
+     **119/126**（+5 条：5950-60sm E01/E02 互联、5950_GUL02↔5950_GUL01、
+     HQ_MSC2-5960QU-SR-Leaf-03↔Leaf-04，以及与 DCW1/DCW2 的两条交换机侧边）；
+     再加 ② 模板后到 **123/126**（再补 4 条路由器侧边）。剩余 3 条仍未覆盖：
+     ODC-M6000-8S-DCW1↔ODC_SPE03（ETH 口，模板和交换机表都没返回）、
+     5960-4M-HC_1↔5960-52TM（5960-52TM 无行、HC_1 无 SmartGroup 行）、
+     HQ_MSC2-5960QU-SR-Leaf-10↔HQ-9904S-Spine01（Leaf-10 无 100GE:49 接口行）。
+- `Measure Object` 与拓扑端口名仍是**字符串精确匹配**（大小写不敏感，先去掉 UME
+  的描述后缀）；型号或板卡命名有差异时会 miss，`traffic_partial` 的数字会跟着变，
+  不猜近似名（Leaf-043 那条只在第二端精确命中、两端端口名完全相同的前提下还原，
+  不做通用模糊匹配）。
 """
 from __future__ import annotations
 
@@ -137,6 +148,27 @@ def parse_link_ports(name: str, left: str, right: str):
         if not port_a or not port_b:
             return None
         return (name[:len(a)], port_a), (name[idx + 1:idx + 1 + len(b)], port_b)
+
+    # UME 链路名粘连兜底（2026-12-29 实测，仅 ipcore、仅 1 对相邻 Leaf）：
+    # HQ_MSC2-5960QU-SR-Leaf-03 与 Leaf-04 之间的 4 条物理链路，链路名首端写成
+    # `...Leaf-043-SUB-...`（等于右端设备名 + 左端设备尾号），常规前缀匹配认不出。
+    # 只在「第二端精确命中、首端以完全相同端口名结尾、首端前缀恰好是另一设备名
+    # + 本端尾号」时才还原，不放开通用模糊匹配；其余情况仍返回 None。
+    for a, b in ((left, right), (right, left)):
+        tail = "_" + b.lower() + "-"
+        idx = low.find(tail)
+        if idx <= 0:
+            continue
+        port_b = name[idx + 1 + len(b) + 1:]
+        if not port_b:
+            continue
+        first = name[:idx]
+        suffix = "-" + port_b
+        if not first.endswith(suffix):
+            continue
+        prefix = first[:-len(suffix)]
+        if prefix.lower() == (b + a[-1]).lower():
+            return (left, port_b), (right, port_b)
     return None
 
 
@@ -197,12 +229,15 @@ def ifname_key(name: str):
     """UME ifName → 与端口标签对齐的数字键；对不上返回 None。
 
     `gei-0/1/1/24` → `("n", "0", "1", "1", "24")`；`smartgroup1` → `("sg", "1")`。
+    UME 的接口表里 ifName 后面常带描述（`gei-0/1/1/1 [to][5950_gul02][...]`），
+    只取首个空白前的 ifName；拿不到合法 ifName 仍返回 None。
     """
     text = str(name or "").strip()
-    low = text.lower()
+    token = text.split(None, 1)[0] if text else ""
+    low = token.lower()
     if low.startswith("smartgroup") and low[len("smartgroup"):].isdigit():
         return ("sg", low[len("smartgroup"):])
-    m = _IFNAME_RE.match(text)
+    m = _IFNAME_RE.match(token)
     if not m:
         return None
     rack, slot, subslot, port = m.groups()

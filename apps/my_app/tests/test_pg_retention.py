@@ -57,7 +57,7 @@ def test_cutoff_text_matches_each_table_format():
 
 def test_rules_cover_confirmed_retention_windows():
     ipran = [r for r in pr.RULES if r.schema == "ipran_ume"]
-    assert len(ipran) == 9
+    assert len(ipran) == 10
     assert all(r.retention_days == 35 for r in ipran)
     assert all(r.time_column == "Begin Time" for r in ipran)
     assert {r.table: r.time_style for r in ipran}["Metro_ring_me_15mins"] == "iso_t"

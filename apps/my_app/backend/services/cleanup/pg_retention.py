@@ -3,7 +3,7 @@
 
 保留口径（2026-12-29 用户确认）
 ------------------------------
-  * ipran_ume 9 张 15 分钟原始表保留 **35 天**（原生看板默认回看 31 天 + 4 天缓冲）；
+  * ipran_ume 10 张 15 分钟原始表保留 **35 天**（原生看板默认回看 31 天 + 4 天缓冲）；
   * ran_kpi.rnc_kpi_hourly 保留 **30 天**（RNC 看板只取最近 7 天）；
   * cn_kpi 的 8 张 5 分钟原始表保留 **90 天**（2026-12-29 用户确认）；
   * app.prtg_historical_samples / prtg_channel_samples 的 30 天由 PRTG 采集器自己的
@@ -81,6 +81,7 @@ IPRAN_15MIN_TABLES: tuple[tuple[str, str], ...] = (
     ("Gbarnga_Buchanna_RIA_Kakata_me_15mins", "space"),
     ("HQ_M6K_FW_bnctp_15mins", "space"),
     ("IPCORE_HQ_ODC_bnctp_15mins", "space"),
+    ("IPCORE_ROUTERS_me_15mins", "space"),
     ("IPCORE_SWITCHES_ip_interface_15mins", "space"),
     ("IPRAN_ALL_me_15mins", "space"),
     ("Metro_ring_me_15mins", "iso_t"),
