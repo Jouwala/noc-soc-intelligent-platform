@@ -1,0 +1,39 @@
+# PR 打开/重新打开/退出草稿时，第一封唤醒邮件给 Muse 2 邮箱。
+# 之后 smoke-watcher 跑完且 CI 全绿，pr-review-ready-email.yml 会再发“审核就绪”邮件
+#（因为 PR 刚开时冒烟通常还没结果；两封邮件分工见就绪邮件文件头）。
+# Secrets: PR_NOTIFY_MAIL_USER / PR_NOTIFY_MAIL_PASS（与就绪邮件共用，主人已配置）。
+# 只对同仓库分支的非草稿 PR 发信，避免 fork/草稿噪声；不贴任何 review-result、不参与门禁。
+name: PR opened email notify
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send opened email to Muse 2 mailbox
+        uses: dawidd6/action-send-mail@27bf7a883db6de205849f760badd38a1a3ce0dd0 # v24
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.PR_NOTIFY_MAIL_USER }}
+          password: ${{ secrets.PR_NOTIFY_MAIL_PASS }}
+          to: jouwala-muse@muse.ai
+          from: ${{ secrets.PR_NOTIFY_MAIL_USER }}
+          subject: "[noc-soc] PR #${{ github.event.pull_request.number }} 已开：${{ github.event.pull_request.title }}"
+          body: |
+            PR #${{ github.event.pull_request.number }} 已开，请 Muse 2（如意）先留意；CI/冒烟就绪后会再收到审核提醒。
+            标题：${{ github.event.pull_request.title }}
+            作者：${{ github.event.pull_request.user.login }}
+            分支：${{ github.event.pull_request.head.ref }} -> ${{ github.event.pull_request.base.ref }}
+            Head SHA：${{ github.event.pull_request.head.sha }}
+            链接：${{ github.event.pull_request.html_url }}
