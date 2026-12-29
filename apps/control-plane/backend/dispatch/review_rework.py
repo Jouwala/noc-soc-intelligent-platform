@@ -39,6 +39,10 @@ REWORK_OPENED_RE = re.compile(
     r"^<!-- review-rework-opened: pr-(\d+) sha-([0-9a-f]{40}) "
     r"verdict-(changes-requested|blocked) issue-(\d+) -->$"
 )
+REWORK_BODY_RE = re.compile(
+    r"<!-- review-rework: pr-(\d+) sha-([0-9a-f]{40}) "
+    r"verdict-(changes-requested|blocked) -->"
+)
 AUTHOR_RE = re.compile(r"执行者标识\s*[:：]\s*([^\n]+)")
 AGENT_PREFIX_RE = re.compile(r"^\s*(?:Agent\s*[:：]\s*)?", re.I)
 NAME_RE = re.compile(r"([A-Za-z0-9_-]+(?:\s+[0-9]+)?)")
@@ -55,7 +59,6 @@ class GitHubClient:
         self.token = token
         self.api_base = api_base.rstrip("/")
         self.timeout = timeout
-
     def request(
         self,
         method: str,
@@ -82,7 +85,6 @@ class GitHubClient:
             raise GitHubError(f"{method} {path} → HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise GitHubError(f"{method} {path} → {exc}") from exc
-
     def list_issue_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         all_comments: list[dict[str, Any]] = []
         for page in range(1, 31):
@@ -96,14 +98,12 @@ class GitHubClient:
             if len(data) < 100:
                 break
         return all_comments
-
     def search_issues(self, query: str) -> list[dict[str, Any]]:
         data = self.request(
             "GET",
             "/search/issues?q=" + urllib.parse.quote(query, safe="") + "&per_page=100",
         )
         return list((data or {}).get("items") or [])
-
 
 def is_trusted_comment(comment: Any, repo_owner: str) -> bool:
     """只信任仓库 owner（其下所有 Agent 共用账号）与 GitHub Actions 机器人。
@@ -120,6 +120,33 @@ def is_trusted_comment(comment: Any, repo_owner: str) -> bool:
     association = str(comment.get("author_association") or "").strip().upper()
     return association in TRUSTED_ASSOCIATIONS
 
+def is_trusted_issue(issue: Any, repo_owner: str) -> bool:
+    """搜索对账得到的工单只认仓库 owner 或 GitHub Actions 机器人创建。"""
+    user = (issue or {}).get("user") or {}
+    login = str(user.get("login") or "").strip().lower()
+    return bool(login) and login in (repo_owner.strip().lower(), "github-actions[bot]")
+
+def find_open_tickets(client: Any, repo: str, owner: str, pr_number: int) -> list[dict[str, Any]]:
+    """搜索该 PR 的受信 open 返工/阻断工单（含建单后 PR 评论失败的孤儿单）。"""
+    if not hasattr(client, "search_issues"):
+        return []
+    query = f'repo:{repo} is:issue is:open in:body "review-rework: pr-{pr_number}"'
+    found: list[dict[str, Any]] = []
+    for item in client.search_issues(query):
+        if item.get("pull_request") or not is_trusted_issue(item, owner):
+            continue
+        match = REWORK_BODY_RE.search(str(item.get("body") or ""))
+        if not match or int(match.group(1)) != pr_number:
+            continue
+        found.append(
+            {
+                "issue": int(item["number"]),
+                "pr": pr_number,
+                "sha": match.group(2),
+                "verdict": match.group(3),
+            }
+        )
+    return found
 
 def parse_rework_markers(bodies: list[str]) -> list[dict[str, Any]]:
     """按评论顺序解析 `review-rework-opened` 独占行标记。"""
@@ -139,7 +166,6 @@ def parse_rework_markers(bodies: list[str]) -> list[dict[str, Any]]:
             )
     return found
 
-
 def normalize_agent_name(raw: str) -> str:
     raw = (raw or "").strip().strip("`* ")
     raw = AGENT_PREFIX_RE.sub("", raw).strip().strip("`* ")
@@ -147,7 +173,6 @@ def normalize_agent_name(raw: str) -> str:
     if not match:
         return ""
     return re.sub(r"\s+", "-", match.group(1).strip().lower())
-
 
 def extract_author(pr: dict[str, Any]) -> str:
     """从 PR 正文执行者标识 / PR 标签 / 分支名依次推断作者 slug。"""
@@ -167,7 +192,6 @@ def extract_author(pr: dict[str, Any]) -> str:
         return m.group(1)
     return ""
 
-
 def choose_assignee(author: str, builders: list[str] | tuple[str, ...]) -> tuple[str, bool]:
     """返回 (agent:<slug> 标签, 是否默认回派)。Muse 2 等非 builder 作者落到 muse-1。"""
     allowed = list(builders)
@@ -178,7 +202,6 @@ def choose_assignee(author: str, builders: list[str] | tuple[str, ...]) -> tuple
     if allowed:
         return allowed[0], True
     raise RuntimeError("builder 白名单为空，无法决定返工负责人")
-
 
 def build_ticket(
     *,
@@ -244,7 +267,6 @@ def build_ticket(
             ]
         )
         return {"title": f"[审核返工] PR #{number}：{title[:120]}", "body": body, "labels": labels}, label, defaulted
-
     # blocked：仅建阻断事件单（无 agent 标签 → auto-dispatch 不会派单；更不会自动通过）。
     body = "\n".join(
         [
@@ -291,11 +313,9 @@ def build_ticket(
     )
     return {"title": f"[审核阻断] PR #{number}：{title[:120]}", "body": body, "labels": ["state:blocked"]}, "", False
 
-
 def _close_issue(client: Any, repo: str, issue_number: int, body: str) -> None:
     client.request("POST", f"/repos/{repo}/issues/{issue_number}/comments", {"body": body})
     client.request("PATCH", f"/repos/{repo}/issues/{issue_number}", {"state": "closed"})
-
 
 def run_rework(
     client: Any,
@@ -330,31 +350,33 @@ def run_rework(
     trusted_comments = [c for c in existing_comments if is_trusted_comment(c, owner)]
     existing = parse_rework_markers([c.get("body") or "" for c in trusted_comments])
     state_cache: dict[int, str] = {}
-
     def _issue_state(issue_number: int) -> str:
         if issue_number not in state_cache:
             issue = client.request("GET", f"/repos/{repo}/issues/{issue_number}")
             state_cache[issue_number] = str(issue.get("state") or "")
         return state_cache[issue_number]
 
+    searched = find_open_tickets(client, repo, owner, pr_number)
     if verdict == "passed":
         closed: list[int] = []
-        for item in existing:
-            if item["pr"] != pr_number or _issue_state(item["issue"]) != "open":
+        seen: set[int] = set()
+        for item in list(existing) + list(searched):
+            num = int(item["issue"])
+            if num in seen or _issue_state(num) != "open":
                 continue
+            seen.add(num)
             _close_issue(
                 client,
                 repo,
-                item["issue"],
+                num,
                 f"审核对 PR #{pr_number} 当前 head `{head_sha}` 给出 passed，自动关闭返工/阻断单。\n\n"
-                f"<!-- review-rework-closed: pr-{pr_number} sha-{head_sha} issue-{item['issue']} -->",
+                f"<!-- review-rework-closed: pr-{pr_number} sha-{head_sha} issue-{num} -->",
             )
-            closed.append(item["issue"])
+            state_cache[num] = "closed"
+            closed.append(num)
         return {"action": "closed" if closed else "noop-passed", "closed": closed}
-
     if verdict not in ("changes-requested", "blocked"):
         return {"action": "skip", "reason": f"verdict={verdict} 不处理"}
-
     # 幂等①：PR 评论里受信作者写的 opened 标记，且对应工单仍 open。
     # 旧单已关闭（passed 后同 head 改判/重开）不算重复，允许建新单或重新打开事件单。
     for item in existing:
@@ -365,25 +387,12 @@ def run_rework(
             and _issue_state(item["issue"]) == "open"
         ):
             return {"action": "skip", "reason": "该 pr/head/verdict 已有打开的返工/事件单（幂等）"}
-
-    # 幂等②（覆盖部分失败）：建单成功但 PR 评论标记没贴上时，按 Issue 正文里的
-    # `<!-- review-rework: pr-N sha-... verdict-... -->` 搜索已存在的 open 工单；
-    # 找到就补记 PR 标记并返回 reconciled，绝不重复建第二张。
-    query = (
-        f'repo:{repo} is:issue is:open in:body '
-        f'"review-rework: pr-{pr_number} sha-{head_sha} verdict-{verdict}"'
-    )
-    found_tickets: list[dict[str, Any]] = []
-    if hasattr(client, "search_issues"):
-        for item in client.search_issues(query):
-            body = str(item.get("body") or "")
-            if item.get("pull_request"):
-                continue
-            if f"<!-- review-rework: pr-{pr_number} sha-{head_sha} verdict-{verdict} -->" in body:
-                found_tickets.append(item)
-    if found_tickets:
-        existing_number = int(found_tickets[0]["number"])
-        known = any(i["pr"] == pr_number and i["issue"] == existing_number for i in existing)
+    # 幂等②（覆盖部分失败）：建单成功但 PR 评论标记没贴上时，用受信创建者的搜索
+    # 找到已存在的 open 孤儿工单；补记 PR 标记后返回 reconciled，绝不重复建第二张。
+    same_searched = [i for i in searched if i["sha"] == head_sha and i["verdict"] == verdict]
+    if same_searched:
+        existing_number = int(same_searched[0]["issue"])
+        known = any(i["issue"] == existing_number for i in existing)
         if not known:
             note = f"已存在对应的返工/阻断事件单 #{existing_number}（上次执行部分失败后对账补记，不重复建单）。"
             marker_comment = (
@@ -406,18 +415,21 @@ def run_rework(
     state_cache[issue_number] = "open"
     # 新结论替代同一 PR 的旧返工单：关闭旧的 open 单，避免两个 builder 同时改同一分支。
     superseded: list[int] = []
-    for item in existing:
-        if item["pr"] != pr_number or item["issue"] == issue_number:
+    seen: set[int] = set()
+    for item in list(existing) + list(searched):
+        num = int(item["issue"])
+        if item["pr"] != pr_number or num == issue_number or num in seen:
             continue
-        if _issue_state(item["issue"]) == "open":
+        seen.add(num)
+        if _issue_state(num) == "open":
             _close_issue(
                 client,
                 repo,
-                item["issue"],
+                num,
                 f"PR #{pr_number} 已有新的审核结论（head `{head_sha}`，verdict={verdict}），旧返工单自动关闭以免重复改同一分支。",
             )
-            state_cache[item["issue"]] = "closed"
-            superseded.append(item["issue"])
+            state_cache[num] = "closed"
+            superseded.append(num)
     if verdict == "changes-requested":
         note = f"已自动建立返工单 #{issue_number}，负责人 {label}"
         if defaulted:
@@ -430,15 +442,8 @@ def run_rework(
         f"审核跟进（review-rework 自动）：{note}\n\n- 事件单：{payload['title']} #{issue_number}"
     )
     client.request("POST", f"/repos/{repo}/issues/{pr_number}/comments", {"body": pr_comment})
-    return {
-        "action": "created",
-        "verdict": verdict,
-        "issue": issue_number,
-        "label": label,
-        "defaulted": defaulted,
-        "superseded": superseded,
-    }
-
+    return {"action": "created", "verdict": verdict, "issue": issue_number,
+            "label": label, "defaulted": defaulted, "superseded": superseded}
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="审核 verdict → 返工/阻断事件单")
@@ -487,7 +492,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

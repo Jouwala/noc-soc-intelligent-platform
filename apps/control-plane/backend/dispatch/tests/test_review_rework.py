@@ -23,6 +23,7 @@ class FakeClient:
     def __init__(self, pr: dict, comments: list[str] | None = None) -> None:
         self.pr = pr
         self.comments = [self._trusted(b) for b in (comments or [])]
+        self.issue_comments: dict[int, list[str]] = {}
         self.next_issue = 900
         self.issues: dict[int, dict] = {}
         self.requests: list[tuple[str, str]] = []
@@ -54,6 +55,8 @@ class FakeClient:
                 "title": payload["title"],
                 "body": payload["body"],
                 "labels": [{"name": x} for x in payload.get("labels", [])],
+                "user": {"login": "github-actions[bot]"},
+                "author_association": "NONE",
             }
             self.issues[self.next_issue] = issue
             return issue
@@ -64,6 +67,9 @@ class FakeClient:
                     self.fail_next_pr_comment = False
                     raise RuntimeError("simulated: PR comment post failed after issue create")
                 self.comments.append(self._trusted(body))
+            else:
+                target = int(path.rsplit("/", 2)[1])
+                self.issue_comments.setdefault(target, []).append(body)
             return {"id": len(self.comments)}
         if method == "GET" and "/issues/" in path:
             issue_no = int(path.rsplit("/", 1)[1])
@@ -274,3 +280,42 @@ def test_ticket_contains_all_required_template_sections() -> None:
         body = next(iter(client.issues.values()))["body"]
         for section in required:
             assert section in body, f"{verdict} ticket missing {section}"
+
+
+def test_untrusted_preseeded_issue_cannot_hijack_reconciliation() -> None:
+    client = FakeClient(_pr())
+    marker = f"<!-- review-rework: pr-77 sha-{SHA} verdict-changes-requested -->"
+    client.issues[777] = {
+        "number": 777, "state": "open", "title": "外部伪造预埋", "body": marker,
+        "labels": [], "user": {"login": "evil"}, "author_association": "NONE",
+    }
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res["action"] == "created" and res["issue"] == 901
+    assert _labels(client.issues[901]) == ["state:todo", "agent:muse-1"]
+    assert client.issues[777]["state"] == "open"  # 外部单不被采信、也不替它关闭
+
+
+def test_passed_closes_trusted_orphan_ticket_after_pr_comment_failure() -> None:
+    client = FakeClient(_pr())
+    client.fail_next_pr_comment = True
+    with pytest.raises(RuntimeError):
+        run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert client.issues[901]["state"] == "open" and client.comments == []
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert res["action"] == "closed" and res["closed"] == [901]
+    assert client.issues[901]["state"] == "closed"
+    assert "review-rework-closed" in client.issue_comments[901][-1]
+
+
+def test_new_head_supersedes_trusted_orphan_ticket_after_pr_comment_failure() -> None:
+    client = FakeClient(_pr())
+    client.fail_next_pr_comment = True
+    with pytest.raises(RuntimeError):
+        run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert client.issues[901]["state"] == "open" and client.comments == []
+    new_sha = "d" * 40
+    client.pr["head"]["sha"] = new_sha
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True, comment_body=_marker(sha=new_sha), comment_url="", builders=BUILDERS)
+    assert res["action"] == "created" and res["issue"] == 902 and res["superseded"] == [901]
+    assert client.issues[901]["state"] == "closed"
+    assert client.issues[902]["state"] == "open"
