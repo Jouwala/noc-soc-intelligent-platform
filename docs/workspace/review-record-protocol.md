@@ -198,6 +198,23 @@ qa-failed）与审核状态并行存在，互不覆盖。
 - 标签定义见 `.github/labels.yml`（先定义再创建）；工作流用 `--fail`
   调标签接口——标签缺失时作业变红，而不是静默跳过（没标签就等于没通知）。
 
+## 九之二、审核退改自动衔接（review-rework，2026-12-28）
+
+- **触发**：`.github/workflows/review-rework.yml` 监听 PR 的 `issue_comment[created]`，
+  调 `apps/control-plane/backend/dispatch/review_rework.py`；只认独占行的 `review-result`
+  标记，且标记的 pr、sha 必须等于当前 PR 与当前 head，旧 head / 示例/行内标记一律忽略。
+- **changes-requested**：自动建 `state:todo` 返工 Issue，标题 `[审核返工] PR #N：…`，正文带审核评论链接、
+  逐条验收与原 PR 分支；负责人优先回派原执行者（PR 标签/正文「执行者标识」/分支推断），若作者不是
+  builder（如 lead、未知、已转审核的 muse-2）则默认回派 `agent:muse-1` 并在正文/评论注明请协调者复核。
+  `auto-dispatch` 会像普通就绪任务一样派单；返工提交仍推原 PR 分支，不另开 PR。
+- **blocked**：只建 `state:blocked` 事件单（**不带** `state:todo`/agent 标签，不自动派单、不自动通过/合入），
+  等协调者/责任人处理后重审。
+- **passed**：自动关闭该 PR 仍开着的返工/阻断单，闭环。
+- **幂等与上限**：PR 评论里的 `review-rework-opened: pr-N sha-SHA verdict-… issue-…` 独占行标记保证
+  同一 `(pr, sha, verdict)` 只建一次；新 head/新结论会关闭旧返工单避免两个 builder 同时改同一分支。
+  本工作流不写代码、不贴 `review-result`、不改变 auto-merge/review-gate 门禁；即使建单失败，
+  门禁仍按原审核标记阻断，绝不自动通过。
+
 ## 十、分支保护必填检查 review-gate（2026-11-27）
 
 `auto-merge.yml` 自身的检查结论恒为 success（只表示“评估跑过”），
