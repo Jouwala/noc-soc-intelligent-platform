@@ -681,6 +681,12 @@ def _silent_task_candidates(registry, exec_latest: dict, disabled_ids, cutoff: s
     刷屏——翻转去重会把真故障的第一次告警也吞进“持续期间静默”。
     “pending 后无人认领”的真停摆仍由 group_missing 与 stuck 两个维度兜住，
     不会因本豁免漏报。
+
+    2026-12-29 月末边界误报：低频判定取的是“下两次触发之间的间隔”，而
+    `*/3` 的日字段在跨月时会出现 12-31 → 01-01 这种 1 天间隔（虽然当前这轮
+    12-28 → 12-31 仍是 3 天），于是每 3 天任务在月末被误报“24h 无记录”。
+    现在先看“上次执行后的下一次触发是否尚未到期”：未到即处于正常等待期，
+    直接跳过；只有下一次触发已经落到回看窗口内仍无记录，才按原判据处理。
     """
     inflight = inflight_ids or set()
     try:
@@ -714,9 +720,13 @@ def _silent_task_candidates(registry, exec_latest: dict, disabled_ids, cutoff: s
             last_dt = datetime.fromisoformat(str(last))
         except Exception:  # noqa: BLE001
             last_dt = None
+        next_fire = None
         interval = None
         if last_dt is not None:
-            _, interval = _cron_next_and_interval(cron, last_dt)
+            next_fire, interval = _cron_next_and_interval(cron, last_dt)
+        # 下一次调度还没到（低频/跨月任务正常等待期）→ 不报静默
+        if next_fire is not None and next_fire > window_end:
+            continue
         if interval and interval > timedelta(hours=lookback_hours):
             continue                      # 低频任务，尚未到下一期
         out.append(t)

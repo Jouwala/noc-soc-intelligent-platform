@@ -73,6 +73,25 @@ def test_low_frequency_task_not_reported_as_silent():
     assert "fresh_task" not in got, "有近期记录的任务不得报"
 
 
+def test_month_boundary_every3days_task_not_reported_as_silent():
+    """2026-12-29 误报回归：`*/3` 在月末的下两次触发可能只隔 1 天。
+
+    真实案例：whatsapp_kb_sync_push_rules / alarm_rules 的 cron 为
+    `4 0 */3 * *`，上次成功 2026-12-28 00:05，下一次是 2026-12-31 00:04；
+    旧逻辑取 12-31 → 01-01 的间隔（1 天）当作“调度周期”，于是 12-29 报
+    “24h 无执行记录”。正确的判据是看**上次执行后的下一次触发是否已到**：
+    12-31 还没到，任务处于正常等待期，不得报。
+    """
+    now = datetime(2026, 12, 29, 15, 0)
+    cutoff = (now - timedelta(hours=24)).isoformat()
+    exec_latest = {"whatsapp_kb_sync_push_rules": "2026-12-28T00:05:00"}
+    cron_map = {"whatsapp_kb_sync_push_rules": "4 0 */3 * *"}
+    got = _silent_task_candidates(
+        ["whatsapp_kb_sync_push_rules"], exec_latest, set(), cutoff, cron_map, {}, 24
+    )
+    assert got == [], f"月末低频任务尚未到下一期，不得报 silent: {got}"
+
+
 def test_unknown_cron_still_reported():
     """cron 解析不出间隔时宁可多报不可漏报（保持旧判据行为）。"""
     now = datetime(2026, 9, 18, 10, 0)
@@ -186,6 +205,7 @@ CHECKS = [
     test_cron_interval_actually_computed,
     test_bad_cron_returns_none_without_raising,
     test_low_frequency_task_not_reported_as_silent,
+    test_month_boundary_every3days_task_not_reported_as_silent,
     test_unknown_cron_still_reported,
     test_never_run_lowfreq_task_exempt_until_due,
     test_inflight_task_exempt_from_silent,
