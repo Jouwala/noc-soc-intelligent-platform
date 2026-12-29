@@ -326,7 +326,7 @@ APScheduler 到点 (backend 进程内)
 | `avail_recon_sync` | 可用率核对宽表重建 | `10 6 * * *` | u |
 | `bp_report_sync` | BP Cells Report 更新（RAN_UME 增量 + UME 小时级活跃用户 + 周月重算 + 判定回填） | `20 6 * * *` | u |
 | `tmp_cleanup` | 临时产物清理（TMP 临时产物 + data/ 按次产物） | `47 3 * * *` | m |
-| `pg_retention_cleanup` | PG 大表保留期清理（ipran_ume 15 分钟表 35 天 / `rnc_kpi_hourly` 30 天；分批删除，不可恢复） | `52 3 * * *` | m |
+| `pg_retention_cleanup` | PG 大表保留期清理（ipran_ume 15 分钟表 35 天 / cn_kpi 5 分钟表 90 天 / `rnc_kpi_hourly` 30 天；分批删除，不可恢复） | `52 3 * * *` | m |
 | `mttr_tt_sync` | MTTR/TT 宽表重建 | `40 7 * * *` | m |
 | `progress_sync` | Progress 宽表重建 | `50 7 * * *` | m |
 | `tt_mttr_report_generate` | TTs and MTTR 报表生成（供 EmailReports 页「TTs and MTTR」页签下载） | `20 7 * * *` | m |

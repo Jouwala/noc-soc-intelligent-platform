@@ -5716,7 +5716,8 @@ EMS 段只读 `*_EMS` 表、UME 段只读 `*_UME` 表，某张表缺数就空态
   （区间右端点，标签比统计日早一天），两个新页面按正确口径取。
 - **日表** SUM（流量/用户数）或 AVG（比率）；**小时表**（MGW32、xGW Capacity、
   xGW License）按天 AVG（容量/利用率不能跨小时相加，也不是峰值）；
-  **15 分钟表**（`5mins_*`）保留原始时间点看毛刺；**月表**（`1month_*`）固定
+  **5 分钟表**（`5mins_*`，2026-12-29 起由 `pg_retention_cleanup` 保留 90 天）
+  保留原始时间点看毛刺；**月表**（`1month_*`）固定
   「近 13 个月」，不受页面日期区间影响，卡片标「月粒度」。
 - 上游数值列是 TEXT：`CASE WHEN TRIM(col) GLOB '*[0-9]*' THEN CAST(... AS REAL) END`
   把空串/非数值变成 NULL（断线），**不会变成 0**。
@@ -6885,7 +6886,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 | 环节 | 位置 |
 | --- | --- |
 | 上游 | PRTG API（只读账号；传感器目录 / 通道采样 / 状态事件） |
-| 采集 | `backend/services/prtg/runner.py` + `collector.py`，线程 **60 秒**一轮；原始采样保留 30 天（2026-12-29 由 90 天收紧，5m/1h 聚合仍保留 365/1000 天） |
+| 采集 | `backend/services/prtg/runner.py` + `collector.py`，线程 **60 秒**一轮；原始采样保留 30 天，5m/1h 聚合保留 180/400 天（2026-12-29 由 90、365/1000 天收紧） |
 | 聚合 | `backend/services/prtg/collector.py` 的 `aggregate()`：60 秒 → 5 分钟 → 1 小时，供 24h / 7d / 30d 使用 |
 | 查询 | `backend/services/prtg/dashboard.py` |
 | 路由 | `backend/routers/prtg.py`：`/api/prtg/overview`、`/api/prtg/links`、`/api/prtg/links/{sensor_id}`、`/api/prtg/collector/status` |

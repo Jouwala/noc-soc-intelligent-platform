@@ -1814,7 +1814,7 @@ Workflow & maintenance notes per task:
 - Default cron: `52 3 * * *`　|　worker group: **m**
 - Workflow script: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
 
-**What it does**: Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 9 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible
+**What it does**: Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 9 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), the 8 cn_kpi 5-minute raw tables keep 90 days, ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible
 
 **Workflow & data flow**:
 
@@ -1824,7 +1824,7 @@ Workflow & maintenance notes per task:
 
 **Maintenance**:
 
-- PRTG raw 90->30 days is pruned by the PRTG collector itself, and ipt_power snapshots 7->3 days by ipt_power_collector; this task does not delete them again
+- PRTG raw 30 days and 5m/1h aggregates 180/400 days are pruned by the PRTG collector itself, and ipt_power snapshots 3 days by ipt_power_collector; this task does not delete them again
 - Only the tables explicitly listed in RULES are touched; a missing table/time column is recorded as a failure — never guessed or created
 - DELETE only frees pages for reuse; real disk savings still need an off-peak VACUUM/REINDEX or pg_repack; this task never runs VACUUM FULL automatically
 - Changing a retention window requires checking the page maximum lookback, help text and tests/test_pg_retention.py together

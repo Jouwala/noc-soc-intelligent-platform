@@ -5,8 +5,10 @@
 ------------------------------
   * ipran_ume 9 张 15 分钟原始表保留 **35 天**（原生看板默认回看 31 天 + 4 天缓冲）；
   * ran_kpi.rnc_kpi_hourly 保留 **30 天**（RNC 看板只取最近 7 天）；
-  * app.prtg_historical_samples / prtg_channel_samples 的 90→30 天由 PRTG 采集器自己的
-    prune 执行（settings.DEFAULT_RAW_RETENTION_DAYS=30），本模块不重复删；
+  * cn_kpi 的 8 张 5 分钟原始表保留 **90 天**（2026-12-29 用户确认）；
+  * app.prtg_historical_samples / prtg_channel_samples 的 30 天由 PRTG 采集器自己的
+    prune 执行（settings.DEFAULT_RAW_RETENTION_DAYS=30），5m/1h 聚合保留 180/400 天
+    也由 collector.prune 执行，本模块不重复删；
   * app.ipt_power_snapshots 的 7→3 天由 ipt_power_collector 自己执行，本模块不重复删。
 
 为什么单独做一个任务
@@ -88,6 +90,18 @@ IPRAN_15MIN_TABLES: tuple[tuple[str, str], ...] = (
 RULES: tuple[RetentionRule, ...] = tuple(
     RetentionRule("ipran_ume", table, "Begin Time", style, 35)
     for table, style in IPRAN_15MIN_TABLES
+) + tuple(
+    RetentionRule("cn_kpi", table, "Begin Time", "space", 90)
+    for table in (
+        "5mins_3G_FDD_DATA_TRAFFIC_TEMPLATE_OSS_UME",
+        "5mins_4G_FDD_DATA_TRAFFIC_TEMPLATE_OSS_UME",
+        "5mins_DATA_SUBSCRIBERS_TEMPLATE_OSS_UME",
+        "5mins_FREE_RATING_GROUP_TEMPLATE_OSS_update_UME",
+        "5mins_VLR_SUBSCRIBERS_TEMPLATE_OSS_UME",
+        "5mins_VOICE_TRAFFIC_TEMPLATE_OSS_UME",
+        "5mins_xGW_CPU_USAGE_TEMPLATE_OSS_UME_UME",
+        "5mins_xGW_LICENSE_OCCUPANCY_TEMPLATE_OSS_UME",
+    )
 ) + (
     RetentionRule("ran_kpi", "rnc_kpi_hourly", "begin_time", "space", 30),
 )
