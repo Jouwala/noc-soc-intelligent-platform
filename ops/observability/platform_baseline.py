@@ -67,33 +67,41 @@ def collect(base_url: str, days: int, timeout: float, max_stale: int) -> dict:
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "base_url": base_url,
     }
-    out["health"] = _fetch_json(base_url, "/api/health", timeout)
+    try:
+        out["health"] = _fetch_json(base_url, "/api/health", timeout)
+    except Exception as exc:  # noqa: BLE001 —— 区块级降级，报告其余部分照常输出
+        out["health"] = {"error": f"{type(exc).__name__}: {exc}"}
 
-    tasks_payload = _fetch_json(base_url, "/api/tasks", timeout)
-    tasks = tasks_payload.get("tasks") or []
-    status_counts = Counter(str(t.get("freshness_status") or "unknown") for t in tasks)
-    attention = []
-    for t in tasks:
-        if t.get("freshness_status") not in ("warning", "overdue", "unknown", "recovering", "queued"):
-            continue
-        attention.append({
-            "task_id": t.get("task_id"),
-            "category": t.get("category"),
-            "freshness_status": t.get("freshness_status"),
-            "current_cron": t.get("current_cron"),
-            "next_run": t.get("next_run"),
-            "last_success_at": t.get("last_success_at"),
-        })
-    attention.sort(key=lambda x: (str(x["category"]), str(x["task_id"])))
-    out["tasks"] = {
-        "total": len(tasks),
-        "enabled": sum(1 for t in tasks if t.get("enabled")),
-        "disabled": sum(1 for t in tasks if not t.get("enabled")),
-        "running": sum(1 for t in tasks if t.get("running")),
-        "freshness": dict(sorted(status_counts.items())),
-        "attention": attention,
-        "categories": dict(sorted(Counter(str(t.get("category") or "") for t in tasks).items())),
-    }
+    try:
+        tasks_payload = _fetch_json(base_url, "/api/tasks", timeout)
+        tasks = tasks_payload.get("tasks") or []
+        status_counts = Counter(str(t.get("freshness_status") or "unknown") for t in tasks)
+        attention = []
+        for t in tasks:
+            if t.get("freshness_status") not in (
+                "warning", "overdue", "unknown", "recovering", "queued"
+            ):
+                continue
+            attention.append({
+                "task_id": t.get("task_id"),
+                "category": t.get("category"),
+                "freshness_status": t.get("freshness_status"),
+                "current_cron": t.get("current_cron"),
+                "next_run": t.get("next_run"),
+                "last_success_at": t.get("last_success_at"),
+            })
+        attention.sort(key=lambda x: (str(x["category"]), str(x["task_id"])))
+        out["tasks"] = {
+            "total": len(tasks),
+            "enabled": sum(1 for t in tasks if t.get("enabled")),
+            "disabled": sum(1 for t in tasks if not t.get("enabled")),
+            "running": sum(1 for t in tasks if t.get("running")),
+            "freshness": dict(sorted(status_counts.items())),
+            "attention": attention,
+            "categories": dict(sorted(Counter(str(t.get("category") or "") for t in tasks).items())),
+        }
+    except Exception as exc:  # noqa: BLE001 —— 区块级降级
+        out["tasks"] = {"error": f"{type(exc).__name__}: {exc}"}
 
     try:
         hist_payload = _fetch_json(
@@ -180,44 +188,51 @@ def render_markdown(data: dict) -> str:
     out.append("| --- | --- |")
     for key in ("status", "db_mode", "database", "db_exists"):
         out.append(f"| {key} | {_md(health.get(key))} |")
+    if health.get("error"):
+        out.append("")
+        out.append(f"暂不可用：{_md(health.get('error'))}")
     out.append("")
 
     tasks = data.get("tasks") or {}
     out.append("## 2. 任务执行概况")
     out.append("")
-    out.append("| 指标 | 数量 |")
-    out.append("| --- | --- |")
-    out.append(f"| 已注册任务 | {_md(tasks.get('total'))} |")
-    out.append(f"| 已启用 | {_md(tasks.get('enabled'))} |")
-    out.append(f"| 已停用 | {_md(tasks.get('disabled'))} |")
-    out.append(f"| 运行中 | {_md(tasks.get('running'))} |")
-    out.append("")
-    out.append("### 2.1 任务新鲜度状态分布")
-    out.append("")
-    out.append("| 状态 | 数量 |")
-    out.append("| --- | --- |")
-    for key, val in (tasks.get("freshness") or {}).items():
-        out.append(f"| {_md(key)} | {_md(val)} |")
-    out.append("")
-    attention = tasks.get("attention") or []
-    out.append(f"### 2.2 需要关注的任务（warning / overdue / unknown 等，共 {len(attention)} 个）")
-    out.append("")
-    if attention:
-        out.append("| task_id | 分类 | 状态 | cron | 最近成功（UTC） |")
-        out.append("| --- | --- | --- | --- | --- |")
-        for t in attention:
-            out.append(
-                "| {task_id} | {category} | {status} | {cron} | {last} |".format(
-                    task_id=_md(t.get("task_id")),
-                    category=_md(t.get("category")),
-                    status=_md(t.get("freshness_status")),
-                    cron=_md(t.get("current_cron")),
-                    last=_md(t.get("last_success_at")),
-                )
-            )
+    if tasks.get("error"):
+        out.append(f"暂不可用：{_md(tasks.get('error'))}")
+        out.append("")
     else:
-        out.append("无。")
-    out.append("")
+        out.append("| 指标 | 数量 |")
+        out.append("| --- | --- |")
+        out.append(f"| 已注册任务 | {_md(tasks.get('total'))} |")
+        out.append(f"| 已启用 | {_md(tasks.get('enabled'))} |")
+        out.append(f"| 已停用 | {_md(tasks.get('disabled'))} |")
+        out.append(f"| 运行中 | {_md(tasks.get('running'))} |")
+        out.append("")
+        out.append("### 2.1 任务新鲜度状态分布")
+        out.append("")
+        out.append("| 状态 | 数量 |")
+        out.append("| --- | --- |")
+        for key, val in (tasks.get("freshness") or {}).items():
+            out.append(f"| {_md(key)} | {_md(val)} |")
+        out.append("")
+        attention = tasks.get("attention") or []
+        out.append(f"### 2.2 需要关注的任务（warning / overdue / unknown 等，共 {len(attention)} 个）")
+        out.append("")
+        if attention:
+            out.append("| task_id | 分类 | 状态 | cron | 最近成功（UTC） |")
+            out.append("| --- | --- | --- | --- | --- |")
+            for t in attention:
+                out.append(
+                    "| {task_id} | {category} | {status} | {cron} | {last} |".format(
+                        task_id=_md(t.get("task_id")),
+                        category=_md(t.get("category")),
+                        status=_md(t.get("freshness_status")),
+                        cron=_md(t.get("current_cron")),
+                        last=_md(t.get("last_success_at")),
+                    )
+                )
+        else:
+            out.append("无。")
+        out.append("")
 
     fr = data.get("data_freshness") or {}
     out.append("## 3. 数据新鲜度巡检")
