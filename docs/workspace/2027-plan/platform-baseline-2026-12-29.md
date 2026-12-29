@@ -1,6 +1,6 @@
 ﻿# 平台运行基线快照
 
-- 采样时间（UTC）：2026-12-29T14:21:30+00:00
+- 采样时间（UTC）：2026-12-29T14:46:10+00:00
 - 数据入口：http://127.0.0.1:7038
 
 ## 1. 健康检查
@@ -19,24 +19,22 @@
 | 已注册任务 | 96 |
 | 已启用 | 91 |
 | 已停用 | 5 |
-| 运行中 | 7 |
+| 运行中 | 1 |
 
 ### 2.1 任务新鲜度状态分布
 
 | 状态 | 数量 |
 | --- | --- |
 | disabled | 5 |
-| healthy | 62 |
-| recovering | 1 |
-| running | 7 |
+| healthy | 69 |
+| running | 1 |
 | warning | 21 |
 
-### 2.2 需要关注的任务（warning / overdue / unknown 等，共 22 个）
+### 2.2 需要关注的任务（warning / overdue / unknown 等，共 21 个）
 
 | task_id | 分类 | 状态 | cron | 最近成功（UTC） |
 | --- | --- | --- | --- | --- |
 | battery_email | battery | warning | 10 7,19 * * * | — |
-| pm_site_snag_sync | eflow | recovering | */10 * * * * | — |
 | ccn_free_rating_chart_email | email | warning | 45 7 * * * | — |
 | intl_mou_daily_email | email | warning | 0 7 * * * | — |
 | ipran_m6k_chart_email | email | warning | 15 8 * * * | — |
@@ -135,13 +133,13 @@
 
 | 次数 | 状态 | 错误分类 | 涉及任务 | 最近发生（UTC） |
 | --- | --- | --- | --- | --- |
-| 74 | active | eFlow Punchlist 请求失败 | pm_site_snag_sync | 2026-12-29T14:20:00.990535 |
 | 4 | active | EWS_DEFERRED | battery_email, intl_mou_daily_email, mailbox_cleanup, mtn_mou_daily_email | 2026-12-29T07:10:03.585982 |
 | 2 | active | EWS_DEFERRED | ipran_m6k_chart_email, liberia_email_1h | 2026-12-29T08:20:48.623296 |
 | 2 | active | EWS_DEFERRED | mailbox_cleanup, transmission_link_daily_email | 2026-12-29T08:02:43.654433 |
 | 2 | active | EWS_DEFERRED | ccn_free_rating_chart_email, sp_material_report | 2026-12-29T07:46:57.610716 |
 | 2 | active | EWS_DEFERRED | fw_kpi_sync, liberia_email_1h | 2026-12-29T07:16:22.872620 |
 | 2 | active | EWS_DEFERRED | kpi_ran_availability, kpi_sp_consumables | 2026-12-29T06:40:03.005604 |
-| 2 | active | Email | sp_online_report_send, ume_in_osg_report | 2026-12-29T06:35:03.645181 |
+| 2 | active | 未归类 | sp_online_report_send, ume_in_osg_report | 2026-12-29T06:35:03.645181 |
 | 2 | active | EWS_DEFERRED | kpi_ms_contract, kpi_ms_wo_sla | 2026-12-29T05:35:03.367525 |
 | 1 | active | EWS_DEFERRED | liberia_email_1h | 2026-12-29T14:18:16.912740 |
+| 1 | active | EWS_DEFERRED | mailbox_cleanup | 2026-12-29T14:02:32.005056 |

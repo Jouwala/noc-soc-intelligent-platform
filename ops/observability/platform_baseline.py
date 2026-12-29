@@ -48,17 +48,13 @@ def _fetch_json(base_url: str, path: str, timeout: float) -> dict:
 def _error_class(line: str) -> str:
     """从错误首行提取可公开的分类标签。
 
-    优先取英文分类前缀（如 EWS_DEFERRED）；其次接受不含 URL、路径、@
-    等敏感形态的短中文错误（如 eFlow Punchlist 请求失败）；其余一律
-    标未归类，避免把原始报错里的地址/账号带进报告。
+    只接受「全大写英文错误码 + 冒号」这一种白名单形态（如 EWS_DEFERRED），
+    其余一律标未归类。不再回退输出短中文或任意文本，避免错误消息里夹带的
+    地址、账号、凭据片段通过长度检查混进报告。
     """
     text = (line or "").strip()
-    m = re.match(r"\s*([A-Za-z][A-Za-z0-9_\-]{1,39})\s*[:：]", text)
-    if m:
-        return m.group(1)
-    if text and len(text) <= 40 and not re.search(r"://|[@\\/()=:]|password|token|key=", text, re.I):
-        return text
-    return "未归类"
+    m = re.match(r"^([A-Z][A-Z0-9_]{1,39})\s*[:：]", text)
+    return m.group(1) if m else "未归类"
 
 
 def collect(base_url: str, days: int, timeout: float, max_stale: int) -> dict:

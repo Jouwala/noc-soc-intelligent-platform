@@ -6,7 +6,7 @@
 
 ## 一、默认门户看板目录
 
-- 默认目录共 **54 个看板**，全部 `status=online`；其中 53 个直链 my_app 页面，1 个为外部 RAG 知识问答入口。
+- 默认目录共 **55 个看板**，全部 `status=online`；其中 54 个直链 my_app 页面，1 个为外部 RAG 知识问答入口。
 - 覆盖 **10 个分类**、**28 个部门/归属**（按 `department` 字段统计）。
 
 ### 1.1 分类分布
@@ -17,7 +17,7 @@
 | 自动化调度与数据集成 | 8 |
 | 告警与工单故障 | 7 |
 | 传输承载与业务时延 | 7 |
-| MS 运维管理 | 6 |
+| MS 运维管理 | 7 |
 | MS 综合运维管理 | 5 |
 | 现场动力与备件仓储 | 5 |
 | 其他 | 3 |
@@ -28,7 +28,7 @@
 
 | 部门 / 归属 | 看板数 |
 | --- | --- |
-| DevOps 架构部 | 9 |
+| DevOps 架构部 | 10 |
 | 数据运营部 | 5 |
 | 传输与 IP 网管部 | 4 |
 | BO 二线无线优化部 | 3 |
@@ -41,7 +41,7 @@
 | 运维专家组 | 2 |
 | 其余 17 个部门 / 归属 | 各 1 |
 
-完整 54 条清单见附录 A。
+完整 55 条清单见附录 A。
 
 ## 二、团队门户可见矩阵
 
@@ -68,7 +68,7 @@
 
 ## 三、候选页面池（不是“缺失”结论）
 
-my_app `PAGE_META` 共 89 个页面键（另加动态注入的 FineBI 页），其中 **50 个页面键没有出现在默认门户目录的直链中**：
+my_app `PAGE_META` 共 89 个页面键（另加动态注入的 FineBI 页），其中 **49 个页面键没有出现在默认门户目录的直链中**：
 
 ```text
 alarmV2 ap_center avail_county avail_flm avail_ms bm_meta bm_speedtest cn_hourly_kpi
@@ -77,7 +77,7 @@ imonitor ipcore ipranTopo ipt_power location ms_contract_kpi ms_wo_sla nocTopolo
 olibTopo olibTopo_v2 person pm_analysis ps_cn_kpi ps_cn_kpi_15mins ran_inventory
 ran_kpi_15mins repeat_site_down site5g site_kpi_rt site_sync_ops socTrendDashboard
 sp_details sp_report tt tt_state v1_ttwo vip_gis vmaxCxoDashboard_90Days
-vmaxCxoDashboard_Daily vmax_selftest vmax_topapp vmax_user_cca warehouse_summary wo
+vmax_selftest vmax_topapp vmax_user_cca warehouse_summary wo
 ```
 
 > 注意：其中不少**可能已经在 v3 团队门户、外部大屏或嵌入页中使用**（例如 `olibTopo` / `olibTopo_v2` 在团队门户 GIS MAP 里，`ipcore` 在门户关键服务卡里）；本清单只说明“默认门户目录未直接登记”，不能直接当成缺口，更不能不经确认就批量加卡。
@@ -109,7 +109,7 @@ vmaxCxoDashboard_Daily vmax_selftest vmax_topapp vmax_user_cca warehouse_summary
 
 **收表后的可执行路径**：确认口径与数据源 → 补指标字典 → 如需新增采集则立任务 → 改门户 `initialDashboards.ts` / 团队矩阵 → 补中英字典 → 跑门户 lint/build、文档一致性守卫 → 走 PR/CI/冒烟/审核/部署。
 
-## 附录 A：默认门户看板完整清单（54 条）
+## 附录 A：默认门户看板完整清单（55 条）
 
 | 页面 key | 看板标题 | 部门 / 归属 | 分类 |
 | --- | --- | --- | --- |
@@ -145,6 +145,7 @@ vmaxCxoDashboard_Daily vmax_selftest vmax_topapp vmax_user_cca warehouse_summary
 | feedback | Issue Feedback (问题反馈 / 建议提报) | DevOps 架构部 | 其他 |
 | ran_cells_kpi | RAN Cells KPI (RAN 小区可用率达标看板) | DevOps 架构部 | 网络性能 |
 | vmaxCxoDashboard | VMAX CXO Original View (VMAX CXO 原版看板) | DevOps 架构部 | MS 运维管理 |
+| vmaxCxoDashboard_Daily | VMAX CXO Daily View (VMAX CXO 天粒度看板) | DevOps 架构部 | MS 运维管理 |
 | sp_material | Material Summary (备件物料库存与消耗汇总) | DevOps 架构部 | 备件仓储 |
 | ume_in_kpi | Customer Service KPI (客户业务 KPI) | DevOps 架构部 | 网络性能 |
 | fme_ranking | FME Ranking (FME 工程师排名) | FLM 现场抢修部 | MS 运维管理 |
