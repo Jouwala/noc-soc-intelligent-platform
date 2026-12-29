@@ -1,8 +1,6 @@
 """审核结论 → 返工工单 / 阻断事件单 / 通过后自动关闭（2026-12-28 无人值守）。
-
 由 `.github/workflows/review-rework.yml` 在 PR 评论创建时调用，只处理**独占行**的
 `review-result` 标记（复用 review_gate 的解析），并且要求：
-
 - 标记里的 pr 等于当前 PR、sha 等于当前 head（旧 head 的结论不建新单）；
 - verdict 为 `changes-requested` / `blocked` 时建单，`passed` 时关闭该 PR 的旧返工单；
 - 同一 `(pr, sha, verdict)` 用 PR 评论里的 `review-rework-opened` 标记幂等去重；
@@ -10,13 +8,10 @@
   builder 白名单（如 lead / 未知 / 已转为审核者的 muse-2）时默认回派 muse-1，
   在正文注明「请协调者复核」——这条任务会被 auto-dispatch 当成普通就绪任务派给 builder；
 - `blocked`：只建 `state:blocked` 事件单（不带 agent 标签，不会被自动派单，更不会自动通过/合入）。
-
 本模块只依赖标准库 + 同目录 review_gate / builder_registry；网络走 GitHub REST，
 可用 FakeClient 在单测中替换。零 LLM、零第三方依赖。
 """
-
 from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -27,14 +22,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
-
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
-
 from dispatch.builder_registry import load_builders  # noqa: E402
 from dispatch.review_gate import parse_review_markers  # noqa: E402
-
 REWORK_OPENED_RE = re.compile(
     r"^<!-- review-rework-opened: pr-(\d+) sha-([0-9a-f]{40}) "
     r"verdict-(changes-requested|blocked) issue-(\d+) -->$"
@@ -48,12 +40,11 @@ AGENT_PREFIX_RE = re.compile(r"^\s*(?:Agent\s*[:：]\s*)?", re.I)
 NAME_RE = re.compile(r"([A-Za-z0-9_-]+(?:\s+[0-9]+)?)")
 BRANCH_AGENT_RE = re.compile(r"^agent/(muse-[1-5]|msnoc1-claude|lead)-")
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
-
-
 class GitHubError(RuntimeError):
     """GitHub REST 非 2xx；由工作流 fail-closed 显示红色。"""
-
-
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 class GitHubClient:
     def __init__(self, token: str, api_base: str = "https://api.github.com", timeout: int = 30) -> None:
         self.token = token
@@ -82,7 +73,7 @@ class GitHubClient:
                 return json.loads(raw) if raw.strip() else None
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise GitHubError(f"{method} {path} → HTTP {exc.code}: {detail}") from exc
+            raise GitHubError(f"{method} {path} → HTTP {exc.code}: {detail}", exc.code) from exc
         except urllib.error.URLError as exc:
             raise GitHubError(f"{method} {path} → {exc}") from exc
     def list_issue_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
@@ -104,10 +95,8 @@ class GitHubClient:
             "/search/issues?q=" + urllib.parse.quote(query, safe="") + "&per_page=100",
         )
         return list((data or {}).get("items") or [])
-
 def is_trusted_comment(comment: Any, repo_owner: str) -> bool:
     """只信任仓库 owner（其下所有 Agent 共用账号）与 GitHub Actions 机器人。
-
     公开仓任何外部用户都能评论；独占行 review-result / review-rework-opened
     标记若不校验作者，可被用来伪造返工单或伪造「已建单」关掉真工单。
     """
@@ -119,13 +108,11 @@ def is_trusted_comment(comment: Any, repo_owner: str) -> bool:
         return True
     association = str(comment.get("author_association") or "").strip().upper()
     return association in TRUSTED_ASSOCIATIONS
-
 def is_trusted_issue(issue: Any, repo_owner: str) -> bool:
     """搜索对账得到的工单只认仓库 owner 或 GitHub Actions 机器人创建。"""
     user = (issue or {}).get("user") or {}
     login = str(user.get("login") or "").strip().lower()
     return bool(login) and login in (repo_owner.strip().lower(), "github-actions[bot]")
-
 def find_open_tickets(client: Any, repo: str, owner: str, pr_number: int) -> list[dict[str, Any]]:
     """搜索该 PR 的受信 open 返工/阻断工单（含建单后 PR 评论失败的孤儿单）。"""
     if not hasattr(client, "search_issues"):
@@ -147,25 +134,24 @@ def find_open_tickets(client: Any, repo: str, owner: str, pr_number: int) -> lis
             }
         )
     return found
-
 def parse_rework_markers(bodies: list[str]) -> list[dict[str, Any]]:
-    """按评论顺序解析 `review-rework-opened` 独占行标记。"""
+    """按评论顺序解析 `review-rework-opened` 独占行标记；代码围栏里的示例不解析。"""
     found: list[dict[str, Any]] = []
     for body in bodies:
+        in_fence = False
         for raw in (body or "").splitlines():
-            match = REWORK_OPENED_RE.fullmatch(raw.strip())
+            line = raw.strip()
+            if line.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            match = REWORK_OPENED_RE.fullmatch(line)
             if not match:
                 continue
-            found.append(
-                {
-                    "pr": int(match.group(1)),
-                    "sha": match.group(2),
-                    "verdict": match.group(3),
-                    "issue": int(match.group(4)),
-                }
-            )
+            found.append({"pr": int(match.group(1)), "sha": match.group(2),
+                          "verdict": match.group(3), "issue": int(match.group(4))})
     return found
-
 def normalize_agent_name(raw: str) -> str:
     raw = (raw or "").strip().strip("`* ")
     raw = AGENT_PREFIX_RE.sub("", raw).strip().strip("`* ")
@@ -173,7 +159,6 @@ def normalize_agent_name(raw: str) -> str:
     if not match:
         return ""
     return re.sub(r"\s+", "-", match.group(1).strip().lower())
-
 def extract_author(pr: dict[str, Any]) -> str:
     """从 PR 正文执行者标识 / PR 标签 / 分支名依次推断作者 slug。"""
     body = pr.get("body") or ""
@@ -191,7 +176,6 @@ def extract_author(pr: dict[str, Any]) -> str:
     if m:
         return m.group(1)
     return ""
-
 def choose_assignee(author: str, builders: list[str] | tuple[str, ...]) -> tuple[str, bool]:
     """返回 (agent:<slug> 标签, 是否默认回派)。Muse 2 等非 builder 作者落到 muse-1。"""
     allowed = list(builders)
@@ -348,14 +332,32 @@ def run_rework(
     owner = repo.split("/", 1)[0]
     existing_comments = client.list_issue_comments(repo, pr_number)
     trusted_comments = [c for c in existing_comments if is_trusted_comment(c, owner)]
-    existing = parse_rework_markers([c.get("body") or "" for c in trusted_comments])
-    state_cache: dict[int, str] = {}
-    def _issue_state(issue_number: int) -> str:
-        if issue_number not in state_cache:
-            issue = client.request("GET", f"/repos/{repo}/issues/{issue_number}")
-            state_cache[issue_number] = str(issue.get("state") or "")
-        return state_cache[issue_number]
+    raw_existing = parse_rework_markers([c.get("body") or "" for c in trusted_comments])
+    issue_cache: dict[int, dict[str, Any] | None] = {}
 
+    def _get_issue(num: int) -> dict[str, Any] | None:
+        if num not in issue_cache:
+            try:
+                issue_cache[num] = client.request("GET", f"/repos/{repo}/issues/{num}")
+            except Exception as exc:  # GitHubError 404 / fake；其余错误继续抛出 fail-closed
+                if getattr(exc, "status", None) == 404 or "HTTP 404" in str(exc):
+                    issue_cache[num] = None
+                else:
+                    raise
+        return issue_cache[num]
+
+    def _valid_ticket(num: int) -> bool:
+        issue = _get_issue(num)
+        if not issue or not is_trusted_issue(issue, owner):
+            return False
+        match = REWORK_BODY_RE.search(str(issue.get("body") or ""))
+        return bool(match and int(match.group(1)) == pr_number)
+
+    def _issue_state(issue_number: int) -> str:
+        issue = _get_issue(issue_number)
+        return str((issue or {}).get("state") or "")
+
+    existing = [item for item in raw_existing if _valid_ticket(int(item["issue"]))]
     searched = find_open_tickets(client, repo, owner, pr_number)
     def _supersede(keep: int) -> list[int]:
         closed_old: list[int] = []
@@ -367,7 +369,7 @@ def run_rework(
             seen_old.add(num)
             if _issue_state(num) == "open":
                 _close_issue(client, repo, num, f"PR #{pr_number} 已有新的审核结论（head `{head_sha}`，verdict={verdict}），旧返工单自动关闭以免重复改同一分支。")
-                state_cache[num] = "closed"; closed_old.append(num)
+                closed_old.append(num)
         return closed_old
 
     if verdict == "passed":
@@ -387,7 +389,6 @@ def run_rework(
                 f"审核对 PR #{pr_number} 当前 head `{head_sha}` 给出 passed，自动关闭返工/阻断单。\n\n"
                 f"<!-- review-rework-closed: pr-{pr_number} sha-{head_sha} issue-{num} -->",
             )
-            state_cache[num] = "closed"
             closed.append(num)
         return {"action": "closed" if closed else "noop-passed", "closed": closed}
     if verdict not in ("changes-requested", "blocked"):
@@ -430,7 +431,6 @@ def run_rework(
     )
     issue = client.request("POST", f"/repos/{repo}/issues", payload)
     issue_number = int(issue["number"])
-    state_cache[issue_number] = "open"
     # 新结论替代同一 PR 的旧返工单：关闭旧的 open 单，避免两个 builder 同时改同一分支。
     superseded = _supersede(issue_number)
     if verdict == "changes-requested":

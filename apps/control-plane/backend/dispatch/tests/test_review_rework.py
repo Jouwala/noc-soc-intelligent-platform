@@ -6,6 +6,7 @@ import pytest
 
 from dispatch.review_gate import format_review_marker
 from dispatch.review_rework import (
+    GitHubError,
     extract_author,
     is_trusted_comment,
     normalize_agent_name,
@@ -73,6 +74,8 @@ class FakeClient:
             return {"id": len(self.comments)}
         if method == "GET" and "/issues/" in path:
             issue_no = int(path.rsplit("/", 1)[1])
+            if issue_no not in self.issues:
+                raise GitHubError(f"GET {path} → HTTP 404: simulated missing issue", 404)
             return self.issues[issue_no]
         if method == "PATCH" and "/issues/" in path:
             issue_no = int(path.rsplit("/", 1)[1])
@@ -364,3 +367,38 @@ def test_reconciled_early_return_supersedes_old_head_ticket() -> None:
     assert res["action"] == "reconciled" and res["issue"] == 902
     assert res["marker_posted"] is True and res["superseded"] == [901]
     assert client.issues[901]["state"] == "closed" and client.issues[902]["state"] == "open"
+
+
+def test_parse_rework_markers_ignores_code_fence_examples() -> None:
+    good = f"<!-- review-rework-opened: pr-77 sha-{SHA} verdict-changes-requested issue-901 -->"
+    fenced = f"```html\n{good}\n```"
+    assert parse_rework_markers([fenced]) == []
+    assert parse_rework_markers([f"说明\n{fenced}\n{good}"])[0]["issue"] == 901
+
+
+def test_existing_markers_must_point_to_trusted_ticket_with_matching_pr_body() -> None:
+    m901 = f"<!-- review-rework-opened: pr-77 sha-{SHA} verdict-changes-requested issue-901 -->"
+    m902 = f"<!-- review-rework-opened: pr-77 sha-{SHA} verdict-changes-requested issue-902 -->"
+    client = FakeClient(_pr(), comments=[m901, m902])
+    body77 = f"<!-- review-rework: pr-77 sha-{SHA} verdict-changes-requested -->"
+    body88 = f"<!-- review-rework: pr-88 sha-{SHA} verdict-changes-requested -->"
+    # 901：评论标记受信，但工单是外部用户预埋
+    client.issues[901] = {"number": 901, "state": "open", "body": body77, "labels": [], "user": {"login": "evil"}}
+    # 902：工单创建者受信，但正文标记属于别的 PR
+    client.issues[902] = {"number": 902, "state": "open", "body": body88, "labels": [], "user": {"login": "github-actions[bot]"}}
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                     comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert res["action"] == "noop-passed"
+    assert client.issues[901]["state"] == "open" and client.issues[902]["state"] == "open"
+
+
+def test_markers_pointing_to_missing_issue_404_are_skipped_and_do_not_block_creation() -> None:
+    missing = f"<!-- review-rework-opened: pr-77 sha-{SHA} verdict-changes-requested issue-999 -->"
+    client = FakeClient(_pr(), comments=[missing])
+    passed = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                        comment_body=_marker(verdict="passed"), comment_url="", builders=BUILDERS)
+    assert passed["action"] == "noop-passed"
+    res = run_rework(client, repo=REPO, pr_number=77, comment_trusted=True,
+                     comment_body=_marker(), comment_url="", builders=BUILDERS)
+    assert res["action"] == "created" and res["issue"] == 901
+    assert client.issues[901]["state"] == "open"
