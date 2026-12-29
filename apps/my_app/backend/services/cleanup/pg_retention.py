@@ -21,7 +21,8 @@
     每表单次最多 100 万行），避免长事务、大 WAL 与表锁；
   * 时间列是 TEXT 且各表格式不统一：Metro_ring 是 `YYYY-MM-DDTHH:MM:SS+00:00`，
     其余 IPRAN 表与 rnc 是 `YYYY-MM-DD HH:MM:SS` —— 每张表用**自己的格式**生成
-    cutoff 做文本比较，既不用函数包列（保索引），也不会因格式混用误删；
+    cutoff，并加下界（2000-01-01 同格式）与整串格式正则，空串/脏值/另一种格式
+    不会被当成「比 cutoff 老」而误删；不用函数包列，保索引范围；
   * 目标表/时间列不存在 → 记为该表失败，不猜测、不建表；
   * 仅 PG 模式执行；SQLite 回退模式直接跳过（这些大表在 PG）；
   * `PG_RETENTION_DRY_RUN=1` 只统计不删除；`PG_RETENTION_BATCH_ROWS` /
@@ -46,6 +47,17 @@ ENV_BATCH_ROWS = "PG_RETENTION_BATCH_ROWS"
 ENV_MAX_ROWS = "PG_RETENTION_MAX_ROWS"
 DEFAULT_BATCH_ROWS = 50_000
 DEFAULT_MAX_ROWS_PER_TABLE = 1_000_000
+
+# 下界 + 格式正则：避免把空串/脏值/另一种格式误判为「比 cutoff 老」而删掉。
+# 下界用与表内时间列相同的文本格式，配合 `< cutoff` 走 (Begin Time, ...) 索引范围。
+_MIN_TIME_BY_STYLE = {
+    "space": "2000-01-01 00:00:00",
+    "iso_t": "2000-01-01T00:00:00+00:00",
+}
+_TIME_PATTERN_BY_STYLE = {
+    "space": r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+    "iso_t": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00$",
+}
 
 
 @dataclass(frozen=True)
@@ -109,9 +121,12 @@ def cutoff_text(now: datetime, retention_days: int, time_style: str) -> str:
 def _count_eligible(conn: Any, rule: RetentionRule, cutoff: str) -> int:
     sql = (
         f"SELECT COUNT(*) FROM {_q(rule.schema)}.{_q(rule.table)} "
-        f"WHERE {_q(rule.time_column)} < ?"
+        f"WHERE {_q(rule.time_column)} >= ? AND {_q(rule.time_column)} < ? "
+        f"AND {_q(rule.time_column)} ~ ?"
     )
-    row = conn.execute(sql, (cutoff,)).fetchone()
+    row = conn.execute(sql, (
+        _MIN_TIME_BY_STYLE[rule.time_style], cutoff, _TIME_PATTERN_BY_STYLE[rule.time_style],
+    )).fetchone()
     return int(row[0] or 0) if row else 0
 
 
@@ -120,9 +135,13 @@ def _delete_batch(conn: Any, rule: RetentionRule, cutoff: str, limit: int) -> in
     full = f"{_q(rule.schema)}.{_q(rule.table)}"
     sql = (
         f"DELETE FROM {full} WHERE ctid IN ("
-        f"SELECT ctid FROM {full} WHERE {_q(rule.time_column)} < ? LIMIT ?)"
+        f"SELECT ctid FROM {full} WHERE {_q(rule.time_column)} >= ? "
+        f"AND {_q(rule.time_column)} < ? AND {_q(rule.time_column)} ~ ? LIMIT ?)"
     )
-    cur = conn.execute(sql, (cutoff, int(limit)))
+    cur = conn.execute(sql, (
+        _MIN_TIME_BY_STYLE[rule.time_style], cutoff,
+        _TIME_PATTERN_BY_STYLE[rule.time_style], int(limit),
+    ))
     deleted = cur.rowcount
     return int(deleted) if deleted and deleted > 0 else 0
 

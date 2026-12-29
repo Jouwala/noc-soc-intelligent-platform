@@ -1797,7 +1797,7 @@ export const TASK_DOCS: TaskDoc[] = [
     zh: {
       name: 'PG 大表保留期清理',
       desc: '按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 9 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复',
-      flow: ['每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除', '按每张表自己的 TEXT 时间格式生成 UTC 截断值（Metro_ring 是 ISO-T+00:00，其余是空格格式），用时间列 < 截断值的比较走索引', '按 ctid 每次最多删 5 万行、每表单次最多 100 万行；单表失败只记错误，不拖垮其他表'],
+      flow: ['每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除', '按每张表自己的 TEXT 时间格式生成 UTC 截断值（Metro_ring 是 ISO-T+00:00，其余是空格格式），并加 2000-01-01 同格式下界与整串格式正则；空串/脏值/另一种格式不会被误删', '按 ctid 每次最多删 5 万行、每表单次最多 100 万行；单表失败只记错误，不拖垮其他表'],
       maintain: [
         'PRTG 原始采样 90→30 天由 prtg collector 自己的 prune 执行，ipt_power 快照 7→3 天由 ipt_power_collector 自己执行，本任务不重复删',
         '本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表',
@@ -1808,7 +1808,7 @@ export const TASK_DOCS: TaskDoc[] = [
     en: {
       name: 'PostgreSQL Table Retention Cleanup',
       desc: 'Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 9 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible',
-      flow: ['Daily 03:52 scan the rows to delete using the built-in rules; PG_RETENTION_DRY_RUN=1 only reports counts', 'Build a UTC cutoff in each table\u2019s own TEXT time format (Metro_ring is ISO-T+00:00, the rest use a space), comparing the time column < cutoff so the index is usable', 'Delete at most 50k rows per batch, 1M rows per table per run via ctid; a single-table failure is recorded without blocking others'],
+      flow: ['Daily 03:52 scan the rows to delete using the built-in rules; PG_RETENTION_DRY_RUN=1 only reports counts', 'Build a UTC cutoff in each table\u2019s own TEXT time format (Metro_ring is ISO-T+00:00, the rest use a space), plus a matching 2000-01-01 lower bound and a full-string format regex so empty/garbage/other-format values are never treated as older than the cutoff', 'Delete at most 50k rows per batch, 1M rows per table per run via ctid; a single-table failure is recorded without blocking others'],
       maintain: [
         'PRTG raw 90->30 days is pruned by the PRTG collector itself, and ipt_power snapshots 7->3 days by ipt_power_collector; this task does not delete them again',
         'Only the tables explicitly listed in RULES are touched; a missing table/time column is recorded as a failure — never guessed or created',

@@ -34,7 +34,7 @@
  *      明细（发电机 R/S-T 相电压相电流/电池组容量与今日电压/油箱容量/主源状态）；
  *      「立即刷新」为实时直查 portal（/api/ipt-power/refresh），不依赖 5 分钟节拍。
  *      2026-12-09（用户：「点下钻里的趋势图能做成一周的吗，目前只要 24 小时的」）：
- *      曲线时间窗（6h/24h/72h/7d）从**页面筛选条搬进抽屉**——抽屉带遮罩，页面上的
+ *      曲线时间窗（6h/24h/72h；2026-12-29 起 7d 随快照保留期收紧下线）从**页面筛选条搬进抽屉**——抽屉带遮罩，页面上的
  *      下拉在抽屉打开时根本点不到，用户因此以为曲线只有 24 小时；长窗口还要按桶取
  *      均值（./iptPower/trendSeries.ts），否则 7 天近 1900 个点铺在 810px 抽屉里
  *      每个点不到半个像素，趋势与时间轴都没法看。
@@ -932,7 +932,7 @@ export default function IptPowerQuery() {
               {/* 降采样是口径、不是异常：一行小字点明这时的点是均值，原文见口径说明 */}
               {hours > 24 && (
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
-                  {hours > 72 ? t('ipt.trend.aggHour') : t('ipt.trend.aggHalf')}
+                  {t('ipt.trend.aggHalf')}
                 </Text>
               )}
               {trendRows.length

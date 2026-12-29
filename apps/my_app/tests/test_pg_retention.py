@@ -88,8 +88,10 @@ def test_clean_rule_deletes_in_batches_and_respects_max_rows():
     )
     assert res["deleted_rows"] == 80_000
     deletes = [(sql, params) for sql, params in conn.calls if sql.lstrip().upper().startswith("DELETE")]
-    assert [p[1] for _, p in deletes] == [50_000, 50_000, 20_000]
-    assert all(p[0] == "2026-11-24T00:00:00+00:00" for _, p in deletes)
+    assert [p[3] for _, p in deletes] == [50_000, 50_000, 20_000]
+    assert all(p[1] == "2026-11-24T00:00:00+00:00" for _, p in deletes)
+    assert all(p[0] == "2000-01-01T00:00:00+00:00" for _, p in deletes)
+    assert all("~ ?" in sql for sql, _ in deletes)
     # 每批都带 LIMIT，且 ctid 子查询限定同一张表
     assert all("LIMIT ?" in sql and "ctid IN" in sql for sql, _ in deletes)
 
