@@ -7,7 +7,9 @@ Muse 4 / Muse 5 后自动分派认不出它们的标签，必须改代码才能�
 
 本模块把注册表主表投影成标签白名单：
 
-- 只取「角色含 `Worker`」且**状态不含「已退役」**的行；
+- 只取「角色含 `Worker`」且**状态不含「已退役」**的行；角色里的反引号示例文字
+  （如 lead 行「角色不含 `Worker`，不进自动分派白名单」）先剔除再判定，
+  防止说明里的 Worker 字样把非 Worker 行误纳入白名单；
 - 2026-12-28 角色切换：Muse 1 行含 `Coding Worker` 进入白名单；Muse 2 改为
   `独立审核者（Reviewer）`、角色不含 `Worker`，因此从开发白名单移除、只做审核；
 - 标签由 Agent 名归一化而来：`Muse 4` → `agent:muse-4`；
@@ -62,7 +64,8 @@ def parse_builders(text: str) -> tuple[str, ...]:
         name, role, status = cells[0], cells[1], cells[4]
         if not name or name == "Agent" or "---" in name:
             continue
-        if _WORKER_MARK not in role or _RETIRED_MARK in status:
+        role_plain = re.sub(r"`[^`]*`", "", role)
+        if _WORKER_MARK not in role_plain or _RETIRED_MARK in status:
             continue
         label = label_for(name)
         if label not in builders:
