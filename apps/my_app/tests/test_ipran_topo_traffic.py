@@ -224,6 +224,46 @@ def test_annotate_skips_ambiguous_ifname_keys():
     assert "rxUtil" not in edge
 
 
+def test_ifname_key_strips_ume_description_suffix():
+    """UME 接口表的 Measure Object 常带描述后缀，仍要认出开头的 ifName。"""
+    assert tt.ifname_key("gei-0/1/1/1 [to][5950_gul02][gei-0/1/1/1]") == ("n", "0", "1", "1", "1")
+    assert tt.ifname_key("xgei-0/1/1/49 [to][5950-60sm-e02][xgei-0/1/1/49]") == ("n", "0", "1", "1", "49")
+    assert tt.ifname_key("smartgroup1 to_computer-01-01_smartgroup1") == ("sg", "1")
+    assert tt.ifname_key("cgei-0/1/1/52") == ("n", "0", "1", "1", "52")
+
+
+LINK_GUL = ("5950_GUL02-SUB-5950-36TM-E[0-0-1-1]-GE:1_"
+            "5950_GUL01-SUB-5950-36TM-E[0-0-1-1]-GE:1")
+
+
+def test_annotate_matches_ifname_rows_with_description_suffix():
+    edge = _edge("a", "b", [LINK_GUL])
+    snapshot = {
+        ("5950_gul02", "gei-0/1/1/1 [to][5950_gul01][gei-0/1/1/1]"):
+            (51.6146, 0.000426, 5.16, 0.0, "ifname"),
+        ("5950_gul01", "gei-0/1/1/1 [to][5950_gul02][gei-0/1/1/1]"):
+            (0.000424, 51.6146, 0.0, 5.16, "ifname"),
+    }
+    stats = tt.annotate(
+        [edge], {"a": "5950_GUL02", "b": "5950_GUL01"}, snapshot, layers.LAYERS["ipcore"])
+    assert stats["matchedEdges"] == 1
+    assert edge["rxUtil"] == 5.16
+    assert edge["txUtil"] == 0.0
+
+
+LINK_LEAF = ("HQ_MSC2-5960QU-SR-Leaf-043-SUB-5960X-56QU-HF[0-0-1-1]-100GE:52_"
+             "HQ_MSC2-5960QU-SR-Leaf-04-SUB-5960X-56QU-HF[0-0-1-1]-100GE:52")
+
+
+def test_parse_link_ports_recovers_leaf_043_glitch():
+    got = tt.parse_link_ports(
+        LINK_LEAF, "HQ_MSC2-5960QU-SR-Leaf-03", "HQ_MSC2-5960QU-SR-Leaf-04")
+    assert got == (
+        ("HQ_MSC2-5960QU-SR-Leaf-03", "SUB-5960X-56QU-HF[0-0-1-1]-100GE:52"),
+        ("HQ_MSC2-5960QU-SR-Leaf-04", "SUB-5960X-56QU-HF[0-0-1-1]-100GE:52"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # IPCORE_ROUTERS（2026-12-29）：用 UME 性能模板补 M6000-8S-Plus 路由器端口流量
 # ---------------------------------------------------------------------------
