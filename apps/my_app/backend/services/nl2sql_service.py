@@ -262,6 +262,9 @@ def build_schema_context(max_tables: int = MAX_TABLES_IN_PROMPT) -> Tuple[str, L
     if pending:
         with get_raw_connection() as conn:
             for t in pending:
+                # 过期条目先摘掉：重取失败时不能继续把过期旧行当现值输出（否则一次性
+                # 取列失败后，旧 schema 行会一直在缓存里、永不过期 —— PR #554 审核意见）。
+                _SCHEMA_LINE_CACHE.pop(t, None)
                 try:
                     cols = _column_metadata(conn, t)
                 except Exception:  # noqa: BLE001

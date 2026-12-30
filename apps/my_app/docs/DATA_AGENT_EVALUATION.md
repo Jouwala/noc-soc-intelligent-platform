@@ -492,7 +492,8 @@ AND created_time > alarm_clear_time                              ← 悬空尾�
 5. **上游报错人话化**：`_friendly_http_error()` —— 401/403、429、404、5xx 给中文原因并保留
    截断后的 `error.message`；超时与连接失败单独文案。
 6. **schema 列元数据缓存**：`build_schema_context()` 每张表渲染好的行按 `SCHEMA_CACHE_TTL`
-   （300s）缓存；表清单每次仍实时取（新表现场取列，消失的表不残留）。
+   （300s）缓存；表清单每次仍实时取（新表现场取列，消失的表不残留）。过期后先摘掉旧条目
+   再重取，取列失败就不输出该行（不会把过期旧行当现值——PR #554 审核意见）。
 
 新增测试：`tests/test_nl2sql_retry_path.py`、`tests/test_nl2sql_schema_cache.py`、
 `tests/test_nl2sql_prompt_and_provider_errors.py`（19 例）；相关 NL2SQL 测试共 115 例通过。

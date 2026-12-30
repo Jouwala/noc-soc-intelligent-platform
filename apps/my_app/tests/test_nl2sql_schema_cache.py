@@ -97,3 +97,42 @@ def test_new_table_is_fetched_and_removed_table_dropped(monkeypatch):
     desc3, tables3 = nl2sql.build_schema_context()
     assert "eflow_tt(" not in desc3
     assert tables3 == ["eflow_wo"]
+
+
+def test_expired_entry_dropped_when_refetch_fails(monkeypatch):
+    """过期后重取失败：不能继续输出旧的 schema 行（PR #554 审核意见）。
+
+    修复前过期条目会原样留在缓存里，取列一直失败时旧行「永不过期」——
+    模型看到的列可能是几天前的。
+    """
+    calls = []
+
+    def fake_cols(conn, t):
+        calls.append(t)
+        if len(calls) == 1:
+            return [{"name": "site_name", "type": "text"}]
+        raise RuntimeError("metadata query failed")
+
+    monkeypatch.setattr(nl2sql, "_column_metadata", fake_cols)
+    monkeypatch.setattr(nl2sql, "get_raw_connection", lambda: _FakeConn())
+    monkeypatch.setattr(nl2sql, "_visible_tables", lambda: ["eflow_tt"])
+
+    desc1, _ = nl2sql.build_schema_context()
+    assert "eflow_tt(" in desc1
+
+    # 拨到 TTL 之外
+    line = nl2sql._SCHEMA_LINE_CACHE["eflow_tt"][1]
+    nl2sql._SCHEMA_LINE_CACHE["eflow_tt"] = (
+        time.monotonic() - nl2sql.SCHEMA_CACHE_TTL - 1, line,
+    )
+
+    desc2, tables2 = nl2sql.build_schema_context()
+
+    assert "eflow_tt(" not in desc2, "重取失败时不得输出过期旧行"
+    assert tables2 == ["eflow_tt"], "表名清单仍应包含该表（供护栏校验）"
+    assert "eflow_tt" not in nl2sql._SCHEMA_LINE_CACHE, "过期条目应已移除，下次会重新取列"
+
+    # 下一次调用会重新尝试取列（不是永远用不到新数据）
+    calls.clear()
+    nl2sql.build_schema_context()
+    assert calls == ["eflow_tt"]
