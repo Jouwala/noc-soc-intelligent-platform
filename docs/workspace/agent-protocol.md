@@ -1,6 +1,6 @@
 # Agent 协作协议（第一阶段，2026-11-13）
 
-> 适用：Muse 1（总指挥）、Muse 2 / Muse 3（Coding Worker）、Grok Bot（原 QA Worker，2026-11-14 已退役；QA 现由 D:\02 本机 smoke-watcher 承担）。
+> 适用：Muse 1（Coding Worker 兼总指挥，可写代码）、Muse 3/4/5（Coding Worker）、Muse 2（专职独立审核者，不写代码）、Grok Bot（原 QA Worker，2026-11-14 已退役；QA 现由 D:\02 本机 smoke-watcher 承担）。
 > 唯一任务中心是 GitHub Issues，PR 是代码交付载体。
 > 所有 Agent 自主轮询 GitHub，不再依赖人工复制粘贴任务描述与测试报告。
 > 本文件与 `agent-registry.md`（谁是谁）、`agent-polling-setup.md`（怎么轮询）一起读。
@@ -19,21 +19,21 @@
 
 | # | 消息类型 | 机器可读头 | 谁发 | 人可读正文写什么 |
 | --- | --- | --- | --- | --- |
-| 1 | TASK_ASSIGNED | `<!-- agent-msg: TASK_ASSIGNED, task: #12, from: muse-1, to: muse-2, at: 2026-11-13T19:30:00Z -->` | Muse 1 | 任务已建，指派给谁、优先级、依赖、分支名 |
-| 2 | TASK_ACCEPTED | `<!-- agent-msg: TASK_ACCEPTED, task: #12, from: muse-2, at: ... -->` | Muse 2/3 | 已认领：分支名、预计完成时间；同时打 `state:claimed` 标签 |
-| 3 | TASK_PROGRESS | `<!-- agent-msg: TASK_PROGRESS, task: #12, from: muse-2, at: ... -->` | Muse 2/3 | 做到哪一步、还剩什么、是否遇到阻塞（阻塞另发 TASK_BLOCKED） |
-| 4 | TASK_BLOCKED | `<!-- agent-msg: TASK_BLOCKED, task: #12, from: muse-2, at: ... -->` | 任何 Worker | 卡在哪、已尝试什么、需要什么（等依赖 / 等决定 / 等修复） |
-| 5 | TASK_COMPLETED | `<!-- agent-msg: TASK_COMPLETED, task: #12, from: muse-2, at: ... -->` | Muse 2/3 | 改了什么、分支、提交、自检结果（贴 `agent-done-check.mjs` 命令与结果）；同时打 `state:in-review` 标签 |
+| 1 | TASK_ASSIGNED | `<!-- agent-msg: TASK_ASSIGNED, task: #12, from: muse-1, to: muse-1, at: 2026-11-13T19:30:00Z -->` | Muse 1 | 任务已建，指派给谁、优先级、依赖、分支名 |
+| 2 | TASK_ACCEPTED | `<!-- agent-msg: TASK_ACCEPTED, task: #12, from: muse-1, at: ... -->` | Muse 1/3/4/5 | 已认领：分支名、预计完成时间；同时打 `state:claimed` 标签 |
+| 3 | TASK_PROGRESS | `<!-- agent-msg: TASK_PROGRESS, task: #12, from: muse-1, at: ... -->` | Muse 1/3/4/5 | 做到哪一步、还剩什么、是否遇到阻塞（阻塞另发 TASK_BLOCKED） |
+| 4 | TASK_BLOCKED | `<!-- agent-msg: TASK_BLOCKED, task: #12, from: muse-1, at: ... -->` | 任何 Worker | 卡在哪、已尝试什么、需要什么（等依赖 / 等决定 / 等修复） |
+| 5 | TASK_COMPLETED | `<!-- agent-msg: TASK_COMPLETED, task: #12, from: muse-1, at: ... -->` | Muse 1/3/4/5 | 改了什么、分支、提交、自检结果（贴 `agent-done-check.mjs` 命令与结果）；同时打 `state:in-review` 标签 |
 | 6 | QA_STARTED | `<!-- agent-msg: QA_STARTED, task: #12, from: smoke-watcher, at: ... -->` | smoke-watcher（D:\02 本机） | 触发：watcher 检出 quality 全绿的 PR head、开始冒烟前。冒烟已开始：PR 号、HEAD SHA、预计时长；带去重标记 `qa-started: pr-<PR>-sha-<短SHA>`；同时打 `state:qa-ready` 标签（QA 状态单值化，见第三节） |
 | 7 | QA_FAILED | `<!-- agent-msg: QA_FAILED, task: #12, from: smoke-watcher, at: ... -->` | smoke-watcher（D:\02 本机） | 结构化失败报告：PR、HEAD SHA（完整 40 位）、失败项（`  - ` 缩进列表行）、错误信息与报告入口；带去重标记 `qa-result: pr-<PR>-sha-<短SHA>`；同时打 `state:qa-failed` 标签 |
 | 8 | QA_PASSED | `<!-- agent-msg: QA_PASSED, task: #12, from: smoke-watcher, at: ... -->` | smoke-watcher（D:\02 本机） | 冒烟通过：PR、HEAD SHA、通过项；带去重标记 `qa-result: pr-<PR>-sha-<短SHA>`；同时给 PR 打 `smoke-passed`、给 Issue 打 `state:qa-passed` 标签 |
 | 9 | FIX_REQUESTED | `<!-- agent-msg: FIX_REQUESTED, task: #12, from: auto-fix, at: ... -->` | auto-fix 工作流（GitHub Actions） | 触发：Issue 被打 `state:qa-failed` 且有 QA_FAILED 评论（双信号）。修复任务已建：新 Issue 编号、失败报告链接、修复轮次（第 1/2/3 次）、负责人（回派原开发 Agent；取不到则注明待 Muse 1 指派） |
-| 10 | FIX_COMPLETED | `<!-- agent-msg: FIX_COMPLETED, task: #12, from: muse-2, at: ... -->` | Muse 2/3（修复 Agent） | 发在**原 Issue** 上：修复内容、新提交、回归自检结果；修复 PR 重新进入评审与测试。无自动化代发，由修复 Issue 的验收清单要求修复者手工发 |
-| 11 | PR_CREATED | `<!-- agent-msg: PR_CREATED, task: #12, from: muse-2, at: ... -->` | Muse 2/3 | PR 链接、改动摘要、CI 状态；PR 描述须自动汇总改动与测试结果 |
+| 10 | FIX_COMPLETED | `<!-- agent-msg: FIX_COMPLETED, task: #12, from: muse-1, at: ... -->` | Muse 1/3/4/5（开发/修复 Agent） | 发在**原 Issue** 上：修复内容、新提交、回归自检结果；修复 PR 重新进入评审与测试。无自动化代发，由修复 Issue 的验收清单要求修复者手工发 |
+| 11 | PR_CREATED | `<!-- agent-msg: PR_CREATED, task: #12, from: muse-1, at: ... -->` | Muse 1/3/4/5 | PR 链接、改动摘要、CI 状态；PR 描述须自动汇总改动与测试结果 |
 | 12 | PR_MERGED | `<!-- agent-msg: PR_MERGED, task: #12, from: github-actions, at: ... -->` | github-actions（pr-merged-writeback 工作流） | 合并提交、关闭 Issue；同时打 `state:merged` 标签、摘其余 `state:` 标签 |
-| 13 | REVIEW_PASSED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=passed -->` | Muse 1（独立审核） | 审核对象 head、复核的测试命令与结果、结论；格式与判定见 `docs/workspace/review-record-protocol.md`（Phase 2 P2-1，#131） |
-| 14 | REVIEW_FAILED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=changes-requested -->` | Muse 1（独立审核） | 逐条阻塞发现（文件:行号 + 证据）与要求的修复 |
-| 15 | REVIEW_BLOCKED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=blocked -->` | Muse 1（独立审核） | 阻断原因（如涉生产库、须用户决定）与下一步 |
+| 13 | REVIEW_PASSED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=passed -->` | Muse 2（独立审核） | 审核对象 head、复核的测试命令与结果、结论；格式与判定见 `docs/workspace/review-record-protocol.md`（Phase 2 P2-1，#131） |
+| 14 | REVIEW_FAILED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=changes-requested -->` | Muse 2（独立审核） | 逐条阻塞发现（文件:行号 + 证据）与要求的修复 |
+| 15 | REVIEW_BLOCKED | `<!-- review-result: pr-<N> sha-<40> reviewer-<名> verdict=blocked -->` | Muse 2（独立审核） | 阻断原因（如涉生产库、须用户决定）与下一步 |
 
 ### 五类 QA/FIX 消息的落地口径（TASK-06-A #48 / TASK-06-B #49，2026-11-15）
 
@@ -46,7 +46,7 @@
 
 补充规则：
 
-- **认领评论**（TASK_ACCEPTED 的一种固定写法）：`<!-- agent-claim: muse-2, 2026-11-13T19:30:00Z -->`，认领后 4 小时无进展（无 push、无评论）即租约过期，Muse 1 摘 `state:claimed` 标签重派。
+- **认领评论**（TASK_ACCEPTED 的一种固定写法）：`<!-- agent-claim: muse-1, 2026-11-13T19:30:00Z -->`，认领后 4 小时无进展（无 push、无评论）即租约过期，Muse 1 摘 `state:claimed` 标签重派。
 - **CLAIM_EXPIRED（自动化补充，不属于上表 15 类）**：`lease-reaper.yml` 每 5 分钟巡检，认领后 4 小时无进展时自动发 `<!-- agent-msg: CLAIM_EXPIRED, task: #N, from: lease-reaper, at: ... -->`，随即摘 `state:claimed`、补 `state:todo`；同一次认领只发一条（评论里的 `claim-expiry: issue-N claimed-at-<ts>` 标记用于去重）。它替代了「Muse 1 人工摘标签」这一步，脚本判定不了的例外仍由 Muse 1 处理。
 - **测试结果必须与 Commit 一致（可实现判据，#48 落地口径）**：冒烟结果以**绑定标记**而不是标签本身承载 SHA——watcher 贴到 PR 的冒烟报告评论首行是 `<!-- smoke-result: pr-<N> sha-<40 位 SHA> result=passed|failed -->`（`Send-QaResult` 里拼的报告首行），`smoke-passed` 标签只是指针。`auto-merge.yml` 合并前独立复核（不依赖 watcher 在场）：取 PR 评论里**最后一条** `result=passed` 标记的 SHA（`:160`），与 PR 当前 head SHA（`:143`）比对——无标记（`:161`）或对不上（`:162`）一律跳过合并；之后再验该 head 上的 quality 运行（`:168`）与全部 check-runs（`:180`）为成功，最后合并请求自身也带 `sha` 锁定（`:189`）。反向地，watcher 发现 PR 上的 `smoke-passed` 绑定的是旧 head 时，先摘标签再对新 head 重跑（`smoke-watcher.ps1` 的 `Invoke-OneCycle`：过期标签摘除与重跑），不让过期标签长期挂着。
 - **QA 不写代码**（第一阶段，用户决定）：QA 只发 QA_STARTED / QA_FAILED / QA_PASSED，不发 TASK_COMPLETED / FIX_COMPLETED，不提交修复代码。2026-11-14 起 QA 由 D:\02 本机 smoke-watcher 承担，Grok Bot 已退役。
@@ -90,13 +90,13 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 - **审核与 QA 并行**：`state:in-review` 表示“PR 已开、待独立审核”（Phase 2 P2-1，#131），由开发 Agent 在 TASK_COMPLETED 时打上；watcher 在冒烟开始时按上条摘掉它（既有行为，QA 状态单值化），此后审核状态不由 Issue 标签承载，而由 PR 评论里的 review-result 标记承载（passed / changes-requested / blocked，绑定 head SHA），与 QA 标签并行存在、互不覆盖。`state:in-review` 的进入/退出仍是“开发 Agent 打、watcher 摘”，不是审核者打的——这是已知缺口，待 Phase 2 后续收口。
 - `state:blocked` 可从任何状态进入（依赖未满足、等用户决定），解除阻塞后回到原状态。
 - `needs-replan` 不是状态，是终止标记：进入条件是**同一根任务第 4 次 QA 失败**（已有 3 轮修复 Issue 后再失败），由 auto-fix 打上并停手（`.github/workflows/auto-fix.yml:126-146`）；已带 `needs-replan` 的 Issue，auto-fix 整体跳过（`:90-93`）。退出只能靠 Muse 1 重新规划后人工处理 [人/Agent]。
-- `risk:high` 与状态标签并存：涉及生产环境、数据库结构、VMAX、nginx、生产服务重启的任务必须打，合并前须用户明确批准。
+- `risk:high` 与状态标签并存：涉及生产环境、数据库结构、VMAX、nginx、生产服务重启的任务必须打，作为加严追踪标签；**不是人工审批门禁**（2026-12-28 用户取消人工确认）。仍必须 CI 全绿 + 冒烟绑定当前 head + 独立审核 passed 三门禁齐才能由 auto-merge 自动合入，合并后由自动发布 Worker 部署实测并在失败时回滚报警。
 - `do-not-merge` 一票否决：有它在，`auto-merge.yml` 绝不合并（`.github/workflows/auto-merge.yml:153`）。
 
 ## 四、失败与返工流程
 
 1. **QA 失败（信号成立）**：D:\02 本机 smoke-watcher 发 QA_FAILED 结构化报告（PR、HEAD SHA、失败项、错误信息、报告入口），打 `state:qa-failed` 标签（TASK-06-A #48，`Send-QaResult`）。下游只认**双信号**：标签 + 最新一条 QA_FAILED 机器可读头评论同时成立，缺一不动手。
-2. **自动建修复 Issue（auto-fix 工作流，TASK-06-B #49）**：`.github/workflows/auto-fix.yml` 在 `state:qa-failed` 被打上时触发（或人工 `workflow_dispatch` 重放，`:44-61`）。它解析 QA_FAILED 拿到 PR/SHA/失败项，按 `agent-task.md` 模板八节建修复 Issue：正文写 `依赖：depends on #<原 Issue>`、失败项逐条转成验收项、标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`；回派只认原 Issue 上的 `agent:muse-2` / `agent:muse-3` 标签（Muse 1 是协调者不回派），取不到就**不派给任何人**、在正文与 FIX_REQUESTED 里注明请 Muse 1 介入指派，绝不猜人（`:149-154`、`:210-227`）。建完在原 Issue 发 FIX_REQUESTED（第 9 类，`from: auto-fix`），带新 Issue 编号、失败报告链接与轮次。**幂等**：同一根任务 + 同一失败 HEAD SHA 只建一个修复 Issue，重复触发直接跳过（`:111-124`）。
+2. **自动建修复 Issue（auto-fix 工作流，TASK-06-B #49）**：`.github/workflows/auto-fix.yml` 在 `state:qa-failed` 被打上时触发（或人工 `workflow_dispatch` 重放，`:44-61`）。它解析 QA_FAILED 拿到 PR/SHA/失败项，按 `agent-task.md` 模板八节建修复 Issue：正文写 `依赖：depends on #<原 Issue>`、失败项逐条转成验收项、标题 `[修复] #<原> QA 失败（第 R 轮）：<原标题>`；回派只认真实可用的开发负责人标签 `agent:muse-1` / `agent:muse-3` / `agent:muse-4` / `agent:muse-5`（2026-12-28 角色切换：Muse 2 只审核必须排除，Muse 1 可写代码可回派）；取不到可用开发标签时默认派 `muse-1` 并注明请协调者复核，禁止创建无 agent 标签的修复 Issue（`:145-153`、`:210-227`）。建完在原 Issue 发 FIX_REQUESTED（第 9 类，`from: auto-fix`），带新 Issue 编号、失败报告链接与轮次。**幂等**：同一根任务 + 同一失败 HEAD SHA 只建一个修复 Issue，重复触发直接跳过（`:111-124`）。
 3. **修复与回写**：原开发 Agent 认领修复 Issue、修复、开修复 PR；修完在**原 Issue** 发 FIX_COMPLETED（第 10 类，新提交 + 回归自检结果）。修复 PR 重新走 quality + 冒烟全流程（同一状态机递归，见第三节）。
 4. **链式返工按根任务计数**：修复 Issue 的 PR 再失败时，QA_FAILED 落在修复 Issue 上，auto-fix 照样触发；轮次不按单个 Issue 数，而按**根任务**数——修复 Issue 正文首行带机器可读标记 `<!-- auto-fix: for-issue-<直属任务> root-issue-<根任务> round-<R> sha-<失败HEAD> -->`，计数 = 全仓 Issue 里 `root-issue` 等于本链根任务的标记数（`:15-24`、`:156`），整条链共用一个 3 次上限，不会无限套娃。修复 Issue 与原 Issue 的依赖关系有两条：正文 `depends on #<直属任务>`，以及标记里的 `root-issue` 指回链首任务。
 5. **达上限停手**：已有 3 轮修复 Issue 后再出现 QA 失败（即第 4 次失败），auto-fix **不再建 Issue**，只给当前 Issue 打 `needs-replan` + 发说明评论（根任务、失败报告、PR 与 SHA），然后退出（`:126-146`）。之后由 Muse 1 重新规划（拆分任务、换方案或升级给用户）[人/Agent]，系统不再自动重派。
@@ -133,7 +133,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 
 > 背景：2026-11-30 晚，PR #336 与 #340 同时开着待 rebase，但从仓库里查不出是谁做的——两支分支名都是 `agent/muse-*`、提交作者都是仓库所有者账号、#340 与 #336 的 PR 正文都只写了通用的「执行者标识：Muse」。多个 Muse 实例共用同一个名字与 slug 时，事后无法归属，rebase 与丢弃的决定就找不到责任人。身份独立化（V6，用户 2026-11-13 决定）的方向见 `agent-registry.md`；本节是它在分支、提交、PR 三处的落地写法。
 
-1. **分支名带各 Agent 自己的 slug，不共用。** 格式 `agent/<agent-slug>-<task-slug>`（AGENTS.md 第五节 1a）。Muse 1 用 `muse-1`，MSNOC1 本机 Claude 用 `msnoc1-claude`，其余实例用注册表里的 slug（`muse-2` / `muse-3` / `muse-4` / `muse-5`）；**`muse` 不再作为任何实例的 slug**——它是产品名，不是身份。
+1. **分支名带各 Agent 自己的 slug，不共用。** 格式 `agent/<agent-slug>-<task-slug>`（AGENTS.md 第五节 1a）。Muse 1 用 `muse-1`，MSNOC1 本机 Claude 用 `msnoc1-claude`，其余实例用注册表里的 slug（`muse-3` / `muse-4` / `muse-5`（Muse 2 `muse-2` 为审核者，不再作为开发 builder））；**`muse` 不再作为任何实例的 slug**——它是产品名，不是身份。
 2. **各 Agent 在自己工作区设不同的 git 用户名。** 提交作者（`git config user.name`）写自己的 Agent 名（如 `Muse 1`、`msnoc1-claude`），邮箱可仍用本机配置；同一 GitHub 账号下推分支时，`git log` 仍能按作者名区分是谁的提交。
 3. **PR 正文「执行者标识」与提交 trailer 写具体 Agent 名，不写笼统的 `Muse`。** 如「执行者标识：Muse 1」「执行者标识：msnoc1-claude」、提交末尾 `Agent: Muse 1`；Issue 认领时挂对应的 `agent:` 标签（如 `agent:msnoc1-claude`）。没带具体标识的工作不要算到任何 Agent 头上（AGENTS.md 第五节 6 同款口径）。
 
@@ -166,7 +166,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
   Actions 层面 disabled、只剩手动 dispatch，待删除），不再生效。
 - PR 合并后自动分派下一个任务（2026-11-14 新增）：`auto-dispatch.yml`
   在 PR 合入 main 后找下一个就绪任务（`state:todo` + 注册表白名单
-  `agent:muse-2/3/4/5` + 依赖全关 + 无认领/分派评论），发第 1 类 TASK_ASSIGNED 评论
+  `agent:muse-1/3/4/5` + 依赖全关 + 无认领/分派评论），发第 1 类 TASK_ASSIGNED 评论
   （机器可读头 `from: github-actions`），优先派给本次合并空闲出来的
   builder；不再等每小时巡逻（`dispatch-check.yml` 只做检查与标签，
   不分派任务）。
@@ -189,7 +189,7 @@ state:todo ──(TASK_ACCEPTED [人/Agent])──▶ state:claimed ──(TASK_
 
 | 字段 | 含义 | 生成 |
 | --- | --- | --- |
-| `agent_id` | 逻辑 Worker 身份（muse-2 / muse-3），用于标签与注册 | 配置 |
+| `agent_id` | 逻辑 Worker 身份（muse-1 / muse-3 / muse-4 / muse-5），用于标签与注册 | 配置 |
 | `instance_id` | 单次运行实例唯一身份 | Worker 进程启动时 |
 | `attempt_id` | 一次任务执行尝试 | 认领时生成 |
 | `fencing_token` | 任务级单调递增执行代次 | 每次认领成功 +1（调度器事务内） |

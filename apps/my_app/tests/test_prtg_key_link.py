@@ -557,3 +557,123 @@ def test_holes_threshold_is_strictly_below_eighty_percent():
 
     assert _sensor_holes(rows_with(1612), [1]) == {1}
     assert _sensor_holes(rows_with(1613), [1]) == set()
+
+
+def test_holes_count_only_non_null_buckets():
+    """行在但值全是 NULL 的桶不算覆盖（2026-12-28 归档空值事故）。"""
+    from backend.services.prtg.key_link_store import _sensor_holes
+
+    base = datetime(2026, 12, 2, 12, 0, 0)
+    rows = []
+    for index in range(2015):
+        moment = base - timedelta(minutes=5 * index)
+        empty = index < 448
+        rows.append((1, moment, None if empty else 1.0, None if empty else 1.0))
+    # 2015 行齐全，但只有 1567 个有值桶（< 1612.8）→ 必须判成空洞
+    assert _sensor_holes(rows, [1]) == {1}
+    # 只要 in / out 有一个非空就算有值，不把单通道缺值误判成空洞
+    one_sided = [
+        (1, base - timedelta(minutes=5 * index), 1.0, None)
+        for index in range(2016)
+    ]
+    assert _sensor_holes(one_sided, [1]) == set()
+
+
+def test_holes_trigger_on_high_null_ratio_even_when_usable_buckets_above_eighty_percent():
+    """有值桶仍高于 80% 时，空值行占到 10% 也要触发一次全量回填。"""
+    from backend.services.prtg.key_link_store import _sensor_holes
+
+    base = datetime(2026, 12, 2, 12, 0, 0)
+
+    def rows_with(null_rows: int):
+        return [
+            (
+                1,
+                base - timedelta(minutes=5 * index),
+                None if index < null_rows else 1.0,
+                None if index < null_rows else 1.0,
+            )
+            for index in range(2016)
+        ]
+
+    # 201 / 2016 = 9.97% 未到阈值，且 1815 个有值桶高于 80% → 不算空洞
+    assert _sensor_holes(rows_with(201), [1]) == set()
+    # 202 / 2016 = 10.02% 达到阈值；有值桶 1814 仍 > 1612.8，只能靠空值比例判出
+    assert _sensor_holes(rows_with(202), [1]) == {1}
+    # 250 / 2016 = 12.4% 同样按空值比例触发
+    assert _sensor_holes(rows_with(250), [1]) == {1}
+
+
+def test_seven_day_null_rows_trigger_a_full_refill_once(monkeypatch):
+    """NULL 行占比高的链路：本次全量回填，同一空洞进程内只重试一次。"""
+    from backend.services.prtg import key_link_store as K
+
+    base = datetime.now().replace(microsecond=0)
+    rows = []
+    for index in range(2016):
+        moment = base - timedelta(minutes=5 * (2015 - index))
+        empty = index % 8 == 0  # 252 / 2016 = 12.5% 的 NULL 行
+        rows.append((1, moment, None if empty else 1.0, None if empty else 1.0))
+    structure = K.empty_structure()
+    structure["graphs"] = [
+        {"sensor_id": 1, "graph_id": 0, "top": 0, "left": 0, "points": []},
+    ]
+    monkeypatch.setattr(K, "_hole_retried", set())
+    monkeypatch.setattr(K, "_cached_structure", lambda: structure)
+    monkeypatch.setattr(K, "_read_rows", lambda _since: rows)
+    monkeypatch.setattr(K, "fill_running", lambda: False)
+    calls: list[tuple[list[int], bool]] = []
+
+    def fake_schedule(ids, *, full=False):
+        calls.append((list(ids), full))
+        return True
+
+    monkeypatch.setattr(K, "schedule_refresh", fake_schedule)
+    assert K.load_seven_day()["filling"] is True
+    assert calls == [([1], True)]
+    # 空值仍在（上游补不回来）时，同一进程内不再反复拉满 7 天
+    assert K.load_seven_day()["filling"] is True
+    assert calls == [([1], True), ([1], False)]
+
+
+def test_write_rows_null_never_overwrites_existing_good_value(monkeypatch):
+    """增量补数拿回空行时，不能把已归档的非空值抹成 NULL（2026-12-28 二次复查）。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from backend.models.prtg_keylink import PrtgKeylinkPoint
+    from backend.services.prtg import key_link_store as K
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
+    PrtgKeylinkPoint.__table__.create(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    monkeypatch.setattr(K, "SessionLocal", Session)
+    monkeypatch.setattr(K, "DB_MODE", "sqlite")
+    slot = datetime(2026, 12, 2, 10, 0, 0)
+    cutoff = slot - timedelta(days=30)
+    key = {"sensor_objid": 1, "sample_time": slot}
+
+    K._write_rows([dict(key, in_kbit=100.0, out_kbit=50.0)], cutoff)
+    # 同刻度的全空行不能覆盖既有好值
+    K._write_rows([dict(key, in_kbit=None, out_kbit=None)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, slot))
+        assert (row.in_kbit, row.out_kbit) == (100.0, 50.0)
+
+    # 按通道更新：有值的一侧换新值，空值一侧保留旧值
+    K._write_rows([dict(key, in_kbit=120.0, out_kbit=None)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, slot))
+        assert (row.in_kbit, row.out_kbit) == (120.0, 50.0)
+
+    # 新时刻仍允许写入空行如实记录缺值；后续拿到好值可以补上
+    next_slot = slot + timedelta(minutes=5)
+    next_key = {"sensor_objid": 1, "sample_time": next_slot}
+    K._write_rows([dict(next_key, in_kbit=None, out_kbit=None)], cutoff)
+    K._write_rows([dict(next_key, in_kbit=1.0, out_kbit=2.0)], cutoff)
+    with Session() as db:
+        row = db.get(PrtgKeylinkPoint, (1, next_slot))
+        assert (row.in_kbit, row.out_kbit) == (1.0, 2.0)

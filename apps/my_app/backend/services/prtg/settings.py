@@ -30,7 +30,10 @@ ENV_RAW_RETENTION_DAYS = "PRTG_RAW_RETENTION_DAYS"
 
 DEFAULT_POLL_SECONDS = 60
 DEFAULT_BACKFILL_PER_MINUTE = 5
-DEFAULT_RAW_RETENTION_DAYS = 90
+# 2026-12-29 用户确认：原始采样 90→30 天；同日进一步确认 5m/1h 聚合从
+# 365/1000 天收紧到 180/400 天（见 collector.BUCKET_*_RETENTION_DAYS）。
+# 原始表只服务近 30 天排查；超期由采集器自己的 prune 删除。
+DEFAULT_RAW_RETENTION_DAYS = 30
 
 
 @dataclass(frozen=True)

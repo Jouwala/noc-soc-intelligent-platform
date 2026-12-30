@@ -1,16 +1,12 @@
 # -*- coding: utf-8 -*-
-"""站点 PM Snag Tracker：只读读取 eFlow Punchlist 的检查问题与附件。
+"""站点 PM Snag Tracker：读取本地同步表，附件按需从 eFlow 代取。
 
 数据口径：
-- 列表：Punchlist `base/list`，按创建时间窗口筛选，只保留父单为 PMT 的记录。
-- 问题：逐条读取 `base/detail`，每个 `relationEntities` 是一行检查项；
-  其 `remark` 才是 Snag 描述，`processRemark` 等仅在有值时作为整改备注。
-- 照片：`attachmentEntities` 只暴露元数据；字节由后端按已核验的附件 ID
-  代取，不把 eFlow Cookie、联系人电话或原始响应透传给浏览器。
-
-eFlow 的 Punchlist 接口没有备件字段；审计人、实际整改动作也不是所有记录
-都有。没有值的字段返回 None，由前端显示 “—”，不从工单状态反推。
-这里不写上游、不建库表；仅做短期内存缓存，避免翻页时重复读取。
+- 本地 `pm_site_snags` 一张 Punchlist 工单一行，由 `pm_snag_sync` 定时增量同步；
+  明细的多个 `relationEntities` 在同步时合并进同一行。
+- 页面搜索、列过滤、分页、总数和全量导出都只读本机数据库，不再实时扫 eFlow。
+- 照片字节仍在上游；后端只从本地行校验附件归属与 ftpPath，再下载并识别图片类型。
+- 本地只存脱敏后的规范化字段，不存联系人、电话、审核备注或原始响应。
 """
 from __future__ import annotations
 
@@ -18,35 +14,22 @@ import json
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from backend.database import get_raw_connection
+from backend.database import SessionLocal, get_raw_connection
+from backend.models.pm_snag import PmSiteSnag, PmSiteSnagSyncState
 from backend.services.eflow import eflow_api_client as eflow
 from backend.services.pm import pm_caliber as cal
 from backend.services.pm.pm_snag_normalize import (
     FILTER_FIELDS, _ATTACHMENT_ID, _image_mime, _matches_search, _positive_int,
-    _is_system_principal, _range_ms, _row_from_detail, _sanitize_detail,
-    _search_row, _text,
+    _is_system_principal, _range_ms, _search_row_from_stored, _text,
 )
 
-LIST_PATH = "/api/eflow-punchlist/v1/eflow-punchlist/base/list"
 DETAIL_PATH = "/api/eflow-punchlist/v1/eflow-punchlist/base/detail"
 ATTACHMENT_PATH = "/api/eflow-punchlist/v1/attachment/download/eflow-punchlist"
 MAX_PAGE_SIZE = 50
-MAX_LIST_ROWS = 5000
-_LIST_PAGE_SIZE = 500
-_LIST_FIELDS = (
-    "woId,woNum,parentWoNum,status,completionStatus,displayName,assetName,"
-    "assetId,siteId,plannedStartTime,plannedEndTime,createTime,lastModifiedTime,"
-    "candidateOperatorRealName,opName,contentName,creator,"
-    "remark,processRemark,processResult,result,severity,contentId,"
-    "contentName,contentTypeName,handlingResult,processImplementationResult,review"
-)
-_STATUS_FILTER = (
-    '(status eq "WaitApprove" or status eq "WaitProcess" or status eq "WaitUpdate" '
-    'or status eq "Closed")'
-)
+STALE_AFTER = timedelta(hours=1)
 
 
 class SnagUpstreamError(RuntimeError):
@@ -54,7 +37,7 @@ class SnagUpstreamError(RuntimeError):
 
 
 class SnagNotFoundError(LookupError):
-    """附件不属于已核验的 Punchlist 记录，或上游未返回图片。"""
+    """附件不属于本地已同步的 Punchlist 记录，或上游未返回图片。"""
 
 
 class _TTLCache:
@@ -87,7 +70,6 @@ class _TTLCache:
             self._data.clear()
 
 
-_LIST_CACHE = _TTLCache(30, 12)
 _DETAIL_CACHE = _TTLCache(300, 512)
 # 人员目录与明细缓存同寿命；clear_cache 一并失效，避免改名后仍回退旧工号。
 _PERSON_CACHE = _TTLCache(300, 2)
@@ -95,17 +77,12 @@ _PERSON_CACHE_KEY = "person_directory"
 
 
 def clear_cache():
-    _LIST_CACHE.clear()
     _DETAIL_CACHE.clear()
     _PERSON_CACHE.clear()
 
 
 def _person_names() -> dict[str, str]:
-    """读取本机人员目录（person.objectid → 姓名），兼容 PG / SQLite。
-
-    目录可能尚未同步或暂不可用：查询失败由调用方降级处理，不阻断 Snag 列表。
-    `name` 与 `objectid` 相同的占位行不是真实姓名，不进入目录。
-    """
+    """读取本机人员目录（person.objectid → 姓名），兼容 PG / SQLite。"""
     cached = _PERSON_CACHE.get(_PERSON_CACHE_KEY)
     if cached is not None:
         return cached
@@ -164,58 +141,6 @@ def _post_json(path: str, payload: Any, retry: int = 0) -> dict:
     return result
 
 
-def _get_list(start_ms: int, end_ms: int) -> tuple[list[dict], int, bool]:
-    cache_key = (start_ms, end_ms)
-    cached = _LIST_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    rows: list[dict] = []
-    seen: set[str] = set()
-    total = 0
-    offset = 0
-    exhausted = False
-    while offset < MAX_LIST_ROWS:
-        requested = min(_LIST_PAGE_SIZE, MAX_LIST_ROWS - offset)
-        payload = {
-            "field": _LIST_FIELDS, "start": offset,
-            "length": requested,
-            "order": "createTime desc",
-            "filter": (
-                f"{_STATUS_FILTER} and (createTime ge {start_ms}) "
-                f"and (createTime le {end_ms})"
-            ),
-            "relationFilter": {"eflow_punchlist_punchlist_asset": ""},
-            "customInfo": {"pageType": "allTicket"},
-        }
-        data = _post_json(LIST_PATH, payload)
-        page = data.get("result")
-        if not isinstance(page, list):
-            raise SnagUpstreamError("eFlow Punchlist 列表结构异常")
-        # total 只作元数据；缺省或低估它都不能作为提前停止的依据。
-        total = max(total, _positive_int(data.get("total")))
-        if not page:
-            exhausted = True
-            break
-        for item in page:
-            if not isinstance(item, dict):
-                continue
-            wo_id = _text(item.get("woId"))
-            parent = _text(item.get("parentWoNum"))
-            if not wo_id or not parent.startswith("PMT") or wo_id in seen:
-                continue
-            seen.add(wo_id)
-            rows.append(item)
-        offset += len(page)
-        # 只有上游明确返回不足一页时才确认取完；到硬上限仍有下一页则显式截断。
-        if len(page) < requested:
-            exhausted = True
-            break
-    truncated = not exhausted
-    value = (rows, total, truncated)
-    _LIST_CACHE.put(cache_key, value)
-    return value
-
-
 def _pmts_for_plans(plans: list[str]) -> set[str]:
     """把 PM 页面的计划号筛选带到 Punchlist 的 parentWoNum；仅读本机 PM 表。"""
     values = list(dict.fromkeys(p for p in (_text(x) for x in plans) if p))[:30]
@@ -259,9 +184,17 @@ def _site_index() -> dict[str, set[tuple[str, str, str]]]:
             pass
 
 
-def _get_detail(wo_id: int | str) -> dict:
+def _get_detail(wo_id: int | str, *, use_cache: bool = True) -> dict:
+    """同步任务使用的 Punchlist 明细读取（默认 5 分钟进程内缓存）。
+
+    同步路径必须传 use_cache=False：上游列表的 lastModifiedTime 已前进时，
+    旧缓存明细若被写上新水位，之后会被当成「未变化」永久跳过修正。
+    绕缓存时既不读也不写，避免把旧响应重新塞回缓存。
+    """
+    from backend.services.pm.pm_snag_normalize import _sanitize_detail
+
     key = str(wo_id)
-    cached = _DETAIL_CACHE.get(key)
+    cached = _DETAIL_CACHE.get(key) if use_cache else None
     if cached is not None:
         return cached
     if not key.isdigit():
@@ -275,27 +208,73 @@ def _get_detail(wo_id: int | str) -> dict:
         detail = _sanitize_detail(raw, person_names)
     except ValueError as exc:
         raise SnagUpstreamError("eFlow Punchlist 明细结构异常") from exc
-    _DETAIL_CACHE.put(key, detail)
+    if use_cache:
+        _DETAIL_CACHE.put(key, detail)
     return detail
 
 
-def list_site_snags(
-    start: str = "", end: str = "", page: int = 1, page_size: int = 20,
+def _json_list(value: str | None) -> list:
+    try:
+        parsed = json.loads(value or "[]")
+    except (TypeError, json.JSONDecodeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _stored_to_dict(row: PmSiteSnag) -> dict:
+    """ORM 行 → 内部字典；附件保留 `_ftp_path`，只在 API 输出时剥离。"""
+    return {
+        "row_key": row.row_key, "wo_id": int(row.wo_id), "wo_num": row.wo_num or "",
+        "parent_wo_num": row.parent_wo_num or "",
+        "site_name": row.site_name, "site_id": row.site_id,
+        "county": row.county, "category": row.category,
+        "site_matched": bool(row.site_matched),
+        "pm_date": row.pm_date, "plan_date": row.plan_date,
+        "status": row.status, "completion_status": row.completion_status,
+        "check_item_id": row.check_item_id, "check_item": row.check_item,
+        "check_item_type": row.check_item_type, "snag_description": row.snag_description,
+        "result": row.result,
+        "action_taken": row.action_taken, "severity": row.severity,
+        "auditor": row.auditor, "spare_needed": row.spare_needed,
+        "assigned_to": [str(x) for x in _json_list(row.assigned_to_json)],
+        "processed_by": [str(x) for x in _json_list(row.processed_by_json)],
+        "attachments": _json_list(row.attachments_json),
+        "created_ms": row.created_ms, "source_modified_ms": row.source_modified_ms,
+    }
+
+
+def _public_row(row: dict) -> dict:
+    """API/导出输出前去掉服务端内部字段（附件 `_ftp_path`、同步时间戳）。"""
+    out = dict(row)
+    out.pop("created_ms", None)
+    out.pop("source_modified_ms", None)
+    out["attachments"] = [
+        {k: v for k, v in att.items() if not str(k).startswith("_")}
+        for att in row.get("attachments", []) if isinstance(att, dict)
+    ]
+    return out
+
+
+def _sync_warnings(state: PmSiteSnagSyncState | None) -> list[str]:
+    if state is None or state.last_synced_at is None:
+        return ["snag_sync_not_ready"]
+    warnings: list[str] = []
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if now - state.last_synced_at > STALE_AFTER:
+        warnings.append("snag_sync_stale")
+    if int(state.last_failed_details or 0) > 0:
+        warnings.append("snag_detail_failed")
+    return warnings
+
+
+def _query_site_snags(
+    start: str, end: str, page: int = 1, page_size: int = 20,
     plans: list[str] | None = None, q: str = "", filters: dict[str, str] | None = None,
+    *, include_all: bool = False, session=None,
 ) -> dict:
-    """返回当前页的 Snag 行；模糊搜索/列过滤先用列表字段筛全量，再取该页明细。"""
     start_ms, end_ms, start_day, end_day = _range_ms(start, end)
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), MAX_PAGE_SIZE))
-    list_rows, _reported_total, truncated = _get_list(start_ms, end_ms)
-    warnings: list[str] = []
-    if truncated:
-        warnings.append("snag_list_truncated")
-    plan_values = [p for p in (plans or []) if _text(p)]
-    if plan_values:
-        pmts = _pmts_for_plans(plan_values)
-        list_rows = [row for row in list_rows if _text(row.get("parentWoNum")) in pmts]
-    base_total = len(list_rows)
     active_filters = {
         key: _text(value).strip() for key, value in (filters or {}).items()
         if _text(value).strip()
@@ -303,61 +282,112 @@ def list_site_snags(
     unknown = sorted(set(active_filters) - set(FILTER_FIELDS))
     if unknown:
         raise ValueError(f"不支持的列过滤字段：{', '.join(unknown)}")
-    # 在取当前页明细之前完成筛选，保证 total、页码、序号与全量命中一致。
+
+    own_session = session is None
+    if own_session:
+        session = SessionLocal()
     try:
-        index = _site_index()
-    except Exception:  # noqa: BLE001 - 站点目录不可用时仍展示上游 Snag
-        index = {}
-        warnings.append("snag_site_reference_unavailable")
-    if q.strip() or active_filters:
-        matched = [
-            raw for raw in list_rows
-            if _matches_search(_search_row(raw, index), q, active_filters)
+        state = session.get(PmSiteSnagSyncState, 1)
+        warnings = _sync_warnings(state)
+        rows = (
+            session.query(PmSiteSnag)
+            .filter(PmSiteSnag.created_ms >= start_ms, PmSiteSnag.created_ms <= end_ms)
+        )
+        plan_values = [p for p in (plans or []) if _text(p)]
+        if plan_values:
+            pmts = _pmts_for_plans(plan_values)
+            if not pmts:
+                rows = rows.filter(False)
+            else:
+                rows = rows.filter(PmSiteSnag.parent_wo_num.in_(pmts))
+        stored = [
+            _stored_to_dict(row) for row in
+            rows.order_by(PmSiteSnag.created_ms.desc(), PmSiteSnag.wo_id.desc()).all()
         ]
-    else:
-        matched = list_rows
-    total = len(matched)
-    begin = (page - 1) * page_size
-    chosen = matched[begin:begin + page_size]
-    rows: list[dict] = []
-    failed = 0
-    if chosen:
-        def one(row: dict):
-            try:
-                detail = _get_detail(row.get("woId"))
-                return _row_from_detail(detail, row, index)
-            except Exception:  # noqa: BLE001 - 单条失败不拖垮整页
-                return None
-        with ThreadPoolExecutor(max_workers=min(4, len(chosen))) as pool:
-            for pos, part in enumerate(pool.map(one, chosen)):
-                if part is None:
-                    failed += 1
-                else:
-                    rows.append({**part, "serial": begin + pos + 1})
-    if failed:
-        warnings.append("snag_detail_failed")
-    return {
-        "meta": {
-            "start": start_day, "end": end_day, "page": page, "page_size": page_size,
-            "source_rows": base_total, "matched_rows": total,
-            "warnings": warnings, "failed_details": failed,
-            "time_field": "createTime", "list_source": "punchlist",
-        },
-        "total": total, "rows": rows,
-    }
+        base_total = len(stored)
+        matched: list[dict] = []
+        for row in stored:
+            if active_filters or q.strip():
+                if not _matches_search(_search_row_from_stored(row), q, active_filters):
+                    continue
+            matched.append(row)
+        total = len(matched)
+        begin = 0 if include_all else (page - 1) * page_size
+        chosen = matched if include_all else matched[begin:begin + page_size]
+        public_rows = []
+        for index, row in enumerate(chosen):
+            out = _public_row(row)
+            out["serial"] = begin + index + 1
+            public_rows.append(out)
+        return {
+            "meta": {
+                "start": start_day, "end": end_day, "page": page, "page_size": page_size,
+                "source_rows": base_total, "matched_rows": total,
+                "warnings": warnings,
+                "failed_details": int(state.last_failed_details or 0) if state else 0,
+                "time_field": "createTime", "list_source": "local_pg",
+                "last_synced_at": (
+                    state.last_synced_at.strftime("%Y-%m-%d %H:%M:%S")
+                    if state and state.last_synced_at else None
+                ),
+            },
+            "total": total, "rows": public_rows,
+        }
+    finally:
+        if own_session:
+            session.close()
+
+
+def list_site_snags(
+    start: str = "", end: str = "", page: int = 1, page_size: int = 20,
+    plans: list[str] | None = None, q: str = "", filters: dict[str, str] | None = None,
+    *, session=None,
+) -> dict:
+    """返回本地同步表中当前页的 Snag 行；搜索/过滤在分页前对完整结果集执行。"""
+    return _query_site_snags(
+        start, end, page, page_size, plans, q, filters,
+        include_all=False, session=session,
+    )
+
+
+def list_all_site_snags(
+    start: str = "", end: str = "", plans: list[str] | None = None,
+    q: str = "", filters: dict[str, str] | None = None, *, session=None,
+) -> dict:
+    """全量导出口径：同日期/计划/搜索/列过滤条件，但不分页、不丢任何命中行。"""
+    return _query_site_snags(
+        start, end, 1, MAX_PAGE_SIZE, plans, q, filters,
+        include_all=True, session=session,
+    )
+
+
+def _find_stored_attachment(wo_id: int, attachment_id: str) -> dict | None:
+    session = SessionLocal()
+    try:
+        row = session.get(PmSiteSnag, int(wo_id))
+        if row is None:
+            return None
+        for att in _stored_to_dict(row)["attachments"]:
+            if isinstance(att, dict) and _text(att.get("id")) == attachment_id:
+                return att
+        return None
+    finally:
+        session.close()
 
 
 def get_attachment(wo_id: int, attachment_id: str) -> tuple[bytes, str]:
-    """按已核验的附件元数据代取照片；只返回允许的图片类型。"""
+    """按本地已核验的附件元数据代取照片；仍只接受受支持的图片字节目录。"""
     if not _ATTACHMENT_ID.fullmatch(attachment_id):
         raise SnagNotFoundError("无效的附件 ID")
-    detail = _get_detail(wo_id)
-    att = next((a for a in detail["attachments"] if a["id"] == attachment_id), None)
+    att = _find_stored_attachment(wo_id, attachment_id)
     if att is None:
         raise SnagNotFoundError("附件不属于该 Punchlist")
+    path = _text(att.get("_ftp_path"))
+    if not path.startswith("/attachment/") or ".." in path or any(c in path for c in "\r\n"):
+        raise SnagNotFoundError("附件路径无效")
     payload = {
         "id": attachment_id, "tableType": "eflow-punchlist",
-        "ftpFilePath": att["_ftp_path"], "fileName": att.get("name") or attachment_id,
+        "ftpFilePath": path, "fileName": att.get("name") or attachment_id,
     }
     _headers, raw_body = _post_raw(ATTACHMENT_PATH, payload)
     mime = _image_mime(raw_body)

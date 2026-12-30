@@ -40,7 +40,6 @@
  *   node --env-file-if-exists=.env src/notify.js --groups   # 列出所有群名 → JID
  */
 import makeWASocket, {
-  useMultiFileAuthState,
   DisconnectReason,
   isJidGroup,
 } from 'baileys';
@@ -53,6 +52,7 @@ import { createHash } from 'node:crypto';
 import { CONFIG, ROOT } from './config.js';
 import { resolveWaVersion } from './waVersion.js';
 import { createQrWatcher, QR_STATE } from './qrLogin.js';
+import { useAtomicMultiFileAuthState } from './waAuthState.js';
 
 const logger = P({ level: 'silent' });
 
@@ -894,13 +894,15 @@ async function start() {
   //
   // 根因是把职责搞混了：`relogin` 的职责是**清掉旧凭据**，它并不产生新凭据；
   // 新凭据是 Baileys 连接时通过二维码生成的。所以「首次登录」必须由本进程自己
-  // 承担 —— 目录不存在就建一个空的，让 useMultiFileAuthState 正常出二维码。
+  // 承担 —— 目录不存在就建一个空的，让凭据存储正常出二维码。
   if (!existsSync(AUTH_DIR)) {
     log(`! 凭据目录不存在，按首次登录处理：${AUTH_DIR}`);
     mkdirSync(AUTH_DIR, { recursive: true });
   }
 
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  // 2026-12-28：库自带的多文件存储非原子写，看门狗强杀可把 creds.json 截成 0 字节。
+  // 这里改用原子写 + .bak 自愈版本，见 src/waAuthState.js 顶部说明。
+  const { state, saveCreds } = await useAtomicMultiFileAuthState(AUTH_DIR, { log });
   // 必须用网页实时版本。Baileys 仓库里的号经常过期，过期就 405、永远不出二维码。
   // 见 src/waVersion.js（2026-12-01）。
   const version = await resolveWaVersion(log);
@@ -937,6 +939,9 @@ async function start() {
       // 优先把二维码原始字符串写进状态文件，供 my_app 设置页渲染（见 src/qrLogin.js）。
       // 这一步是「网页扫码」链路的关键：把只在终端可见的码变成文件里可被后端读到的码。
       qrWatcher?.publishQr(qr);
+      // 扫码等待期间也要刷新心跳：否则看门狗会以为进程卡死，每 5 分钟强杀，
+      // 二维码不断变化，用户永远扫不上（2026-12-28 修看门狗时一并补上）。
+      heartbeat({ event: 'awaiting_scan' });
 
       // 判据用 stderr 是否为 TTY：前台跑 → TTY，可以扫码；
       // 计划任务/重定向 → 非 TTY，打出来只会污染日志，此时才拒绝并说明怎么办。

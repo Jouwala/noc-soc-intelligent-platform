@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-26。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-29。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（94 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（96 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,12 +83,13 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（94 个）
+### 3.3 全量任务清单（96 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
 | eFlow 数据同步 | `eflow_sync` | `22 * * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="delta")` |
 | eFlow 每日全量同步 | `eflow_sync_full` | `0 1 * * *` | n | `services/eflow/sync_from_eflow_api.py → sync_from_eflow_api(mode="full")` |
+| Site PM Snag 同步 | `pm_site_snag_sync` | `*/10 * * * *` | n | `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync` |
 | RAN UME 日报 | `ran_ume_daily` | `0 2 * * *` | u | `services/ran/ran_ume_service.py → run_ran_ume_full_task` |
 | RAN 资产台账按设备邮件 | `ran_inventory_device_email` | `30 4 * * *` | u | `services/ran_inventory/ran_inventory_device_mail.py → run_ran_inventory_device_email` |
 | Site Outage 截图 | `site_outage_screenshot` | `0 1 * * *` | m | `services/site/site_outage_service.py → run_site_outage_screenshot` |
@@ -172,6 +173,7 @@
 | WhatsApp 知识库同步（TT 级别规则） | `whatsapp_kb_sync_tt_rules` | `35 4 * * *` | n | `services/whatsapp/whatsapp_kb_service.py → run_whatsapp_kb_sync_after_tt_rules → whatsapp-kb-bot/scripts/sync-kb.mjs` |
 | 日志文件清理 | `log_cleanup` | `17 3 * * *` | m | `services/cleanup/log_cleanup.py → run_log_cleanup` |
 | 临时产物清理 | `tmp_cleanup` | `47 3 * * *` | m | `services/cleanup/tmp_cleanup.py → run_tmp_cleanup` |
+| PG 大表保留期清理 | `pg_retention_cleanup` | `52 3 * * *` | m | `services/cleanup/pg_retention.py → run_pg_retention_cleanup` |
 | TTs and MTTR 报表生成 | `tt_mttr_report_generate` | `20 7 * * *` | m | `services/tt/tt_mttr_report.py → run_tt_mttr_report` |
 | RAN 用户身份清单（VoLTE/N78） | `gp_ran_user_sync` | `20 13 * * *` | g | `services/gp_ran/gp_ran_sync.py → run_gp_ran_user_sync` |
 | IPT 站点电源采集 | `ipt_power_collect` | `*/5 * * * *` | m | `services/ipt_data/ipt_power_collector.py → run_ipt_power_collect` |
@@ -223,6 +225,27 @@
 - 全量窗口起点可配置，调整时注意拉取时长；段长由 EFLOW_FULL_SEGMENT_DAYS 控制（默认 30 天）
 - 2026-10-09 修复：此前 TT/WO 全量导出连续多日 500 失败，而任务仍报 success=True（缺失键被静默 continue）。现 TT/WO 缺失即写 errors → success=False
 - 2026-11-16 新增对账删除：此前只 upsert 从不删除，eFlow 删掉的单永久残留（实测本地多出 TT 11 行 / WO 54 行）。**权威源走 base/list 直查而非全量导出** —— 实测导出比直查少约 43/27 行正常单，用导出会误删。四道闸门（只在 full 模式做 / 权威集合必须扫全 / 空集合跳过该表 / 超阈值跳过该表）见 03-data-layer.md；EFLOW_RECONCILE_DELETE=0 可零改码关闭
+
+#### Site PM Snag 同步（`pm_site_snag_sync`）
+
+- 默认 cron: `*/10 * * * *`　|　worker 组: **n**
+- 工作流脚本: `backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync`
+
+**功能**: 把 eFlow Punchlist 的 Site PM Snag 增量同步到本机 pm_site_snags 表，供 Site PM Snag Tracker 列表、搜索、筛选与全量导出直接读取；首次和每 24 小时全量对账
+
+**工作流与数据流**:
+
+1. 每 10 分钟按 lastModifiedTime 水位向上游取变化工单（升序分页，最多本轮 5000 条）
+1. 只对新增、修改时间或状态变化的工单读取明细，其余工单跳过；明细规范化为一张工单一行后按 woId upsert
+1. 首次运行或距上次全量满 24 小时：扫描全部受关注状态的 Punchlist，删除本地已不在列表的工单，并校验修改时间变化项
+1. 单条明细失败保留旧行：增量把水位回退到失败项之前下次重试；全量水位不低于既有水位、不推进 last_full_at，下一轮继续全量重试并保留失败告警。全量列表超过 50000 条或异常为空（本地非空时）都失败回滚，不删除任何本地数据
+
+**维护要点**:
+
+- 明确禁止跳过 n 组的串行约束：本任务与 eflow_sync 共用 eFlow 会话，并发登录可能互踢
+- 页面搜索、列过滤、分页、序号与全量导出都读本机表；照片字节仍按需从 eFlow 代取
+- 本地表只有已脱敏的规范化字段，附件 JSON 的 _ftp_path 仅后端内部使用，API 输出前剥离
+- 迁移 0017_pm_site_snags 新建 pm_site_snags 与单行 pm_site_snag_sync_state；回滚时先停任务再 downgrade
 
 #### RAN UME 日报（`ran_ume_daily`）
 
@@ -1786,6 +1809,26 @@
 - 2026-11-20 起并入 data/ 残留：此前 data/cnn_ume/exports 的 2026-07-31 导出文件躺了四个月无人发现（写入方改内存模式、删除逻辑只删刚读到的那一个、data/ 被 gitignore 挡住）
 - 与 log_cleanup（03:17）错峰，避免同一时段两次全盘扫描
 
+#### PG 大表保留期清理（`pg_retention_cleanup`）
+
+- 默认 cron: `52 3 * * *`　|　worker 组: **m**
+- 工作流脚本: `services/cleanup/pg_retention.py → run_pg_retention_cleanup`
+
+**功能**: 按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 10 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复
+
+**工作流与数据流**:
+
+1. 每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除
+1. 按每张表自己的 TEXT 时间格式生成 UTC 截断值（Metro_ring 是 ISO-T+00:00，其余是空格格式），并加 2000-01-01 同格式下界与整串格式正则；空串/脏值/另一种格式不会被误删
+1. 按 ctid 每次最多删 5 万行、每表单次最多 100 万行；单表失败只记错误，不拖垮其他表
+
+**维护要点**:
+
+- PRTG 原始采样 30 天、5m/1h 聚合 180/400 天由 prtg collector 自己的 prune 执行，ipt_power 快照 3 天由 ipt_power_collector 自己执行，本任务不重复删
+- 本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表
+- DELETE 只释放页给复用，磁盘真正变小还要低峰 VACUUM/REINDEX 或 pg_repack；本任务不自动 VACUUM FULL
+- 新增/调整保留期必须同时核对页面最大回溯窗口、帮助文案与 tests/test_pg_retention.py
+
 #### TTs and MTTR 报表生成（`tt_mttr_report_generate`）
 
 - 默认 cron: `20 7 * * *`　|　worker 组: **m**
@@ -1850,7 +1893,7 @@
 1. 弹性（11-06 复盘）：cron */2 → */5 留出上游喘息窗口；整轮硬上限 100→240s 把空出的 200s 用起来，慢轮不再提前放弃尾部站；filter-map 增加 1 次短重试与「上轮站点清单」降级，瞬时抖动不再整轮判失败；连续 3 轮完全无法采集才告警，数据陈旧由 20 分钟巡检兜底
 1. 弹性（11-05 复盘）：池内单请求 20s 超时（12s 会误杀「慢但会成功」的请求并形成超时风暴）+ popup 失败站在硬上限内补采一轮 + 单轮 popup 成功率 <25% 视为上游被压垮并计入退避；退避按连续失败 5/10/20 分钟（封顶 30），退避期整轮静默跳过、不发失败通知，任一轮成功自动清零
 1. 合成落库：全站每轮各写一条快照（popup KPI 为底、有 diagram 的站覆盖明细列，source 记 popup/diagram；popup 行 raw 不落 JSON 控表体积，diagram 明细另存 ipt_power_site_detail 每站最新一条，已剥设备凭据）
-1. 清理 7 天前旧快照（2026-11-08 由 2 天放宽，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor
+1. 清理 3 天前旧快照（2026-12-29 由 7 天收紧到 3 天，页面时间窗同步收窄为 6h/24h/72h，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor
 
 **维护要点**:
 
@@ -1859,7 +1902,7 @@
 - 凭据：环境变量 IPT_USERNAME / IPT_PASSWORD 优先，缺省读同目录 url.txt 头部「用户名：/密码：」两行；url.txt 含明文密码，已被 gitignore（url*.txt 规则）覆盖不会入库
 - 密码模式（password grant）实测被拒（unauthorized_client），只有 rubix-web 允许授权码/隐式流 → 登录走表单模拟；若登录页结构变化，任务会报「登录页结构变化」
 - 单站失败只计数不阻断本轮（popup 失败下轮自然重试，diagram 失败由游标下一轮补）；改采集器代码后需重启 m 组 worker，只改 watch_sites.json 不用重启
-- 快照保留 7 天（RETENTION_DAYS，2026-11-08 由 2 天放宽，让页面 72h/7d 时间窗真能看到 7 天曲线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常
+- 快照保留 3 天（RETENTION_DAYS，2026-12-29 由 7 天收紧；页面时间窗与接口上限同步收到 72h，7d 档已下线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常
 - 消费方：?page=ipt_power（站点电源查询页，左 3/5 地图 + 右 2/5 清单表）；「立即刷新」按钮走 routers/ipt_power.py 的 /refresh 实时直查，与本任务共用登录缓存
 
 #### RAN 网元管理表同步（`ran_element_management_sync`）
@@ -2303,7 +2346,7 @@ UME 四层拓扑（IP RAN 光纤 / IP Core / Metro Ring / DWDM）：四层共用
 - 标签会自动避让：按重要度（聚焦节点 / 层级 / 度数 / 故障）先排，逐个尝试上下错落的位置，空间实在不够就隐藏并在画布右上角提示隐藏数量 —— 宁可不显示也不叠字。名称按层级截短，悬停可看全名
 - 四种布局：默认**网管**（直接用 UME 人工布局，图标、位置与网管一致，链路颜色跟着「着色」档走），工具条默认只露这一档；其余三种收在「更多」里 —— **力导向**看环网与簇团，并把接入点往主归属的水平方向收拢；**地理**看断站影响哪个城市；**分层**看层级关系，适合导出。布局是确定性的，同一份数据每次位置一致。旧算法在真实图上扫到过 42 次边交叉，那组参数仍留在 layoutForceClassic
 - 五种着色：**五档常显在工具条上**。默认档跟着布局走：网管布局默认**按流量负载**（DWDM 层默认按收光功率，那层没有端口流量），其余布局默认按在线状态；网管视图里同样可以随时换档。**告警不着色是刻意的**：实测 74/93（80%）网元都有紧急告警，按告警级填色整张图会全红；告警只做节点右上角小红点
-- 第四种着色「按流量负载」把链路染成 Weathermap 的 8 档色阶（0-1% 灰白 … 85-100% 红）—— 网管视图同样生效 —— 并从中间拆成两段：前半段是源→宿、后半段是宿→源，各标一个百分比。切到这一档才去取端口流量（多读全部端口 KPI 表，当前 8 张），切走不会重新取数。利用率优先用 UME 已算好的值（交换机端口就是 UME 的 Interface 利用率），其余按「端口收发速率 ÷ 端口带宽」现算；**没有采集到的链路是灰虚线 + N/A，不是 0%** —— IP RAN 层已整层采集（94 网元，实测 138/144 条边有数），IP Core 自 2026-12-08 起也接了交换机性能表（实测 115/126 条边有数），页底会写明本层覆盖了多少条
+- 第四种着色「按流量负载」把链路染成 Weathermap 的 8 档色阶（0-1% 灰白 … 85-100% 红）—— 网管视图同样生效 —— 并从中间拆成两段：前半段是源→宿、后半段是宿→源，各标一个百分比。切到这一档才去取端口流量（多读全部端口 KPI 表，当前 9 张），切走不会重新取数。利用率优先用 UME 已算好的值（交换机端口就是 UME 的 Interface 利用率），其余按「端口收发速率 ÷ 端口带宽」现算；**没有采集到的链路是灰虚线 + N/A，不是 0%** —— IP RAN 层已整层采集（94 网元，实测 138/144 条边有数），IP Core 自 2026-12-08 起接了交换机性能表、2026-12-29 又修复了带描述后缀的 ifName 匹配并接入 M6000-8S-Plus 路由器模板 `IPCORE-Routers_KPI_NEW`（实测 123/126 条边有数），页底会写明本层覆盖了多少条
 - 第五种着色「按收光功率」把链路按**最差一端的收光**（Input Optical Power 日均值，取两端最小）上 5 档色（≥-6 / -6~-10 / -10~-14 / -14~-18 / <-18 dBm，红色=收光弱）。切到这一档才读光功率表（`?optical=1`，约 0.1 秒，单独缓存槽），切走不重取。**数据是自动更新的**：ipran_kpi_sync 按 `IPRAN_OPTICAL` 配置每小时从 UME 历史性能查询采集（1 天粒度、回看 48 小时），写 `IPRAN_OPTICAL_me_1day`；UME 只返回「已完成的那一天」，所以页面显示的是上一自然日的日均值，页底、详情与悬停都会标出采样时间。自动采集不可用时会退到人工导入的 OSS 报表（`ipran_optical_power`），页底常驻提示「当前用的是人工导入的光功率报表」。**DWDM 层是另一条链路**：dwdm_optical_sync 每 15 分钟从 UME 当前性能查询（保存查询 DWDM-Power-KPI，gr=900）采集 ZXONE 9700 的收/发光功率；保存查询只覆盖每个 span 的一个方向，采集端按「同 ME 同 shelf、slot±2」把伙伴板卡一起查，只留 OTS/OMS 线路端口，写 `DWDM_OPTICAL_me_15mins`；**反向方向由读端按同 shelf 伙伴板卡推断**，明细标「反向（推断）」，所以 Gbarnga↔Sanniqueline 这类单向 span 会显示 4 行（两方向各两端）。带 `(Incomplete)` 的值按无数据处理。**没有收光计数器的端口是灰虚线 + N/A，不是 0 dBm** —— 2026-12-06 数据实测覆盖 IP RAN 层 138/144 条边；点链路可看每条物理链路两端的发光 / 收光 / 衰耗（衰耗 = 本端发光 − 对端收光，负值说明端口配对或计数器口径异常，照实显示不截断）
 - DWDM 层右栏另有「DWDM 链路光衰（设计值判定）」卡（2026-12-08 新增）：大数字 = 有设计值的 14 条跨站链路，徽章/页脚分开写「超设计 / 无数据」。判定规则：实测衰耗（本端发光 − 对端收光）≤ 设计值 = 正常，> 设计值 = 超设计；没有实测值记「无数据」，不当 0 dB。设计值来自 OSS 的 Optical Attenuation Report（Design Value 列），固化为 backend/services/ipran_topo/dwdm_design_values.json；报表换版后用 python -m backend.services.ipran_topo.dwdm_design <xlsx> 重新生成。只判这 14 条跨站链路（站内 self-loop 没有设计值，不参与），按 UME 链路名逐字匹配报表 Link Name（同一站点对的并行链路不能合并）。点「查看明细」打开明细抽屉（门户 DWDM 卡自 2026-12-09 起改开 ?page=dwdm 专页，右栏常驻同一张明细表）：14 条链路 × 方向，标出板卡对/站点对匹配与推断方向；Link details 的光功率明细表另有一列「设计值 dB」：按每行所属的 UME 链路名取设计值（同一链路两个方向共用），没有设计值的行显示 N/A，不是 0 dB
 - 点任意一条链路 → 右侧抽屉里多一张**链路趋势面积图**：这条链路近 24 小时的收发利用率曲线（源→宿的发送 / 宿→源的接收两条），格式与 `?page=prtg_links&view=key` 的趋势图同一套。口径与上面的当前值完全同源，所以曲线最右一点就等于抽屉里那行「接收/发送利用率」；**没有采样画「无数据」，不画一条 0 线**，端口速率解析不出（`ETH:` 之类）时直接说没有可画的趋势
@@ -2372,7 +2415,7 @@ NOC 统一网络拓扑中心（1.0）：把 IPRAN、MW 微波、OLIB FO 三个�
 - 顶部两个维度独立切换：**视图**（全网总览 / 逻辑拓扑 / 流量视图 / 地理视图）与**来源**（全部 / IPRAN / MW / OLIB FO）。可只看 MW 的地理分布，也可看全部来源的流量视图；URL 支持深链接 `?page=nocTopology&view=traffic&source=mw&layer=ipran&gran=rt`
 - **设备身份 = 来源 + 原生 ID**（如 `ipran:<UME uuid>`、`mw:<IP>`、`olib:<站点下标>`）。三个来源之间**不做自动合并**：站名相似、坐标接近都不算关联依据；IPRAN 的站点名来自 UME 且含近似匹配，不能当主数据 siteId 用
 - 流量口径：**TX = 源设备→宿设备，RX = 宿设备→源设备**，两个方向分别取原生值、不平均。8 档 Weathermap 色阶与 IPRAN 专页同一套；MW 自己的 healthy / minor / major / critical 四级（60 / 70 / 80 阈值）原样保留，8 档色只表达负载，不重新定义故障严重度
-- **没有流量采样显示 N/A，不显示 0%**：IPRAN 实测 138/144 条链路有端口流量（IP RAN 层已整层采集，94 网元）；IP Core 实测 115/126（2026-12-08 起接入 UME 的交换机 Interface 性能表，利用率由 UME 直接给）；MW 有 20 条物理链路当期无 KPI，OLIB 全部没有实时流量。这些链路画中性灰虚线，图例与详情都写明原因
+- **没有流量采样显示 N/A，不显示 0%**：IPRAN 实测 138/144 条链路有端口流量（IP RAN 层已整层采集，94 网元）；IP Core 实测 123/126（2026-12-08 起接入 UME 的交换机 Interface 性能表，利用率由 UME 直接给；2026-12-29 起 M6000-8S-Plus 路由器侧走 UME 模板 IPCORE-Routers_KPI_NEW，并修复带描述后缀的 ifName 匹配）；MW 有 20 条物理链路当期无 KPI，OLIB 全部没有实时流量。这些链路画中性灰虚线，图例与详情都写明原因
 - OLIB 的线与部分骨干连接是**示意连接**（PDF 第 1 页数字化 592 条 / 覆盖 411 站，第 2 页骨干 17 条），不是实际光缆路由，也没有实时利用率；适配层给所有 OLIB 边打 `schematic=true`，永远不参与流量着色
 - 链路详情里 MW 有历史趋势（日粒度全部日期 / 实时最近 96 个 15 分钟槽）；IPRAN 的 `topo_traffic.py` 只读最新 KPI 快照，**没有历史接口，不画曲线**（不拼伪历史）
 - 来源健康面板逐源显示 Connected / Partial / Stale / Unavailable / Static。取数是三个独立请求（`Promise.allSettled` 语义），一个来源失败只标红那一行，另外两个照常显示；总览卡与风险榜跟随来源筛选，不跟随搜索词
@@ -2398,13 +2441,13 @@ NOC 统一网络拓扑中心（1.0）：把 IPRAN、MW 微波、OLIB FO 三个�
 
 FME 排名看板：按 FME 统计站点可用率、工单量与 SLA 达成率，并排名。
 
-- Top3 / Bottom3 卡片与排名表可点击下钻该 FME 的站点级可用率与 WO 明细
-- 两张条形图分别看可用率「Top5」与「尾部 5 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异
+- 两张条形图与排名表可点击下钻该 FME 的站点级可用率与 WO 明细
+- 两张条形图分别看可用率「Top 10」与「尾部 10 个」：横向条形按名次自上而下排列，条端直接标出可用率数值；柱子用组内真实值域（而非固定 0~100），否则同一组都在 99% 以上时柱子会一样长、看不出差异
 - 条形图里的 WO 数量（蓝线）与 SLA 达成率（橙虚线）只在**该组内确实存在差异**时才出现；若全组数值相同则不画，避免一条贴地直线占满图例被误读成趋势
 - 点条形图的任一条可下钻到该 FME 的站点明细；下钻弹窗内还可切换到 WO 维度
 - **每个数字都能悬浮看算法**（2026-11-05）：六张概览统计卡与三个名次列头都挂了说明；同时修掉 `|| 0` —— 取不到显示 `—`，因为「真 0」与「接口没数据」在这一页含义不同
 - 口径要点：**SLA 达成率 = (Pass + Within SLA) ÷ (Pass + Failed)**，`sla_status` 为空或其它值的记录两边都不进分母 —— 所以分母不是「本月全部工单」，卡上那行 `x/y` 的 y 才是真分母；工单时间窗是「月初 ≤ t < 次月初」左闭右开、时间字段由后端自动识别，归属优先 `site_id`、缺失时退回规范化站名（折叠空白 + 小写），**换个月份这些数会整批变，不是累计**
-- **名次一律用后端 rank**（2026-11-05 修）：可用率降序（并列时先比 SLA 达成率、再比名字）、`wo_rank` **升序、#1 = 名下工单最少**、`sla_rank` 降序且分母不足 5 条的 FME 不参与名次。此前卡片按工单数降序标 #1，与同页表列方向相反，等于一页上两个「第 1 名」—— 现在「WO 最多前三名」那三张卡的徽章是 #41/#42/#43 这类靠后名次，别读成排名第一
+- **名次一律用后端 rank**：可用率降序（并列时先比 SLA 达成率、再比名字）、`wo_rank` **升序、#1 = 名下工单最少**、`sla_rank` 降序且分母不足 5 条的 FME 不参与名次；排名表直接采用后端字段，前端不自行重排
 - 「未关闭」是全站三套判据之一（本页按行状态字段判），与备件报表（按单号去重 + 全词表）、仓库看板（精确等值）的同名指标不可互相对账
 
 #### site_avail（`site_avail`）
@@ -2573,7 +2616,7 @@ PM 执行分析：按 PM 计划号（pmp_no）看预防性维护工单（PMT）�
 - 下钻明细被截断时会显示黄色告警条，提示缩小时间范围——不要忽略它
 - **每个数字都能悬浮看算法**（2026-11-04）：8 张计数卡的标题 ⓘ 讲这个字段在 SQL 里的判据，数字气泡写明「本数 = 接口 summary 的该字段」以及它是后端在一条 SQL 里用 SUM(CASE WHEN …) 数出来的；3 张比率卡的气泡强调分母（关闭率、超期率都除以总量，开工率 =（总量 − 未开始）÷ 总量），并注明**分母为 0 时后端返回 null → 界面显示 —，不是 0%**
 - 两处最容易被误读的口径写在 ⓘ 里：**「已超期」直接采用源表 pmt_overdue 自己的判定，页面不按计划日期/实际日期推算** —— 上游没填这一列时这里恒为 0，不代表真的没有超期；status 在动态建表的 eflow_pm 里有大小写两种写法，判据一律先 UPPER(TRIM(…)) 归一再比
-- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 从 eFlow Punchlist 读取真实问题 `relationEntities.remark`、日期与附件缩略图，每张 Punchlist 一行（多个检查项合并在同一格），支持计划/日期筛选、服务端分页和当前页导出。API 未返回的备件、审核人和整改备注显示「—」。Snag 表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。指派/处理人列优先显示姓名：候选处理人与 Process 操作人先查同单名单，再按本机人员目录（`person.objectid` → `name`）还原工号，仍查不到才保留原对象标识，系统账号 `admin`/`auto_robot` 不计入。Snag 表顶部的搜索框对**全量命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），9 个有可靠来源的列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。导出只包含当前可见/已加载行并受条件影响；当前页整列为空的数据列不渲染，导出列跟随可见表头；实际指派/处理人姓名（需从明细解析）、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤
+- 「分析明细」之外常驻两张站点表：**Site PM Snag Tracker** 的列表、搜索、列过滤与导出都读取本机 `pm_site_snags` 表；该表由 `pm_site_snag_sync` 每 10 分钟从 eFlow Punchlist 按 `lastModifiedTime` 增量同步，首次和每 24 小时全量对账一次。Snags Description 每个检查项统一为“检查项ID · 检查项名称: 规整后的问题描述”（折叠连续空白、去掉开头项目符号/编号、首字母大写、结尾统一句号，多个检查项各占一行）；Result 取 `relationEntities.result`（1→Pass (1)、2→Fail (2)，未知编码原样显示，多个检查项去重合并，不把 `processResult` 当作 Result）。每张 Punchlist 一行，支持计划/日期筛选与服务端分页。照片字节仍按需从 eFlow 代取。API 未返回的备件、审核人和整改备注显示「—」。Snag 表的待补/占位说明不占内容行，只显示在**标题文字右侧的警告图标**里，点击图标或用键盘激活才展开完整口径。指派/处理人列优先显示姓名：候选处理人与 Process 操作人先查同单名单，再按本机人员目录（`person.objectid` → `name`）还原工号，仍查不到才保留原对象标识，系统账号 `admin`/`auto_robot` 不计入。Snag 表顶部的搜索框对**当前条件下的全部本地命中工单**做模糊搜索（忽略大小写/重音，多词全部命中），列头漏斗做逐列包含过滤；条件先于总数/分页/序号生效，改条件回第 1 页。**“导出全部 Excel”导出当前日期/计划/搜索/列过滤条件下的全部命中行，不受分页限制**；导出列只在全部命中行都没有值时才省略。当前页整列为空的数据列不渲染、不占宽度。实际指派/处理人姓名、照片数量与 Process 操作备注不参与搜索或列过滤，只有带漏斗的列可过滤。本地同步未完成、超过 1 小时未同步或上次有明细读取失败时，页面常驻显示告警
 - **Site PM Progress** 只读本机 PG 的 eflow_pm，asset_id/site_name 对应上游 assetId/assetName。先按 PMT 单号保留 last_modified_time 最新版本，再从全表计划选择实际最大季度：标题明确季度优先（如 PM Task for Q4, 2026），无标签时用 PMPyyyymmddnnnn 计划号日期或显式 YYYYQn；同一计划标题季度冲突会报错。此表独立于页面顶部日期/计划筛选；2027 年无更晚季度计划时仍显示 2026Q4。实现出处：backend/services/pm/pm_site_progress.py 的 aggregate_progress / plan_quarter
 - 县归属只按 asset_id 精确关联 eflow_site.site_id 取 province_county，避免重名站点放大计数；无法唯一匹配的 PMT 保留「未归属」行并常驻 warning。planned = 该季度去重后的 PMT 单号数，closed = 归一化状态为 Closed 的单数，progress = Closed / PMT × 100；分母为 0 时返回 null、显示 —。这里表示**工单关闭进度**，不宣称所有检查项已完成
 - 周完成按已核实的实际关单时间归入带 ISO 周年的 YYYY-Wnn：优先用 last_close_time；为空时，仅当 flm_leader_approve_detail 的最后一次审批动作为 FLM Leader Approve / Approve to Close / Closed，且动作时间与 last_flm_leader_approve_time 一致，才采用该最终关单审批时间。先驳回后批准取最终关单动作；不使用 last_modified_time、last_process_time 或其他流程时间代替。仍无法核实时间的 Closed 会使该县各周显示 —（null）并常驻异常；没有 Closed 的县各周为有效的 0。跨季关闭仍归原计划季度，同时追加实际完成周
@@ -3059,10 +3102,10 @@ XDR 查询自检（入口：网络 → XDR 查询自检（地址 ?page=vmax_self
 - 地图卡标题右侧的「县底色」下拉有三档：**按县分色（默认）** = 15 个县各一种类别色 + 县名与站点数标签，色表与人员地图页（?page=person）共用同一份，颜色只表示「这是哪个县」、不带数值含义；**平均 SOC** = 该县「有 SOC 快照的站点」的平均 SOC，≥80% 绿 / 60~80% 黄 / <60% 红，参与平均不足 3 站归灰；**不填充** = 素底图。鼠标停在县块上看该县站点数与平均 SOC，完整口径见「数据口径说明」第 4 段
 - 主表 = 全站清单 + 每站**最新一条**电源快照；「连接状态」来自平台的 filter-map（每 5 分钟刷新一次），online/offline 直接反映站点网关的可达性
 - ⚡ 图标 = 关注站点：watch_sites.json 的 sites 内站点每轮必采 diagram 完整明细；其余站点的明细由 full_shard 分片轮采覆盖（约 20 分钟一轮），KPI 快照（SOC/负载/太阳能/柴油/告警）每轮全站尽力采集，上游承压时由 kpi_cursor 环形续采（等效每站 5~15 分钟）。配置在 backend/services/ipt_data/watch_sites.json，**不要在 sites 里配 "*"**
-- 单站详情是**右侧通高抽屉**（形态同 MW 微波实时点链路、GIS 地图点站点：贴右滑入 + 遮罩 + 与 GIS 抽屉同宽、桌面约 810px + 内容区自己滚动），标题栏带「立即刷新」与 ×，Esc / 点遮罩 / × 均可关闭；抽屉顶部有站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新），下面依次是六张数字卡（一行 3 张）+ **设备明细卡**（一行 2 张：发电机 R/S/T 相电压相电流与运行模式 / 电池组容量与今日电压 / 油箱油位 / 主源状态）+ 活动告警列表 + 近 N 小时趋势曲线，时间范围 6h/24h/72h/7d 可切
+- 单站详情是**右侧通高抽屉**（形态同 MW 微波实时点链路、GIS 地图点站点：贴右滑入 + 遮罩 + 与 GIS 抽屉同宽、桌面约 810px + 内容区自己滚动），标题栏带「立即刷新」与 ×，Esc / 点遮罩 / × 均可关闭；抽屉顶部有站点属性条（参考号/区域/Cluster/优先级/供电配置/连接状态/快照时间/连接状态更新），下面依次是六张数字卡（一行 3 张）+ **设备明细卡**（一行 2 张：发电机 R/S/T 相电压相电流与运行模式 / 电池组容量与今日电压 / 油箱油位 / 主源状态）+ 活动告警列表 + 近 N 小时趋势曲线，时间范围 6h/24h/72h 可切（快照保留 3 天，7d 档已下线）
 - **「立即刷新」是实时直查平台**（绕开 5 分钟节拍与分片轮次），查完自动补一条快照与明细——任何站点都能用它立即取数
 - 太阳能口径：无太阳能设备的站显示「-」；有设备的站**夜间（当地约 18:30~06:30）为 0 W 属正常**，白天常见 6~14 kW
-- 采集异常（任务未运行/上一轮失败）会在页面顶部出黄色横幅；快照默认保留 7 天，超期自动清理
+- 采集异常（任务未运行/上一轮失败）会在页面顶部出黄色横幅；快照保留 3 天（2026-12-29 由 7 天收紧），超期自动清理，页面时间窗为 6h/24h/72h
 - 「导出 Excel」出主表全列（含 SOC/负载/太阳能/柴油/告警数/快照时间）
 - 搜索词、时间范围、选中站点都写进 URL（iptKw / iptHrs / iptSite），刷新或把链接发给同事后条件还在
 

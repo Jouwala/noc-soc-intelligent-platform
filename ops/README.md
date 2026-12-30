@@ -3,6 +3,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `ops/deploy/` | 启停与运维脚本。**02 自 2026-11-18 起是生产树**：生产启停走 `portal-ctl.ps1` / `olbr-*.bat`，隔离副本启停走 `start_all.ps1` / `stop_all.ps1`，根 `start.bat` / `stop.bat` 按角色标记分流。详见其中 `README.md` 的「角色标记」一节 |
+| `ops/observability/` | 平台运行只读观测脚本。`platform_baseline.py` 汇总 `/api/health`、任务概况、数据新鲜度巡检与失败聚类，输出 Markdown/JSON（见 `docs/workspace/2027-plan/`） |
 | `ops/quality/` | 离线质量检查 `check_all.ps1`（完整 9 步，见下） |
 | `ops/shortcuts/` | 生产入口快捷 bat（状态 / 启停 / nginx 只读检查 / 打开首页与日志 / 重建桌面快捷方式），**只转发**到 `ops/deploy/` 的 `portal-ctl.ps1` 与 `olbr-*.bat`；桌面快捷方式生成器在 `desktop_shortcuts/` |
 

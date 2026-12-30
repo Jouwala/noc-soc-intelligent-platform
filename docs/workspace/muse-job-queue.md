@@ -59,7 +59,7 @@ D:\02_olbr_portal\TMP\muse-jobs\
 - 永远不执行任务文件里的命令字符串，禁用 `Invoke-Expression`；只按白名单调固定脚本、固定参数。
 - 只动 `.smoke` 副本（`D:\02_olbr_portal\.smoke`）：执行前校验 `ISOLATED_COPY.flag` 在、`PRODUCTION.flag` 不在；生产 `D:\02` 的脚本一律不调。
 - `claimed\` 里超过 1 小时无结果的任务下一轮重新认领（两类都是幂等，可重跑）。
-- **v1 不做**：生产重启、生产 git pull / 同步、任意命令。生产操作留待 v2，按任务单独审批。
+- **v1 不做**：生产重启、生产 git pull / 同步、任意命令。生产发布/重启由独立的生产自动发布 Worker `OLBR_DeployWatcher` 按 `AGENTS.md` 1d 第 6 步承担（三门禁合入后自动部署实测，失败回滚；依赖/脏文件/回滚失败等例外阻断报警）；本 v1 队列仍绝不动生产、不新增按任务审批的生产操作。
 
 ## 注册计划任务（MSNOC1 上手动执行一次）
 

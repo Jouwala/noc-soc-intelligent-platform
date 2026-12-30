@@ -142,14 +142,14 @@ function Test-SmokeHolderAlive {
     param([int]$OwnerPid = 0)
     if ($OwnerPid -gt 0 -and $OwnerPid -ne $PID) {
         $op = Get-CimInstance Win32_Process -Filter "ProcessId=$OwnerPid" -ErrorAction SilentlyContinue
-        if ($op -and ("$($op.CommandLine)" -match 'smoke\.ps1|smoke-local\.ps1|start_all\.ps1|stop_all\.ps1')) {
+        if ($op -and ("$($op.CommandLine)" -match 'smoke\.ps1|smoke-local\.ps1|smoke-watcher\.ps1|start_all\.ps1|stop_all\.ps1')) {
             return $true
         }
     }
     $mine = $PID
     $hits = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
         $_.CommandLine -and ($_.ProcessId -ne $mine) -and ($_.ParentProcessId -ne $mine) -and (
-            $_.CommandLine -match 'ops\\smoke\\smoke\.ps1|ops\\deploy\\smoke-local\.ps1'
+            $_.CommandLine -match 'ops\\smoke\\smoke\.ps1|ops\\deploy\\smoke-local\.ps1|smoke-watcher\.ps1'
         )
     }
     return [bool]$hits
@@ -168,6 +168,19 @@ function Read-LockInfo {
 
 function New-SmokeLock {
     param([int]$WaitSec = 1800)
+    # 运行锁由 smoke-watcher 在 checkout 之前获取并覆盖整段运行；子进程通过环境变量
+    # 获知锁的持有者，直接沿用，不再重复加锁（否则自己等自己 1800s）。独立运行
+    # smoke-local 时没有该环境变量，仍沿用原加锁逻辑，行为不变。
+    $parentPid = 0
+    if ($env:SMOKE_LOCK_OWNER_PID -match '^\d+$') { $parentPid = [int]$env:SMOKE_LOCK_OWNER_PID }
+    if ($parentPid -gt 0 -and $parentPid -ne $PID) {
+        $pin = Read-LockInfo
+        if ($pin.OwnerPid -eq $parentPid -and $pin.Owner -eq 'smoke-watcher' -and (Test-SmokeHolderAlive -OwnerPid $parentPid)) {
+            Write-Log "沿用 watcher 持有的运行锁（pid=$parentPid），本脚本不再创建/删除锁。"
+            return
+        }
+        Write-Log "SMOKE_LOCK_OWNER_PID=$parentPid 但未找到对应 watcher 运行锁，改用普通加锁流程。"
+    }
     $deadline = (Get-Date).AddSeconds($WaitSec)
     while ($true) {
         if (Test-Path -LiteralPath $LockPath) {

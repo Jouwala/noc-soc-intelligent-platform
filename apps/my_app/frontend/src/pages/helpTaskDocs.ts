@@ -107,6 +107,42 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'pm_site_snag_sync', group: 'n', cron: '*/10 * * * *',
+    script: 'backend/services/pm/pm_snag_sync.py → run_pm_site_snag_sync',
+    zh: {
+      name: 'Site PM Snag 同步',
+      desc: '把 eFlow Punchlist 的 Site PM Snag 增量同步到本机 pm_site_snags 表，供 Site PM Snag Tracker 列表、搜索、筛选与全量导出直接读取；首次和每 24 小时全量对账',
+      flow: [
+        '每 10 分钟按 lastModifiedTime 水位向上游取变化工单（升序分页，最多本轮 5000 条）',
+        '只对新增、修改时间或状态变化的工单读取明细，其余工单跳过；明细规范化为一张工单一行后按 woId upsert',
+        '首次运行或距上次全量满 24 小时：扫描全部受关注状态的 Punchlist，删除本地已不在列表的工单，并校验修改时间变化项',
+        '单条明细失败保留旧行：增量把水位回退到失败项之前下次重试；全量水位不低于既有水位、不推进 last_full_at，下一轮继续全量重试并保留失败告警。全量列表超过 50000 条或异常为空（本地非空时）都失败回滚，不删除任何本地数据',
+      ],
+      maintain: [
+        '明确禁止跳过 n 组的串行约束：本任务与 eflow_sync 共用 eFlow 会话，并发登录可能互踢',
+        '页面搜索、列过滤、分页、序号与全量导出都读本机表；照片字节仍按需从 eFlow 代取',
+        '本地表只有已脱敏的规范化字段，附件 JSON 的 _ftp_path 仅后端内部使用，API 输出前剥离',
+        '迁移 0017_pm_site_snags 新建 pm_site_snags 与单行 pm_site_snag_sync_state；回滚时先停任务再 downgrade',
+      ],
+    },
+    en: {
+      name: 'Site PM Snag Sync',
+      desc: 'Incrementally syncs eFlow Punchlist Site PM Snags into the local pm_site_snags table so the Site PM Snag Tracker list, search, filters and full export read local data; first run and every 24 hours reconcile in full',
+      flow: [
+        'Every 10 minutes fetch changed work orders from the upstream lastModifiedTime watermark (ascending pages, max 5,000 rows per run)',
+        'Fetch details only for new work orders or those whose modified time/status changed; normalize each work order into one row and upsert by woId',
+        'First run or 24 hours after the last full run: scan all Punchlist records in tracked statuses, delete local rows no longer returned, and verify changed rows',
+        'A failed detail keeps the old row and rewinds the watermark before the failed item for retry; a full list exceeding 50,000 rows fails as truncated without deleting local data',
+      ],
+      maintain: [
+        'Must stay serial in worker group n: shares the eFlow session with eflow_sync, and concurrent logins may kick each other',
+        'List search, column filters, pagination, serials and full export all read the local table; photo bytes are still fetched from eFlow on demand',
+        'The local table stores only sanitized normalized fields; attachment JSON keeps _ftp_path for backend use only and strips it before API output',
+        'Migration 0017_pm_site_snags creates pm_site_snags and the singleton pm_site_snag_sync_state; disable the task before downgrading on rollback',
+      ],
+    },
+  },
+  {
     id: 'ran_ume_daily', group: 'u', cron: '0 2 * * *',
     script: 'services/ran/ran_ume_service.py → run_ran_ume_full_task',
     zh: {
@@ -1756,6 +1792,32 @@ export const TASK_DOCS: TaskDoc[] = [
     },
   },
   {
+    id: 'pg_retention_cleanup', group: 'm', cron: '52 3 * * *',
+    script: 'services/cleanup/pg_retention.py → run_pg_retention_cleanup',
+    zh: {
+      name: 'PG 大表保留期清理',
+      desc: '按用户确认的保留口径分批删除本机 PG 大表的历史行：ipran_ume 10 张 15 分钟原始表保留 35 天（看板默认 31 天 + 缓冲），cn_kpi 8 张 5 分钟原始表保留 90 天，ran_kpi.rnc_kpi_hourly 保留 30 天（看板只用 7 天）；本机 PG 是唯一权威库，删除不可恢复',
+      flow: ['每天 03:52 按代码内置规则扫描待删范围；PG_RETENTION_DRY_RUN=1 只统计不删除', '按每张表自己的 TEXT 时间格式生成 UTC 截断值（Metro_ring 是 ISO-T+00:00，其余是空格格式），并加 2000-01-01 同格式下界与整串格式正则；空串/脏值/另一种格式不会被误删', '按 ctid 每次最多删 5 万行、每表单次最多 100 万行；单表失败只记错误，不拖垮其他表'],
+      maintain: [
+        'PRTG 原始采样 30 天、5m/1h 聚合 180/400 天由 prtg collector 自己的 prune 执行，ipt_power 快照 3 天由 ipt_power_collector 自己执行，本任务不重复删',
+        '本任务只删 RULES 显式列出的表；表/时间列缺失直接记失败，不猜测、不建表',
+        'DELETE 只释放页给复用，磁盘真正变小还要低峰 VACUUM/REINDEX 或 pg_repack；本任务不自动 VACUUM FULL',
+        '新增/调整保留期必须同时核对页面最大回溯窗口、帮助文案与 tests/test_pg_retention.py',
+      ],
+    },
+    en: {
+      name: 'PostgreSQL Table Retention Cleanup',
+      desc: 'Batch-delete historical rows from large local PG tables per the user-confirmed policy: the 10 ipran_ume 15-minute raw tables keep 35 days (board default 31 days + buffer), the 8 cn_kpi 5-minute raw tables keep 90 days, ran_kpi.rnc_kpi_hourly keeps 30 days (board only uses 7 days); local PG is the sole authority and deletion is irreversible',
+      flow: ['Daily 03:52 scan the rows to delete using the built-in rules; PG_RETENTION_DRY_RUN=1 only reports counts', 'Build a UTC cutoff in each table\u2019s own TEXT time format (Metro_ring is ISO-T+00:00, the rest use a space), plus a matching 2000-01-01 lower bound and a full-string format regex so empty/garbage/other-format values are never treated as older than the cutoff', 'Delete at most 50k rows per batch, 1M rows per table per run via ctid; a single-table failure is recorded without blocking others'],
+      maintain: [
+        'PRTG raw 30 days and 5m/1h aggregates 180/400 days are pruned by the PRTG collector itself, and ipt_power snapshots 3 days by ipt_power_collector; this task does not delete them again',
+        'Only the tables explicitly listed in RULES are touched; a missing table/time column is recorded as a failure — never guessed or created',
+        'DELETE only frees pages for reuse; real disk savings still need an off-peak VACUUM/REINDEX or pg_repack; this task never runs VACUUM FULL automatically',
+        'Changing a retention window requires checking the page maximum lookback, help text and tests/test_pg_retention.py together',
+      ],
+    },
+  },
+  {
     id: 'tt_mttr_report_generate', group: 'm', cron: '20 7 * * *',
     script: 'services/tt/tt_mttr_report.py → run_tt_mttr_report',
     zh: {
@@ -1842,7 +1904,7 @@ export const TASK_DOCS: TaskDoc[] = [
         '弹性（11-06 复盘）：cron */2 → */5 留出上游喘息窗口；整轮硬上限 100→240s 把空出的 200s 用起来，慢轮不再提前放弃尾部站；filter-map 增加 1 次短重试与「上轮站点清单」降级，瞬时抖动不再整轮判失败；连续 3 轮完全无法采集才告警，数据陈旧由 20 分钟巡检兜底',
         '弹性（11-05 复盘）：池内单请求 20s 超时（12s 会误杀「慢但会成功」的请求并形成超时风暴）+ popup 失败站在硬上限内补采一轮 + 单轮 popup 成功率 <25% 视为上游被压垮并计入退避；退避按连续失败 5/10/20 分钟（封顶 30），退避期整轮静默跳过、不发失败通知，任一轮成功自动清零',
         '合成落库：全站每轮各写一条快照（popup KPI 为底、有 diagram 的站覆盖明细列，source 记 popup/diagram；popup 行 raw 不落 JSON 控表体积，diagram 明细另存 ipt_power_site_detail 每站最新一条，已剥设备凭据）',
-        '清理 7 天前旧快照（2026-11-08 由 2 天放宽，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor',
+        '清理 3 天前旧快照（2026-12-29 由 7 天收紧到 3 天，页面时间窗同步收窄为 6h/24h/72h，已清理的历史补不回来）；运行结果写 ipt_power_meta.last_run，下一轮起点写 ipt_power_meta.shard_cursor',
       ],
       maintain: [
         '\u26a0 采集范围由 backend/services/ipt_data/watch_sites.json 控制：sites = 关注站（站名 / 参考号 / site_id，每轮必采 diagram）；full_kpi = {"enabled": true, "workers": 8, "budget_s": 200} 全站 popup 层；full_shard = {"enabled": true, "max_sites": 60, "budget_s": 70} diagram 明细分片。**不要配 "*"**（旧语义 = 单轮全采 500 站 diagram，实测外推 ~185s 必然超时）',
@@ -1850,7 +1912,7 @@ export const TASK_DOCS: TaskDoc[] = [
         '凭据：环境变量 IPT_USERNAME / IPT_PASSWORD 优先，缺省读同目录 url.txt 头部「用户名：/密码：」两行；url.txt 含明文密码，已被 gitignore（url*.txt 规则）覆盖不会入库',
         '密码模式（password grant）实测被拒（unauthorized_client），只有 rubix-web 允许授权码/隐式流 \u2192 登录走表单模拟；若登录页结构变化，任务会报「登录页结构变化」',
         '单站失败只计数不阻断本轮（popup 失败下轮自然重试，diagram 失败由游标下一轮补）；改采集器代码后需重启 m 组 worker，只改 watch_sites.json 不用重启',
-        '快照保留 7 天（RETENTION_DAYS，2026-11-08 由 2 天放宽，让页面 72h/7d 时间窗真能看到 7 天曲线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常',
+        '快照保留 3 天（RETENTION_DAYS，2026-12-29 由 7 天收紧；页面时间窗与接口上限同步收到 72h，7d 档已下线），表按 (site_id, snap_time) 主键去重；太阳能口径：solarSets 与 rectifiers 的 solarPower 是同一份镜像值取 max，无太阳能设备 solar_available=0 显示「-」，夜间 0 W 属正常',
         '消费方：?page=ipt_power（站点电源查询页，左 3/5 地图 + 右 2/5 清单表）；「立即刷新」按钮走 routers/ipt_power.py 的 /refresh 实时直查，与本任务共用登录缓存',
       ],
     },
@@ -1865,7 +1927,7 @@ export const TASK_DOCS: TaskDoc[] = [
         'The popup KPI pool runs in the foreground: GET /popup for every site (8 threads, rotated via the kpi_cursor ring cursor so sites dropped at the hard deadline resume next round) concurrently with the diagram pool; both pools are bounded by the 240s round hard deadline (raised from 100s on 2026-11-06 to use the 200s freed by the */5 cadence; 300s period leaves 60s, no extra request pressure)',
         'Resilience (11-05 review): pooled requests use a 20s per-request timeout (12s killed slow-but-valid requests and caused a timeout storm) + one bounded retry pass for failed popups; a round with <25% popup success is treated as an overloaded upstream and counts toward the circuit breaker; backoff is exponential (5/10/20 min, capped 30 min) and silently skips whole rounds without failure notifications, auto-clearing on the first successful round',
         'Write one snapshot row per site per round (popup KPI as the base, sites with a diagram get the detail columns; source marks popup/diagram; popup rows store no raw JSON to control volume, diagram detail is kept per site in ipt_power_site_detail with device credentials stripped)',
-        'Prune snapshots older than 7 days (widened from 2 days on 2026-11-08; pruned history cannot be recovered); write the run result to ipt_power_meta.last_run and the next start position to ipt_power_meta.shard_cursor',
+        'Prune snapshots older than 3 days (tightened from 7 days on 2026-12-29; page windows and the API limit are reduced to 72h and the 7d option is removed; pruned history cannot be recovered); write the run result to ipt_power_meta.last_run and the next start position to ipt_power_meta.shard_cursor',
       ],
       maintain: [
         'WARNING: scope is set by backend/services/ipt_data/watch_sites.json — sites = watch sites (name / ref / site_id, full diagram every round); full_kpi = {"enabled": true, "workers": 8, "budget_s": 200} all-site popup tier; full_shard = {"enabled": true, "max_sites": 60, "budget_s": 70} diagram detail rotation. Do NOT set "*" (legacy meaning = all 500 diagrams in one round, extrapolated ~185s, guaranteed timeout)',
@@ -1873,7 +1935,7 @@ export const TASK_DOCS: TaskDoc[] = [
         'Credentials: env IPT_USERNAME / IPT_PASSWORD take priority, otherwise the \u201cuser/password\u201d header lines of the local url.txt; url.txt contains a plaintext password — already gitignored via the url*.txt rule',
         'The password grant is rejected upstream (unauthorized_client); only rubix-web allows code/implicit flows -> login is a form simulation; if the login page changes, the task reports a structure error',
         'A single-site failure only increments counters and never aborts the round (popup retries next round naturally, diagram sites are retried by the cursor); restart the m-group worker after collector code changes, watch_sites.json changes need no restart',
-        'Snapshots are kept 7 days (RETENTION_DAYS, widened from 2 days on 2026-11-08 so the 72h/7d time windows actually show 7-day curves); PK (site_id, snap_time) dedupes re-runs; solar caliber: solarSets and rectifiers solarPower are the same mirrored value (max is taken), sites without solar have solar_available=0 and show "-", 0 W at night is normal',
+        'Snapshots are kept 3 days (RETENTION_DAYS, tightened from 7 days on 2026-12-29; page windows and the API limit are reduced to 72h and the 7d option is removed); PK (site_id, snap_time) dedupes re-runs; solar caliber: solarSets and rectifiers solarPower are the same mirrored value (max is taken), sites without solar have solar_available=0 and show "-", 0 W at night is normal',
         'Consumer: ?page=ipt_power (map on the left 3/5, site table on the right 2/5); its "Refresh now" button goes through routers/ipt_power.py /refresh (live query) and shares the login cache',
       ],
     },

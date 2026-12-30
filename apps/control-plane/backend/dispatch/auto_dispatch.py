@@ -549,8 +549,10 @@ def run_from_env(env: dict[str, str], client: GitHubClient | None = None) -> dic
     client = client or client_from_env(env)
     if event == "schedule":
         return dispatch_scheduled(client, repo)
-    if event == "issues":
-        # 新 Issue 创建 / 依赖 Issue 关闭：即时分派，不等每小时巡检。
+    issue_scan = str(env.get("ISSUE_SCAN") or "").strip().lower() in ("1", "true", "yes")
+    if event == "issues" or (event == "workflow_dispatch" and issue_scan):
+        # 新 Issue 创建 / 依赖 Issue 关闭，或 review-rework 建单后经 workflow_dispatch
+        # 触发即时扫描（仍走 auto-dispatch 工作流全局 concurrency 串行）：
         # 来源记 issue-event（与 cron-sweep 区分，幂等键独立）。
         return dispatch_scheduled(
             client, repo,

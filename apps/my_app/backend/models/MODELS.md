@@ -13,6 +13,7 @@
 | credential.py | Credential | credentials | services/credential/credential_store.py |
 | sp_sync.py | SpSyncLog | sp_sync_log | services/sp/get_sp_table.py |
 | task_queue.py | TaskQueue | task_queue | services/task/task_runner.py（Phase 3 跨进程任务队列） |
+| pm_snag.py | PmSiteSnag / PmSiteSnagSyncState | pm_site_snags / pm_site_snag_sync_state | alembic 0017_pm_site_snags（Site PM Snag 本地同步） |
 
 ## 2. 独立库（各自 Base，不参与主库 Alembic）
 

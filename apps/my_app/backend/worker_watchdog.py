@@ -389,7 +389,9 @@ GROUP_TASK_MAP = {
         # 「先采集完、再同步知识库」的先后关系，无需额外加锁。
         "whatsapp_kb_sync_push_rules,whatsapp_kb_sync_alarm_rules,"
         "whatsapp_kb_sync_tt_rules,"
-        "ume_in_osg_report"),
+        "ume_in_osg_report,"
+        # pm_site_snag_sync 2026-12-28 注册：读 eFlow Punchlist，共用 eFlow 会话，归 n 组串行。
+        "pm_site_snag_sync"),
     "s": (  # SP 备件 SFTP 组（2026-09-27 从 n 组拆出）：上游是**独立 SFTP 服务器**
         # （get_sp_table.py:68 SFTP_HOST，独占 channel），成功后另做 UNC 网络路径镜像
         # 写 FineBI 的 WareHouseDashBoard/inventory.db（get_sp_table.py:86-88）。
@@ -496,6 +498,10 @@ GROUP_TASK_MAP = {
         "log_cleanup,"
         # tmp_cleanup 2026-09-18 注册：TMP 目录两段式回收（每天 03:47），同为内务轻任务。
         "tmp_cleanup,"
+        # pg_retention_cleanup 2026-12-29 注册：本机 PG 大表保留期清理（每天 03:52，
+        # IPRAN 15 分钟表 35 天 / rnc_kpi_hourly 30 天）。只写本机 PG，不占上游会话。
+        # 分批删除有行数上限，与 m 组其他内务任务同组串行；漏登记=永不认领。
+        "pg_retention_cleanup,"
         # olib_soc_kpi_daily_sync / olib_soc_vmax_report 2026-09-18 补录：VMAX 数仓 GBase 8a
         # 直连取数（10.123.255.12:5258，只读），独立会话、只写 data/olib_soc_report/ 自己的
         # sqlite，与 m 组其它任务无会话/写库冲突（日增量几秒、月报约 4 分钟，量级可接受）。

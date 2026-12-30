@@ -222,3 +222,83 @@ def test_annotate_skips_ambiguous_ifname_keys():
         [edge], {"a": "5950_BSC_SW02", "b": "5950_BSC_SW01"}, snapshot, layers.LAYERS["ipcore"])
     assert stats["matchedEdges"] == 0
     assert "rxUtil" not in edge
+
+
+def test_ifname_key_strips_ume_description_suffix():
+    """UME 接口表的 Measure Object 常带描述后缀，仍要认出开头的 ifName。"""
+    assert tt.ifname_key("gei-0/1/1/1 [to][5950_gul02][gei-0/1/1/1]") == ("n", "0", "1", "1", "1")
+    assert tt.ifname_key("xgei-0/1/1/49 [to][5950-60sm-e02][xgei-0/1/1/49]") == ("n", "0", "1", "1", "49")
+    assert tt.ifname_key("smartgroup1 to_computer-01-01_smartgroup1") == ("sg", "1")
+    assert tt.ifname_key("cgei-0/1/1/52") == ("n", "0", "1", "1", "52")
+
+
+LINK_GUL = ("5950_GUL02-SUB-5950-36TM-E[0-0-1-1]-GE:1_"
+            "5950_GUL01-SUB-5950-36TM-E[0-0-1-1]-GE:1")
+
+
+def test_annotate_matches_ifname_rows_with_description_suffix():
+    edge = _edge("a", "b", [LINK_GUL])
+    snapshot = {
+        ("5950_gul02", "gei-0/1/1/1 [to][5950_gul01][gei-0/1/1/1]"):
+            (51.6146, 0.000426, 5.16, 0.0, "ifname"),
+        ("5950_gul01", "gei-0/1/1/1 [to][5950_gul02][gei-0/1/1/1]"):
+            (0.000424, 51.6146, 0.0, 5.16, "ifname"),
+    }
+    stats = tt.annotate(
+        [edge], {"a": "5950_GUL02", "b": "5950_GUL01"}, snapshot, layers.LAYERS["ipcore"])
+    assert stats["matchedEdges"] == 1
+    assert edge["rxUtil"] == 5.16
+    assert edge["txUtil"] == 0.0
+
+
+LINK_LEAF = ("HQ_MSC2-5960QU-SR-Leaf-043-SUB-5960X-56QU-HF[0-0-1-1]-100GE:52_"
+             "HQ_MSC2-5960QU-SR-Leaf-04-SUB-5960X-56QU-HF[0-0-1-1]-100GE:52")
+
+
+def test_parse_link_ports_recovers_leaf_043_glitch():
+    got = tt.parse_link_ports(
+        LINK_LEAF, "HQ_MSC2-5960QU-SR-Leaf-03", "HQ_MSC2-5960QU-SR-Leaf-04")
+    assert got == (
+        ("HQ_MSC2-5960QU-SR-Leaf-03", "SUB-5960X-56QU-HF[0-0-1-1]-100GE:52"),
+        ("HQ_MSC2-5960QU-SR-Leaf-04", "SUB-5960X-56QU-HF[0-0-1-1]-100GE:52"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# IPCORE_ROUTERS（2026-12-29）：用 UME 性能模板补 M6000-8S-Plus 路由器端口流量
+# ---------------------------------------------------------------------------
+def test_ipcore_routers_uses_template_payload():
+    from backend.services.ipran.ipran_ume_kpi_service import (
+        IPRAN_KPI_QUERY_CONFIGS, build_ipran_kpi_payload,
+    )
+
+    cfg = IPRAN_KPI_QUERY_CONFIGS["IPCORE_ROUTERS"]
+    payload = build_ipran_kpi_payload(cfg)
+    assert payload["templateid"] == "1728025183899"
+    assert payload["templatename"] == "IPCORE-Routers_KPI_NEW"
+    assert "id" not in payload
+    assert payload["motid"] == "BNCTN.PMP"
+    assert payload["nfctid"] == "bn.me.ZXR10.15K-M6000-8S-Plus"
+    assert payload["grouplayer"] == "me,bnctp"
+    assert payload["gr"] == "900"
+    assert {u["id"] for u in payload["uilocations"]} == {
+        "a89538d7-63ed-4d03-ad20-eefbf9bae62f",
+        "f72f2173-766a-4ae2-9215-c33fd7fe2b07",
+        "4ae0d686-5a63-447f-a73c-0e631c7e4302",
+        "f6be7645-ab04-4d58-8a2b-0b0d8b0eb8fd",
+    }
+    # 模板自带 6 个计数器，这里只收回 topo_traffic 实际消费的 2 个收发速率
+    assert payload["items"] == ["C019901990", "C019911991"]
+    assert payload["itemsposition"] == [0, 0]
+    assert payload["itemsposition1"] == [0, 0]
+
+
+def test_favorite_query_payload_keeps_id():
+    from backend.services.ipran.ipran_ume_kpi_service import (
+        IPRAN_KPI_QUERY_CONFIGS, build_ipran_kpi_payload,
+    )
+
+    cfg = IPRAN_KPI_QUERY_CONFIGS["IPCORE_HQ_ODC"]
+    payload = build_ipran_kpi_payload(cfg)
+    assert payload["id"] == cfg["favorite_id"]
+    assert "templateid" not in payload

@@ -1,10 +1,10 @@
-# PR 开启时通知 Muse 1（Phase 2 P2-3 #132，审计 F20）。
+# PR 开启时通知 Muse 2（独立审核者，2026-12-28 由 Muse 1 改为 Muse 2；Phase 2 P2-3 #132，审计 F20）。
 #
-# 背景：此前没有任何 workflow 在 PR 打开时通知 Muse 1——Muse 1 只能
+# 背景：此前没有任何 workflow 在 PR 打开时通知审核者——Muse 2 只能
 # 靠自己轮询 PR 列表发现新 PR，独立审核经常在 CI 全绿之后才开始，
 # 于是 #127、#136 两次被 auto-merge 在复审完成前合入旧 head。
 #
-# 机制：PR 一打开就打 `needs-review` 标签并留一条提示评论。Muse 1
+# 机制：PR 一打开就打 `needs-review` 标签并留一条提示评论。Muse 2
 # 没有推送通道，标签是他在 PR 列表里能直接看到的待审信号；审核通过后，
 # 审核者在贴 passed 标记时顺手摘掉该标签（协议见
 # docs/workspace/review-record-protocol.md §九）。
@@ -45,5 +45,5 @@ jobs:
           echo "PR #$PR 已打 needs-review"
           curl -fsS -o /dev/null -X POST "${AUTH[@]}" "$API/issues/$PR/comments" \
             -H 'Content-Type: application/json' \
-            --data-binary '{"body":"已打 `needs-review`：等待 Muse 1 独立审核（审核记录协议见 docs/workspace/review-record-protocol.md）。审核通过后，审核者在贴 passed 标记时摘掉本标签。"}'
+            --data-binary '{"body":"已打 `needs-review`：等待 Muse 2 独立审核（审核记录协议见 docs/workspace/review-record-protocol.md）。审核通过后，审核者在贴 passed 标记时摘掉本标签。"}'
           echo "PR #$PR 已留言通知"

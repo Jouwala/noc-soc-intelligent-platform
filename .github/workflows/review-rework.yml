@@ -1,0 +1,59 @@
+# 审核结论 → 返工/阻断事件单（2026-12-28 无人值守闭环）
+#
+# 触发：PR 评论创建，且正文含 review-result 标记。
+# 仅处理独占行、pr 与当前 PR 相同、sha 等于当前 head 的标记：
+#   changes-requested → 建 state:todo 返工 Issue（优先回派原执行者；非 builder
+#                        如 lead/muse-2 → 默认回派 muse-1），auto-dispatch 会照常派单；
+#   blocked            → 建 state:blocked 事件单（不带 agent 标签，不自动派单，
+#                        绝不自动通过/自动合入），等协调者处理；
+#   passed             → 自动关闭该 PR 仍开着的返工/阻断单。
+# 幂等：PR 评论里写 review-rework-opened 标记；同一 (pr, sha, verdict) 只建一次。
+# 不贴任何 review-result 标记、不改 auto-merge/review-gate 判定，门禁真相源不变。
+# 注意：issue_comment 工作流只在文件已位于默认分支 main 时才会被 GitHub 调度；
+# 本 PR 自身的复审发生在合入前，首次真实事件验证将是本工作流上线后的下一笔审核评论。
+# 2026-12-29 线上实测：创建 Issue 用 GITHUB_TOKEN，issues[opened] 事件不会触发 auto-dispatch，
+# 只能等不可靠的小时 schedule；因此 changes-requested 建单后立即经 workflow_dispatch 触发
+# auto-dispatch.yml 的 issue_scan=true 模式：仍在该工作流的全局 concurrency 内串行、同一套
+# 幂等 CAS/就绪判定，不在 review-rework 里内联绕过。重跑/对账（skip、reconciled）返回
+# dispatch_issue 时也再次触发，派单工作流失败后重跑可恢复，不因已有 PR 标记而跳过。
+name: review-rework
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write   # 仅用于 workflow_dispatch 触发 auto-dispatch.yml
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: review-rework-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  rework:
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.login != 'github-actions[bot]' &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'COLLABORATOR') &&
+      contains(github.event.comment.body, 'review-result:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Route review verdict to rework ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: apps/control-plane/backend
+        run: |
+          set -euo pipefail
+          OUT="$(python -m dispatch.review_rework --repo "${{ github.repository }}")"
+          printf '%s\n' "$OUT"
+          if printf '%s' "$OUT" | python -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if d.get("dispatch_issue") else 1)'; then
+            echo "返工工单存在（新建/幂等命中/对账），经 workflow_dispatch 触发 auto-dispatch issue_scan=true（全局串行、幂等）"
+            gh workflow run auto-dispatch.yml --repo "${{ github.repository }}" --ref main -f issue_scan=true
+          fi

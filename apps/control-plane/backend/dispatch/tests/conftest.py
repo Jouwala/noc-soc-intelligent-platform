@@ -32,6 +32,6 @@ def merged_pr(fake: FakeGitHub) -> dict:
         31,
         HEAD_SHA,
         merge_sha=MERGE_SHA,
-        labels=("agent:muse-2",),
+        labels=("agent:muse-1",),
         body="Closes #1",
     )

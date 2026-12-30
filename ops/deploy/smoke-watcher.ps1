@@ -86,7 +86,15 @@ param(
     [switch]$DryRun,
     [string]$Repo = 'Jouwala/noc-soc-intelligent-platform',
     [string]$Remote = 'platform',
-    [int]$OnlyPr = 0
+    [int]$OnlyPr = 0,
+    # 无人值守加固参数（2026-12-28）：fetch 硬超时/有限重试/退避、单次冒烟总时限、
+    # 基础设施类失败的后台重试次数。默认值即生产策略，测试可用小值注入。
+    [int]$FetchTimeoutSec = 60,
+    [int]$FetchMaxAttempts = 3,
+    [int]$SmokeTimeoutSec = 1800,
+    [int]$InfraRetries = 2,
+    [int]$RetryDelaySec = 20,
+    [int]$InfraCooldownSec = 900
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,6 +106,23 @@ $StateFile = Join-Path $TmpDir 'smoke-watcher-state.json'
 $PidFile = Join-Path $TmpDir 'smoke-watcher.pid'
 $LogFile = Join-Path $TmpDir 'smoke-watcher.log'
 $SmokeScript = Join-Path $PSScriptRoot 'smoke-local.ps1'
+$LockPath = Join-Path $TmpDir 'smoke.lock'
+$script:WatcherLockOwned = $false
+$script:WatcherLockStream = $null
+$script:WatcherLastReportFile = ''
+
+# 带硬超时/杀进程树的外部命令执行器（git fetch 与 smoke-local 共用）。
+$ProcessTimeoutLib = Join-Path $PSScriptRoot 'lib\process-timeout.ps1'
+if (-not (Test-Path -LiteralPath $ProcessTimeoutLib)) {
+    throw "缺少硬超时执行模块：$ProcessTimeoutLib（runner 代码可能过旧，先更新 runner）"
+}
+. $ProcessTimeoutLib
+
+$SmokeRetryLib = Join-Path $PSScriptRoot 'lib\smoke-retry.ps1'
+if (-not (Test-Path -LiteralPath $SmokeRetryLib)) {
+    throw "缺少冒烟失败分类模块：$SmokeRetryLib（runner 代码可能过旧，先更新 runner）"
+}
+. $SmokeRetryLib
 
 # 工作树状态判定（行尾噪声不算在途改动）与 core.autocrlf 收敛，见 Issue #365。
 $GitStateLib = Join-Path $PSScriptRoot 'lib\git-worktree-state.ps1'
@@ -225,6 +250,119 @@ function Invoke-Git {
     return @{ Exit = $code; Out = $text.Trim() }
 }
 
+function Invoke-GitTimed {
+    # 无人值守：git fetch 走带硬超时的子进程，超时杀整棵进程树；有限重试后返回失败，
+    # 由调用方按 (PR, head) 记退避封禁，不能把后面排队的 PR 一起卡死。
+    param(
+        [string[]]$GitArgs,
+        [int]$Attempts = 3,
+        [int]$TimeoutSec = 60
+    )
+    $last = ''
+    for ($i = 1; $i -le $Attempts; $i++) {
+        $r = Invoke-ProcessWithTimeout -FilePath 'git' -ArgumentList (@('-C', $Root) + $GitArgs) -TimeoutSec $TimeoutSec -Environment @{
+            GIT_TERMINAL_PROMPT = '0'
+            GCM_INTERACTIVE = 'never'
+        }
+        if (-not $r.TimedOut -and $r.ExitCode -eq 0) {
+            return @{ Ok = $true; Out = (($r.StdOut + "`n" + $r.StdErr).Trim()); Attempts = $i; Why = '' }
+        }
+        $detail = ''
+        if ($r.Error) { $detail = $r.Error } else { $detail = (($r.StdErr + "`n" + $r.StdOut).Trim()) }
+        $detail = ($detail -replace "`r?`n", ' | ')
+        if ($detail.Length -gt 260) { $detail = $detail.Substring(0, 260) + '…' }
+        if ($r.TimedOut) { $last = "硬超时 ${TimeoutSec}s（第 $i/$Attempts 次）" }
+        else { $last = "exit=$($r.ExitCode) $detail" }
+        if ($i -lt $Attempts) {
+            $delay = 5 * $i
+            Write-WatchLog ("git {0} 失败（第 {1}/{2} 次）：{3}；{4}s 后重试" -f ($GitArgs -join ' '), $i, $Attempts, $last, $delay)
+            Start-Sleep -Seconds $delay
+        }
+    }
+    return @{ Ok = $false; Out = $last; Attempts = $Attempts; Why = $last }
+}
+
+function Read-WatcherLockInfo {
+    $info = @{ Text = ''; OwnerPid = 0; Owner = '' }
+    if (-not (Test-Path -LiteralPath $LockPath)) { return $info }
+    try { $info.Text = [IO.File]::ReadAllText($LockPath).Trim() } catch { $info.Text = '' }
+    if ($info.Text -match 'pid=(\d+)') { $info.OwnerPid = [int]$Matches[1] }
+    if ($info.Text -match 'owner=(\S+)') { $info.Owner = $Matches[1] }
+    return $info
+}
+
+function Test-WatcherLockHolderAlive {
+    param([int]$OwnerPid)
+    if ($OwnerPid -le 0) { return $false }
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$OwnerPid" -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    return [bool]("$($p.CommandLine)" -match 'smoke-watcher\.ps1|smoke-local\.ps1|ops\\smoke\\smoke\.ps1|ops\\deploy\\smoke-local\.ps1')
+}
+
+function Enter-WatcherRunLock {
+    # 运行锁覆盖「checkout → 冒烟 → 回写」整段（之前锁在 smoke-local 里，watcher 已先切过 HEAD，
+    # 2026-12-28 演练实测手工 -OnlyPr 与常驻 watcher 并发把共享 .smoke 工作树切到两个 PR）。
+    param([int]$PrNumber, [string]$Sha)
+    if ($script:WatcherLockOwned) { return $true }
+    for ($i = 0; $i -lt 2; $i++) {
+        if (Test-Path -LiteralPath $LockPath) {
+            $info = Read-WatcherLockInfo
+            if ($info.OwnerPid -gt 0 -and (Test-WatcherLockHolderAlive -OwnerPid $info.OwnerPid)) { return $false }
+            $stale = Join-Path $TmpDir ("smoke.lock.stale.{0}" -f (Get-Date -Format 'yyyyMMddHHmmssfff'))
+            try {
+                Move-Item -LiteralPath $LockPath -Destination $stale -Force -ErrorAction Stop
+                Write-WatchLog "清理残留运行锁（owner pid=$($info.OwnerPid) 已不在）→ $stale"
+            } catch {
+                Write-WatchLog "清理残留运行锁失败：$($_.Exception.Message)"
+                return $false
+            }
+        }
+        try {
+            $fs = [IO.File]::Open($LockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+            $msg = "PR=$PrNumber sha=$Sha owner=smoke-watcher pid=$PID created=$(Get-Date -Format 'yyyy-MM-ddTHH:mm:ss') purpose=watcher-run"
+            $bytes = [Text.Encoding]::UTF8.GetBytes($msg)
+            $fs.Write($bytes, 0, $bytes.Length)
+            $fs.Flush()
+            # 写完立刻关闭句柄：锁语义由「文件存在 + pid 存活」承担。若保持写句柄打开，
+            # smoke-local 的 File.ReadAllText（默认 FileShare.Read）会被 Windows 共享模式
+            # 拒绝，父锁无法交接——2026-12-28 PR #529 首次实跑就因此自锁 1800s。
+            $fs.Close()
+            $fs.Dispose()
+            $script:WatcherLockStream = $null
+            $script:WatcherLockOwned = $true
+            Write-WatchLog "已获取运行锁：$msg"
+            return $true
+        } catch [System.IO.IOException] {
+            Start-Sleep -Milliseconds 300
+        }
+    }
+    return $false
+}
+
+function Exit-WatcherRunLock {
+    if (-not $script:WatcherLockOwned) { return }
+    try { if ($script:WatcherLockStream) { $script:WatcherLockStream.Close(); $script:WatcherLockStream.Dispose() } } catch { }
+    $script:WatcherLockStream = $null
+    if (Test-Path -LiteralPath $LockPath) {
+        $info = Read-WatcherLockInfo
+        if ($info.OwnerPid -eq $PID -and $info.Owner -eq 'smoke-watcher') {
+            try { Remove-Item -LiteralPath $LockPath -Force -ErrorAction Stop } catch {
+                Write-WatchLog "删除 watcher 运行锁失败：$($_.Exception.Message)"
+            }
+        }
+    }
+    $script:WatcherLockOwned = $false
+}
+
+function Stop-SmokeStack {
+    # 只停 .smoke 副本自己的进程（stop_all 按 pid 文件，不按端口盲杀）。
+    $stopScript = Join-Path $PSScriptRoot 'stop_all.ps1'
+    if (-not (Test-Path -LiteralPath $stopScript)) { return }
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $r = Invoke-ProcessWithTimeout -FilePath $psExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $stopScript) -TimeoutSec 180
+    Write-WatchLog ("超时/预检拒绝后的 stop_all 清理：exit={0} timedOut={1} ({2}s)" -f $r.ExitCode, $r.TimedOut, $r.DurationSec)
+}
+
 function Enter-PrCheckout {
     param([int]$PrNumber, [string]$Sha)
     $plan = @{ Ok = $false; Why = ''; OrigBranch = ''; OrigHead = '' }
@@ -260,8 +398,8 @@ function Enter-PrCheckout {
     $plan.OrigBranch = $br.Out
     $plan.OrigHead = $hd.Out
 
-    $f = Invoke-Git @('fetch', '--no-tags', $Remote, ("pull/{0}/head" -f $PrNumber))
-    if ($f.Exit -ne 0) { $plan.Why = "git fetch $Remote pull/$PrNumber/head 失败：$($f.Out)"; return $plan }
+    $f = Invoke-GitTimed -GitArgs @('fetch', '--no-tags', $Remote, ("pull/{0}/head" -f $PrNumber)) -Attempts $FetchMaxAttempts -TimeoutSec $FetchTimeoutSec
+    if (-not $f.Ok) { $plan.Why = "git fetch $Remote pull/$PrNumber/head 失败：$($f.Out)"; return $plan }
     $fetched = (Invoke-Git @('rev-parse', 'FETCH_HEAD')).Out
     if ($fetched -ne $Sha) {
         $plan.Why = "fetch 拿到 $fetched，与 PR head $Sha 不一致（可能刚推了新提交）；本轮放弃，下一轮重试"
@@ -326,11 +464,11 @@ function Exit-WatcherPidGuard {
 function Get-State {
     # 状态一律用 hashtable（PS 5.1 可用），不用 PSCustomObject 的动态属性：
     # PR 号是纯数字键，"44" 这种属性名在 $obj.$key 写法下不可靠。
-    $state = @{ smoked = @{}; failed = @{} }
+    $state = @{ smoked = @{}; failed = @{}; fetchBlocked = @{}; infraRetry = @{} }
     if (Test-Path -LiteralPath $StateFile) {
         try {
             $raw = (Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json)
-            foreach ($prop in @('smoked', 'failed')) {
+            foreach ($prop in @('smoked', 'failed', 'fetchBlocked', 'infraRetry')) {
                 if ($null -ne $raw.$prop) {
                     foreach ($p in $raw.$prop.PSObject.Properties) { $state[$prop][$p.Name] = $p.Value }
                 }
@@ -371,7 +509,7 @@ function Resolve-IssueNumber {
     param([object]$Pr)
     if ($Pr.body -match '(closes|fixes|resolves)\s+#(\d+)') { return [int]$Matches[2] }
     if ($Pr.body -match 'task:\s*#(\d+)') { return [int]$Matches[1] }
-    if ($Pr.head.ref -match '^agent/(?:muse-[2-5]-|msnoc1-claude-)?task-(\d+)') { return [int]$Matches[1] }
+    if ($Pr.head.ref -match '^agent/(?:muse-[1-5]-|msnoc1-claude-)?task-(\d+)') { return [int]$Matches[1] }
     return 0
 }
 
@@ -575,6 +713,23 @@ function Invoke-OneCycle {
         if ($labels -contains 'do-not-merge') { Write-SkipOnce "dnm-$n-$sha" "PR #$n 有 do-not-merge，跳过。"; continue }
 
         $key = "$n"
+        $fetchBlocked = $state['fetchBlocked'][$key]
+        if ($fetchBlocked -and ("$fetchBlocked" -eq $sha) -and $OnlyPr -le 0) {
+            Write-SkipOnce "fetchblocked-$n-$sha" "PR #$n head $short 上次 git fetch 连续失败已隔离，等新 head 或手工 -OnlyPr 重试。"
+            continue
+        }
+        $infraRetry = $state['infraRetry'][$key]
+        if ($infraRetry -and $OnlyPr -le 0) {
+            $irParts = "$infraRetry".Split('|')
+            if ($irParts.Count -ge 2 -and $irParts[0] -eq $sha) {
+                $retryAt = 0L
+                [void][long]::TryParse($irParts[1], [ref]$retryAt)
+                if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $retryAt) {
+                    Write-SkipOnce "infracooldown-$n-$sha" "PR #$n head $short 基础设施失败退避冷却中，到点自动重试（不记代码失败）。"
+                    continue
+                }
+            }
+        }
         if ($labels -contains 'smoke-passed') {
             # 已有 smoke-passed：只认绑定到当前 head 的结果（TASK-06-A #48）。
             # 本机记录对得上、或 PR 评论里的 smoke-result 标记对得上，才算本 head 已过；
@@ -622,74 +777,172 @@ function Invoke-OneCycle {
         }
 
         $issue = Resolve-IssueNumber $pr
-        if ($issue -gt 0) {
-            try { Send-QaStarted -Issue $issue -PrNumber $n -Sha $sha -Short $short }
-            catch { Write-WatchLog "PR #$n QA_STARTED 回写 Issue #$issue 失败：$($_.Exception.Message)（不挡冒烟主流程）" }
-        }
 
-        # ---- 切到 PR head（Grok 当年做的事），跑冒烟，finally 一定切回 ----
-        $plan = Enter-PrCheckout -PrNumber $n -Sha $sha
-        if (-not $plan.Ok) {
-            Write-SkipOnce "co-$n-$sha" "PR #$n 暂不冒烟：$($plan.Why)"
+        # 运行锁必须覆盖 checkout→冒烟→回写整段：smoke-local 自己的锁拿得太晚，
+        # watcher 先切 HEAD 时另一个实例仍可能切走共享工作树（2026-12-28 演练实测）。
+        if (-not (Enter-WatcherRunLock -PrNumber $n -Sha $sha)) {
+            Write-SkipOnce "busy-$n-$sha" "PR #$n head $short 有另一个冒烟正在运行（运行锁被占用），本轮跳过，下一轮再试。"
             continue
         }
-        Write-WatchLog "已切到 PR #$n head $short（原分支 $($plan.OrigBranch) / $($plan.OrigHead.Substring(0,7))）"
-
-        $smokeExit = 1
+        $plan = $null
+        $dbName = "smoke_pr_{0}_{1}_{2}" -f $n, $sha.Substring(0, 8).ToLowerInvariant(), (Get-Date -Format 'HHmmss')
         try {
-            $smokeArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $SmokeScript, '-PrNumber', "$n", '-HeadSha', $sha)
-            if ($issue -gt 0) { $smokeArgs += @('-IssueNumber', "$issue") }
-            Write-WatchLog ("执行：powershell " + ($smokeArgs -join ' '))
-            & powershell.exe @smokeArgs
-            $smokeExit = $LASTEXITCODE
-            Write-WatchLog "smoke-local 退出码=$smokeExit"
+            if ($issue -gt 0) {
+                try { Send-QaStarted -Issue $issue -PrNumber $n -Sha $sha -Short $short }
+                catch { Write-WatchLog "PR #$n QA_STARTED 回写 Issue #$issue 失败：$($_.Exception.Message)（不挡冒烟主流程）" }
+            }
+
+            # ---- 切到 PR head，跑冒烟；finally 里一定切回并释放运行锁 ----
+            $plan = Enter-PrCheckout -PrNumber $n -Sha $sha
+            if (-not $plan.Ok) {
+                if ($plan.Why -like 'git fetch *') {
+                    # 连续 fetch 失败：按 (PR, head) 隔离，记状态 + 评论 + 标签，后续 PR 不排队等它。
+                    $state['fetchBlocked'][$key] = $sha
+                    Save-State $state
+                    Write-WatchLog "PR #$n head $short git fetch 连续失败，已隔离该 head 并跳过后续重试：$($plan.Why)"
+                    $body = "## 冒烟基础设施告警`n`nPR #$n head ``$short`` 的 ``git fetch`` 连续失败，已隔离该 head 并跳过，**不阻塞后续 PR**。`n`n- 失败：$($plan.Why)`n- 解除：推送新 head，或运行 ``smoke-watcher.ps1 -OnlyPr $n -Once`` 手工重排。`n`n<!-- smoke-fetch-blocked: pr-$n sha-$sha -->"
+                    try { Invoke-GitHubApi "/repos/$Repo/issues/$n/comments" 'POST' @{ body = $body } | Out-Null } catch { Write-WatchLog "PR #$n fetch 失败告警评论失败：$($_.Exception.Message)" }
+                    try {
+                        $cur = @((Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$n/labels")) | ForEach-Object { $_.name })
+                        if ($cur -notcontains 'smoke-fetch-blocked') {
+                            $cur += 'smoke-fetch-blocked'
+                            try { Invoke-GitHubApi "/repos/$Repo/labels" 'POST' @{ name = 'smoke-fetch-blocked'; color = 'd93f0b'; description = 'smoke-watcher: git fetch 连续失败，已隔离该 head' } | Out-Null } catch { }
+                            Invoke-GitHubApi "/repos/$Repo/issues/$n/labels" 'PUT' @{ labels = $cur } | Out-Null
+                        }
+                    } catch { Write-WatchLog "PR #$n fetch 失败打标签失败：$($_.Exception.Message)" }
+                } else {
+                    Write-SkipOnce "co-$n-$sha" "PR #$n 暂不冒烟：$($plan.Why)"
+                }
+                continue
+            }
+            Write-WatchLog "已切到 PR #$n head $short（原分支 $($plan.OrigBranch) / $($plan.OrigHead.Substring(0,7))）"
+            if ($state['fetchBlocked'].ContainsKey($key)) { $state['fetchBlocked'].Remove($key); Save-State $state }
+            try { if ($labels -contains 'smoke-fetch-blocked') { Remove-IssueLabel -Number $n -Label 'smoke-fetch-blocked' } } catch { Write-WatchLog "PR #$n 摘除 smoke-fetch-blocked 失败：$($_.Exception.Message)" }
+
+            $maxAttempts = 1 + [Math]::Max(0, $InfraRetries)
+            $attempt = 0
+            $smokeExit = 1
+            $runTimedOut = $false
+            $finalClass = ''
+            $reportFile = Join-Path $TmpDir ("smoke-pr-{0}-{1}.md" -f $n, $short)
+            $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            while ($attempt -lt $maxAttempts) {
+                $attempt++
+                $finalClass = ''
+                $attemptDb = "{0}{1}" -f $dbName, $attempt
+                $smokeArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $SmokeScript, '-PrNumber', "$n", '-HeadSha', $sha)
+                if ($issue -gt 0) { $smokeArgs += @('-IssueNumber', "$issue") }
+                Write-WatchLog ("执行（第 {0}/{1} 次，db={2}）：powershell {3}" -f $attempt, $maxAttempts, $attemptDb, ($smokeArgs -join ' '))
+                Remove-Item -LiteralPath $reportFile -Force -ErrorAction SilentlyContinue
+                $runTimedOut = $false
+                $procResult = Invoke-ProcessWithTimeout -FilePath $psExe -ArgumentList $smokeArgs -TimeoutSec $SmokeTimeoutSec -Environment @{
+                    SMOKE_LOCK_OWNER_PID = "$PID"
+                    SMOKE_PR_DB_NAME = $attemptDb
+                }
+                if ($procResult.TimedOut) {
+                    $runTimedOut = $true
+                    $smokeExit = 124
+                    Write-WatchLog ("PR #$n 冒烟超过总时限 {0}s（第 {1}/{2} 次），已杀进程树，执行 stop_all 清理。" -f $SmokeTimeoutSec, $attempt, $maxAttempts)
+                    Stop-SmokeStack
+                } else {
+                    $smokeExit = $procResult.ExitCode
+                }
+                Write-WatchLog ("smoke-local 退出码={0}（{1}s）" -f $smokeExit, $procResult.DurationSec)
+                if ($smokeExit -eq 0 -or $smokeExit -eq 2) { break }
+
+                $klass = ''
+                if ($runTimedOut) { $klass = 'smoke-timeout' }
+                elseif (Test-Path -LiteralPath $reportFile) {
+                    try {
+                        $rtxt = [IO.File]::ReadAllText($reportFile)
+                        if ($rtxt -match '失败分类：([A-Za-z0-9_-]+)') { $klass = $Matches[1] }
+                    } catch { }
+                }
+                if ($klass -and (Test-RetryableSmokeClass -FailureClass $klass) -and $attempt -lt $maxAttempts) {
+                    Write-WatchLog ("PR #$n 第 {0}/{1} 次属基础设施类失败（{2}），{3}s 后自动重试，不记代码失败。" -f $attempt, $maxAttempts, $klass, $RetryDelaySec)
+                    $finalClass = $klass
+                    Start-Sleep -Seconds $RetryDelaySec
+                    continue
+                }
+                $finalClass = $klass
+                Write-WatchLog ("PR #$n 冒烟失败结束：exit={0} class={1} attempt={2}/{3}" -f $smokeExit, $klass, $attempt, $maxAttempts)
+                break
+            }
+
+            if ($smokeExit -eq 2) {
+                # 预检拒绝：脚本没验证任何东西。先尝试清掉可能残留的副本栈，不计失败，下一轮重试同一 head。
+                Stop-SmokeStack
+                Write-SkipOnce "refused-$n-$sha" "PR #$n head $short 冒烟预检拒绝（02 端口被占/环境未就绪），本轮不计失败；下一轮重试同一 head。"
+                continue
+            }
+
+            $passed = ($smokeExit -eq 0)
+            $report = ''
+            if ($runTimedOut) {
+                $report = "## D:\02 冒烟结果：失败`n`n冒烟执行超过总时限 ${SmokeTimeoutSec}s，已杀进程树并清理副本栈；未形成有效代码结论，不计入代码失败。"
+            } elseif (Test-Path -LiteralPath $reportFile) {
+                $report = [string](Get-Content -LiteralPath $reportFile -Raw)
+            } else {
+                $report = "## D:\02 冒烟结果：失败`n`n冒烟脚本未生成报告（exit=$smokeExit），请看 TMP\smoke-pr-$n-$short.log。"
+            }
+
+            # 贴标签前重读 PR：head 变了就放弃本次结果，不贴标签。
+            $fresh = Invoke-GitHubApi "/repos/$Repo/pulls/$n"
+            if ($fresh.head.sha -ne $sha) {
+                Write-WatchLog "PR #$n 冒烟期间 head 变了（$short -> $($fresh.head.sha.Substring(0,7))），本次结果作废、不贴标签，下一轮重跑。"
+                continue
+            }
+            $infraFailure = Test-SmokeInfraFailure -ExitCode $smokeExit -TimedOut $runTimedOut -FailureClass $finalClass
+            if ($infraFailure) {
+                # 基础设施失败（超时/启动失败）不是代码结论：不写 failed、不贴 result=failed 标记、
+                # 不驱动 QA 失败/auto-fix；按 head 冷却后由 watcher 自动重试同一 head。
+                $nowEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                $retryAt = $nowEpoch + [Math]::Max(60, $InfraCooldownSec)
+                $notified = '0'
+                $prevInfo = $state['infraRetry'][$key]
+                if ($prevInfo) {
+                    $pp = "$prevInfo".Split('|')
+                    if ($pp.Count -ge 3 -and $pp[0] -eq $sha -and $pp[2] -eq '1') { $notified = '1' }
+                }
+                if ($notified -ne '1') {
+                    $alert = "## 冒烟基础设施异常（未计入代码失败）`n`nPR #$n head ``$short`` 本轮因基础设施类失败（分类：$finalClass）未完成冒烟；已自动重试 $InfraRetries 次仍未恢复。watcher 将在约 $([Math]::Ceiling($InfraCooldownSec / 60)) 分钟后自动重试同一 head，不要求作者改代码。`n`n<!-- smoke-infra-failed: pr-$n sha-$sha class-$finalClass -->"
+                    try { Invoke-GitHubApi "/repos/$Repo/issues/$n/comments" 'POST' @{ body = $alert } | Out-Null } catch { Write-WatchLog "PR #$n 基础设施告警评论失败：$($_.Exception.Message)" }
+                    $notified = '1'
+                }
+                $state['infraRetry'][$key] = "$sha|$retryAt|$notified"
+                Save-State $state
+                Write-WatchLog "PR #$n 基础设施失败（class=$finalClass，attempt=$attempt/$maxAttempts），不记代码失败；约 $([Math]::Ceiling($InfraCooldownSec / 60)) 分钟后自动重试同一 head。"
+                continue
+            }
+            if ($report.Length -gt 60000) {
+                $report = $report.Substring(0, 60000) + "`n`n（报告过长已截断，完整版在 D:\02 的 TMP\smoke-pr-$n-$short.md）"
+            }
+            $resultWord = 'failed'
+            if ($passed) { $resultWord = 'passed' }
+            $report = ("<!-- smoke-result: pr-{0} sha-{1} result={2} -->" -f $n, $sha, $resultWord) + "`n`n" + $report
+            Invoke-GitHubApi "/repos/$Repo/issues/$n/comments" 'POST' @{ body = $report } | Out-Null
+            Write-WatchLog "PR #$n 冒烟评论已贴（通过=$passed）。"
+            if ($passed) {
+                $current = @((Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$n/labels")) | ForEach-Object { $_.name })
+                if ($current -notcontains 'smoke-passed') { $current += 'smoke-passed' }
+                Invoke-GitHubApi "/repos/$Repo/issues/$n/labels" 'PUT' @{ labels = $current } | Out-Null
+                $state['smoked'][$key] = $sha
+                if ($state['infraRetry'].ContainsKey($key)) { $state['infraRetry'].Remove($key) }
+                Write-WatchLog "PR #$n 已打 smoke-passed（head $short）。"
+            } else {
+                $state['failed'][$key] = $sha
+                if ($state['infraRetry'].ContainsKey($key)) { $state['infraRetry'].Remove($key) }
+                Write-WatchLog "PR #$n 冒烟未通过，未打标签；等新 head 再跑。"
+            }
+            if ($issue -gt 0) {
+                try { Send-QaResult -Issue $issue -PrNumber $n -Sha $sha -Short $short -Passed $passed -Report $report }
+                catch { Write-WatchLog "PR #$n QA 结果回写 Issue #$issue 失败：$($_.Exception.Message)" }
+            }
+            Save-State $state
         } finally {
             Exit-PrCheckout -Plan $plan
+            Exit-WatcherRunLock
         }
-
-        if ($smokeExit -eq 2) {
-            # 预检拒绝：冒烟脚本没启动/停止任何进程，什么都没验证。
-            # 记成失败会让这个 head 永久不再重跑（state['failed']），Issue 被
-            # 误打 state:qa-failed 并触发 auto-fix（2026-11-16 实测 #100/#104）。
-            Write-SkipOnce "refused-$n-$sha" "PR #$n head $short 冒烟预检拒绝（02 端口被占/环境未就绪），本轮不计失败；下一轮重试同一 head。"
-            continue
-        }
-
-        $passed = ($smokeExit -eq 0)
-        $reportFile = Join-Path $TmpDir ("smoke-pr-{0}-{1}.md" -f $n, $short)
-        $report = ''
-        if (Test-Path -LiteralPath $reportFile) { $report = [string](Get-Content -LiteralPath $reportFile -Raw) }
-        else { $report = "## D:\02 冒烟结果：失败`n`n冒烟脚本未生成报告（exit=$smokeExit），请看 TMP\smoke-pr-$n-$short.log。" }
-
-        # 贴标签前重读 PR：head 变了就放弃本次结果，不贴标签。
-        $fresh = Invoke-GitHubApi "/repos/$Repo/pulls/$n"
-        if ($fresh.head.sha -ne $sha) {
-            Write-WatchLog "PR #$n 冒烟期间 head 变了（$short -> $($fresh.head.sha.Substring(0,7))），本次结果作废、不贴标签，下一轮重跑。"
-            continue
-        }
-        if ($report.Length -gt 60000) {
-            $report = $report.Substring(0, 60000) + "`n`n（报告过长已截断，完整版在 D:\02 的 TMP\smoke-pr-$n-$short.md）"
-        }
-        $resultWord = 'failed'
-        if ($passed) { $resultWord = 'passed' }
-        $report = ("<!-- smoke-result: pr-{0} sha-{1} result={2} -->" -f $n, $sha, $resultWord) + "`n`n" + $report
-        Invoke-GitHubApi "/repos/$Repo/issues/$n/comments" 'POST' @{ body = $report } | Out-Null
-        Write-WatchLog "PR #$n 冒烟评论已贴（通过=$passed）。"
-        if ($passed) {
-            $current = @((Normalize-GitHubList (Invoke-GitHubApi "/repos/$Repo/issues/$n/labels")) | ForEach-Object { $_.name })
-            if ($current -notcontains 'smoke-passed') { $current += 'smoke-passed' }
-            Invoke-GitHubApi "/repos/$Repo/issues/$n/labels" 'PUT' @{ labels = $current } | Out-Null
-            $state['smoked'][$key] = $sha
-            Write-WatchLog "PR #$n 已打 smoke-passed（head $short）。"
-        } else {
-            $state['failed'][$key] = $sha
-            Write-WatchLog "PR #$n 冒烟未通过，未打标签；等新 head 再跑。"
-        }
-        if ($issue -gt 0) {
-            try { Send-QaResult -Issue $issue -PrNumber $n -Sha $sha -Short $short -Passed $passed -Report $report }
-            catch { Write-WatchLog "PR #$n QA 结果回写 Issue #$issue 失败：$($_.Exception.Message)" }
-        }
-        Save-State $state
     }
 }
 
@@ -719,5 +972,6 @@ try {
         }
     }
 } finally {
+    Exit-WatcherRunLock
     if ((-not $DryRun) -and ($OnlyPr -le 0)) { Exit-WatcherPidGuard }
 }

@@ -610,6 +610,25 @@ PG 直接 `UndefinedColumn` → 两个端点 500 → **GIS 地图与实时告警
 - **回归守卫**：`tests/test_master_site_supplementary.py`（补充列抢救与默认值）、
   `tests/test_gis_schema_tolerance.py`（缺列时 SELECT 退化、`supervisor` 改名兜底）。
 
+## Site PM Snag 本地同步表（2026-12-28）
+
+- `pm_site_snags`：eFlow Punchlist 的 Site PM Snag 规范化结果，一张 Punchlist 工单一行（`wo_id` 主键）。
+  由 `pm_site_snag_sync` 任务每 10 分钟按 `lastModifiedTime` 水位增量写入；首次与每 24 小时
+  全量对账，删除不再处于受关注状态的本地工单。页面列表、搜索、列过滤、分页与全量导出只读本表。
+- `pm_site_snag_sync_state`：单行同步状态（`watermark_ms` 水位、上次同步/全量时间、
+  上次总数与明细失败数）。单条明细失败时保留旧行：增量把水位回退到失败项之前下次重试；
+  全量水位不得低于既有水位且不推进 `last_full_at`，下一轮继续全量重试并保留失败告警。
+  上游全量列表异常为空（或没有任何 PMT 行）而本地非空时直接报错回滚，不删除任何本地数据。
+- `pm_site_snags.result`（迁移 `0018_pm_site_snag_result`）：保存 Punchlist 每个检查项
+  `relationEntities.result` 的规范化展示文本（1→Pass (1)、2→Fail (2)，未知编码原样）。
+  同表的 `snag_description` 由同步规范化为“检查项ID · 检查项名称: 规整后的问题描述”，
+  多个检查项按行分开，折叠多余空白并统一首字母与结尾句号。
+- 附件元数据 JSON 中仅服务端保留 `_ftp_path`，API 输出前剥离；照片字节仍按需从 eFlow 代取。
+  本地不存联系人、电话、审核备注或原始响应。
+- 迁移：`alembic/versions/0017_pm_site_snags.py`（新增两张表）与
+  `0018_pm_site_snag_result.py`（补 result 列）；回滚先停 `pm_site_snag_sync`，
+  再 `alembic downgrade 0017_pm_site_snags`（删 result 列）与 `0016_alert_triage`。
+
 ## 运行时目录
 
 | 目录 | 内容 | 备注 |

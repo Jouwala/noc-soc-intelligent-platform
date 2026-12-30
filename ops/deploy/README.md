@@ -116,12 +116,33 @@ powershell -NoProfile -File D:\02_olbr_portal\.smoke\ops\deploy\install-smoke-wa
   不覆盖他人在途工作。Token 依次取 `SMOKE_GITHUB_TOKEN`/`GITHUB_TOKEN`/
   `GH_TOKEN`，都没有时回落本机 `gh auth token`（只在内存，不落盘）。
   开头有硬守卫：根目录落在 `D:\01_olbr_portal` 下、或缺 `.smoke-runner` 标记时直接拒绝执行。
+  **无人值守加固（2026-12-28）**：① `git fetch` 走 `lib\process-timeout.ps1`，硬超时 60s、有限重试 3 次（间隔 5/10s）、`GIT_TERMINAL_PROMPT=0`、超时杀进程树；连续失败的 PR 记 `fetchBlocked`、评论 + `smoke-fetch-blocked` 标签后隔离，后续 PR 继续处理，新 head/成功 fetch 自动解除并摘标签；② `smoke-local` 整次执行有总时限（默认 1800s），超时杀进程树 + `stop_all` 清理；③ `start-all-*` / `startup-timeout` / `smoke-timeout` 等基础设施失败自动退避重试（默认 2 次）；重试耗尽**也不写 `failed`、不贴 `result=failed` 标记**，记 `infraRetry` 按 head 冷却（默认 900s）后自动重试同一 head，并只发一次基础设施告警评论；④ 运行锁改由 watcher 在 checkout 之前取得并覆盖到回写结束，子 `smoke-local` 通过 `SMOKE_LOCK_OWNER_PID` 沿用，修掉 `-OnlyPr` 与常驻 watcher 并发切换同一工作树的竞态；⑤ 每次冒烟用 `SMOKE_PR_DB_NAME` 从基线库 `myapp` 克隆一次性 PostgreSQL 数据库（`smoke_pr_<PR>_<head8>_<HHmmss><attempt>`，后缀纯数字 1–20 位），不再让多个 PR 的迁移版本互相踩；旧的一次性库在下一次启动时自动清理。
 - `install-smoke-watcher.ps1`：把 watcher 注册成常驻计划任务 `OLBR_SmokeWatcher`
   （登录自启、崩溃每分钟重启、单实例）；`-Status` 查、`-Uninstall` 卸、
   **改 `smoke-watcher.ps1` 后跑 `-Start` 重启进程**（否则内存里仍是旧逻辑）。
   注册出来的 Action 是 `wscript.exe + run-hidden.vbs`（不是 powershell 本身），
   否则这个常驻任务会在桌面上一直挂一个控制台黑框。
   日志 `TMP\smoke-watcher.log`。
+- `deploy-watcher.ps1` + `install-deploy-watcher.ps1`（2026-12-28，无人值守合入后自动发布）：
+  计划任务 `OLBR_DeployWatcher` 每分钟跑一次 `-Once`，只轮询 `platform/main`；新 commit 依次过预检：
+  当前在 main、目标为已部署基线的快进后代、改动与生产树未提交/未跟踪文件不重叠、发布前生产健康、
+  不含依赖清单变更（`package.json` / `package-lock.json` / `pnpm-lock.yaml` / `yarn.lock` / `requirements*.txt`
+  一律 `blocked` 并写 `TMP\deploy-watcher-ALERT.txt`，因为自动装依赖未纳入可回滚范围）。通过后 ff-only 更新生产根，
+  按改动重建 my_app / 门户前端；仅 `alembic/versions/*` 变更时 `alembic upgrade head`；同步根导航页；
+  任何 `apps/*`（my_app/portal/eflow/agent-worker/control-plane/WhatsApp bot…）或 nginx 配置/portal-ctl 改动
+  都触发 `portal-ctl restart`，实测 `/api/health`（status ok）、
+  `/myapp/`、`/uniplam/`、`9269/health`（`"ok":true`）与根导航。任一步失败：
+  自动 `git reset --keep` 回滚代码、重建已动旧前端、重启并复检；**同一 target 失败后写 `failedSha` 抑制重试**，
+  不再每分钟重启/回滚，等新 commit 或人工确认后 `deploy-watcher.ps1 -Once -RetryFailed`；
+  `rollback-failed` 为最高阻断，禁止自动校准并持续报警。`status=deploying` 且 HEAD 已是目标的中断现场
+  不会只凭健康记成功：恢复路径会重跑构建/迁移/重启/健康，失败则回滚。首次运行把当前 HEAD 记为基线；
+  `-Once -DryRun` 只打印将发布什么。状态/历史/日志在 `TMP\deploy-watcher-state.json`、`TMP\deploy-history.jsonl`、
+  `TMP\deploy-watcher.log`。改动含 `ops/deploy/smoke-*` / `start_all.ps1` / `lib/*` / `ops/smoke/*` 时，
+  发布健康后另调 `maintain-smoke-runner.ps1 -Apply -Daily` 同步 `.smoke` 并重载 smoke-watcher；`.smoke` 正忙
+  （`smoke.lock` 的 pid 仍存活）则记 `pendingRunnerSync=1` 下轮补做，pid 已死的残留锁自动改名为 `.stale.*`；
+  同步忙/失败**不阻塞生产发布**：`.smoke` 正忙（冒烟中）不计失败；真失败才计数，连续 3 次（`RunnerSyncAlertAfter`）
+  写 ALERT，成功后清零计数，并且只清属于 runner 同步的 ALERT 不误清其他告警。安装/状态：
+  `powershell -NoProfile -File ops\deploy\install-deploy-watcher.ps1 -Start` / `-Status`。
 - `run-hidden.vbs`：通用「无窗口启动器」。`wscript.exe run-hidden.vbs <exe> [args...]`
   以窗口样式 0 拉起、在前台等待（任务保持 Running，子进程退出码回传）。
   **计划任务的 Action 只要是控制台程序就该经它拉起**：交互式身份（InteractiveToken）
@@ -205,7 +226,7 @@ Agent 在对话里长轮询 CI（`gh pr checks` 循环等待）**极耗 token，
 应交给 watcher 的 60 秒轮询。
 
 手工补跑（仍 0 Agent token）：`powershell -NoProfile -File ops\deploy\smoke-watcher.ps1 -OnlyPr <N> -Once`
-（`-OnlyPr` 不与常驻 watcher 抢 pid；并发靠 `TMP\smoke.lock`。）
+（`-OnlyPr` 与常驻 watcher 共用同一把 `TMP\smoke.lock` **运行锁**：从 checkout 前持有到回写结束；若已有冒烟在跑，本轮会跳过并写日志，不会并发切换工作树。运行锁的 pid 已死时下一次自动清理为 `smoke.lock.stale.<时间>` 再取锁。）
 - `smoke-queue-status.ps1`：只读冒烟队列（待跑 / 等 CI / 阻塞 / 已通过），
   不抢 watcher 单实例锁；Agent 值班先跑它，有 `ready` 再盯 watcher 或手工
   `smoke-local.ps1`。`gh pr list` 默认 remote 是别的仓，**查 PR 必须**

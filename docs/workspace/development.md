@@ -351,7 +351,7 @@ cd D:\02_olbr_portal
 # 1) 重建前端（my_app 产物落 apps\_fe_dist，门户落 apps\portal\dist）
 cd apps\my_app\frontend; npm run build
 cd ..\..\apps\portal; npm run build
-# 2) 由人显式重启后端（不要打断值班看数据），或走 portal-ctl.ps1 -Action restart
+# 2) 常规自动发布由 OLBR_DeployWatcher 自动重启；以下手工步骤仅在 Worker 不可用/排障时按影响面执行
 # 3) 读 live OpenAPI，与源码路由/参数对照；不一致就是 split-brain
 Invoke-RestMethod http://127.0.0.1:7038/openapi.json
 ```
@@ -363,8 +363,8 @@ Invoke-RestMethod http://127.0.0.1:7038/openapi.json
 | 1 | 重建前端产物（my_app + 统一门户） | `tsc` 与 `vite build` 的**退出码**（不看 stderr —— vite 的进度条走 stderr，PS 5.1 会把它当成错误） |
 | 2 | 校验「线上真的在跑新代码」 | 读 live `/openapi.json`（7038），与源码的路由/参数对照；不一致直接点名 `SPLIT-BRAIN` |
 
-> **不要自动重启** —— 重启会打断正在看数据的人（`../AGENTS.md` 第四节第 6 条）。
-> 第 2 步会明确告诉你「后端需要重启才生效」，那时再由人显式重启。
+> **普通开发脚本不自动重启** —— 常规自动发布由 `OLBR_DeployWatcher` 在 PR 三门禁合入后自动构建/迁移/重启/健康实测，失败自动回滚（`../AGENTS.md` 1d 第 6 步与例外清单）。
+> 下列手工步骤是 Worker 不可用或排障时的等价流程：手工直接重启前按 `../AGENTS.md` 第四节第 6 条说明影响面并避开值班高峰。
 
 #### D0.1. 手工步骤（脚本不可用时的等价流程）
 
@@ -401,7 +401,7 @@ Get-CimInstance Win32_Process -Filter "ProcessId=<上一步的pid>" | Select-Obj
       并记下改了什么 —— 生产配置没有第二份可回滚的版本）
 - [ ] 子路径部署时 `vite.config.ts` 的 `base` 已同步并**重新构建**
 - [ ] 日志轮转任务正常（`install_nginx_log_rotate_task.bat`、`rotate_nginx_logs.ps1`）
-- [ ] 不在值班高峰期重启生产服务（7038/7090/9267）
+- [ ] 常规发布由 OLBR_DeployWatcher 自动执行；仅在 Worker 不可用/排障手工重启时避开值班高峰期（7038/7090/9267）
 - [ ] **换机器 / 新克隆后跑过 `python apps\my_app\tools\clone_doctor.py`**（期望 0 FAIL）
 - [ ] **改动已在生产树验证**（重建前端 + 重启后端 + 读 live OpenAPI 对照；冒烟在 `.smoke` 副本）
 

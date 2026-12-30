@@ -22,7 +22,7 @@ def _claim_body(moment: str) -> str:
 
 
 def _seed_claimed(fake: FakeGitHub, number: int = 7, moment: str = CLAIM_AT) -> None:
-    fake.seed_issue(number, labels=("state:claimed", "agent:muse-2"))
+    fake.seed_issue(number, labels=("state:claimed", "agent:muse-1"))
     fake.seed_comment(
         number, _claim_body(moment), author="Jouwala", created_at=moment
     )
@@ -91,7 +91,7 @@ def test_second_run_does_not_duplicate_expiry_comment(fake: FakeGitHub) -> None:
     _seed_claimed(fake)
     expire_stale_claims(fake, now=NOW)
     # 模拟“标签回写成功但评论已发过”的重复巡检：把标签再种回 claimed。
-    fake.issues[7]["labels"] = ["state:claimed", "agent:muse-2"]
+    fake.issues[7]["labels"] = ["state:claimed", "agent:muse-1"]
     expire_stale_claims(fake, now=NOW)
     assert len(_expired_markers(fake, 7)) == 1
 
@@ -105,7 +105,7 @@ def test_dry_run_does_not_write(fake: FakeGitHub) -> None:
 
 
 def test_claim_without_parsable_time_is_skipped(fake: FakeGitHub) -> None:
-    fake.seed_issue(7, labels=("state:claimed", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:claimed", "agent:muse-1"))
     fake.seed_comment(7, "认领（老格式，没有时间头）")
     report = expire_stale_claims(fake, now=NOW)
     assert report["checked"] == 1
@@ -135,7 +135,7 @@ def test_partial_failure_is_explicit(fake: FakeGitHub) -> None:
 
 def test_cli_claim_expiry_flag(monkeypatch) -> None:
     fake = FakeGitHub()
-    fake.seed_issue(7, labels=("state:claimed", "agent:muse-2"))
+    fake.seed_issue(7, labels=("state:claimed", "agent:muse-1"))
     fake.seed_comment(
         7,
         "<!-- agent-claim: muse-2, 2020-01-01T00:00:00Z -->",
@@ -211,7 +211,7 @@ def test_cli_alert_blocked_flag_escalates(monkeypatch) -> None:
     fake = FakeGitHub()
     fake.seed_issue(
         8,
-        labels=("state:blocked", "agent:muse-2"),
+        labels=("state:blocked", "agent:muse-1"),
         body="## 任务说明\n\n## 优先级\n\nP0\n",
     )
     monkeypatch.setattr(

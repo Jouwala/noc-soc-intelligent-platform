@@ -42,7 +42,7 @@ def open_pr(fake: FakeGitHub) -> dict[str, Any]:
         31,
         HEAD_SHA,
         merged=False,
-        labels=("agent:muse-2",),
+        labels=("agent:muse-1",),
         body="Closes #1",
     )
 

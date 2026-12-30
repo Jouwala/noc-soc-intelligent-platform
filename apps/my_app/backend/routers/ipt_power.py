@@ -106,8 +106,11 @@ def list_sites(keyword: Optional[str] = Query(None, max_length=80),
 
 
 @router.get("/site/{site_id}")
-def site_detail(site_id: str, hours: int = Query(24, le=24 * 8)):
-    """单站详情：站点信息 + 最新快照 + 历史序列（近 N 小时，时间升序）。"""
+def site_detail(site_id: str, hours: int = Query(24, le=24 * 3)):
+    """单站详情：站点信息 + 最新快照 + 历史序列（近 N 小时，时间升序）。
+
+    2026-12-29 快照保留期 7→3 天，接口上限同步由 192h 收到 72h。
+    """
     conn = _conn()
     try:
         cur = conn.cursor()

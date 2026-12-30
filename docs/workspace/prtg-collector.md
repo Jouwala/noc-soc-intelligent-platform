@@ -31,9 +31,9 @@ my_app 页面 ?page=prtg_links（门户目录卡片 PRTG Link Health）
 | --- | --- | --- |
 | `prtg_devices` / `prtg_sensors` / `prtg_sensor_channels` | 目录（每小时 upsert） | 长期 |
 | `prtg_sensor_status` | 状态采样（**仅状态变化 + 每小时心跳**，避免 25 行/分钟） | 长期 |
-| `prtg_channel_samples` | 60 秒原始采样（每传感器每通道一行，唯一键幂等） | 90 天（`PRTG_RAW_RETENTION_DAYS`） |
-| `prtg_historical_samples` | historicdata 回填原始行 | 90 天 |
-| `prtg_channel_samples_5m` / `_1h` | 5 分钟 / 小时聚合（avg + max + 样本数） | 1 年 / 1000 天 |
+| `prtg_channel_samples` | 60 秒原始采样（每传感器每通道一行，唯一键幂等） | 30 天（`PRTG_RAW_RETENTION_DAYS`，2026-12-29 由 90 天收紧） |
+| `prtg_historical_samples` | historicdata 回填原始行 | 30 天（同上） |
+| `prtg_channel_samples_5m` / `_1h` | 5 分钟 / 小时聚合（avg + max + 样本数） | 180 / 400 天（2026-12-29 由 365 / 1000 收紧） |
 | `prtg_sensor_events` | Up/Unusual/Down 变化事件 | 长期 |
 | `prtg_sensor_mapping` / `prtg_blindspot_device` | #226 映射与盲区（人工维护；盲区 owner 先按设备组给暂定责任方，人工可改） | 长期 |
 | `network_link_capacity` | 利用率分母（PRTG 没有；来源只允许 `snmp_ifspeed` / `manual`） | 长期 |
@@ -60,7 +60,7 @@ my_app 页面 ?page=prtg_links（门户目录卡片 PRTG Link Health）
 - 常驻线程默认**关闭**：`backend/.env` 设 `PRTG_COLLECTOR_ENABLED=1` 才启动。
   默认关闭是为了让 CI / 冒烟 / 单测环境不去连 PRTG 内网。
 - 其他可调：`PRTG_POLL_SECONDS`（默认 60）、`PRTG_BACKFILL_PER_MINUTE`（默认 5）、
-  `PRTG_RAW_RETENTION_DAYS`（默认 90）；地址 `PRTG_BASE_URL` 优先于
+`PRTG_RAW_RETENTION_DAYS`（默认 30）；地址 `PRTG_BASE_URL` 优先于
   `backend/services/prtg_config.json`。
 - 凭据：设置页「PRTG 流量 / 传感器采集 (192.168.15.244)」组；口令字段是 **Passhash**，
   不是登录密码。代码与日志只出现键名，不落值。
@@ -101,13 +101,13 @@ my_app 页面 ?page=prtg_links（门户目录卡片 PRTG Link Health）
   不在 `channels.py` 的 11 个流量通道里。采集端按原始通道名入库；接口按 `sensor_type`
   判定 `is_traffic=false`，In/Out/Total/Errors/Discards 一律返回 null（页面显示「—」），
   详情不画流量时序，语义与状态机等 #229 再做。
-- **游标与回填速度**：同一传感器逐日往回走、走满 `PRTG_RAW_RETENTION_DAYS`（默认 90 天）
-  再换下一个；25×90=2250 个「传感器×天」，5 次/分钟约 7.5 小时补完。断点在
+- **游标与回填速度**：同一传感器逐日往回走、走满 `PRTG_RAW_RETENTION_DAYS`（默认 30 天）
+  再换下一个；25×30=750 个「传感器×天」，5 次/分钟约 2.5 小时补完。断点在
   `prtg_sync_state.backfill.cursor`。
 - **2026-11-24 实测**：25 个传感器中 24 个 SNMP Traffic 64bit + 1 个 Ping；
   状态 17 Up / 8 Unusual / 0 Down（时点快照，引用要注明时间）；全网总速率约 18–19 Gbps。
-- 历史回填从「现在」向前按天推进（同一传感器逐日、走满 90 天换下一个），
-  25×90=2250 个窗口、5 次/分钟约 7.5 小时补完，期间不影响实时轮询；断点在
+- 历史回填从「现在」向前按天推进（同一传感器逐日、走满 30 天换下一个），
+  25×30=750 个窗口、5 次/分钟约 2.5 小时补完，期间不影响实时轮询；断点在
   `prtg_sync_state.backfill.cursor`。每小时聚合会随回填按天补，7d/30d 能看到历史。
 
 ## 8. 异常规则与 Ping 状态机（#229）

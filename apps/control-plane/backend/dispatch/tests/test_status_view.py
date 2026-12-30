@@ -109,7 +109,7 @@ def _seed_tasks(fake: FakeGitHub) -> None:
     # #10 未认领：创建于 2 小时前，等 2 小时。
     fake.seed_issue(
         10,
-        labels=("state:todo", "agent:muse-2"),
+        labels=("state:todo", "agent:muse-1"),
         created_at=_iso(NOW - timedelta(hours=2)),
     )
     # #11 执行中：创建 5 小时前，3 小时前认领 → 等 2 小时，跑 3 小时。
@@ -122,7 +122,7 @@ def _seed_tasks(fake: FakeGitHub) -> None:
     # #12 已关闭：创建 10 小时前，8 小时前认领，1 小时前关闭 → 等 2 小时，跑 7 小时。
     fake.seed_issue(
         12,
-        labels=("state:merged", "agent:muse-2"),
+        labels=("state:merged", "agent:muse-1"),
         state="closed",
         created_at=_iso(NOW - timedelta(hours=10)),
         closed_at=_iso(NOW - timedelta(hours=1)),
@@ -164,7 +164,7 @@ def test_tasks_classification_and_times(fake: FakeGitHub) -> None:
 
 
 def test_tasks_blocked_counts(fake: FakeGitHub) -> None:
-    fake.seed_issue(10, labels=("state:blocked", "agent:muse-2"))
+    fake.seed_issue(10, labels=("state:blocked", "agent:muse-1"))
     fake.seed_issue(11, labels=("state:qa-failed", "agent:muse-3"))
     result = collect_tasks(fake, NOW)
     assert result["blocked"] == 1
@@ -280,7 +280,7 @@ def test_update_creates_then_unchanged_then_updated(fake: FakeGitHub) -> None:
     assert result["action"] == "unchanged"
     assert patch_count() == first_patches  # 正文相同，不 PATCH
 
-    fake.seed_issue(10, labels=("state:todo", "agent:muse-2"))
+    fake.seed_issue(10, labels=("state:todo", "agent:muse-1"))
     result = update_status(fake, REPO, now=NOW, log=lambda *a: None)
     assert result["action"] == "updated"
     assert patch_count() == first_patches + 1

@@ -902,9 +902,18 @@ def build_ipran_kpi_payload(cfg: dict) -> dict:
         "hidehistorystopbutton": False,
         "opencustomizehistoryexport": False,
         "opentemplatecustomcolumn": False,
-        "id": cfg.get("favorite_id", ""),
     }
-    
+
+    # 收藏夹查询（favorite_id）与性能模板查询（templateid）是 UME 的两种来源：
+    # 前者靠 id 带上已保存的查询条件，后者靠 templatename/templateid 直接取
+    # `/api/pm-model/v1/templates/detail` 里的模板定义。模板型条目（如
+    # IPCORE_ROUTERS，2026-12-29 新增）没有 favorite_id，不能传空 id。
+    if cfg.get("favorite_id"):
+        payload["id"] = cfg["favorite_id"]
+    if cfg.get("templateid"):
+        payload["templatename"] = cfg.get("templatename") or cfg.get("favoriteconditionname", "")
+        payload["templateid"] = str(cfg["templateid"])
+
     if "chartsetting" in cfg:
         payload["chartsetting"] = cfg["chartsetting"]
     if "versiondatacompare" in cfg:
