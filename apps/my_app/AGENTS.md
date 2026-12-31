@@ -114,6 +114,11 @@
    - **契约/边界**：后端只接受白名单列键（`pm_snag_normalize.py::FILTER_FIELDS`），校验类型与长度；不能把输入拼成 SQL 或把原始数据交给浏览器。没有真实值的占位列不放漏斗；列表扩展字段不足以可靠过滤的明细列（如需明细的图片/实际处理人/操作人备注）不得冒充已过滤，文档写明搜索/过滤范围。改条件回第 1 页，错误保留提示；导出默认只含当前已加载页且受当前条件影响。加载、失败、空结果状态照常显示，旧数据不能冒充筛选结果。
    - **空列不占位（2026-12-15 用户定）**：当前页返回了非空行时，整列为空的数据列（`null`/空串/空数组，包括本页无值的可选列）不渲染、不计入横向宽度；某页或某次搜索/过滤确有值时自动恢复。结果为空时保留完整表头。服务端分页表按当前返回页的真实行值判断；导出列跟随当前可见表头。纯函数 `pages/pmAnalysis/pmTableSearch.ts::hasCellData`。
    - 参考实现：`pages/pmAnalysis/PmSiteTables.tsx`、`backend/services/pm/pm_snag_service.py::list_site_snags`、`backend/routers/pm_analysis.py::site_snags`；旧 `pages/TableBrowser.tsx` 已有更丰富的服务端列筛选，可沿用其契约模式，但新页面不要再自写漏斗 UI。细则见 `docs\manual\16-new-page-guide.md` 3.4f。
+3f. **⭐ 新增/修改图表必须与参照实现保持统一格式（2026-12-31 用户定，硬要求）**：页面与邮件的图表开工前先找同类现有实现，以用户点名的参照（如 MTN MOU Daily Traffic）或同域既有实现为唯一格式标准，**不得自己另起样式**。
+   - 折线图默认统一为**面积图**：ECharts `type: 'line'` 必须带 `areaStyle`；matplotlib 折线必须 `fill_between`（参照 `backend/services/mou_chart_common.py::plot_series`：alpha=0.12、线宽 1.6、同一套背景/标题/网格/配色）。
+   - 确需偏离参照时，PR 正文必须写明参照实现、差异与原因，并取得用户确认。
+   - PR 必须附页面与邮件图表的本地生成截图作为证据；**验证不得触发真实邮件发送**，除非用户明确要求。
+   - 机器守卫：`cd apps/my_app && python tests/test_chart_style_guard.py`；细则见 `docs/manual/16-new-page-guide.md` 3.3b。
 4. **新增定时任务必须登记** `backend\task_registry.py` 的 `TASK_SPECS`，否则**根本不会被执行**；同时更新 `docs\manual\04-task-system.md` 的分组表。
 5. **前端构建产物目录必须是 `_fe_dist`**，否则后端找不到静态文件会白屏（`docs\manual\10-quickstart.md`）。改完前端源码须重新 `npm run build`；产物非 HMR，需刷新页面。
    **验证改动是否真的上线，要看产物而不是看时间戳**：`vite preview` 直接读 `_fe_dist`，但浏览器会缓存 `index.html`。三步确认：

@@ -101,13 +101,18 @@ function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (
       name: t('intlTraffic.yAxis'),
       nameTextStyle: { color: isDark ? '#aebbd4' : '#3f5468', fontSize: 10 },
     },
-    series: names.map((mo, idx) => ({
-      name: mo, type: 'line' as const, smooth: false, showSymbol: false,
-      connectNulls: true, sampling: dense ? ('lttb' as const) : undefined,
-      color: palette[idx % palette.length], lineStyle: { width: 1.3 },
-      emphasis: { focus: 'series' as const },
-      data: lookup.get(mo) ?? [],
-    })),
+    series: names.map((mo, idx) => {
+      const color = palette[idx % palette.length]
+      return {
+        name: mo, type: 'line' as const, smooth: false, showSymbol: false,
+        connectNulls: true, sampling: dense ? ('lttb' as const) : undefined,
+        color, lineStyle: { width: 1.6 },
+        // 与 MTN MOU Daily Traffic 邮件同款面积图：折线下方填充半透明面积
+        areaStyle: { color, opacity: isDark ? 0.18 : 0.14 },
+        emphasis: { focus: 'series' as const },
+        data: lookup.get(mo) ?? [],
+      }
+    }),
   }
 }
 
