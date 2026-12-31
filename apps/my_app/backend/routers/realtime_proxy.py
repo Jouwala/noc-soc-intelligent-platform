@@ -11,7 +11,8 @@
 import logging
 
 import httpx
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Request, Response, Depends
+from backend.security import require_protected
 
 from backend.services import realtime_proxy_ctl as ctl
 
@@ -28,7 +29,7 @@ def _proxy_port(label: str) -> int:
     return 8787 if label == "FMS" else 8790
 
 
-@router.post("/api/realtime-proxy/start")
+@router.post("/api/realtime-proxy/start", dependencies=[Depends(require_protected)])
 def start_proxy():
     """按需拉起实时代理（8787 FMS / 8790 VMAX）。已运行则复用。"""
     results = ctl.ensure_all()
@@ -36,7 +37,7 @@ def start_proxy():
     return {"status": "ok", "proxies": results}
 
 
-@router.post("/api/realtime-proxy/stop")
+@router.post("/api/realtime-proxy/stop", dependencies=[Depends(require_protected)])
 def stop_proxy():
     """关闭实时代理。"""
     results = ctl.kill_all()

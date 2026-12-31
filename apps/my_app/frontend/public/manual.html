@@ -5255,7 +5255,7 @@ provision 时播种），且副本的 <code>ipran_kpi_sync</code> 仍是每小�
 <p><a id="ch-05-s17"></a></p>
 <h3>如果要提升安全性（按投入产出排序）</h3>
 <ol>
-<li><del>把 <code>require_protected</code> 从&quot;回环放行&quot;改为解析真实客户端 IP（<code>X-Forwarded-For</code> + 可信代理白名单）</del> —— <strong>2026-10-06 已完成</strong>（<code>backend/security.py:79-102</code>，见上文）。剩余部分：把它覆盖到<strong>所有</strong>写接口与导出接口（当前仅 4 个 router 的 18 处装饰器）。</li>
+<li><del>把 <code>require_protected</code> 从&quot;回环放行&quot;改为解析真实客户端 IP（<code>X-Forwarded-For</code> + 可信代理白名单）</del> —— <strong>2026-10-06 已完成</strong>（<code>backend/security.py:79-102</code>，见上文）。覆盖范围：2026-12-31 A-01（凭据/任务配置/远端主机/收件人 12 条）与 A-02（模型对比、删除共享分析归档、批量关工单、电话/短信外呼、KML 导入/重建、实时代理启停、表导入、NUR 排除名单导入、UME 同步、原生看板预热 13 条）已补；其余未挂装饰器的写接口逐条登记在 <code>docs/workspace/2027-plan/permission-a02-write-endpoint-inventory-v0.1.md</code>，其中已有函数级判权的保留，普通业务接口保留会话级。</li>
 <li><code>credential_store</code> 接进 <code>database.py</code> 走同一后端，并对 <code>secret</code> 列做可逆加密（密钥放环境变量）。</li>
 <li>给 <code>:7038</code> 加防火墙白名单，只允许 nginx 所在主机访问。</li>
 <li>加一层最简单的共享口令登录（够用且不改数据模型），换掉&quot;裸奔&quot;现状。</li>

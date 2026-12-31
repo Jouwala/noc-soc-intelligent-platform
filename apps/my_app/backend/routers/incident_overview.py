@@ -5,12 +5,13 @@
 """
 import logging
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from backend.services.incident import incident_ai_service as ai_svc
 from backend.services.incident import incident_overview_service as svc
 from backend.api_i18n import translate_ui_fields
+from backend.security import require_protected
 
 logger = logging.getLogger("incident_overview_router")
 
@@ -146,7 +147,7 @@ async def ai_provider(provider: str, request: Request):
     return JSONResponse(status_code=status, content=translate_ui_fields(payload, request))
 
 
-@router.post("/assistant/call")
+@router.post("/assistant/call", dependencies=[Depends(require_protected)])
 async def assistant_call(request: Request):
     try:
         body = await request.json()
@@ -156,7 +157,7 @@ async def assistant_call(request: Request):
                                                   ticket=body.get("ticket")), request)
 
 
-@router.post("/assistant/sms")
+@router.post("/assistant/sms", dependencies=[Depends(require_protected)])
 async def assistant_sms(request: Request):
     try:
         body = await request.json()

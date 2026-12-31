@@ -21,7 +21,8 @@ GET  /api/ume-in/specs
 """
 import logging
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Depends
+from backend.security import require_protected
 
 from backend.services.ume_in import ume_in_kpi_service as svc
 
@@ -39,7 +40,7 @@ def overview(days: int = Query(7, ge=1, le=90, description="回看天数（按�
         return {"error": str(e), "has_data": False}
 
 
-@router.post("/sync")
+@router.post("/sync", dependencies=[Depends(require_protected)])
 def sync(days_back: int = Query(7, ge=1, le=90, description="抓取回看天数")):
     """立即抓取 UME 门户数据并写入主库（约 10~60 秒）。"""
     return svc.run_ume_in_kpi_sync(days_back=days_back)
