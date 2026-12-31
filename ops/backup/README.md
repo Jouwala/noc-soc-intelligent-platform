@@ -29,7 +29,8 @@
 - 只删除 `OutDir\sets` 下名称匹配 `yyyyMMdd-HHmmss`、带 `.complete`、且时间戳早于保留截止日的目录；不删 `sets` 之外的内容，不删非本脚本命名的目录，不删本次刚发布的备份。
 - 保留清理只在**新备份全部成功并发布后**执行；备份失败时不动任何旧备份。
 - 超过 1 天的失败残留 `_staging\*` 会在成功运行的保留阶段清理。
-- 状态：`OutDir\state\last-backup.json`（`status` = `success` / `degraded` / `failed`）；日志：`OutDir\logs\backup.log`。当前未接入主动外呼告警，值班需查看计划任务结果、状态文件或日志。
+- 状态：`OutDir\state\last-backup.json`（`status` = `success` / `degraded` / `failed`）；日志：`OutDir\logs\backup.log`。
+- 主动告警：脚本在状态落盘后，遇到 `failed` / `degraded` 会调用 `backup_alert.py`，复用 `ops\agent-nudge\status_probe.py` 的现有内部微信推送凭据与通道发送摘要；`success` 不推送。告警发送失败只记 `WARN`，不改变备份状态和退出码。`-AlertMode dry-run` 只打印告警 JSON，`-AlertMode off` 关闭告警。
 
 OutDir 专用于备份。每次运行会通过 `icacls` 将根目录 ACL 重置为仅当前用户、`SYSTEM`、`Administrators` 完全控制；不要在同一个 OutDir 放置需要共享给其他账号的文件。
 
@@ -58,7 +59,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\backup\install-data-back
 ```
 
 常用参数：`-SourceEnv`（默认生产根 `apps\my_app\backend\.env`）、`-OutDir`（默认生产根上一级的
-`02_olbr_backups`）、`-RetentionDays`（默认 14）、`-MinCopies`（默认 3）、`-PgBin`、`-PythonExe`。
+`02_olbr_backups`）、`-RetentionDays`（默认 14）、`-MinCopies`（默认 3）、`-PgBin`、`-PythonExe`、
+`-AlertMode`（`push` 默认 / `dry-run` / `off`）。
 
 安装脚本只在带 `PRODUCTION.flag` 的生产根运行；不要在 worktree 里注册生产任务。
 
@@ -96,4 +98,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\backup\install-data-back
 ## 五、已验证与未覆盖
 
 - 已验证（仓库外测试目录）：备份脚本完成真实 PG 快照 + 两个 SQLite 快照；PG 归档 834.77 MB、`pg_restore -l` 1091 条、TOC 可读；5 个数据文件 SHA-256 全部匹配；SQLite `integrity_check=ok`；本地权威快照可被 `local_authority_tools.py check` 读取并与生产三表行数一致。另用模拟旧集实测保留：过期 5 份被删，最近 3 份完整集保留，无完成标记/非匹配目录未删。
-- 未覆盖：异机副本、WAL/PITR、失败主动告警。门户 auth 的完整替换恢复与本地权威表写入恢复应在下一次受控演练中做端到端验证；本期已验证备份可读、结构/行数一致。
+- 告警已验证（2026-12-31）：`test_backup_alert.py` 5 项离线通过（failed/degraded 触发、success 跳过、sender 异常不抛出、dry-run 不访问通道、错误摘要单行截断）；并在仓库外临时目录用缺失本地库强制制造一次 SQLite 失败，日志显示“备份告警已处理（mode=dry-run）”，状态仍为 `failed`、脚本退出码仍为 1、旧备份清理未执行。未做真实微信发送验证，避免打扰现有值班通道；生产首次真实告警是否送达取决于既有 `weixin` 凭据与推送通道，后续可用一次受控失败演练观察。
+- 未覆盖：异机副本、WAL/PITR；计划任务未启动、脚本被强杀等“来不及写状态”的情况没有告警（需后续加独立看门狗检查 `last-backup.json` 的新鲜度）。门户 auth 的完整替换恢复与本地权威表写入恢复应在下一次受控演练中做端到端验证；本期已验证备份可读、结构/行数一致。
