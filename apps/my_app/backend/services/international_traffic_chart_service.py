@@ -11,7 +11,7 @@
 
 主题：``International Traffic by Trunk Daily Traffic <YYYY-MM-DD>``（按要求在末尾附带日期）。
 收件人：Settings → 邮件收件人 → key=international_traffic_by_trunk_email，
-未保存时回退 dong.xinmin.hn@zte.com.cn。
+未保存时回退 dong.xinmin@zte.com.cn。
 
 调度：task_id = international_traffic_by_trunk_email，default_cron = 0 7 * * *
 """

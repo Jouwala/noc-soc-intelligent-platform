@@ -193,10 +193,11 @@ def _default_intl_mou() -> Tuple[List[str], List[str]]:
 def _default_international_traffic_by_trunk() -> Tuple[List[str], List[str]]:
     """International Traffic by Trunk 图表邮件默认收件人。
 
-    2026-12-31 用户要求先用 dong.xinmin.hn@zte.com.cn 测试，故默认写该地址；
+    2026-12-31 首次测试的 dong.xinmin.hn@zte.com.cn 被 ZTE 邮件网关退回
+    （550 no such user），改用本工作区其他日报一直使用的 dong.xinmin@zte.com.cn；
     用户在「Settings → 邮件收件人」保存后以页面值优先。
     """
-    return ["dong.xinmin.hn@zte.com.cn"], []
+    return ["dong.xinmin@zte.com.cn"], []
 
 
 def _default_fw_kpi() -> Tuple[List[str], List[str]]:

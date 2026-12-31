@@ -1170,7 +1170,7 @@
 **维护要点**:
 
 - 数据由 D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入本机 PG
-- 收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 dong.xinmin.hn@zte.com.cn
+- 收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 dong.xinmin@zte.com.cn
 - 页面与邮件共用 backend/services/international_traffic_service.py，不会出现两套口径
 
 #### FW 吞吐 KPI 同步+图表邮件（`fw_kpi_sync`）

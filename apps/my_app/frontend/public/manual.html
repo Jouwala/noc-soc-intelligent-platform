@@ -16360,7 +16360,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <ul>
 <li><strong>数据源</strong>：本机 PG 的 <code>cn_kpi.&quot;International_Traffic&quot;</code> 表，由外部脚本 <code>D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py</code> 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行，按 <code>(Start Time, MO Location)</code> upsert 累积。</li>
 <li><strong>API</strong>：<code>GET /api/international-traffic/by-trunk?start=YYYY-MM-DD&amp;end=YYYY-MM-DD</code>（默认表内最新数据往前 7 天，最多 31 天）；页面与邮件共用 <code>backend/services/international_traffic_service.py</code>。</li>
-<li><strong>邮件</strong>：任务 <code>international_traffic_by_trunk_email</code>（每天 07:00，m 组）生成同一批 7 张图，主题 <code>International Traffic by Trunk Daily Traffic &lt;YYYY-MM-DD&gt;</code>，收件人分组 <code>international_traffic_by_trunk_email</code>（默认 <code>dong.xinmin.hn@zte.com.cn</code>）。</li>
+<li><strong>邮件</strong>：任务 <code>international_traffic_by_trunk_email</code>（每天 07:00，m 组）生成同一批 7 张图，主题 <code>International Traffic by Trunk Daily Traffic &lt;YYYY-MM-DD&gt;</code>，收件人分组 <code>international_traffic_by_trunk_email</code>（默认 <code>dong.xinmin@zte.com.cn</code>）。</li>
 </ul>
 
 </section>
@@ -21863,7 +21863,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p><strong>维护要点</strong>:</p>
 <ul>
 <li>数据由 D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入本机 PG</li>
-<li>收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 <a href="mailto:dong.xinmin.hn@zte.com.cn">dong.xinmin.hn@zte.com.cn</a></li>
+<li>收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 <a href="mailto:dong.xinmin@zte.com.cn">dong.xinmin@zte.com.cn</a></li>
 <li>页面与邮件共用 backend/services/international_traffic_service.py，不会出现两套口径</li>
 </ul>
 <p><a id="ch-15-s58"></a></p>
