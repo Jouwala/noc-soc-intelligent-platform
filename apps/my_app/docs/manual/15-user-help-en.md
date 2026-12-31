@@ -1170,7 +1170,7 @@ Workflow & maintenance notes per task:
 **Maintenance**:
 
 - Data is written into local PG by D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py from the OSS-exported International_Traffic CSV
-- Recipients are edited under Settings → Email Recipients → International Traffic by Trunk Chart Email; default dong.xinmin.hn@zte.com.cn
+- Recipients are edited under Settings → Email Recipients → International Traffic by Trunk Chart Email; default dong.xinmin@zte.com.cn
 - Page and email share backend/services/international_traffic_service.py so their numbers never diverge
 
 #### FW Throughput KPI Sync + Chart Email（`fw_kpi_sync`）

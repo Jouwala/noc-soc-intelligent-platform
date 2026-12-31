@@ -6948,4 +6948,4 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 - **数据源**：本机 PG 的 `cn_kpi."International_Traffic"` 表，由外部脚本 `D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py` 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行，按 `(Start Time, MO Location)` upsert 累积。
 - **API**：`GET /api/international-traffic/by-trunk?start=YYYY-MM-DD&end=YYYY-MM-DD`（默认表内最新数据往前 7 天，最多 31 天）；页面与邮件共用 `backend/services/international_traffic_service.py`。
-- **邮件**：任务 `international_traffic_by_trunk_email`（每天 07:00，m 组）生成同一批 7 张图，主题 `International Traffic by Trunk Daily Traffic <YYYY-MM-DD>`，收件人分组 `international_traffic_by_trunk_email`（默认 `dong.xinmin.hn@zte.com.cn`）。
+- **邮件**：任务 `international_traffic_by_trunk_email`（每天 07:00，m 组）生成同一批 7 张图，主题 `International Traffic by Trunk Daily Traffic <YYYY-MM-DD>`，收件人分组 `international_traffic_by_trunk_email`（默认 `dong.xinmin@zte.com.cn`）。
