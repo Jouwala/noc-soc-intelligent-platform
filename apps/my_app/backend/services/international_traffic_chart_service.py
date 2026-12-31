@@ -94,8 +94,10 @@ def _plot_metric(df: pd.DataFrame, metric: str, out_path: Path) -> Optional[Path
     ax.set_facecolor(BG_COLOR)
     fig.patch.set_facecolor(BG_COLOR)
     for i, mo in enumerate(sorted(pivot.columns, key=str)):
-        ax.plot(pivot.index, pivot[mo], linewidth=1.2,
-                color=colors[i % len(colors)], label=str(mo))
+        color = colors[i % len(colors)]
+        ax.plot(pivot.index, pivot[mo], linewidth=1.6, color=color, label=str(mo))
+        # 与 MTN MOU Daily Traffic 的 plot_series 同款面积图：折线下方填充半透明面积
+        ax.fill_between(pivot.index, pivot[mo].fillna(0), color=color, alpha=0.12)
     ax.set_title(f"{metric} (Hourly, by MO Location)", fontsize=13,
                  fontweight="bold", color=TITLE_COLOR, pad=12)
     ax.set_ylabel(metric, fontsize=9, color=TEXT_COLOR)
