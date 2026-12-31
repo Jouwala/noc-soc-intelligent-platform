@@ -70,6 +70,7 @@ export const PAGE_LIST: { key: string; iframe?: boolean }[] = [
   { key: 'cn_kpi' },
   { key: 'cn_kpi_5mins' },
   { key: 'cn_hourly_kpi' },
+  { key: 'international_traffic_by_trunk' },
   { key: 'cs_cn_kpi' },
   { key: 'ps_cn_kpi' },
   { key: 'cs_cn_kpi_15mins' },
@@ -163,6 +164,7 @@ export const NAV_KEY_MAP: Record<string, string> = {
   cn_kpi: 'nav.cnKpi',
   cn_kpi_5mins: 'nav.cnKpi5mins',
   cn_hourly_kpi: 'nav.cnHourlyKpi',
+  international_traffic_by_trunk: 'nav.intlTrafficByTrunk',
   cs_cn_kpi: 'nav.csCnKpi',
   ps_cn_kpi: 'nav.psCnKpi',
   cs_cn_kpi_15mins: 'nav.csCnKpi15m',
@@ -194,7 +196,7 @@ export const CATEGORIES: { id: string; pages: string[] }[] = [
   { id: 'tasks', pages: ['sync', 'email_reports', 'upload', 'tables', 'overview'] },
   {
     id: 'boards',
-    pages: ['alarm', 'alarmV2', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmax_topapp', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
+    pages: ['alarm', 'alarmV2', 'ttwo', 'v1_ttwo', 'tt', 'wo', 'tt_state', 'nur', 'ms_nur_only', 'ms_sla', 'ms_sla_only', 'ms_wo_sla', 'ms_contract_kpi', 'cxoDashboard', 'vmaxCxoDashboard', 'vmax_topapp', 'vmaxCxoDashboard_Daily', 'vmaxCxoDashboard_90Days', 'socTrendDashboard', 'mwUmeTopology', 'ipranTopo', 'ipcore', 'dwdm', 'olibTopo', 'olibTopo_v2', 'nocTopology', 'mwRealTime', 'alarmManagement', 'fme_ranking', 'site_avail', 'avail_ms', 'avail_flm', 'avail_county', 'bm_speedtest', 'bm_meta', 'noc_analyst', 'repeat_site_down', 'cr_analysis', 'pm_analysis', 'bp_report', 'ran_cells_kpi', 'ran_inventory', 'packet_loss', 'prtg_links', 'site5g', 'battery', 'ume_in_kpi', 'cn_kpi', 'cn_kpi_5mins', 'cn_hourly_kpi', 'international_traffic_by_trunk', 'cs_cn_kpi', 'ps_cn_kpi', 'cs_cn_kpi_15mins', 'ps_cn_kpi_15mins', 'ran_kpi_15mins', 'imonitor', 'gis', 'vip_gis', 'location', 'coverage', 'realtime_alarm', 'person', 'incident_overview', 'warehouse', 'sp_material', 'sp_details', 'sp_report', 'com_report', 'warehouse_summary'],
   },
   { id: 'analysis', pages: ['eflow_qa', 'eflow_flow', 'dashboard', 'archive', 'ip_trace', 'vmax_user_cca', 'vmax_selftest', 'ipt_power'] },
   { id: 'workflow', pages: ['ap_center', 'feedback'] },
@@ -767,6 +769,14 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'xGW 吞吐/会话容量卡同时画 used 与 authorized 两条线，差值即余量；RG-6/11/12/30 按 Measurement Object 拆成四条线（与 CN KPI 页的四张 RG 卡同源同口径，这里合成一张）',
         '卡头 ⓘ 写明数据表、实际粒度、返回行数与后端实际执行的 SQL；本页不做二次计算',
         '「数据口径说明」默认收起（点标题展开）；「导出 Excel」总览 + 每个组件一张宽表，便于对账',
+      ],
+    },
+    international_traffic_by_trunk: {
+      desc: 'International Traffic by Trunk：按指标展示国际中继小时流量。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。',
+      usage: [
+        '7 张折线图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线',
+        '顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location 的取值',
+        '口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟',
       ],
     },
     cs_cn_kpi_15mins: {
@@ -1732,6 +1742,14 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
         'The xGW throughput/session capacity cards plot used and authorized, whose difference is the headroom; RG-6/11/12/30 are split by Measurement Object into four lines (same source and caliber as the four RG cards on the CN KPI page, merged into one here)',
         'The card ⓘ states the source table, actual granularity, row count and the SQL that was actually executed; nothing is recomputed on the page',
         '"Data caliber notes" is collapsed by default (click to expand); "Export Excel" writes an overview plus one wide sheet per widget for reconciliation',
+      ],
+    },
+    international_traffic_by_trunk: {
+      desc: 'International Traffic by Trunk: hourly international trunk traffic by metric. The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.',
+      usage: [
+        'Seven line charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart',
+        'The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location at the same time',
+        'Data notes are collapsed by default (click the ⓘ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes',
       ],
     },
     cs_cn_kpi_15mins: {

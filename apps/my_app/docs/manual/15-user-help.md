@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-29。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-31。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -10,7 +10,7 @@
 
 - [1. 平台简介](#1-平台简介)
 - [2. 通用操作](#2-通用操作)
-- [3. 任务管理详解（96 个任务）](#3-任务管理详解)
+- [3. 任务管理详解（97 个任务）](#3-任务管理详解)
 - [4. 页面指南](#4-页面指南)
 - [5. 运维与排障](#5-运维与排障)
 - [6. 常见问题](#6-常见问题)
@@ -83,7 +83,7 @@
 
 > ⚠️ **新增任务必须同时登记进 `worker_watchdog.py` 的 `GROUP_TASK_MAP`** —— 只写 `TASK_SPECS` 不分组 = 任务入队后永远 pending。这是本项目已发生过四次的事故模式（finebi_report_sync / whatsapp_send_ext / sp_email_details / 2026-09-18 的 olib_soc 与 vmax_multi_data_sync）。
 
-### 3.3 全量任务清单（96 个）
+### 3.3 全量任务清单（97 个）
 
 | 任务 | task_id | 默认 cron | 组 | 工作流脚本 |
 | --- | --- | --- | --- | --- |
@@ -137,6 +137,7 @@
 | CNN Free Rating 图表邮件 | `ccn_free_rating_chart_email` | `45 7 * * *` | m | `services/cnn/ccn_free_rating_chart_service.py → run_ccn_free_rating_chart_email` |
 | MTN MOU 日报图表邮件 | `mtn_mou_daily_email` | `0 7 * * *` | m | `services/mtn_mou_chart_service.py → run_mtn_mou_chart_email` |
 | International MOU 日报图表邮件 | `intl_mou_daily_email` | `0 7 * * *` | m | `services/intl_mou_chart_service.py → run_intl_mou_chart_email` |
+| International Traffic by Trunk 图表邮件 | `international_traffic_by_trunk_email` | `0 7 * * *` | m | `services/international_traffic_chart_service.py → run_international_traffic_chart_email` |
 | FW 吞吐 KPI 同步+图表邮件 | `fw_kpi_sync` | `15 7 * * *` | n | `services/fw_kpi/fw_kpi_services.py → run_fw_kpi_sync` |
 | 电池 KPI 同步 | `battery_kpi_sync` | `5 * * * *` | u | `services/battary_kpi_fetch/battery_kpi_service.py → run_battery_kpi_sync` |
 | 电池 KPI 邮件 | `battery_email` | `10 7,19 * * *` | m | `services/battary_kpi_fetch/battery_kpi_service.py → run_battery_email` |
@@ -1152,6 +1153,25 @@
 - 数据由 PS_CS_CORE 的 CSV_EXTRA（daily_sum）写入远程 db_ps_cs_cn；oss 停导则日报缺天
 - 收件人在「设置 → 邮件收件人 → International MOU 日报图表邮件」修改
 - 日期换算依赖 c16 的 End Time 口径；c16 改日期键时服务会显式报错，不会错标一天
+
+#### International Traffic by Trunk 图表邮件（`international_traffic_by_trunk_email`）
+
+- 默认 cron: `0 7 * * *`　|　worker 组: **m**
+- 工作流脚本: `services/international_traffic_chart_service.py → run_international_traffic_chart_email`
+
+**功能**: 从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按指标生成 7 张折线图（每个 MO Location 一条线），主题末尾带日期发送
+
+**工作流与数据流**:
+
+1. 读取 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）
+1. 取最近 7 个自然日，每个指标一张图、每个 MO Location 一条线
+1. 主题 International Traffic by Trunk Daily Traffic <日期>，经 EWS 内嵌图片发送
+
+**维护要点**:
+
+- 数据由 D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入本机 PG
+- 收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 dong.xinmin.hn@zte.com.cn
+- 页面与邮件共用 backend/services/international_traffic_service.py，不会出现两套口径
 
 #### FW 吞吐 KPI 同步+图表邮件（`fw_kpi_sync`）
 
@@ -2778,6 +2798,14 @@ CN 小时 KPI 看板：xGW 会话/吞吐容量与 MGW/MRFP 资源利用率的**�
 - 页头标签「N/N 个组件有数据」「日期区间」「失败 N」都可悬浮：空态与失败不计入「有数据」
 - 「数据口径说明」默认收起（点标题展开）：模板来源、Utilization/Capacity 取舍、Object Scope=ALL 与利用率公式都在里面
 - 「导出 Excel」每个组件一张表，按小时展开各网元列，便于对账
+
+#### international_traffic_by_trunk（`international_traffic_by_trunk`）
+
+International Traffic by Trunk：按指标展示国际中继小时流量。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。
+
+- 7 张折线图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线
+- 顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location 的取值
+- 口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟
 
 #### cs_cn_kpi（`cs_cn_kpi`）
 

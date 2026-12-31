@@ -44,6 +44,7 @@
 | 26 | CN KPI | `cn_kpi` | React |
 | 27 | CN KPI 5分钟 | `cn_kpi_5mins` | React |
 | 27b | CN 小时KPI | `cn_hourly_kpi` | React |
+| 27b2 | 国际中继流量 | `international_traffic_by_trunk` | React |
 | 27c | CS CN KPI（语音域） | `cs_cn_kpi` | React |
 | 27d | PS CN KPI（分组域） | `ps_cn_kpi` | React |
 | 27e | CS CN KPI 15 分钟 | `cs_cn_kpi_15mins` | React |
@@ -6936,7 +6937,15 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 全站统计图表卡现在统一在标题行最右侧提供「最大化 / 复制图表图片」两个按钮。最大化把当前图表卡铺满所在 iframe / 页面可视区（不是浏览器全屏），再点、`Esc` 或点遮罩还原；复制把当前图表导出为不透明 PNG（浅色/深色主题分别用实色面板底，窄卡按约 1200px 输出宽度提高像素比，上限 4x），成功 / 失败在按钮下方用 `role=status` 气泡反馈。同一时间只允许一张卡最大化；工具栏按钮不会触发图表点击下钻 / 雷达定位。
 
-- **React（全部 ECharts 页面）**：46 个 TSX、89 个 `<ReactECharts>` 挂载点全部在 `ChartCard` 内（`components/cards/ChartCard.tsx:50-270`；内部 ECharts 经 `ECharts.tsx:60-76` 与 `chartCardContext.ts:14` 自动注册实例，页面不再逐图写 ref；`ChartCard` 的 `getChart` 可显式覆盖）。NativeBoard 16 个原生看板 103 个图表组件与其余 45 个页面 / 组件（含共享组件、抽屉、弹窗与 `_TemplatePage`）均接入；各页面用 `ChartCard` 直接包原图表，不改变 option / onEvents / 图例配置。最大化时 `index.css` 的 `.wh-chart-card--maximized` 块统一让卡体及其内层图表根节点吃掉剩余高度，兼容各页原有的内联像素高度（例如 340px）。`SiteAvailability` 的主表仍是普通 Card，只有展开行里的趋势图各自包 ChartCard。
+- **React（全部 ECharts 页面）**：47 个 TSX、90 个 `<ReactECharts>` 挂载点全部在 `ChartCard` 内（`components/cards/ChartCard.tsx:50-270`；内部 ECharts 经 `ECharts.tsx:60-76` 与 `chartCardContext.ts:14` 自动注册实例，页面不再逐图写 ref；`ChartCard` 的 `getChart` 可显式覆盖）。NativeBoard 16 个原生看板 103 个图表组件与其余 46 个页面 / 组件（含共享组件、抽屉、弹窗与 `_TemplatePage`）均接入；各页面用 `ChartCard` 直接包原图表，不改变 option / onEvents / 图例配置。最大化时 `index.css` 的 `.wh-chart-card--maximized` 块统一让卡体及其内层图表根节点吃掉剩余高度，兼容各页原有的内联像素高度（例如 340px）。`SiteAvailability` 的主表仍是普通 Card，只有展开行里的趋势图各自包 ChartCard。
 - **遗留 HTML（统计图表）**：`public/legacy-chart-tools.js`（477 行）与 `legacy-chart-tools.css` 提供无构建依赖的 `LegacyChartTools.attach / enhanceAll / observeECharts`。ECharts 页面由 MutationObserver 自动发现 `[_echarts_instance_]` 并补挂（异步 render、切页签、切语言重写标题后都能恢复）：MW 实时页与 MW 拓扑页此前已自带同语义实现（两页保留原实现）；`vmax_cxo_dashboard.html` Summary 8 图 / Network 动态 opind 指标（实测 Network 13 图）、`vmax_cxo_dashboard_90days.html` 10 图、`vmax_cxo_dashboard_daily.html` 6 图、`cxo_dashboard.html` 四视图（Service 5 / Summary 14 / Network 18，含地图与 ind-box 指标）、`soc_trend_dashboard.html` 主图 + 雷达 sparkline（数据到齐后 8 图）、`alarm-management.html` 44 个 `.chartbox`（含 26 个一卡双图探针浮层，另 1 个 `#map` 地图不属统计图表）均在实测中做到「可见 ECharts 实例数 = 工具数」。
 - **Chart.js 与自绘 SVG**：`warehouse-dashboard.html` 两张 Chart.js 图通过 `getCanvas` 合成不透明 PNG、`responsive` 重算尺寸；`ip-trace.html` 延迟频谱 / 逐跳延迟两张自绘 SVG 图通过 `captureDomToPng` 按原 DOM 位置合成 SVG、轴标签、图例与统计值，最大化时用最近一次 `hops/pingData` 重绘。两者均已在 1440×900 视口实测复制出 ≥1200px 宽不透明 PNG。
 - **边界**：地图 / Leaflet / 拓扑 / GIS / 自绘 SVG 拓扑不属统计图表工具栏（`alarm-management` 的 `#map`、`incident-overview` 地图、`mw_real_time` / `mw_ume_topology` 主拓扑、GIS 页面等仍按原交互）；外部 `imonitor` 为跨域 iframe，无法注入；`ChartCard` 只服务 ECharts，Chart.js / 自绘 Canvas / SVG 页面走 `LegacyChartTools`。现状已无未接入的 React ECharts 或遗留统计图表页面；新增页必须继续走 `ChartCard`（React）或 `LegacyChartTools`（遗留 HTML），不要再自写第二套工具。
+
+## 45. International Traffic by Trunk（`?page=international_traffic_by_trunk`，2026-12-31 新增）
+
+按指标展示国际中继小时流量：7 张折线图分别对应 7 个指标（Outgoing / Incoming / Total MOU、Times of Attempted Incoming Call、Incoming Call Answer Duration(s)、Times of Attempted Outgoing Call、Times of Answered Outgoing Call），每张图里每个 MO Location 一条线。
+
+- **数据源**：本机 PG 的 `cn_kpi."International_Traffic"` 表，由外部脚本 `D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py` 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行，按 `(Start Time, MO Location)` upsert 累积。
+- **API**：`GET /api/international-traffic/by-trunk?start=YYYY-MM-DD&end=YYYY-MM-DD`（默认表内最新数据往前 7 天，最多 31 天）；页面与邮件共用 `backend/services/international_traffic_service.py`。
+- **邮件**：任务 `international_traffic_by_trunk_email`（每天 07:00，m 组）生成同一批 7 张图，主题 `International Traffic by Trunk Daily Traffic <YYYY-MM-DD>`，收件人分组 `international_traffic_by_trunk_email`（默认 `dong.xinmin.hn@zte.com.cn`）。
