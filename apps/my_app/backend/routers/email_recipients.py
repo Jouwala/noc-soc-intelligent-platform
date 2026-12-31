@@ -6,15 +6,22 @@ email_recipients.py - 邮件收件人名单管理 API 路由
 - PUT  /api/email-recipients          按 key 更新主送/抄送（写 db/app.db email_recipients 表）
 - POST /api/email-recipients/reset     按 key 恢复默认（删除记录，下次发送回退读原名单）
 
+【2026-12-31 鉴权收紧（Issue #558 / 权限矩阵 A-01）】
+收件人名单决定告警/报表邮件的实际去向，原先任何已登录会话（含 viewer）都能读改 ——
+权限矩阵 P0 缺口。现在**全部端点**挂 `require_protected`：未登录 401（main.py
+会话中间件）、viewer 403；本机直连 / admin 放行，正确 `X-API-Token` 满足本依赖
+但不改变远程会话要求（远程仅带 token 无会话仍为 401）。
+
 存储实现见 backend/services/email/email_recipient_store.py。
 与 routers/credentials.py 保持一致的接口风格。
 """
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from backend.security import require_protected
 from backend.services.email.email_recipient_store import (
     EMAIL_RECIPIENT_GROUPS,
     _GROUP_INDEX,
@@ -42,13 +49,13 @@ class EmailRecipientReset(BaseModel):
     key: str
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_protected)])
 def get_email_recipients(request: Request):
     """列出全部收件人组（当前生效 to/cc 文本 + 来源标记 db/default + 更新时间）。"""
     return {"recipients": list_email_recipients("en" if _is_en(request) else "zh")}
 
 
-@router.put("")
+@router.put("", dependencies=[Depends(require_protected)])
 def update_email_recipients(body: EmailRecipientUpdate, request: Request):
     """更新指定 key 的主送/抄送。to/cc 为 null 或空串时记为空（清空该字段，发送时回退默认）。"""
     en = _is_en(request)
@@ -61,7 +68,7 @@ def update_email_recipients(body: EmailRecipientUpdate, request: Request):
     return {"status": "ok", "key": body.key, "message": ("Email recipients saved, effective immediately" if en else "收件人已保存，立即生效")}
 
 
-@router.post("/reset")
+@router.post("/reset", dependencies=[Depends(require_protected)])
 def reset_email_recipients_endpoint(body: EmailRecipientReset, request: Request):
     """恢复默认：删除数据库记录，下次发送回退读取原名单文件。"""
     en = _is_en(request)

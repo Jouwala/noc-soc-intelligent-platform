@@ -3,9 +3,15 @@
 settings.py - 全局设置 API
 ==========================
 - GET  /api/settings/remote-host   读取远程主机（FTP / API / SMB 共用，默认 192.168.100.19）
-- PUT  /api/settings/remote-host   更新远程主机（页面写入 settings.json，本地访问即可）
+- PUT  /api/settings/remote-host   更新远程主机（页面写入 settings.json，需 require_protected）
+- POST /api/settings/test-connection  测试远程主机 FTP/API 连通性（需 require_protected）
 
-与 credentials 路由保持一致：本地访问（回环）直接放行，不做额外鉴权，方便运维在页面上直接改。
+【2026-12-31 鉴权收紧（Issue #558 / 权限矩阵 A-01）】
+远程主机决定后续采集与写库去向，PUT 原先任何已登录会话（含 viewer）都能改 ——
+权限矩阵 P0 缺口。现在 PUT / test-connection 挂 `require_protected`：未登录 401
+（main.py 会话中间件）、viewer 403；本机直连 / admin 放行，正确 `X-API-Token`
+满足本依赖但不改变远程会话要求（远程仅带 token 无会话仍为 401）。
+GET 保持可读，便于登录用户核对当前生效主机（不泄露凭据）。
 """
 import ftplib
 import logging
@@ -14,11 +20,12 @@ import time
 import urllib.error
 import urllib.request
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional
 
+from backend.security import require_protected
 from backend.config.remote_host import (
     get_api_port,
     get_ftp_port,
@@ -42,7 +49,7 @@ def get_remote_host_setting():
     return {"remote_host": get_remote_host()}
 
 
-@router.put("/remote-host")
+@router.put("/remote-host", dependencies=[Depends(require_protected)])
 def put_remote_host_setting(payload: RemoteHostIn, request: Request):
     """更新远程主机并持久化到 settings.json。"""
     host = set_remote_host(payload.host)
@@ -130,7 +137,7 @@ class TestConnectionIn(BaseModel):
     host: Optional[str] = None
 
 
-@router.post("/test-connection")
+@router.post("/test-connection", dependencies=[Depends(require_protected)])
 async def test_connection(payload: TestConnectionIn, request: Request):
     """测试远程主机的 FTP(21) 与 API(8765) 连通性。
 
