@@ -75,7 +75,7 @@ def get_model_chain():
 
 @router.post("/api/ai-model-settings/compare", dependencies=[Depends(require_protected)])
 def compare_models(body: CompareRequest):
-    """同一 prompt 对比测试多个模型（无需鉴权，直接调用 OpenAI 兼容接口）。
+    """同一 prompt 对比测试多个模型（受 require_protected 保护；使用服务端配置的模型端点/凭据调用 OpenAI 兼容接口）。
 
     body.prompt          用户消息
     body.system_prompt   可选系统提示（默认只给语言指令）
