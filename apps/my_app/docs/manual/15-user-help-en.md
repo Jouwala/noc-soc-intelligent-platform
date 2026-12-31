@@ -1122,7 +1122,7 @@ Workflow & maintenance notes per task:
 - Default cron: `0 7 * * *`　|　worker group: **m**
 - Workflow script: `services/mtn_mou_chart_service.py → run_mtn_mou_chart_email`
 
-**What it does**: Read daily MOU from MTN_Outgoing_MOU_OSS_EMS in db_ps_cs_cn.sqlite3, plot Outgoing / Incoming line charts and email them with subject MTN MOU Daily Traffic
+**What it does**: Read daily MOU from MTN_Outgoing_MOU_OSS_EMS in db_ps_cs_cn.sqlite3, plot Outgoing / Incoming line charts and email them with subject MTN MOU Daily Traffic plus the send date
 
 **Workflow & data flow**:
 

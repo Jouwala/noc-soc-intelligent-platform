@@ -823,8 +823,8 @@ TASK_SPECS = [
     #      收件人：Settings → 邮件收件人 → mtn_mou_daily_email。
     dict(task_id="mtn_mou_daily_email", name="MTN MOU 日报图表邮件", name_en="MTN MOU Daily Traffic Email",
          loader=("backend.services.mtn_mou_chart_service", "run_mtn_mou_chart_email"),
-         description="从 db_ps_cs_cn.sqlite3 的 MTN_Outgoing_MOU_OSS_EMS 取按日 MOU，生成 Outgoing/Incoming 两张折线图，主题 MTN MOU Daily Traffic 发送；运行当天数据不完整故剔除",
-         description_en="Read daily MOU from MTN_Outgoing_MOU_OSS_EMS in db_ps_cs_cn.sqlite3, plot Outgoing/Incoming line charts and email them with subject 'MTN MOU Daily Traffic'; the unfinished current day is excluded",
+         description="从 db_ps_cs_cn.sqlite3 的 MTN_Outgoing_MOU_OSS_EMS 取按日 MOU，生成 Outgoing/Incoming 两张折线图，主题 MTN MOU Daily Traffic 末尾附带发送日期；运行当天数据不完整故剔除",
+         description_en="Read daily MOU from MTN_Outgoing_MOU_OSS_EMS in db_ps_cs_cn.sqlite3, plot Outgoing/Incoming line charts and email them with subject 'MTN MOU Daily Traffic' plus the send date; the unfinished current day is excluded",
          default_cron="0 7 * * *", category="email"),
 
     # 24c. International MOU 日报图表邮件（每天 07:00，与 MTN MOU 同档）

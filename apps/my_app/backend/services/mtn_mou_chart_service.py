@@ -7,6 +7,8 @@ MTN MOU Daily Traffic 图表邮件
 按日汇总好的 MTN 去话量，分别画 Outgoing MOU / Incoming MOU 两张折线图，
 经项目统一的 EWS 邮件脚本（email_reports/owa_mail_report.py）内嵌图片发送。
 
+主题：``MTN MOU Daily Traffic <YYYY-MM-DD>``（2026-12-31 起在末尾附带发送日期）。
+
 数据口径（与入表口径一致，见 Task/PS_CS_CORE_Scripts/ps_cs_core.py）：
   - 该表每行 = 一个自然日，两个指标按天从中继组（16/17）加总而来；
   - 运行当天的数据不完整，读出来也一律剔除（只发完整自然日）。
@@ -113,7 +115,8 @@ def _fetch_mou_data() -> Optional[pd.DataFrame]:
 
 
 def _send_email(to: List[str], cc: List[str], body: str,
-                inline_images: List[Path], data_dir: Path) -> dict:
+                inline_images: List[Path], data_dir: Path,
+                subject: str = SUBJECT) -> dict:
     """经统一 EWS 邮件脚本发送（内嵌图片，不带 Excel）。"""
     script = EMAIL_REPORTS_DIR / "owa_mail_report.py"
     if not script.is_file():
@@ -124,7 +127,7 @@ def _send_email(to: List[str], cc: List[str], body: str,
         "--data-dir", str(data_dir),
         "--email-dir", str(EMAIL_REPORTS_DIR),
         "--no-excel",
-        "--subject", SUBJECT,
+        "--subject", subject,
         "--body", body,
         "--html",
         "--to", ";".join(to),
@@ -207,7 +210,9 @@ def run_mtn_mou_daily_email(to_override: Optional[str] = None,
         + "<br><p>Best regards,<br>ZTENOC OLR</p>"
     )
 
-    result = _send_email(to_list, cc_list, body, charts, run_dir)
+    subject = f"{SUBJECT} {datetime.now():%Y-%m-%d}"
+    result = _send_email(to_list, cc_list, body, charts, run_dir, subject=subject)
+    result["subject"] = subject
     result["charts_generated"] = len(charts)
     result["rows"] = len(df)
     result["elapsed_seconds"] = round(time.perf_counter() - t0, 2)
