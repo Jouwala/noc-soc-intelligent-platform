@@ -572,6 +572,8 @@ def _log_recovery(orig_task_id: str, success: bool, detail: str, started_iso: st
             "mtn_mou_daily_email": "MTN MOU Daily Traffic Email",
             # 2026-11-22 新增：International MOU 日报图表邮件
             "intl_mou_daily_email": "International MOU Daily Traffic Email",
+            # 2026-12-31 新增：International Traffic by Trunk 图表邮件
+            "international_traffic_by_trunk_email": "International Traffic by Trunk Chart Email",
             "battery_email": "Battery KPI Email",
             "ipran_m6k_chart_email": "IP RAN M6K-FW Chart Email",
             "fw_kpi_sync": "FW KPI Daily Report Email",
@@ -648,6 +650,12 @@ _TASK_DISPATCH = {
     # 不在此登记会命中 _UNDISPATCHED_EMAIL_TASKS 自检，且 EWS 降级后无法补发。
     "intl_mou_daily_email": (
         "backend.services.intl_mou_chart_service", "run_intl_mou_chart_email"),
+    # 2026-12-31 新增：International Traffic by Trunk 图表邮件（每天 07:00）。
+    # 入口经 _send_email 调 owa_mail_report.py，会被推导进 EMAIL_TASK_IDS；
+    # 不在此登记会命中 _UNDISPATCHED_EMAIL_TASKS 自检，且 EWS 降级后无法补发。
+    "international_traffic_by_trunk_email": (
+        "backend.services.international_traffic_chart_service",
+        "run_international_traffic_chart_email"),
     "battery_email": ("backend.services.battary_kpi_fetch.battery_kpi_service", "run_battery_email"),
     "ipran_m6k_chart_email": ("backend.services.ipran.ipran_chart_service", "run_ipran_m6k_chart_email"),
     # 2026-09-18 新增：FW KPI 日报（经 owa_mail_report.py 走 EWS）

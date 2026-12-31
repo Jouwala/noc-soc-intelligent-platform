@@ -543,6 +543,16 @@ export function getCnHourlyKpiOverview(params?: { start?: string; end?: string; 
   return api.get('/cn-hourly-kpi/overview', { params: Object.keys(q).length ? q : undefined })
 }
 
+// International Traffic by Trunk（?page=international_traffic_by_trunk）
+// 数据源：本机 PG 的 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）。
+export function getInternationalTrafficByTrunk(params?: { start?: string; end?: string; days?: number }) {
+  const q: Record<string, string | number> = {}
+  if (params?.start) q.start = params.start
+  if (params?.end) q.end = params.end
+  if (params?.days) q.days = params.days
+  return api.get('/international-traffic/by-trunk', { params: Object.keys(q).length ? q : undefined })
+}
+
 // CS / PS 分组看板（?page=cs_cn_kpi / ?page=ps_cn_kpi）
 // 数据源：db_ps_cs_cn.sqlite3，经远端只读 SQL API；按 EMS / UME 两段返回组件。
 // board: 'cs' | 'ps'；params: start/end=YYYY-MM-DD（留空=近31天）/ force=true 跳过 60s 缓存

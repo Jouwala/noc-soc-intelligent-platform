@@ -838,6 +838,21 @@ TASK_SPECS = [
          description_en="Use the International MOU chart data on ?page=cn_kpi (International_MOU_OSS_EMS, reusing the c16 SQL), plot Outgoing/Incoming line charts and email them with subject 'International MOU Daily Traffic'; the unfinished current day is excluded",
          default_cron="0 7 * * *", category="email"),
 
+    # 24d. International Traffic by Trunk 图表邮件（每天 07:00）
+    #      数据源：本机 PG 的 cn_kpi.International_Traffic（外部脚本
+    #      D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py 写入），
+    #      与 ?page=international_traffic_by_trunk 共用同一取数服务。
+    #      每个指标一张图，每个 MO Location 一条线；主题末尾带发送日期。
+    #      收件人：Settings → 邮件收件人 → international_traffic_by_trunk_email。
+    dict(task_id="international_traffic_by_trunk_email",
+         name="International Traffic by Trunk 图表邮件",
+         name_en="International Traffic by Trunk Chart Email",
+         loader=("backend.services.international_traffic_chart_service",
+                 "run_international_traffic_chart_email"),
+         description="从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按指标生成 7 张折线图（每个 MO Location 一条线），主题末尾带日期发送给测试收件人",
+         description_en="Read the filtered hourly International_Traffic data from local PG schema cn_kpi, plot one line chart per metric (each MO Location is a line) and email them with the date appended to the subject",
+         default_cron="0 7 * * *", category="email"),
+
     # 25. FW 整机吞吐 KPI 同步 + 图表邮件 - 每天 7:15
     dict(task_id="fw_kpi_sync", name="FW 吞吐 KPI 同步+图表邮件", name_en="FW Throughput KPI Sync + Chart Email",
          loader=("backend.services.fw_kpi.fw_kpi_services", "run_fw_kpi_sync"),
