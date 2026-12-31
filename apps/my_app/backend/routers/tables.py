@@ -9,10 +9,11 @@ import threading
 import uuid
 import sqlite3
 from urllib.parse import quote
-from fastapi import APIRouter, Query, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Query, HTTPException, UploadFile, File, Form, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from backend.database import get_raw_connection, list_tables, DB_PATH
+from backend.security import require_protected
 from backend.dialect_helpers import table_columns, write_df, ensure_table_indexes
 from backend.routers.upload import clean_column_name, UPLOAD_DIR
 from backend.services.profiler import DataProfiler
@@ -677,7 +678,7 @@ def _attach_import_meta(df, source_file, source_sheet):
     return df
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(require_protected)])
 async def import_excel_to_table(
     file: UploadFile = File(...),
     table_name: str = Form(...),

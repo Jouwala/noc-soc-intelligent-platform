@@ -73,7 +73,7 @@ def get_model_chain():
     }
 
 
-@router.post("/api/ai-model-settings/compare")
+@router.post("/api/ai-model-settings/compare", dependencies=[Depends(require_protected)])
 def compare_models(body: CompareRequest):
     """同一 prompt 对比测试多个模型（无需鉴权，直接调用 OpenAI 兼容接口）。
 

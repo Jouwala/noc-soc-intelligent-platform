@@ -20,9 +20,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Depends
 
 from backend.api_i18n import translate_postmortem
+from backend.security import require_protected
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -1503,7 +1504,7 @@ def wo_close_check(payload: WoCloseIn):
     return res
 
 
-@router.post("/wo-close/submit")
+@router.post("/wo-close/submit", dependencies=[Depends(require_protected)])
 def wo_close_submit(payload: WoCloseIn):
     """批量关闭：只对预检通过的单逐单提交 Confirm To Close（operationResult="7"）。
 

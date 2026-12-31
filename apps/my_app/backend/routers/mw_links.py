@@ -14,10 +14,11 @@ import os
 import re
 import uuid
 import time
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from fastapi.responses import JSONResponse
 
 from backend.database import DB_PATH
+from backend.security import require_protected
 from backend.services.mw_ume import mw_links_store as store
 
 logger = logging.getLogger("mw_links_router")
@@ -51,7 +52,7 @@ def geojson():
     )
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(require_protected)])
 async def import_kml(file: UploadFile = File(...)):
     """上传 KML 文件更新 kml_mw_links（整表替换，自动备份旧表）。"""
     raw_name = file.filename or "upload.kml"
@@ -107,7 +108,7 @@ async def import_kml(file: UploadFile = File(...)):
     }
 
 
-@router.post("/rebuild")
+@router.post("/rebuild", dependencies=[Depends(require_protected)])
 def rebuild():
     """由 kml_mw_links 重建 GeoJSON（同时写静态回退副本）。"""
     st = store.table_status()

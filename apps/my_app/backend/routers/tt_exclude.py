@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, Depends
+from backend.security import require_protected
 
 from backend.services.tt import tt_exclude as tx
 
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tables", tags=["tt-exclude"])
 
 
-@router.post("/import-exclude")
+@router.post("/import-exclude", dependencies=[Depends(require_protected)])
 async def import_exclude_list(
     request: Request,
     file: UploadFile = File(...),

@@ -36,10 +36,11 @@ import logging
 from datetime import date
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from fastapi.responses import Response
 
 from backend.services import dashboard_service as svc
+from backend.security import require_protected
 
 logger = logging.getLogger("native_board")
 
@@ -59,7 +60,7 @@ def cache_stats():
     return svc.cache_stats()
 
 
-@router.post("/_cache/prewarm")
+@router.post("/_cache/prewarm", dependencies=[Depends(require_protected)])
 def cache_prewarm():
     """手动触发后台预热（幂等）。"""
     return svc.prewarm()

@@ -3,10 +3,11 @@ import logging
 import json
 import sqlite3
 from datetime import datetime
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional, List
 from backend.database import get_raw_connection, DB_PATH
+from backend.security import require_protected
 from backend.dialect_helpers import list_table_names
 from backend.services.profiler import DataProfiler
 import pandas as pd
@@ -173,7 +174,7 @@ def get_analysis(analysis_id: int):
         return result
 
 
-@router.delete("/{analysis_id}")
+@router.delete("/{analysis_id}", dependencies=[Depends(require_protected)])
 def delete_analysis(analysis_id: int):
     """删除分析记录"""
     with get_raw_connection(str(DB_PATH)) as conn:
