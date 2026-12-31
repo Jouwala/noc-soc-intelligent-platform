@@ -1122,7 +1122,7 @@
 - 默认 cron: `0 7 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/mtn_mou_chart_service.py → run_mtn_mou_chart_email`
 
-**功能**: 从 db_ps_cs_cn.sqlite3 的 MTN_Outgoing_MOU_OSS_EMS 读取按日 MOU，生成 Outgoing / Incoming 两张折线图，主题 MTN MOU Daily Traffic 发送
+**功能**: 从 db_ps_cs_cn.sqlite3 的 MTN_Outgoing_MOU_OSS_EMS 读取按日 MOU，生成 Outgoing / Incoming 两张折线图，主题 MTN MOU Daily Traffic 末尾附带发送日期
 
 **工作流与数据流**:
 
