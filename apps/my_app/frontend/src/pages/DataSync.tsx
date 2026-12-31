@@ -1032,12 +1032,13 @@ export default function DataSync() {
   // 根据 task_id 快速查找任务
   const taskMap = new Map(tasks.map(t => [t.task_id, t]))
 
-  // 顶部汇总横幅：当前处于失败状态的任务（取各任务最新一条执行记录判断）。
-  // 排除"正在运行"的任务——其可能正在重跑，既避免与"进行中"卡片重复计数，也更贴近实时。
+  // 顶部汇总横幅：当前处于「失败」状态的任务。
+  // 与状态卡/筛选共用 classifyTaskStatus —— 手动停用（enabled=false）的任务归「已禁用」，
+  // 即使其最后一条执行记录是被手动停止或失败的，也不得再作为报错出现在横幅里。
+  // 正在运行的任务同样排除：它可能正在重跑，既避免与「进行中」重复计数，也更贴近实时。
   const failedTasks = allTasks.filter(t => {
     const isRunning = !!(runningMap[t.task_id] || localRunning.has(t.task_id))
-    if (isRunning) return false
-    return !!(t.recent_runs && t.recent_runs.length > 0 && !t.recent_runs[0].success)
+    return classifyTaskStatus(t, isRunning) === 'failed'
   })
 
   // 各状态任务计数：统计模块与筛选共用 classifyTaskStatus，数字与筛选结果严格一致
