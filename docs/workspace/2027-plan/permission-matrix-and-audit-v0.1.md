@@ -1,6 +1,6 @@
 # 权限矩阵与审计责任 v0.1
 
-> 基准日：2026-12-30（UTC）。范围：统一门户（`apps/portal`）与 my_app（`apps/my_app`）的登录、角色、团队与特权写接口。
+> 基准日：2026-12-30（UTC）；2026-12-31 增补 A-01 整改结果。范围：统一门户（`apps/portal`）与 my_app（`apps/my_app`）的登录、角色、团队与特权写接口。
 > 依据：代码现状 + `apps/my_app/docs/manual/05-security-and-credentials.md` + 2026-12-30 的只读审计快照。
 > 本文不记录账号名、邮箱、口令、Token 等敏感值。
 
@@ -18,7 +18,7 @@
 
 ## 二、权限矩阵（现状）
 
-图例：`✓` 允许；`✗` 拒绝；`△` 有范围限制；`!` 当前存在越权缺口（待整改）。
+图例：`✓` 允许；`✗` 拒绝；`△` 有范围限制；`!` 仍待 A-02 逐条核实的潜在缺口。
 
 | 能力 / 资源 | 未登录（远程） | viewer | admin | 本机直连 / API Token | 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -30,30 +30,30 @@
 | 门户用户管理（建号、改角色、删号、重置密码、审批） | ✗ | ✗（仅本人改密/资料） | ✓ | — | `routes.ts:717-835`；最后一个管理员不可删除（`:811`） |
 | 用户资料白名单 `allowedGroups` / `allowedCards` | — | 仅由门户 UI 过滤卡片 | 同左 | — | `App.tsx:711-724` 前端过滤；my_app 读接口不识别这两个字段，**不是服务端数据边界** |
 | my_app 业务数据读取 | ✗（公开清单除外） | ✓ 任意已登录会话 | ✓ | ✓ | 中间件只判“有无会话”（`main.py:498-527`）；无团队/白名单维度 |
-| my_app `require_protected` 写/导入/触发/任务配置 | ✗ | ✗ 403 | ✓ | ✓（本机直连或有效 `X-API-Token`） | `security.py:183-216`；当前 AST 扫描 38 条路由显式依赖它（13 个 router 文件） |
-| my_app 未挂 `require_protected` 的写接口 | ✗（仍需会话） | ! 部分可调用 | ✓ | ✓ | 例：任务排期/启停、凭据写入/测试/清锁、收件人、远端主机；详见第三节 |
+| my_app `require_protected` 写/导入/触发/任务配置 | ✗ | ✗ 403 | ✓ | ✓（本机直连或有效 `X-API-Token`；token 不改变会话判定） | `security.py:183-216`；2026-12-30 基线 38 条路由显式依赖，2026-12-31 A-01 另新增 12 条 |
+| my_app A-01 范围外仍未挂 `require_protected` 的写接口 | ✗（仍需会话） | ! 待 A-02 逐条核实（部分有函数内校验） | ✓ | ✓ | 2026-12-30 初筛 80 条；A-01 已处理其中 9 条写接口，剩余清单逐条分级前不能认定全部可被 viewer 调用 |
 | 用户反馈：提交 / 查看 | ✗ | △ 仅本人提交与附件 | ✓ 全量 | ✓ 视为管理员 | `routers/feedback.py`；`_actor` / `_require_admin`，这是当前少数按角色分权的业务接口 |
 | 用户反馈：处理 / 删除 / 改状态 | ✗ | ✗ 403 | ✓ | ✓ | `routers/feedback.py:459-500` |
-| 凭据：列表、显示明文、修改、连接测试、清锁 | ✗ | ! 当前可读可改 | ✓ | 登录会话即可 | `routers/credentials.py:105-153,313` 未挂 `require_protected`，代码内也无 admin 判断 |
+| 凭据：列表、显示明文、修改、连接测试、清锁 | ✗ | ✗ 403 | ✓ | ✓ | `routers/credentials.py` 全部端点已挂 `require_protected`（2026-12-31 A-01） |
 | 任务：立即执行 / 停止 | ✗ | ✗ 403 | ✓ | ✓ | `routers/tasks.py:149-157` |
-| 任务：改 cron / 启停 | ✗ | ! 当前可改 | ✓ | ✓ | `routers/tasks.py:180-203` 未挂 `require_protected` |
-| 远端主机设置、邮件收件人 | ✗ | ! 当前可改 | ✓ | ✓ | `routers/settings.py:39-46`、`routers/email_recipients.py:52-70` 未挂 `require_protected` |
+| 任务：改 cron / 启停 | ✗ | ✗ 403 | ✓ | ✓ | `routers/tasks.py` 的 schedule/toggle 已挂 `require_protected`（2026-12-31 A-01） |
+| 远端主机设置、邮件收件人 | ✗ | ✗ 403 | ✓ | ✓ | `routers/settings.py` 的 PUT / test-connection、`routers/email_recipients.py` 全部端点已挂 `require_protected`（2026-12-31 A-01）；GET remote-host 保持会话级只读 |
 | 操作审计 | 无 | 无 | 无专用审计 | 无 | 未发现通用操作审计表/接口；只能依靠应用日志与进程日志 |
 
 ## 三、本轮审计发现（按优先级）
 
-### P0 · 任意登录会话即可触达的高风险写/读接口
+### P0 · 任意登录会话即可触达的高风险写/读接口（2026-12-31 A-01 已修复）
 
-以下接口只受全局会话中间件保护，**未挂 `require_protected`，函数内也未做 admin 判断**。一旦具备 viewer 账号，即可调用：
+2026-12-30 审计时，以下接口只受全局会话中间件保护，**未挂 `require_protected`，函数内也未做 admin 判断**，viewer 账号即可调用：
 
 1. `GET /api/credentials`（凭据组列表）、`GET /api/credentials/{key}/reveal`（明文凭据）、`PUT /api/credentials`、`POST /api/credentials/test`、`POST /api/credentials/{key}/clear-lock`；
 2. `POST /api/tasks/{task_id}/schedule`、`POST /api/tasks/{task_id}/toggle`（改调度/启停）；
-3. `PUT /api/settings/remote-host`（改远程主机，可能影响后续采集与写入去向）；
+3. `PUT /api/settings/remote-host`（改远程主机，可能影响后续采集与写入去向）、`POST /api/settings/test-connection`（对指定主机发起连通性探测）；
 4. `GET /api/email-recipients`（收件人名单）、`PUT /api/email-recipients`、`POST /api/email-recipients/reset`（改邮件主送/抄送名单）。
 
-证据：`routers/credentials.py:105-153,313`、`routers/tasks.py:180-203`、`routers/settings.py:39-46`、`routers/email_recipients.py:52-70`；上述路由均未挂 `require_protected`，函数内也未做 admin 判断，路由本身没有 router 级依赖（`tasks.py` 只对 run/stop 等路由单独挂了该依赖）。AST 初筛共发现 80 条未挂 `require_protected` 的 POST/PUT/PATCH/DELETE 装饰器，其中部分函数内部另有校验，仍需逐条核实。
+**整改结果（Issue #558）**：以上 12 条路由（9 条写/动作 + 3 条敏感读）已全部显式挂 `dependencies=[Depends(require_protected)]`。远程未登录仍由会话中间件返回 401；已登录 viewer 返回 403；本机直连与 admin 会话放行，正确 `X-API-Token` 满足该依赖但不改变远程会话要求。回归测试见 `apps/my_app/tests/test_require_protected_wiring.py`（AST 接线守卫 + 分身份行为测试，2026-12-31 本地 10 项通过）。
 
-**建议**：优先把上述路由改为 `require_protected`（或等价的 admin/local/token 判据），并补前后端权限回归测试；在此之前不要把 viewer 账号当作只读账号发放。
+**残留**：设置页仍对 viewer 显示前端入口，直接访问会看到 403；服务端权限已强制，但按角色隐藏/只读态属于前端体验整改，不把前端隐藏当作安全边界。A-02 还需对 2026-12-30 初筛的其余未保护写接口逐条核实（部分函数内有独立校验）。
 
 ### P1 · 白名单/团队维度尚未成为数据访问边界
 
@@ -85,25 +85,26 @@
 | 审计频次 | 每季度一次例行审计；人员/角色/权限变更后做一次事件驱动审计 |
 | 下一次例行审计 | 2027-03-31（建议） |
 | 本轮审计范围 | 门户角色/团队/白名单、my_app 会话与 `require_protected`、凭据/任务/设置类敏感接口、操作审计能力 |
-| 当前状态 | 矩阵 v0.1 与审计负责人已确定；P0/P1/P2 整改待下一批执行，**权限审计闭环尚未完成** |
+| 当前状态 | 矩阵 v0.1 与审计负责人已确定；P0 的 A-01 已修复（待随 PR 合并部署），A-02～A-05 仍待执行，**权限审计闭环尚未完成** |
 
 ## 五、下批次整改清单
 
-| 编号 | 动作 | 主责 | 验收 |
-| --- | --- | --- | --- |
-| A-01 | 凭据接口、任务排期/启停、远端主机、收件人接口补 `require_protected`（或等价 admin 判据） | 平台基础线 | 未登录 401、viewer 403、admin/local/token 可用的回归测试 |
-| A-02 | 对 AST 初筛的其余未保护写接口逐条分级：需要保护的补保护；确属普通业务操作的记录理由 | 平台基础线 + 门户功能线 | 清单每项有结论；敏感写接口无遗漏 |
-| A-03 | 明确团队/看板白名单是否需要服务端数据授权；若需要，单独立项 | 数据指标线 + 门户功能线 | 需求确认单；不把前端过滤当边界 |
-| A-04 | 持久化操作审计日志与保留策略 | 平台基础线 | 日志可检索、有保留期、覆盖关键管理动作 |
-| A-05 | 账号卫生：安排 14 个“必须修改密码”账号改密；复核 1 个受限账号的授权 | 门户管理员 | 清零或说明豁免；受限账号授权留档 |
+| 编号 | 动作 | 主责 | 验收 | 状态（2026-12-31） |
+| --- | --- | --- | --- | --- |
+| A-01 | 凭据接口、任务排期/启停、远端主机、收件人接口补 `require_protected`（或等价 admin 判据） | 平台基础线 | 未登录 401、viewer 403、admin/local/token 可用的回归测试 | ✅ 代码与测试完成；随 PR 合并、部署并关闭 #558 |
+| A-02 | 对 AST 初筛的其余未保护写接口逐条分级：需要保护的补保护；确属普通业务操作的记录理由 | 平台基础线 + 门户功能线 | 清单每项有结论；敏感写接口无遗漏 | ⏳ 待做 |
+| A-03 | 明确团队/看板白名单是否需要服务端数据授权；若需要，单独立项 | 数据指标线 + 门户功能线 | 需求确认单；不把前端过滤当边界 | ⏳ 待做 |
+| A-04 | 持久化操作审计日志与保留策略 | 平台基础线 | 日志可检索、有保留期、覆盖关键管理动作 | ⏳ 待做 |
+| A-05 | 账号卫生：安排 14 个“必须修改密码”账号改密；复核 1 个受限账号的授权 | 门户管理员 | 清零或说明豁免；受限账号授权留档 | ⏳ 待做 |
 
 ## 六、证据索引
 
 - `apps/my_app/backend/main.py:482-527`：公开清单、会话中间件、本机直连、鉴权开关
 - `apps/my_app/backend/security.py:140-216`：`client_is_local`、`is_privileged`、`require_protected`
 - `apps/my_app/backend/routers/feedback.py`：按提交人 / 管理员分权的业务接口
+- `apps/my_app/tests/test_require_protected_wiring.py`：A-01 回归测试（路由接线 AST 守卫、401/403/特权身份行为、token 判据）
 - `apps/portal/server/auth/routes.ts:250-304,552-591,757-835`：团队门禁、可见矩阵、用户管理
 - `apps/portal/server/portalDefault.ts:129-160`：默认目录读取与保存
 - `apps/portal/src/App.tsx:711-724`：`allowedGroups` / `allowedCards` 前端过滤
 - `apps/portal/auth-data/portal-auth.db`：2026-12-30 账号聚合快照（只读）
-- 2026-12-30 AST 扫描：458 条 router 装饰器入口中 38 条显式依赖 `require_protected`，涉及 13 个 router 文件
+- 2026-12-30 AST 基线：38 条 router 装饰器显式依赖 `require_protected`；2026-12-31 A-01 在四个 router 文件新增 12 条（9 写/动作、3 敏感读）

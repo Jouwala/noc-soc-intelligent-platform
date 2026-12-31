@@ -7,6 +7,13 @@ credentials.py - 凭据管理 API 路由
 - POST /api/credentials/test             连接测试（ZTE UME 系 / eFlow 走真实登录，其余返回不支持）
 - POST /api/credentials/{key}/clear-lock 清除该组的账号锁定熔断（2026-11-21 新增）
 
+【2026-12-31 鉴权收紧（Issue #558 / 权限矩阵 A-01）】
+本文件此前只受 main.py 的会话中间件保护，任何已登录会话（含 viewer）都能列表、
+reveal 明文、改凭据、连接测试、清熔断 —— 权限矩阵标记为 P0 缺口。
+现在**全部端点**挂 `require_protected`：未登录 401（中间件）、viewer 403；
+本机直连 / 已登录 admin 放行，正确 `X-API-Token` 满足本依赖但**不改变**远程会话要求
+（远程仅带 token 无会话仍由中间件返回 401）—— 判据见 `backend/security.py::is_privileged`。
+
 存储实现见 backend/services/credential/credential_store.py。
 
 【2026-11-21 为什么要 clear-lock】
@@ -18,9 +25,10 @@ credentials.py - 凭据管理 API 路由
 import time
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from backend.security import require_protected
 from backend.services.credential.credential_store import (
     CREDENTIAL_GROUPS,
     CredentialReadError,
@@ -102,7 +110,7 @@ class CredentialTestRequest(BaseModel):
     key: str
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_protected)])
 def get_credentials(request: Request):
     """列出全部凭据组（密码掩码显示，标记来源 db/default/env）。
 
@@ -111,7 +119,7 @@ def get_credentials(request: Request):
     return {"credentials": list_credentials("en" if _is_en(request) else "zh")}
 
 
-@router.put("")
+@router.put("", dependencies=[Depends(require_protected)])
 def update_credential(body: CredentialUpdate, request: Request):
     """更新指定 key 的用户名/密码。
 
@@ -136,7 +144,7 @@ def update_credential(body: CredentialUpdate, request: Request):
     return {"status": "ok", "key": body.key, "message": ("Credentials saved, effective within 30s" if en else "凭据已保存，最迟 30 秒后生效")}
 
 
-@router.get("/{key}/reveal")
+@router.get("/{key}/reveal", dependencies=[Depends(require_protected)])
 def reveal_credential(key: str, request: Request):
     """返回指定凭据组当前生效的明文用户名/密码（环境变量 > 数据库 > 默认值）。"""
     en = _is_en(request)
@@ -150,7 +158,7 @@ def reveal_credential(key: str, request: Request):
     return {"key": key, "username": user, "secret": secret}
 
 
-@router.post("/test")
+@router.post("/test", dependencies=[Depends(require_protected)])
 def test_credential(body: CredentialTestRequest, request: Request):
     """连接测试：使用当前生效的凭据尝试登录/连通。
 
@@ -310,7 +318,7 @@ def test_credential(body: CredentialTestRequest, request: Request):
         }
 
 
-@router.post("/{key}/clear-lock")
+@router.post("/{key}/clear-lock", dependencies=[Depends(require_protected)])
 def clear_lock(key: str, request: Request):
     """清除该凭据组对应 (host, port, 账号) 的本地熔断标记。
 

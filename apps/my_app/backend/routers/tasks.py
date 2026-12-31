@@ -3,8 +3,10 @@
 迁移端点（路径与返回结构与迁移前完全一致，前端零改动）：
 - /api/eflow/sync、/api/eflow/status          旧 eFlow 兼容接口
 - /api/tasks、/api/tasks/history、/api/tasks/failures
-- /api/tasks/{task_id}、/run、/status、/stats、/history
+- /api/tasks/{task_id}、/run、/stop、/status、/stats、/history
 - /api/tasks/{task_id}/schedule、/toggle
+  （schedule/toggle 原先只受会话中间件保护，任何已登录会话可改任务排期/启停；
+  2026-12-31 权限矩阵 A-01（Issue #558）起挂 require_protected，viewer 改排期/启停 403）
 """
 import hashlib
 import json
@@ -176,7 +178,7 @@ def task_history(task_id: str, limit: int = 200):
     return {"history": task_runner.get_task_history_by_task(task_id, limit)}
 
 
-@router.post("/api/tasks/{task_id}/schedule")
+@router.post("/api/tasks/{task_id}/schedule", dependencies=[Depends(require_protected)])
 def update_task_schedule(request: Request, task_id: str, body: dict):
     """更新任务调度频率
     body: {"cron": "分 时 日 月 周"}
@@ -190,7 +192,7 @@ def update_task_schedule(request: Request, task_id: str, body: dict):
     return translate_ui_fields(task_runner.update_task_schedule(task_id, cron), request)
 
 
-@router.post("/api/tasks/{task_id}/toggle")
+@router.post("/api/tasks/{task_id}/toggle", dependencies=[Depends(require_protected)])
 def toggle_task_enabled(request: Request, task_id: str, body: dict):
     """启用/禁用单个任务（用户显式选择，会被记为「手动停止」）
 
