@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-29.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-31.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -10,7 +10,7 @@
 
 - [1. Platform Overview](#1-platform-overview)
 - [2. General Usage](#2-general-usage)
-- [3. Task Manager Deep Dive (96 tasks)](#3-task-manager-deep-dive)
+- [3. Task Manager Deep Dive (97 tasks)](#3-task-manager-deep-dive)
 - [4. Pages Guide](#4-pages-guide)
 - [5. Ops & Troubleshooting](#5-ops-troubleshooting)
 - [6. FAQ](#6-faq)
@@ -83,7 +83,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 
 > ⚠️ **New tasks MUST also be registered in `GROUP_TASK_MAP` in worker_watchdog.py** — declaring them only in TASK_SPECS leaves them pending forever. This accident happened four times (finebi_report_sync / whatsapp_send_ext / sp_email_details / the olib_soc and vmax_multi_data_sync tasks found on 2026-09-18).
 
-### 3.3 Full task catalog (96 tasks)
+### 3.3 Full task catalog (97 tasks)
 
 | Task | task_id | Default cron | Group | Workflow script |
 | --- | --- | --- | --- | --- |
@@ -137,6 +137,7 @@ Built for the NOC scenario "boards every day, reports must go out": 41+ schedule
 | CNN Free Rating Chart Email | `ccn_free_rating_chart_email` | `45 7 * * *` | m | `services/cnn/ccn_free_rating_chart_service.py → run_ccn_free_rating_chart_email` |
 | MTN MOU Daily Traffic Email | `mtn_mou_daily_email` | `0 7 * * *` | m | `services/mtn_mou_chart_service.py → run_mtn_mou_chart_email` |
 | International MOU Daily Traffic Email | `intl_mou_daily_email` | `0 7 * * *` | m | `services/intl_mou_chart_service.py → run_intl_mou_chart_email` |
+| International Traffic by Trunk Chart Email | `international_traffic_by_trunk_email` | `0 7 * * *` | m | `services/international_traffic_chart_service.py → run_international_traffic_chart_email` |
 | FW Throughput KPI Sync + Chart Email | `fw_kpi_sync` | `15 7 * * *` | n | `services/fw_kpi/fw_kpi_services.py → run_fw_kpi_sync` |
 | Battery KPI Sync | `battery_kpi_sync` | `5 * * * *` | u | `services/battary_kpi_fetch/battery_kpi_service.py → run_battery_kpi_sync` |
 | Battery KPI Email | `battery_email` | `10 7,19 * * *` | m | `services/battary_kpi_fetch/battery_kpi_service.py → run_battery_email` |
@@ -1152,6 +1153,25 @@ Workflow & maintenance notes per task:
 - Data is written into remote db_ps_cs_cn by the PS_CS_CORE CSV_EXTRA (daily_sum) step; if oss stops exporting, days go missing
 - Recipients are edited under Settings → Email Recipients → International MOU Daily Traffic Email
 - The date conversion relies on the c16 End Time convention; if c16 changes its date key the service fails loudly instead of shifting labels wrongly
+
+#### International Traffic by Trunk Chart Email（`international_traffic_by_trunk_email`）
+
+- Default cron: `0 7 * * *`　|　worker group: **m**
+- Workflow script: `services/international_traffic_chart_service.py → run_international_traffic_chart_email`
+
+**What it does**: Read the filtered hourly international trunk traffic from local PG table cn_kpi.International_Traffic (only rows whose metrics are all non-zero), plot seven line charts (one per metric, one line per MO Location) and email them with the date appended to the subject
+
+**Workflow & data flow**:
+
+1. Read cn_kpi.International_Traffic (written by the external script international_traffic_hourly.py)
+1. Use the latest 7 days; one chart per metric with one line per MO Location
+1. Send via EWS with inline images, subject International Traffic by Trunk Daily Traffic <date>
+
+**Maintenance**:
+
+- Data is written into local PG by D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py from the OSS-exported International_Traffic CSV
+- Recipients are edited under Settings → Email Recipients → International Traffic by Trunk Chart Email; default dong.xinmin.hn@zte.com.cn
+- Page and email share backend/services/international_traffic_service.py so their numbers never diverge
 
 #### FW Throughput KPI Sync + Chart Email（`fw_kpi_sync`）
 
@@ -2777,6 +2797,14 @@ CN Hourly KPI board: an HOURLY-granularity view of xGW session/throughput capaci
 - The header tags "N/N widgets with data", "date range" and "N failed" are hover-explainable too: empty and failed widgets are both excluded from "with data"
 - "Data caliber notes" is collapsed by default (click the title to expand): template origin, the Utilization/Capacity choice, Object Scope=ALL and the utilization formulas are all in there
 - "Export Excel" writes one sheet per widget, expanded per NE column by hour, for reconciliation
+
+#### international_traffic_by_trunk（`international_traffic_by_trunk`）
+
+International Traffic by Trunk: hourly international trunk traffic by metric. The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.
+
+- Seven line charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart
+- The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location at the same time
+- Data notes are collapsed by default (click the ⓘ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes
 
 #### cs_cn_kpi（`cs_cn_kpi`）
 

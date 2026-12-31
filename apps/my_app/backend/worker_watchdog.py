@@ -462,6 +462,10 @@ GROUP_TASK_MAP = {
         # 出两张折线图走 EWS 发信）。归 m 组的理由与 MTN MOU 完全相同：
         # 只读远端库 + 只发邮件，不占上游会话；与 MTN 同档时由组内串行排队。
         "intl_mou_daily_email,battery_email,mailbox_cleanup,"
+        # international_traffic_by_trunk_email 2026-12-31 注册：International Traffic by Trunk
+        # 图表邮件（每天 07:00，读本机 PG 的 cn_kpi.International_Traffic，出 7 张折线图走 EWS）。
+        # 归 m 组：只读本机 PG + 只发邮件，不占上游会话；与 MTN/International MOU 同型。
+        "international_traffic_by_trunk_email,"
         "incident_overview_sync,auto_retry_failed,db_freshness_check,sp_report_generate,"
         # auth_health_check 2026-11-12 注册：鉴权健康巡检（每天 07:00，只读扫
         # 锁定标记/近 1 天日志鉴权错误/会话缓存新鲜度，报告落 outputs/auth_health/）。

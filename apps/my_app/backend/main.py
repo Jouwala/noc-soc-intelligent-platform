@@ -154,6 +154,9 @@ from backend.routers import (
     # CN 小时粒度 KPI 看板（?page=cn_hourly_kpi）：数据源/口径见
     # services/cn_kpl/cn_hourly_kpi_service.py 顶部说明。
     cn_hourly_kpi,
+    # International Traffic by Trunk（?page=international_traffic_by_trunk）：
+    # 读本机 PG 的 cn_kpi.International_Traffic，口径见 services/international_traffic_service.py。
+    international_traffic,
     native_boards,
     repeat_site_down,
     # TT 州维度统计（?page=tt_state）：按州 × 日/周/月看「告警未清除 / WO 未关闭 / 总数」
@@ -418,6 +421,9 @@ app.include_router(cn_kpi_15mins.router)
 # CN 小时 KPI 看板：读 cn_hourly_kpi_sync 任务写入的 <模板名>_UME 表（gr=3600，
 # 数据源 KPI Template.xlsx）。数据源/口径见 services/cn_kpl/cn_hourly_kpi_service.py 顶部说明。
 app.include_router(cn_hourly_kpi.router)
+# International Traffic by Trunk 看板与图表邮件共用同一取数服务：
+# 读本机 PG 的 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）。
+app.include_router(international_traffic.router)
 # 原生看板（泛化版）：my-finebi 其余全部看板（IP RAN Metro Ring / 可用率 / 2G-3G-4G KPI /
 # MTTR / CM / 备件 / Progress 等 17 个）统一由一套引擎驱动，经远端只读 SQL API 取数，
 # 不依赖 my-finebi 进程；支持时间窗口过滤与 Excel 导出。
