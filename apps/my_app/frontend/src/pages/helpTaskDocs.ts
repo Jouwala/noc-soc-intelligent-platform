@@ -1046,14 +1046,14 @@ export const TASK_DOCS: TaskDoc[] = [
     script: 'services/international_traffic_chart_service.py → run_international_traffic_chart_email',
     zh: {
       name: 'International Traffic by Trunk 图表邮件',
-      desc: '从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按指标生成 7 张折线图（每个 MO Location 一条线），主题末尾带日期发送',
-      flow: ['读取 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）', '取最近 7 个自然日，每个指标一张图、每个 MO Location 一条线', '主题 International Traffic by Trunk Daily Traffic <日期>，经 EWS 内嵌图片发送'],
+      desc: '从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按 by KPI 视图为每个 MO Location 生成一张面积图（每条线一个指标），主题末尾带日期发送',
+      flow: ['读取 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）', '取最近 7 个自然日，每个 MO Location 一张图、每条线一个指标', '主题 International Traffic by Trunk Daily Traffic <日期>，经 EWS 内嵌图片发送'],
       maintain: ['数据由 D:\\01_RPA\\Task\\PS_CS_CORE_Scripts\\international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入本机 PG', '收件人在「设置 → 邮件收件人 → International Traffic by Trunk 图表邮件」修改，默认 dong.xinmin@zte.com.cn', '页面与邮件共用 backend/services/international_traffic_service.py，不会出现两套口径'],
     },
     en: {
       name: 'International Traffic by Trunk Chart Email',
-      desc: 'Read the filtered hourly international trunk traffic from local PG table cn_kpi.International_Traffic (only rows whose metrics are all non-zero), plot seven line charts (one per metric, one line per MO Location) and email them with the date appended to the subject',
-      flow: ['Read cn_kpi.International_Traffic (written by the external script international_traffic_hourly.py)', 'Use the latest 7 days; one chart per metric with one line per MO Location', 'Send via EWS with inline images, subject International Traffic by Trunk Daily Traffic <date>'],
+      desc: 'Read the filtered hourly international trunk traffic from local PG table cn_kpi.International_Traffic (only rows whose metrics are all non-zero), plot one filled area chart per MO Location with one line per metric (by KPI view), and email them with the date appended to the subject',
+      flow: ['Read cn_kpi.International_Traffic (written by the external script international_traffic_hourly.py)', 'Use the latest 7 days; one chart per MO Location with one line per metric', 'Send via EWS with inline images, subject International Traffic by Trunk Daily Traffic <date>'],
       maintain: ['Data is written into local PG by D:\\01_RPA\\Task\\PS_CS_CORE_Scripts\\international_traffic_hourly.py from the OSS-exported International_Traffic CSV', 'Recipients are edited under Settings → Email Recipients → International Traffic by Trunk Chart Email; default dong.xinmin@zte.com.cn', 'Page and email share backend/services/international_traffic_service.py so their numbers never diverge'],
     },
   },

@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+"""International Traffic by Trunk 的 by KPI 视图守卫。
+
+页面保留 by MO，并新增 by KPI；邮件改为 by KPI（每个 MO Location 一张图、
+每条线一个指标）。这里锁住页面结构和邮件出图口径，全程不联网、不发信。
+"""
+from pathlib import Path
+
+import pandas as pd
+
+from backend.services import international_traffic_chart_service as svc
+from backend.services.international_traffic_service import METRICS
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _df() -> pd.DataFrame:
+    rows = []
+    for ti, ts in enumerate(pd.date_range("2026-12-30 00:00", periods=2, freq="h")):
+        for mo, base in (("102(GTI_SBC_SIP)", 100), ("155(OCI_KM4)", 200)):
+            row = {"Start Time": ts, "MO Location": mo}
+            row.update({m: base + i * 10 + ti for i, m in enumerate(METRICS)})
+            rows.append(row)
+    return pd.DataFrame(rows)[["Start Time", "MO Location", *METRICS]]
+
+
+def _payload(df: pd.DataFrame) -> dict:
+    rows = []
+    for _, r in df.iterrows():
+        rows.append([
+            r["Start Time"].strftime("%Y-%m-%d %H:%M:%S"),
+            r["MO Location"],
+            *[float(r[m]) for m in METRICS],
+        ])
+    return {
+        "rows": rows,
+        "meta": {
+            "start": "2026-12-30",
+            "end": "2026-12-30",
+            "row_count": len(rows),
+            "mo_count": df["MO Location"].nunique(),
+        },
+    }
+
+
+def test_page_keeps_by_mo_and_adds_by_kpi_tab():
+    src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
+        encoding="utf-8", errors="replace")
+    assert "intlTraffic.tab.byMo" in src and "intlTraffic.tab.byKpi" in src
+    assert "function buildOption(" in src, "by MO 的按指标出图不能被删掉"
+    assert "function buildKpiOption(" in src, "by KPI 的按 MO 出图缺失"
+    assert "function MoCard(" in src
+
+
+def test_kpi_view_uses_shared_full_time_axis():
+    """by KPI 各卡片必须共用全量时刻轴；不能按单个 MO 过滤后再压缩缺失小时。"""
+    src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
+        encoding="utf-8", errors="replace")
+    start = src.index("function buildKpiOption(")
+    end = src.index("function MetricCard(", start)
+    block = src[start:end]
+    assert "for (const r of resp.rows) catsSet.add(String(r[0]))" in block
+    assert "if (String(r[1] ?? '') === mo) catsSet.add" not in block
+
+
+def test_plot_mo_writes_area_chart(tmp_path):
+    df = _df()
+    p = svc._plot_mo(df, "102(GTI_SBC_SIP)", tmp_path / "mo.png")
+    assert p is not None and Path(p).is_file()
+    assert Path(p).stat().st_size > 1000
+
+
+def test_email_builds_one_chart_per_mo_without_sending(monkeypatch, tmp_path):
+    df = _df()
+    sent = {}
+    monkeypatch.setattr(svc, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(svc, "fetch_traffic", lambda days=7: _payload(df))
+    monkeypatch.setattr(svc, "cleanup_old_run_dirs", lambda *a, **k: None)
+
+    from backend.services.email import email_recipient_store as store
+    monkeypatch.setattr(store, "get_email_recipients",
+                        lambda key, to=None, cc=None: ("a@example.com;b@example.com",
+                                                       "c@example.com"))
+
+    def fake_send(to, cc, subject, body, images, data_dir):
+        sent.update(to=to, cc=cc, subject=subject, body=body, images=images)
+        return {"success": True}
+
+    monkeypatch.setattr(svc, "_send_email", fake_send)
+
+    out = svc.run_international_traffic_email()
+    assert out["success"] is True
+    assert out["charts_generated"] == 2, "每个 MO Location 只应生成一张图"
+    assert len(sent["images"]) == 2
+    assert all(Path(p).is_file() for p in sent["images"])
+    assert "by KPI" in sent["body"]
+    assert "one chart per MO Location" in sent["body"]
+    assert "<th>Metric</th>" in sent["body"]

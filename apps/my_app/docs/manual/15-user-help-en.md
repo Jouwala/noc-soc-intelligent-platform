@@ -1,6 +1,6 @@
 # my_app User Help & Guide
 
-> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2026-12-31.
+> User-facing platform features & operations guide. Generated from the same source as the in-app Help page (frontend/src/helpMarkdown.ts), compiled from docs/manual/ and backend/task_registry.py. Generated on 2027-01-01.
 
 > In-app entry: the "Help" sidebar item, or `http://<host>/myapp/?page=help` directly.
 
@@ -1159,12 +1159,12 @@ Workflow & maintenance notes per task:
 - Default cron: `0 7 * * *`　|　worker group: **m**
 - Workflow script: `services/international_traffic_chart_service.py → run_international_traffic_chart_email`
 
-**What it does**: Read the filtered hourly international trunk traffic from local PG table cn_kpi.International_Traffic (only rows whose metrics are all non-zero), plot seven line charts (one per metric, one line per MO Location) and email them with the date appended to the subject
+**What it does**: Read the filtered hourly international trunk traffic from local PG table cn_kpi.International_Traffic (only rows whose metrics are all non-zero), plot one filled area chart per MO Location with one line per metric (by KPI view), and email them with the date appended to the subject
 
 **Workflow & data flow**:
 
 1. Read cn_kpi.International_Traffic (written by the external script international_traffic_hourly.py)
-1. Use the latest 7 days; one chart per metric with one line per MO Location
+1. Use the latest 7 days; one chart per MO Location with one line per metric
 1. Send via EWS with inline images, subject International Traffic by Trunk Daily Traffic <date>
 
 **Maintenance**:
@@ -2800,10 +2800,12 @@ CN Hourly KPI board: an HOURLY-granularity view of xGW session/throughput capaci
 
 #### international_traffic_by_trunk（`international_traffic_by_trunk`）
 
-International Traffic by Trunk: hourly international trunk traffic by metric. The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.
+International Traffic by Trunk: hourly international trunk traffic in two tabs — by MO (one chart per metric, one line per MO Location) and by KPI (one chart per MO Location, one line per metric). The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.
 
-- Seven line charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart
-- The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location at the same time
+- by MO tab: seven filled area charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart
+- by KPI tab: one filled area chart per MO Location, with each line showing the trend of one metric
+- The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location (by MO) or every metric (by KPI) at the same time
+- The daily chart email uses the by KPI view (one chart per MO Location, one line per metric)
 - Data notes are collapsed by default (click the ⓘ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes
 
 #### cs_cn_kpi（`cs_cn_kpi`）

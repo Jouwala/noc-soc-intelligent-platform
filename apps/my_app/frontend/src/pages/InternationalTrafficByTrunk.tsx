@@ -3,11 +3,13 @@
  * ----------------------------------------------------------------------------
  * 数据源：本机 PG 的 cn_kpi."International_Traffic"（外部脚本
  *   D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py 入库）。
- * 页面结构：日期区间选择 + 7 张折线图，每张图 = 一个指标，每个 MO Location 一条线。
+ * 页面结构：日期区间选择 + 两个页签：
+ *   - by MO：7 张面积图，每张图 = 一个指标，每个 MO Location 一条线；
+ *   - by KPI：每个 MO Location 一张面积图，每条线 = 一个指标。
  * 约定：卡片走 components/cards，ECharts 用实值配色，口径说明默认收起（CalcChainNote）。
  * ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Col, DatePicker, Empty, Row, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, Button, Col, DatePicker, Empty, Row, Space, Spin, Tabs, Tag, Typography } from 'antd'
 import { InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import ReactECharts from '../components/ECharts'
@@ -116,6 +118,62 @@ function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (
   }
 }
 
+/** by KPI：每个 MO Location 一张图，x=时间，每条线=一个指标（与 by MO 同款面积图）。 */
+function buildKpiOption(resp: TrafficResp, mo: string, isDark: boolean, t: (k: string) => string) {
+  const metrics = resp.meta.metrics ?? []
+  const catsSet = new Set<string>()
+  // 所有 MO 共用全量时刻轴：缺失小时保留为空值，不能把不同 MO 的 x 轴各自压缩
+  for (const r of resp.rows) catsSet.add(String(r[0]))
+  const cats = [...catsSet].sort()
+  const catIdx = new Map<string, number>()
+  cats.forEach((c, i) => catIdx.set(c, i))
+  const values: (number | null)[][] = metrics.map(() => new Array(cats.length).fill(null))
+  for (const r of resp.rows) {
+    if (String(r[1] ?? '') !== mo) continue
+    const i = catIdx.get(String(r[0]))
+    if (i === undefined) continue
+    metrics.forEach((_, mi) => {
+      const v = r[2 + mi]
+      values[mi][i] = v === null || v === undefined || v === '' || !Number.isFinite(Number(v))
+        ? null : Number(v)
+    })
+  }
+  const palette = isDark ? SERIES_COLORS_DARK : SERIES_COLORS_LIGHT
+  const dense = cats.length > 240
+  return {
+    tooltip: { ...darkTooltip(isDark), trigger: 'axis' as const },
+    legend: {
+      type: 'scroll' as const, top: 2, icon: 'roundRect' as const, show: metrics.length > 0,
+      textStyle: { color: isDark ? '#aebbd4' : '#3f5468', fontSize: 10 },
+      itemWidth: 14, itemHeight: 8, itemGap: 10, data: metrics,
+    },
+    grid: { left: 12, right: 16, top: 38, bottom: 28, containLabel: true },
+    xAxis: {
+      type: 'category' as const, data: cats.map(shortTime), boundaryGap: false,
+      axisLabel: { ...axisLabel(isDark), hideOverlap: true },
+      axisLine: axisLine(isDark), axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'value' as const, scale: true, splitLine: { show: false },
+      axisLabel: { ...axisLabel(isDark) },
+      name: t('intlTraffic.yAxis'),
+      nameTextStyle: { color: isDark ? '#aebbd4' : '#3f5468', fontSize: 10 },
+    },
+    series: metrics.map((metric, mi) => {
+      const color = palette[mi % palette.length]
+      return {
+        name: metric, type: 'line' as const, smooth: false, showSymbol: false,
+        connectNulls: true, sampling: dense ? ('lttb' as const) : undefined,
+        color, lineStyle: { width: 1.6 },
+        // 与 by MO、MTN MOU Daily Traffic 保持同款面积图
+        areaStyle: { color, opacity: isDark ? 0.18 : 0.14 },
+        emphasis: { focus: 'series' as const },
+        data: values[mi] ?? [],
+      }
+    }),
+  }
+}
+
 function MetricCard({ metric, metricIdx, resp, height }: {
   metric: string; metricIdx: number; resp: TrafficResp; height: number
 }) {
@@ -136,12 +194,33 @@ function MetricCard({ metric, metricIdx, resp, height }: {
   )
 }
 
+function MoCard({ mo, resp, height }: {
+  mo: string; resp: TrafficResp; height: number
+}) {
+  const { isDark } = useTheme()
+  const { t } = useI18n()
+  const option = useMemo(() => buildKpiOption(resp, mo, isDark, t), [resp, mo, isDark, t])
+  return (
+    <ChartCard
+      size="small"
+      style={{ height, display: 'flex', flexDirection: 'column' }}
+      bodyStyle={{ flex: 1, minHeight: 0, padding: 8, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      title={<ExplainLabel label={<span style={{ fontSize: 13 }}>{mo}</span>} text={t('intlTraffic.kpiTip')} />}
+    >
+      <div style={{ flex: '1 1 auto', minHeight: 0 }}>
+        <ReactECharts option={option} notMerge style={{ width: '100%', height: '100%' }} opts={{ renderer: 'canvas' }} />
+      </div>
+    </ChartCard>
+  )
+}
+
 export default function InternationalTrafficByTrunk() {
   const { t } = useI18n()
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null)
   const [data, setData] = useState<TrafficResp | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
+  const [view, setView] = useState<'mo' | 'kpi'>('mo')
   const reqSeq = useRef(0)
   const rangeRef = useRef<[Dayjs, Dayjs] | null>(null)
   rangeRef.current = range
@@ -189,6 +268,14 @@ export default function InternationalTrafficByTrunk() {
   const metrics = data?.meta.metrics ?? []
   const rows = data?.rows ?? []
   const showEmpty = !loading && !err && rows.length === 0
+  const moNames = useMemo(() => {
+    const seen = new Set<string>()
+    for (const r of data?.rows ?? []) {
+      const mo = String(r[1] ?? '')
+      if (mo) seen.add(mo)
+    }
+    return [...seen].sort()
+  }, [data])
 
   return (
     <div style={{ padding: 4 }}>
@@ -253,13 +340,41 @@ export default function InternationalTrafficByTrunk() {
           <Empty description={t('intlTraffic.noData')} />
         </CardBase>
       ) : data ? (
-        <Row gutter={[12, 12]}>
-          {metrics.map((m, idx) => (
-            <Col key={m} xs={24} xl={12}>
-              <MetricCard metric={m} metricIdx={idx} resp={data} height={380} />
-            </Col>
-          ))}
-        </Row>
+        <Tabs
+          activeKey={view}
+          onChange={(k) => setView(k as 'mo' | 'kpi')}
+          size="small"
+          destroyOnHidden
+          style={{ marginBottom: 8 }}
+          items={[
+            {
+              key: 'mo',
+              label: t('intlTraffic.tab.byMo'),
+              children: (
+                <Row gutter={[12, 12]}>
+                  {metrics.map((m, idx) => (
+                    <Col key={m} xs={24} xl={12}>
+                      <MetricCard metric={m} metricIdx={idx} resp={data} height={380} />
+                    </Col>
+                  ))}
+                </Row>
+              ),
+            },
+            {
+              key: 'kpi',
+              label: t('intlTraffic.tab.byKpi'),
+              children: (
+                <Row gutter={[12, 12]}>
+                  {moNames.map((mo) => (
+                    <Col key={mo} xs={24} xl={12}>
+                      <MoCard mo={mo} resp={data} height={380} />
+                    </Col>
+                  ))}
+                </Row>
+              ),
+            },
+          ]}
+        />
       ) : null}
     </div>
   )

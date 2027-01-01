@@ -6,8 +6,8 @@
 ``?page=international_traffic_by_trunk`` 共用 ``international_traffic_service.fetch_traffic``，
 保证两边逐点同数。
 
-每张图 = 一个指标（共 7 个），每个 MO Location 一条线。经项目统一 EWS 邮件脚本
-（email_reports/owa_mail_report.py）内嵌图片发送。
+按 by KPI 视图出图：每个 MO Location 一张图，每条线 = 一个指标。经项目统一 EWS
+邮件脚本（email_reports/owa_mail_report.py）内嵌图片发送。
 
 主题：``International Traffic by Trunk Daily Traffic <YYYY-MM-DD>``（按要求在末尾附带日期）。
 收件人：Settings → 邮件收件人 → key=international_traffic_by_trunk_email，
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -81,26 +82,28 @@ def _dataframe(payload: Dict) -> pd.DataFrame:
     return df.sort_values(["Start Time", "MO Location"]).reset_index(drop=True)
 
 
-def _plot_metric(df: pd.DataFrame, metric: str, out_path: Path) -> Optional[Path]:
-    if metric not in df.columns or df[metric].notna().sum() == 0:
-        logger.warning("无 %s 数据，跳过出图", metric)
+def _plot_mo(df: pd.DataFrame, mo: str, out_path: Path) -> Optional[Path]:
+    """按 by KPI 视图画一个 MO Location：x=时间，每条线=一个指标。"""
+    sub = df[df["MO Location"].astype(str) == str(mo)]
+    if sub.empty:
+        logger.warning("无 %s 数据，跳过出图", mo)
         return None
-    pivot = df.pivot_table(index="Start Time", columns="MO Location",
-                           values=metric, aggfunc="mean").sort_index()
-    if pivot.empty:
+    pivot = sub.pivot_table(index="Start Time", values=list(METRICS), aggfunc="mean").sort_index()
+    available = [m for m in METRICS if m in pivot.columns and pivot[m].notna().any()]
+    if pivot.empty or not available:
         return None
     colors = list(plt.get_cmap("tab20").colors) + list(plt.get_cmap("tab20b").colors)
     fig, ax = plt.subplots(figsize=(13, 6))
     ax.set_facecolor(BG_COLOR)
     fig.patch.set_facecolor(BG_COLOR)
-    for i, mo in enumerate(sorted(pivot.columns, key=str)):
+    for i, metric in enumerate(available):
         color = colors[i % len(colors)]
-        ax.plot(pivot.index, pivot[mo], linewidth=1.6, color=color, label=str(mo))
+        ax.plot(pivot.index, pivot[metric], linewidth=1.6, color=color, label=metric)
         # 与 MTN MOU Daily Traffic 的 plot_series 同款面积图：折线下方填充半透明面积
-        ax.fill_between(pivot.index, pivot[mo].fillna(0), color=color, alpha=0.12)
-    ax.set_title(f"{metric} (Hourly, by MO Location)", fontsize=13,
+        ax.fill_between(pivot.index, pivot[metric].fillna(0), color=color, alpha=0.12)
+    ax.set_title(f"{mo} (Hourly, by KPI)", fontsize=13,
                  fontweight="bold", color=TITLE_COLOR, pad=12)
-    ax.set_ylabel(metric, fontsize=9, color=TEXT_COLOR)
+    ax.set_ylabel("Value", fontsize=9, color=TEXT_COLOR)
     ax.yaxis.set_major_formatter(plt.FuncFormatter(compact_number))
     ax.grid(axis="y", linestyle="--", color=GRID_COLOR, linewidth=0.6, alpha=0.6)
     ax.set_axisbelow(True)
@@ -114,7 +117,7 @@ def _plot_metric(df: pd.DataFrame, metric: str, out_path: Path) -> Optional[Path
         label.set_rotation(30)
         label.set_ha("right")
     ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=7,
-              frameon=False, title="MO Location", title_fontsize=8)
+              frameon=False, title="Metric", title_fontsize=8)
     plt.tight_layout()
     final_path = safe_savefig(fig, out_path)
     plt.close(fig)
@@ -171,7 +174,7 @@ def _send_email(to: List[str], cc: List[str], subject: str, body: str,
 
 def run_international_traffic_email(to_override: Optional[str] = None,
                                     cc_override: Optional[str] = None) -> dict:
-    """主入口：取数 → 每个指标一张图 → 发邮件。"""
+    """主入口：取数 → 每个 MO Location 一张 by KPI 图 → 发邮件。"""
     t0 = time.perf_counter()
     from backend.services.email.email_recipient_store import get_email_recipients
 
@@ -190,9 +193,10 @@ def run_international_traffic_email(to_override: Optional[str] = None,
     run_dir = OUTPUT_DIR / datetime.now().strftime("%Y%m%d_%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
     charts: List[Path] = []
-    for metric in METRICS:
-        safe_name = metric.replace("/", "_").replace("(", "").replace(")", "").replace(" ", "_")
-        p = _plot_metric(df, metric, run_dir / f"{safe_name}.png")
+    mo_names = sorted({str(m) for m in df["MO Location"].dropna()})
+    for i, mo in enumerate(mo_names, 1):
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", mo).strip("_") or "MO"
+        p = _plot_mo(df, mo, run_dir / f"{i:02d}_{safe_name}.png")
         if p:
             charts.append(p)
     if not charts:
@@ -209,7 +213,8 @@ def run_international_traffic_email(to_override: Optional[str] = None,
         f"(latest data point: <b>{last}</b>). Only rows whose MO Location metrics are all "
         f"non-zero are included ({meta.get('mo_count')} MO Locations, "
         f"{meta.get('row_count')} hourly rows).</p>"
-        "<p>Totals over the window:</p>"
+        "<p>This email uses the <b>by KPI</b> view: one chart per MO Location, "
+        "and each line represents one metric. Totals over the window (all MO Locations):</p>"
         + _summary_table(df)
         + INLINE_IMAGES_PLACEHOLDER
         + "<br><p>Best regards,<br>ZTENOC OLR</p>"
