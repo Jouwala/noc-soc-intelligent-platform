@@ -1,6 +1,6 @@
 # my_app 使用帮助
 
-> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2026-12-31。
+> 面向使用者的平台功能与操作指南。本文件由「使用帮助」页面同源生成（frontend/src/helpMarkdown.ts），内容依据 docs/manual/ 各章与 backend/task_registry.py 整理。生成日期：2027-01-01。
 
 > 站内入口：侧边栏「使用帮助」，或直链 `http://<host>/myapp/?page=help`。
 
@@ -1159,12 +1159,12 @@
 - 默认 cron: `0 7 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/international_traffic_chart_service.py → run_international_traffic_chart_email`
 
-**功能**: 从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按指标生成 7 张折线图（每个 MO Location 一条线），主题末尾带日期发送
+**功能**: 从本机 PG 的 cn_kpi.International_Traffic 读取过滤后的国际中继小时流量（仅全指标非零行），按 by KPI 视图为每个 MO Location 生成一张面积图（每条线一个指标），主题末尾带日期发送
 
 **工作流与数据流**:
 
 1. 读取 cn_kpi.International_Traffic（外部脚本 international_traffic_hourly.py 入库）
-1. 取最近 7 个自然日，每个指标一张图、每个 MO Location 一条线
+1. 取最近 7 个自然日，每个 MO Location 一张图、每条线一个指标
 1. 主题 International Traffic by Trunk Daily Traffic <日期>，经 EWS 内嵌图片发送
 
 **维护要点**:
@@ -2801,10 +2801,12 @@ CN 小时 KPI 看板：xGW 会话/吞吐容量与 MGW/MRFP 资源利用率的**�
 
 #### international_traffic_by_trunk（`international_traffic_by_trunk`）
 
-International Traffic by Trunk：按指标展示国际中继小时流量。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。
+International Traffic by Trunk：按两个页签展示国际中继小时流量——by MO（按指标，每个 MO Location 一条线）和 by KPI（每个 MO Location 一张图，每条线一个指标）。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。
 
-- 7 张折线图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线
-- 顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location 的取值
+- by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线
+- by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势
+- 顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值
+- 每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）
 - 口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟
 
 #### cs_cn_kpi（`cs_cn_kpi`）

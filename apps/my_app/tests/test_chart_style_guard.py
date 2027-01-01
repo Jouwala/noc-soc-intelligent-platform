@@ -43,7 +43,7 @@ def test_international_traffic_email_is_area_chart():
 def test_international_traffic_page_is_area_chart():
     src = _read("frontend/src/pages/InternationalTrafficByTrunk.tsx")
     assert "type: 'line'" in src, "页面不再声明 ECharts line series（守卫需同步更新）"
-    assert "areaStyle" in src, "国际中继流量页面折线缺少 areaStyle（应改为面积图）"
+    assert src.count("areaStyle") >= 2, "by MO 与 by KPI 两套折线都必须带 areaStyle（面积图）"
 
 
 if __name__ == "__main__":

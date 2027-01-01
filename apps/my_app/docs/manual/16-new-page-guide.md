@@ -134,7 +134,7 @@ xAxis: { axisLabel: axisLabel(isDark), axisLine: axisLine(isDark) }
 新图表（页面与邮件都算）开工前**先找同类现有实现**，以用户点名的参照或同域既有页面/邮件为唯一格式标准，不要自己另起一套样式。2026-12-31 的事故：International Traffic by Trunk 的页面和邮件做成了普通折线，而用户要求参照 MTN MOU Daily Traffic，参照实现（`backend/services/mou_chart_common.py::plot_series`）是**面积图**（折线下方 `fill_between(..., alpha=0.12)`，线宽 1.6，同一套背景/标题/网格/配色）。
 
 - 页面：ECharts 的 `type: 'line'` series 必须带 `areaStyle`（同线色半透明填充），参考 `pages/CnHourlyKpi.tsx`、`pages/InternationalTrafficByTrunk.tsx`
-- 邮件：matplotlib 折线必须 `fill_between`，优先复用 `mou_chart_common` 的样式常量；多线图参考 `services/international_traffic_chart_service.py::_plot_metric`
+- 邮件：matplotlib 折线必须 `fill_between`，优先复用 `mou_chart_common` 的样式常量；多线图参考 `services/international_traffic_chart_service.py::_plot_mo`
 - 确需偏离参照（例如参照是柱状图、本次要折线）时，PR 正文写清「参照实现 / 差异 / 原因」，并取得用户确认
 - PR 必须附证据：页面与邮件图表**本地生成**截图（不要为了验证触发真实邮件发送，除非用户明确要求）
 - 机器守卫：`python tests/test_chart_style_guard.py`

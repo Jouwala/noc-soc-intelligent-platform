@@ -772,10 +772,12 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     international_traffic_by_trunk: {
-      desc: 'International Traffic by Trunk：按指标展示国际中继小时流量。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。',
+      desc: 'International Traffic by Trunk：按两个页签展示国际中继小时流量——by MO（按指标，每个 MO Location 一条线）和 by KPI（每个 MO Location 一张图，每条线一个指标）。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。',
       usage: [
-        '7 张折线图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线',
-        '顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location 的取值',
+        'by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线',
+        'by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势',
+        '顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值',
+        '每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）',
         '口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟',
       ],
     },
@@ -1745,10 +1747,12 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       ],
     },
     international_traffic_by_trunk: {
-      desc: 'International Traffic by Trunk: hourly international trunk traffic by metric. The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.',
+      desc: 'International Traffic by Trunk: hourly international trunk traffic in two tabs — by MO (one chart per metric, one line per MO Location) and by KPI (one chart per MO Location, one line per metric). The data comes from the local PG table cn_kpi.International_Traffic, written by the external script international_traffic_hourly.py from the OSS-exported International_Traffic CSV; only rows whose metric columns are all non-zero are kept.',
       usage: [
-        'Seven line charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart',
-        'The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location at the same time',
+        'by MO tab: seven filled area charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart',
+        'by KPI tab: one filled area chart per MO Location, with each line showing the trend of one metric',
+        'The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location (by MO) or every metric (by KPI) at the same time',
+        'The daily chart email uses the by KPI view (one chart per MO Location, one line per metric)',
         'Data notes are collapsed by default (click the ⓘ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes',
       ],
     },
