@@ -67,6 +67,11 @@ data_base/
 # 例外：位置页「综合评估（200 米）」图层 PNG 是前端源码产物（public/layers），
 # 任务生成后需随仓库分发，否则新部署 / 重新克隆会缺图。
 !apps/my_app/frontend/public/layers/composite_200m.png
+# 例外：docs/evidence/ 下的 PR 验收证据截图是**有意入库**的评审证据（不是运行时产物）。
+# 独立审核要求邮件/页面图表 PR 附本地生成截图；不豁免会被 *.png 忽略，强加进库又会触发
+# ops/deploy/lib/zip-package.test.mjs 的「不得跟踪已忽略文件」守卫。
+!docs/evidence/
+!docs/evidence/**/*.png
 *.tif
 screenshots/
 Site_outage/screenshots/
