@@ -214,6 +214,8 @@ SQLite**。`task_schedule_config` 尤其特殊：判定**只读本地这一份**
 > 不再按旧远端库或回退 SQLite 文件判定；`ipran_ume` 由 `pg_schema_freshness`
 > 的 31 天逐日覆盖专项检查，避免重复计数。`pg_schema_freshness` 在本地权威模式下
 > 缺日时也不再访问 `.19`，只报本机 PG 缺日。兼容模式（`KPI_REMOTE_WRITE=1`）仍走远端。
+> 本地权威模式**跳过 `LOCAL_CHECKS` 的回退 SQLite 文件**；任一 PG schema 表清单为空
+> 记为不可达/stale，不静默判绿。
 
 ### 写入：`backend/services/db/pg_mirror.py`（常驻守护）
 
