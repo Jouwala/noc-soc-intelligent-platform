@@ -79,6 +79,7 @@ def test_run_db_freshness_check_uses_local_pg_not_remote(monkeypatch):
         raise AssertionError("本地权威模式不应读取 LOCAL_CHECKS 回退文件")
 
     monkeypatch.setattr(fc, "_check_local_table", no_fallback_reads)
+    monkeypatch.setattr(fc, "_local_tables", no_fallback_reads)
     monkeypatch.setattr(fc, "_check_derived_table", lambda *a, **k: None)
     monkeypatch.setattr(fc, "_check_source_file", lambda *a, **k: None)
     monkeypatch.setattr(fc, "_check_app_db_table", lambda *a, **k: None)
@@ -92,6 +93,7 @@ def test_run_db_freshness_check_uses_local_pg_not_remote(monkeypatch):
     assert res["check_mode"] == "local_pg"
     assert res["api_reachable"] is True
     assert any(d.get("scope") == "local_pg" for d in res["details"])
+    assert not any(d.get("scope") == "local" for d in res["details"])
 
 
 def test_run_db_freshness_check_marks_empty_local_schema_unreachable(monkeypatch):
