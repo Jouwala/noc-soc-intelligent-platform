@@ -66,7 +66,6 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
-from backend.services.cn.cn_kpi_service import query_remote
 from backend.services.db.pg_query import query_data
 from backend.services.ran_kpi_assurance import ran_kpi_15mins_query as q
 
@@ -137,7 +136,7 @@ def _query_tech(tech: str) -> Dict[str, Any]:
             w["empty"] = True
             w["empty_reason"] = "当前窗口（今天 + 昨天 + 7 天前）内暂无 15 分钟数据。"
 
-    # 水位优先读本机 PG（页面展示用）；PG 异常时再问远端
+    # 水位只读本机 PG（页面展示用）；本机异常按「无水位」处理（已禁用远端回退）
     latest = ""
     try:
         _r = query_data(
@@ -145,8 +144,8 @@ def _query_tech(tech: str) -> Dict[str, Any]:
             db=q.REMOTE_DB, limit=1)
         _rows = _r.get("rows") or []
         latest = str(_rows[0][0]) if _rows and _rows[0] and _rows[0][0] else ""
-    except Exception:  # noqa: BLE001 — 落回远端同一查询
-        latest = q.remote_latest(tech)
+    except Exception:  # noqa: BLE001 — 本机 PG 读取失败按「无水位」处理
+        latest = ""
     today = datetime.now(timezone.utc).date()
     return {
         "meta": {
@@ -231,9 +230,9 @@ def get_overview(tech: str, force: bool = False) -> Dict[str, Any]:
 
 
 def health() -> Dict[str, Any]:
-    """远端表连通性与最新数据时间。"""
+    """本机 PG 表连通性与最新数据时间。"""
     try:
-        res = query_remote(
+        res = query_data(
             f'SELECT COUNT(*) AS n, MAX("end_time") AS mx FROM "{q.TABLE}"',
             db=q.REMOTE_DB, limit=1)
         rows = res.get("rows") or []

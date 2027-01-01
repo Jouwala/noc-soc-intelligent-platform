@@ -53,7 +53,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.services.cn.cn_kpi_service import query_remote
+from backend.services.db.pg_query import query_data
 from backend.services.db.db_writer_client import DbWriterClient
 from backend.services.ran import ran_ume_service as ume
 
@@ -317,10 +317,10 @@ def _to_rows(category: str, tpl: Dict[str, Any], headers: List[str],
 # ============================================================
 # 同步窗口与单模板同步
 # ============================================================
-def remote_latest(category: str) -> str:
-    """该类别在远端表里的最新 end_time；表还没建/远端异常返回空串。"""
+def local_latest(category: str) -> str:
+    """该类别在本机 PG 里的最新 end_time；表还没建/本机异常返回空串。"""
     try:
-        res = query_remote(
+        res = query_data(
             f'SELECT MAX("end_time") AS mx FROM "{TABLE}" WHERE category = \'{category}\'',
             db=REMOTE_DB, limit=1)
     except Exception:  # noqa: BLE001
@@ -333,7 +333,7 @@ def window_start(category: str, now: datetime, full: bool) -> datetime:
     floor = (now - timedelta(days=LOOKBACK_DAYS)).replace(minute=0, second=0, microsecond=0)
     if full:
         return floor
-    latest = remote_latest(category)
+    latest = local_latest(category)
     if not latest:
         return floor
     try:

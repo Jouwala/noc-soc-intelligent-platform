@@ -205,8 +205,9 @@
 3. `eflow_tt` 有**双库**（`app.db` 与 `eflow.sqlite3`）：同步任务**只写 `app.db`**；`eflow.sqlite3` 的副本是旧流水线遗留快照。
 4. `db_ps_cs_cn` 的**权威数据在远端**（经 HTTP `8765` 写/读），项目内同名文件是 **0 字节占位** —— 误当数据源会得到空结果而非报错。
    ⚠ **2026-11-22 起看板不再直接读远端**：`pg_mirror` 把 `db_ps_cs_cn` / `ran_kpi_daily`
-   增量镜像到本机 PG（schema `cn_kpi` / `ran_kpi`），页面走 `query_data`（PG 优先、缺表/空结果
-   回退远端）。新增取数请用 `query_data`，不要再用 `query_remote` 直连远端；细节见
+   增量镜像到本机 PG（schema `cn_kpi` / `ran_kpi`），页面走 `query_data`（只读本机 PG；
+   缺表/异常显式报错，2027-01-01 起不再回退远端）。新增取数请用 `query_data`，不要再用
+   `query_remote` 直连远端；细节见
    `docs/manual/03-data-layer.md`「远端 SQLite → 本机 PG 镜像」。
 5. 告警表 `realtime_alarm` / `history_alarm` 被**同时写** `app.db` 与 `eflow.sqlite3`，但**页面只读 `app.db`**。
 

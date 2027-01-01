@@ -98,7 +98,7 @@ Get-ChildItem D:\01_RPA\Task\my_app\log\heartbeat_*.json |
 
 ### 本机 PG 镜像巡检（2026-11-22 新增）
 
-CN / RAN 看板改为「本机 PG 优先、远端回退」后，页面慢或数字停在旧值，先看镜像。
+CN / RAN 看板已改为只读本机 PG（2027-01-01 起禁用远端回退）；页面报错或数字停在旧值，先看本机数据与同步任务。
 
 ```powershell
 cd D:\02_olbr_portal\apps\my_app
@@ -128,13 +128,14 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 
 | 现象 | 先查 | 结论 |
 | --- | --- | --- |
-| 页面慢，但数字对 | `PG_READ_ENABLED` 是否被设成 0；`query_pg` 日志是否有缺表/方言回退 | 回退到了 .19（慢但正确） |
+| 页面报错「已禁用远端回退」 | `PG_READ_ENABLED` 是否被设成 0；`query_pg` 日志是否有缺表/方言错误 | 本机 PG 读通道不可用；不会回退 .19，需修本机 PG/缺表 |
 | 数字停在几小时前 | `--status` 的 `watermark` / `last_full_at` | 镜像守护没跑 / 该表没有时间列只能整表重拉 |
-| 页面整块空白 | PG 表是否存在；`pg_query` 是否报方言错误 | 两者都会回退远端，不该空白；若远端也空，查上游同步任务 |
+| 页面整块空白/报错 | PG 表是否存在；`pg_query` 是否报方言错误 | 本机缺表或查询异常会显式报错，不再回退远端；补表后查上游同步任务 |
 | `date` 比较报 `text = date` | 是否新增了未走 `to_pg_sql` 的直接 SQL | 手写 SQL 也要走 `query_data`，不要直连远端再自己拼 PG 版 |
 
-> 回退开关：`PG_READ_ENABLED=0`（读）/ `PG_MIRROR_ENABLED=0`（镜像）/
-> `PG_MIRROR_DAEMON=0`（只停守护，保留 CLI）。改环境变量后需重启后端。
+> 开关：`PG_READ_ENABLED=0` 会关闭本机 PG 读通道并直接报错（**不是回退远端**）；
+> `PG_MIRROR_ENABLED=0`（镜像）/ `PG_MIRROR_DAEMON=0`（只停守护，保留 CLI）。
+> 改环境变量后需重启后端。
 > 细节与 SQL 改写规则见 `03-data-layer.md`「远端 SQLite → 本机 PG 镜像」。
 
 ## 日志

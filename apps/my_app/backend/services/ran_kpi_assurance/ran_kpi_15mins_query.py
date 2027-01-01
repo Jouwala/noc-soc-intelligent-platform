@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.services.cn.cn_kpi_service import query_remote
+from backend.services.db.pg_query import query_data
 from backend.services.db.db_writer_client import DbWriterClient
 from backend.services.ran import ran_ume_service as ume
 
@@ -243,14 +243,13 @@ def _to_rows(tech: str, tpl: Dict[str, Any], headers: List[str],
 # ============================================================
 # 同步窗口与单制式同步
 # ============================================================
-def remote_latest(tech: str) -> str:
-    """该制式在远端表里的最新 end_time；查不到返回空串。"""
+def local_latest(tech: str) -> str:
+    """该制式在本机 PG 里的最新 end_time；查不到返回空串。"""
     try:
-        # tech 来自 TEMPLATES 白名单，拼进 SQL 无注入面；远端 /api/query 不收参数绑定
-        res = query_remote(
+        res = query_data(
             f'SELECT MAX("end_time") AS mx FROM "{TABLE}" WHERE tech = \'{tech}\'',
             db=REMOTE_DB, limit=1)
-    except Exception:  # noqa: BLE001 — 表还没建/远端抖动都按「无水位」处理
+    except Exception:  # noqa: BLE001 — 表还没建/本机异常都按「无水位」处理
         return ""
     rows = res.get("rows") or []
     return str(rows[0][0]) if rows and rows[0] and rows[0][0] else ""
@@ -267,7 +266,7 @@ def window_start(tech: str, now: datetime, full: bool) -> datetime:
     floor = now - timedelta(days=LOOKBACK_DAYS)
     if full:
         return floor.replace(hour=0, minute=0, second=0, microsecond=0)
-    latest = remote_latest(tech)
+    latest = local_latest(tech)
     if not latest:
         return floor.replace(hour=0, minute=0, second=0, microsecond=0)
     try:

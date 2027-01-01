@@ -750,7 +750,7 @@ def data_source_label() -> str:
 
         return primary_source_label()
     except Exception:  # noqa: BLE001 — 标签失败不影响取数
-        return get_api_base_url()
+        return "本机 PG 读通道不可用"
 
 
 def query_remote(sql: str, db: str = REMOTE_DB, limit: int = 5000,
@@ -867,9 +867,10 @@ def _resolve_fallback(src: str) -> Optional[str]:
     if not _TABLE_NAME_RE.match(cand):
         return None
     # ⚠ 必须实际探测：EMS→UME 的命名替换只是猜测，缺失时返回 None，
-    # 否则每次取数都会先打一次注定 500 的查询（多一次无谓的远端往返 + 噪音日志）。
+    # 否则每次取数都会先打一次注定失败的查询（多一次无谓的本机往返 + 噪音日志）。
+    from backend.services.db.pg_query import query_data
     try:
-        query_remote(f'SELECT COUNT(*) AS n FROM "{cand}"', limit=1)
+        query_data(f'SELECT COUNT(*) AS n FROM "{cand}"', db=REMOTE_DB, limit=1)
     except Exception as e:  # noqa: BLE001 — 表不存在/名称不符都算没有回退
         logger.info("CN KPI 回退表探测失败 %s: %s", cand, e)
         return None
@@ -946,7 +947,7 @@ def _fetch_widget(w: Dict[str, Any], start: Optional[str] = None,
         return out
 
     def _run(sql_text: str) -> tuple[List[str], List[List[Any]]]:
-        # 本机 PG 优先、远端回退（2026-11-22）；PG 缺表/空结果时行为与改造前一致
+        # 只读本机 PG（2027-01-01 起禁用远端回退）：缺表/空结果显式返回，不回落 .19
         from backend.services.db.pg_query import query_data
 
         res = query_data(sql_text, db=REMOTE_DB)
@@ -1215,10 +1216,11 @@ def get_overview(
 
 
 def health() -> Dict[str, Any]:
-    """远端连通性探测（供页面诊断提示用）。"""
+    """本机 PG 连通性探测（供页面诊断提示用）。"""
+    from backend.services.db.pg_query import query_data
     try:
-        res = query_remote("SELECT 1 AS ok", limit=1)
-        return {"ok": True, "host": get_api_base_url(), "db": REMOTE_DB,
+        res = query_data("SELECT 1 AS ok", db=REMOTE_DB, limit=1)
+        return {"ok": True, "host": "local PG", "db": REMOTE_DB,
                 "elapsed_ms": res.get("elapsed_ms")}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "host": get_api_base_url(), "db": REMOTE_DB, "error": str(e)}
+        return {"ok": False, "host": "local PG", "db": REMOTE_DB, "error": str(e)}

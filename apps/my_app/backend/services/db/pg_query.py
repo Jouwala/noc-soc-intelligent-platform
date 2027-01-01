@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
 """本机 PG 读通道：把原本走 .19 远端 SQLite 的看板 SQL 尽量原样跑在 PG 上。
 
-配套 `pg_mirror.py`（把远端表增量镜像到 PG）。这一层只解决两件事：
+配套 `pg_mirror.py`（把远端表增量镜像到 PG）。2027-01-01 起本层只读本机 PG：
 
 1. **SQLite 方言 → PG**：CN/RAN 的看板 SQL 是照着 SQLite 写的（`date('now')`、
    `strftime`、`printf`、`GLOB`、`HAVING t >= ...` 用 SELECT 别名）。与其把
    几十条 SQL 各写一份 PG 版，不如在 PG 里装几个**同名兼容函数**，再做三处
    最小改写；SQL 本身仍是唯一真相源。
-2. **PG 优先、远端回退**：PG 缺表 / 查询报错 / 返回 0 行时回落 `.19`，
-   页面行为与改造前一致（AGENTS.md：不允许静默空白）。
-
-开关：`PG_READ_ENABLED=0` 直接全部读远端（无需改代码重启即可回退）。
+2. **只读本机、失败显式报错**：已删除 `.19` 远端回退；本机 PG 不可用/缺表时
+   直接抛错，不再静默给旧数据。`PG_READ_ENABLED=0` 也不再切回远端，只读通道
+   会被视为不可用。
 """
 from __future__ import annotations
 
@@ -51,7 +50,7 @@ _QUERY_TIMEOUT_MS = int(os.environ.get("PG_READ_TIMEOUT_MS", "60000"))
 
 
 class UnsupportedSql(RuntimeError):
-    """该 SQL 还有未适配的 SQLite 方言，调用方应回退远端。"""
+    """该 SQL 还有未适配的 SQLite 方言；调用方应显式报错，不得回退远端。"""
 
 
 # ----------------------------------------------------------------------
@@ -247,7 +246,7 @@ def _rewrite_having(sql: str) -> str:
 
 
 def to_pg_sql(sql: str, schema: str = "") -> str:
-    """SQLite → PG 最小改写；遇到未覆盖的方言抛 UnsupportedSql（⇒ 回退远端）。"""
+    """SQLite → PG 最小改写；遇到未覆盖的方言抛 UnsupportedSql（⇒ 调用方显式报错）。"""
     s = _CastReal.sub("AS DOUBLE PRECISION", sql)
     # date() 必须**限定 schema**：pg_catalog 永远排在 search_path 前面，
     # 不限定会命中内建 date(timestamp)（text 隐式转 timestamp），返回 date
@@ -384,56 +383,31 @@ def _raise_if_truncated(res: Dict[str, Any], schema: str, limit: int) -> None:
 
 
 def primary_source_label() -> str:
-    """页面 meta 里展示的主数据源标签（PG 优先时不再显示 .19 的地址）。"""
+    """页面 meta 里展示的主数据源标签（只显示本机 PG，不显示 .19 地址）。"""
     from backend.database import DB_MODE
 
     if READ_ENABLED and DB_MODE == "pg":
         return "local PG"
-    from backend.config.remote_host import get_api_base_url
-
-    return get_api_base_url()
+    return "本机 PG 读通道不可用"
 
 
 def query_data(sql: str, db: str = "", limit: int = 5000,
                timeout: Optional[float] = None, logger_=None) -> Dict[str, Any]:
-    """本机 PG 优先、远端回退。
+    """只读本机 PG；已删除 .19 远端回退。
 
-    - 非 PG 模式 / 没有镜像 schema → 直接远端；
-    - PG 报错（缺表 / 未适配方言）或无数据 → 远端；
-    - 远端也空 → 返回 PG 的空结果（形状一致）。
+    空结果是合法结果；非 PG 模式 / 未映射 schema / PG 报错一律显式抛错。
     """
     from backend.database import DB_MODE
 
     log = logger_ or logger
     schema = SCHEMA_BY_DB.get(db or "")
     if not READ_ENABLED or DB_MODE != "pg" or not schema:
-        from backend.services.cn.cn_kpi_service import query_remote
-
-        return query_remote(sql, db=db or "db_ps_cs_cn.sqlite3",
-                            limit=limit, timeout=timeout)
-
-    pg_err = ""
-    pg_res: Optional[Dict[str, Any]] = None
+        raise RuntimeError(
+            f"本机 PG 读通道不可用（READ_ENABLED={READ_ENABLED}, DB_MODE={DB_MODE}, "
+            f"db={db!r}, schema={schema!r}），已禁用远端 .19 回退")
     try:
-        pg_res = query_pg(sql, schema, limit, timeout=timeout)
-        if pg_res.get("rows"):
-            return pg_res
-    except Exception as e:  # noqa: BLE001 — 缺表/方言不支持都回退
-        pg_err = str(e)[:200]
-        log.debug("PG 读失败，回退远端（%s）：%s", schema, pg_err)
-
-    # PG 空结果也回落一次：镜像可能还没追平 / 该表尚未镜像
-    from backend.services.cn.cn_kpi_service import query_remote
-
-    try:
-        res = query_remote(sql, db=db or "db_ps_cs_cn.sqlite3",
-                           limit=limit, timeout=timeout)
-        if res.get("rows") or pg_res is None:
-            res = dict(res)
-            res["source"] = "remote"
-            return res
-        return pg_res or res
-    except Exception:
-        if pg_res is not None:
-            return pg_res
-        raise
+        return query_pg(sql, schema, limit, timeout=timeout)
+    except Exception as e:
+        log.warning("本机 PG(%s) 查询失败，已禁用远端回退：%s", schema, str(e)[:200])
+        raise RuntimeError(
+            f"本机 PG({schema}) 查询失败，已禁用远端回退：{e}") from e

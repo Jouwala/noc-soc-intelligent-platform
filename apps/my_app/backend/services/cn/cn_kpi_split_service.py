@@ -31,14 +31,12 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date as _date, datetime as _datetime, timedelta as _timedelta
 from typing import Any, Dict, List, Optional
 
-from backend.config.remote_host import get_api_base_url
 from backend.services.cn.cn_kpi_service import (
     REMOTE_DB,
     _apply_range,
     _has_any_value,
     _validate_date,
     data_source_label,
-    query_remote,
 )
 from backend.services.cn.cn_kpi_split_widgets import get_board
 from backend.services.db.pg_query import query_data
@@ -206,7 +204,7 @@ def _fetch_widget(w: Dict[str, Any], start: Optional[str],
     # 月表固定近 13 个月；其余组件按页面日期区间
     sql = w["sql"] if w["fixed_range"] else _apply_range(w["sql"], start, end)
     try:
-        # 本机 PG 优先、远端回退（2026-11-22）；整页预算 timeout 继续透传
+        # 只读本机 PG（2027-01-01 起禁用远端回退）；整页预算 timeout 继续透传
         res = query_data(sql, db=REMOTE_DB, limit=int(w["limit"]),
                          timeout=max(1.0, timeout))
     except Exception as e:  # noqa: BLE001 — 表不存在 / 网络失败都落成空态或组件错误
@@ -400,11 +398,11 @@ def get_overview(board: str, start: Optional[str] = None,
 
 
 def health() -> Dict[str, Any]:
-    """远端只读 API 连通性探测（供页面诊断提示用）。"""
+    """本机 PG 连通性探测（供页面诊断提示用）。"""
     try:
-        res = query_remote("SELECT 1 AS ok", limit=1)
-        return {"ok": True, "host": get_api_base_url(), "db": REMOTE_DB,
+        res = query_data("SELECT 1 AS ok", db=REMOTE_DB, limit=1)
+        return {"ok": True, "host": "local PG", "db": REMOTE_DB,
                 "elapsed_ms": res.get("elapsed_ms")}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "host": get_api_base_url(), "db": REMOTE_DB,
+        return {"ok": False, "host": "local PG", "db": REMOTE_DB,
                 "error": str(e)}

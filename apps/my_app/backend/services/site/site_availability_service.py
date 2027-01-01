@@ -13,8 +13,9 @@
        缺列不再让整表读取失败。
 
 可用率（站点级天粒度，四种制式各一份）
-    ⚠️ 2026-10-15 起 G/U/L 优先读**本地 PG**（Hourly_KPI_RPA_SITE_MS_SLA_*1day_SITE），
-       远端 HTTP (192.168.100.19:8765) 仅作回退。原因与实测见 _load_pg_tech 上方注释。
+    ⚠️ 2026-10-15 起 G/U/L 读**本地 PG**（Hourly_KPI_RPA_SITE_MS_SLA_*1day_SITE）；
+       2027-01-01 起彻底移除远端 HTTP (192.168.100.19:8765) 回退，本机读取失败时
+       在 warnings 中显式报错。原因与实测见 _load_pg_tech 上方注释。
     G   (2G) : 本地 PG Hourly_KPI_RPA_SITE_MS_SLA_GSM1day_SITE
                站点名 "SITE Name"   指标列 "TCH in service rate(%)"
                （原远端 2G_Main_Kpi_Site_Daily / "306004:TCH in service rate(%)"）
@@ -64,22 +65,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.database import get_raw_connection, get_sqlite_readonly_connection, DB_MODE
 from backend.dialect_helpers import table_columns
-from backend.services.remote.remote_db_reader import get_remote_reader
-
 logger = logging.getLogger("site_availability")
 
-REMOTE_DB = "db.sqlite3"
 LOCAL_AVAIL_DB = Path(__file__).resolve().parents[3] / "data" / "ran_kpi_avalability_1day.sqlite3"
 
 TECHS = ["G", "U", "L", "Tdd"]
-
-# tech -> (远端表名, 站点名列, 可用率列)  —— 仅作回退用
-REMOTE_SPEC: Dict[str, Tuple[str, str, str]] = {
-    "G": ("2G_Main_Kpi_Site_Daily", "SITE Name", "306004:TCH in service rate(%)"),
-    "U": ("3G_Main_Kpi_Site_Daily", "NodeB Name", "300857:Cell Validity Rate(%)"),
-    "L": ("4G_Main_Kpi_Site_Daily", "eNodeB Name",
-          "1638004469345:[FDD]Cell Availability[SDR_ITBBU]"),
-}
 
 # tech -> (本地 PG 表名, 站点名列, 可用率列)
 # 这三张表是 MS SLA 站点级日表，可用率列与远端 UME 指标**同源同义**，
@@ -258,56 +248,6 @@ def _load_pg_tech(tech: str, month: str) -> Dict[Tuple[str, str], float]:
     return out
 
 
-def _load_remote_tech(tech: str, month: str) -> Dict[Tuple[str, str], float]:
-    """从远端 HTTP 读某制式整月站点级可用率（回退源）。
-    返回 {(norm_site, 'YYYY-MM-DD'): ratio}。"""
-    table, site_col, val_col = REMOTE_SPEC[tech]
-    start, end = month_bounds(month)
-    where = f"\"Begin Time\" >= '{start}' AND \"Begin Time\" <= '{end}'"
-    reader = get_remote_reader()
-    try:
-        res = reader.read_table(
-            db=REMOTE_DB, table=table, limit=400000,
-            columns=["Begin Time", site_col, val_col],
-            where=where,
-        )
-    except Exception as e:
-        logger.warning("[site-avail] 远端读取失败 tech=%s month=%s: %s", tech, month, e)
-        _mark_load_error(f"tech:{tech}", f"远端读取失败: {e}")
-        return {}
-    if not res.get("success", True):
-        logger.warning("[site-avail] 远端返回失败 tech=%s: %s", tech, str(res)[:200])
-        _mark_load_error(f"tech:{tech}", f"远端返回失败: {str(res)[:120]}")
-        return {}
-    cols = res.get("columns") or []
-    rows = res.get("rows") or []
-    try:
-        i_bt = cols.index("Begin Time")
-        i_nm = cols.index(site_col)
-        i_v = cols.index(val_col)
-    except ValueError as e:
-        logger.warning("[site-avail] 远端列缺失 tech=%s: %s", tech, e)
-        _mark_load_error(f"tech:{tech}", f"远端列缺失: {e}")
-        return {}
-    _clear_load_error(f"tech:{tech}")
-    out: Dict[Tuple[str, str], float] = {}
-    for r in rows:
-        if not r or len(r) <= max(i_bt, i_nm, i_v):
-            continue
-        nm = norm_name(r[i_nm])
-        bt = str(r[i_bt] or "")[:10]
-        v = _to_float(r[i_v])
-        if not nm or not bt or v is None:
-            continue
-        k = (nm, bt)
-        # 同站点同天多行时取均值（UME 侧理论上唯一，此处仅防御）
-        if k in out:
-            out[k] = (out[k] + v) / 2.0
-        else:
-            out[k] = v
-    return out
-
-
 def _load_local_tdd(month: str) -> Dict[Tuple[str, str], float]:
     """从本地小区级 TDD 表聚合出站点级日可用率：AVG(Service Time)/86400。"""
     start, end = month_bounds(month)
@@ -348,29 +288,29 @@ def _load_local_tdd(month: str) -> Dict[Tuple[str, str], float]:
 
 
 def _load_tech(tech: str, month: str) -> Dict[Tuple[str, str], float]:
-    """单个制式取数：优先本地 PG，失败或空结果时回退远端 HTTP。
-
-    回退条件刻意包含「PG 返回空」：若某月 PG 侧同步滞后（表里整月无行），
-    空结果会让看板整月空白 —— 此时回退远端能救回数据。两者都为空才算真空月。
-    """
-    if DB_MODE == "pg":
-        try:
-            pg = _load_pg_tech(tech, month)
-            if pg:
-                _clear_load_error(f"tech:{tech}")
-                return pg
-            logger.warning("[site-avail] PG 侧 tech=%s month=%s 无数据，回退远端",
-                           tech, month)
-        except Exception as e:
-            logger.warning("[site-avail] PG 读取失败 tech=%s month=%s: %s，回退远端",
-                           tech, month, e)
-    return _load_remote_tech(tech, month)
+    """单个制式取数：只读本机 PG，失败或空结果登记显式错误，不再回退远端。"""
+    if DB_MODE != "pg":
+        _mark_load_error(f"tech:{tech}", "当前不是 PG 模式，已禁用远端回退")
+        return {}
+    try:
+        pg = _load_pg_tech(tech, month)
+    except Exception as e:
+        logger.warning("[site-avail] 本机 PG 读取失败 tech=%s month=%s: %s",
+                       tech, month, e)
+        _mark_load_error(f"tech:{tech}", f"本机 PG 读取失败: {e}")
+        return {}
+    if not pg:
+        logger.warning("[site-avail] 本机 PG 侧 tech=%s month=%s 无数据", tech, month)
+        _mark_load_error(f"tech:{tech}", "本机 PG 该月无数据")
+        return {}
+    _clear_load_error(f"tech:{tech}")
+    return pg
 
 
 def load_month_availability(month: str) -> Dict[str, Dict[Tuple[str, str], float]]:
     """加载整月四制式可用率（带缓存）。返回 {tech: {(norm_site, day): ratio}}。
 
-    G/U/L 走 _load_tech（PG 优先、远端回退）；Tdd 仍走本地 sqlite 小区级折算。
+    G/U/L 走 _load_tech（只读本机 PG，不再回退远端）；Tdd 走本地 sqlite 小区级折算。
     """
     ck = f"site_avail:data:{month}"
     cached = _cache_get(ck)
@@ -522,7 +462,7 @@ def build_overview(month: str, supervisor: str = "", fme: str = "",
             continue
         err = _load_errors.get(f"tech:{tk}")
         warnings.append(f"{tk} 制式数据读取失败（{err}）" if err
-                        else f"{tk} 制式本月无远端站点级可用性数据")
+                       else f"{tk} 制式本月本机 PG 无站点级可用性数据")
     if not avail.get("Tdd"):
         err = _load_errors.get("tdd")
         warnings.append(f"Tdd 制式数据读取失败（{err}）" if err
@@ -626,13 +566,12 @@ def build_overview(month: str, supervisor: str = "", fme: str = "",
                 "unmatched": unmatched,
             },
             "sources": {
-                "G": {"source": "远端 db.sqlite3 / 2G_Main_Kpi_Site_Daily",
-                      "field": "306004:TCH in service rate(%)", "derived": False},
-                "U": {"source": "远端 db.sqlite3 / 3G_Main_Kpi_Site_Daily",
-                      "field": "300857:Cell Validity Rate(%)", "derived": False},
-                "L": {"source": "远端 db.sqlite3 / 4G_Main_Kpi_Site_Daily",
-                      "field": "1638004469345:[FDD]Cell Availability[SDR_ITBBU]",
-                      "derived": False},
+                "G": {"source": "本机 PG ms_sla / Hourly_KPI_RPA_SITE_MS_SLA_GSM1day_SITE",
+                      "field": "TCH in service rate(%)", "derived": False},
+                "U": {"source": "本机 PG ms_sla / Hourly_KPI_RPA_SITE_MS_SLA_UMTS1day_SITE",
+                      "field": "Cell Validity Rate(%)", "derived": False},
+                "L": {"source": "本机 PG ms_sla / Hourly_KPI_RPA_SITE_MS_SLA_FDD1day_SITE",
+                      "field": "[FDD]Cell Availability[SDR_ITBBU]", "derived": False},
                 "Tdd": {"source": "本地 ran_kpi_avalability_1day.sqlite3 / "
                                   "Daily_KPI_RPA_CELL_AVAIL_TDD",
                         "field": "AVG(Cell Service Time(s))/86400", "derived": True},

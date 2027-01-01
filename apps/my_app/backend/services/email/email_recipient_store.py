@@ -8,8 +8,9 @@ email_recipient_store.py - 邮件收件人名单集中存储模块
 credential_store.py 的凭据管理一致：
 
 - 用户在 Settings 页签保存的收件人写入 db/app.db 的 email_recipients 表；
-- 任务发送时优先用 DB 保存值；未保存（DB 无记录）时，实时回退读取原
-  默认名单文件（远程 FTP / UNC / 本地），满足"默认值仍从原地方读取"。
+- 任务发送时优先用 DB 保存值；未保存（DB 无记录）时，只允许读取本机默认名单
+  文件或内置默认值。2027-01-01 起不再读取远端 FTP / UNC（192.168.100.19）名单；
+  本机默认也为空时返回空并显式失败，绝不静默回退远端。
 
 读取优先级：显式传入 to/cc（测试覆盖） > 数据库保存值 > 原默认名单文件。
 缓存策略：进程内缓存 30 秒（与凭据一致），改完最迟 30 秒生效，无需重启。
@@ -76,29 +77,6 @@ def _read_local_file(path) -> List[str]:
         return []
 
 
-def _read_remote_dir(email_dir_remote: str) -> Tuple[List[str], List[str]]:
-    """读取远程 FTP 名单目录下的 ss_email.txt / cc_email.txt。"""
-    import backend.services.remote.remote_ftp as rf
-    try:
-        ss = rf.read_text(f"{email_dir_remote}/ss_email.txt")
-        cc = rf.read_text(f"{email_dir_remote}/cc_email.txt")
-        return rf.parse_addresses(ss or ""), rf.parse_addresses(cc or "")
-    except Exception as e:
-        logger.warning("[EMAIL-RCPT] 读取远程名单失败 %s: %s", email_dir_remote, e)
-        return [], []
-
-
-def _read_unc_dir(email_dir_unc: str) -> Tuple[List[str], List[str]]:
-    """读取 UNC 共享名单目录下的 ss_email.txt / cc_email.txt。"""
-    try:
-        ss = _read_local_file(Path(email_dir_unc) / "ss_email.txt")
-        cc = _read_local_file(Path(email_dir_unc) / "cc_email.txt")
-        return ss, cc
-    except Exception as e:
-        logger.warning("[EMAIL-RCPT] 读取 UNC 名单失败 %s: %s", email_dir_unc, e)
-        return [], []
-
-
 # ---- 各默认来源 loader（懒 import 对应模块常量）----
 def _default_liberia() -> Tuple[List[str], List[str]]:
     from backend.services.email.liberia_email_report import SS_EMAIL_FILE, CC_EMAIL_FILE
@@ -106,21 +84,19 @@ def _default_liberia() -> Tuple[List[str], List[str]]:
 
 
 def _default_ms_sla() -> Tuple[List[str], List[str]]:
-    from backend.services.email.kpi_email_report import _MS_SLA_EMAIL
-    return _read_remote_dir(_MS_SLA_EMAIL)
+    """MS SLA 两组远程名单已迁入本机 Settings；未保存默认置空，禁止回读远端。"""
+    logger.warning("[EMAIL-RCPT] MS SLA 名单未保存到本机，已禁用远端回退")
+    return [], []
 
 
 def _default_sp() -> Tuple[List[str], List[str]]:
-    from backend.services.email.kpi_email_report import _SP_EMAIL_UNC
-    return _read_unc_dir(_SP_EMAIL_UNC)
+    """SP 报表远程共享名单已迁入本机 Settings；未保存默认置空。"""
+    logger.warning("[EMAIL-RCPT] SP 报表名单未保存到本机，已禁用远端回退")
+    return [], []
 
 
 def _default_sp_weekly() -> Tuple[List[str], List[str]]:
-    """SP 周报默认收件人 = SP 报表共享名单（与 kpi_sp_spareparts 同源）。
-
-    周报受众与备件报表一致（备件组 + NOC），故直接复用远程 UNC 名单；
-    用户在 Settings → 邮件收件人 保存过即以页面值为准。
-    """
+    """SP 周报未保存时默认置空；已移除远端 UNC 名单回退。"""
     return _default_sp()
 
 
@@ -172,8 +148,8 @@ def _default_ran() -> Tuple[List[str], List[str]]:
 
 
 def _default_packet_loss() -> Tuple[List[str], List[str]]:
-    from backend.services.email.kpi_email_report import _PL_EMAIL
-    return _read_remote_dir(_PL_EMAIL)
+    logger.warning("[EMAIL-RCPT] Packet Loss 名单未保存到本机，已禁用远端回退")
+    return [], []
 
 
 def _default_ipran() -> Tuple[List[str], List[str]]:
@@ -219,8 +195,8 @@ def _default_fw_kpi() -> Tuple[List[str], List[str]]:
 
 
 def _default_battery() -> Tuple[List[str], List[str]]:
-    from backend.services.battary_kpi_fetch.battery_kpi_service import BATT_EMAIL_REMOTE
-    return _read_remote_dir(BATT_EMAIL_REMOTE)
+    logger.warning("[EMAIL-RCPT] Battery KPI 名单未保存到本机，已禁用远端回退")
+    return [], []
 
 
 def _default_ran_inventory_device() -> Tuple[List[str], List[str]]:

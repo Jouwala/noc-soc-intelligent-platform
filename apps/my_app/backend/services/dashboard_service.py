@@ -17,28 +17,11 @@
 pivot（FineBI 的「颜色/分区」维度）
     SQL 返回三列 [x, 系列名, 值]，需按第 2 列透视成多序列。
 
-数据源
-    默认走远端只读 SQL API（backend/config/remote_host.py，默认 .19:8765）；
-    逻辑库名 → db_<name>.sqlite3，映射来自 my-finebi 的 settings.data_sources。
-    例外：slug=spare 整页改读**本机 db/app.db**（该库是 my_app 自己 sp_data_sync
-    任务写入的镜像源的源头；远端 inventory.db 长期被锁，实测 SELECT 1 也要 42s
-    才报 database is locked）。详见 _gen_native_catalog.py 的说明。
-
-    IP RAN 族（ipran_hq / ipran_4region / metro_ring / fw_daily，26 个组件）自
-    2026-11-04 起改读**本机 PG 的 ipran_ume schema**：采集本来就跑在本机，
-    远端 SQLite 只是给其它 BI 用的副本。开关 NATIVE_BOARD_IPRAN_SOURCE=remote
-    可一键回退到远端。详见 IPRAN_SOURCE 处的说明。
-
-    其余三个历史库（db.sqlite3 / db_ps_cs_cn.sqlite3 / fw_db.sqlite，共 93 个组件）
-    的采集脚本当年只写远端，本机没留下完整副本（RAN 那个停在 2026-06、PS_CS
-    只有 17/40 张表）。自 2026-11-04 起改读 **本机镜像库**
-    （data/native_board_mirror/*.sqlite3），由 native_board_mirror_sync 按 rowid
-    水位增量同步，看板请求 100% 本地。开关 NATIVE_BOARD_MIRROR=0 可一键全部回退到远端。
-
-    ⚠️ fw_db.sqlite 是例外：`fw_kpi_sync` 自 2026-11-25 起**只写本机 PG 的 fw
-    schema**，远端 fw_db 与 fw_native 镜像随即停在 2026-11-18。看板若继续读
-    fw_native 会永久停在断点（2026-12-07 实测）。因此该库在 NATIVE_PG_SCHEMAS
-    里映射到本机权威表 `fw`，与写侧同源。
+数据源（2027-01-01 收口）
+    看板请求只读本机：本机 PG（native_db / cn_kpi / fw / ipran_ume）或本机派生库。
+    192.168.100.19 的远端 SQLite 不再是任何看板的读取兜底：本机 PG 查询异常时，
+    仅在启用了本机镜像时尝试读本机镜像文件，仍失败则显式报错，避免静默返回旧数据。
+    fw_db.sqlite 映射到本机权威 schema `fw`，与写侧同源。
 
 时间窗口（新增）
     `?start=YYYY-MM-DD&end=YYYY-MM-DD` 可自定义起止日期。
@@ -66,8 +49,6 @@ import re
 import shutil
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -78,9 +59,6 @@ from backend.config.remote_host import get_api_base_url
 from backend.services.native.native_catalog import BY_SLUG, CATALOG, DASHBOARDS
 
 logger = logging.getLogger("native_board")
-
-# 取数超时（秒）：单组件远端查询
-QUERY_TIMEOUT = 90
 
 # 整页结果 TTL（秒）
 #
@@ -119,7 +97,7 @@ DEFAULT_LIMIT = 5000
 #
 # metro_ring 的 8 条趋势 SQL 是 FineBI 原口径「无时间过滤 = 全历史」，WHERE
 # 只按 ME / Measure Object 过滤；而源表唯一索引首列是 "Begin Time"，条件用不上
-# → 195 万行全表扫描 → 单组件超过 QUERY_TIMEOUT(90s)，8 条分两批共 180s，
+# → 195 万行全表扫描 → 单组件超过 90s，8 条分两批共 180s，
 # 整页只剩 KPI 卡片有值（实测 8/10 failed，页面空白）。
 #
 # 这里在**取数层**把时间下限下推进 WHERE：不动自动生成的 native_catalog.py
@@ -167,20 +145,16 @@ PUSH_DOWN_DAYS = int(os.environ.get("NATIVE_BOARD_PUSHDOWN_DAYS", "31"))
 #
 # 回退：NATIVE_BOARD_IPRAN_SOURCE=remote 即恢复全部读远端（无需改代码/重启目录）。
 #
-# ⚠ 历史空洞：PG 是「兜底快照」拼出来的，实测 Metro_ring 按月只有 2026-08 /
-#   10 / 11，**整月缺 2026-09**（远端同期 82 万行）。默认近 7 天不受影响；
-#   用户显式选到 PG 没有的区间时，NATIVE_BOARD_IPRAN_FALLBACK=1（默认）会
-#   逐表探测后精确回落到远端权威库，避免静默出空白。置 0 则严格只读本机。
+# ⚠ 用户显式选到本机 PG 没有的区间时，不再回退远端；按本机实际数据返回空区间，
+#   由页面空态说明，避免用远端旧数据掩盖本机缺口。
 # ----------------------------------------------------------------------
-IPRAN_SOURCE = os.environ.get("NATIVE_BOARD_IPRAN_SOURCE", "pg").strip().lower()
+IPRAN_SOURCE = "pg"
 IPRAN_PG_SCHEMA = os.environ.get("NATIVE_BOARD_IPRAN_SCHEMA", "ipran_ume")
-IPRAN_HISTORY_FALLBACK = os.environ.get(
-    "NATIVE_BOARD_IPRAN_FALLBACK", "1").strip().lower() not in ("0", "false", "no", "off")
 LOCAL_IPRAN_PG = "__local_ipran_pg__"
 
 # 原生看板 93 个组件（db.sqlite3 / db_ps_cs_cn.sqlite3 / fw_db.sqlite）→ 本机 PG。
-# 与 IP RAN 同一思路：目录里的 db 名不动，在别名层换成 PG schema；PG 缺表/空结果
-# 时回退本机 SQLite 镜像，再回退远端。NATIVE_BOARD_PG=0 一键恢复旧行为。
+# 与 IP RAN 同一思路：目录里的 db 名不动，在别名层换成 PG schema；PG 查询异常时
+# 仅可回退本机 SQLite 镜像（如启用），不再回退远端。
 NATIVE_BOARD_PG = os.environ.get(
     "NATIVE_BOARD_PG", "1").strip().lower() not in ("0", "false", "no", "off")
 PG_ALIAS_PREFIX = "__local_pg__:"
@@ -229,9 +203,6 @@ if MIRROR_ENABLED:
     for _remote_db in _mirror_sync.REMOTE_DBS:
         LOCAL_SQLITE_FILES[_mirror_sync.mirror_alias(_remote_db)] = \
             _mirror_sync.mirror_path(_remote_db)
-
-# 显式禁用代理：内网地址绝不能被 HTTP_PROXY 劫持（沿用 query_engine 的做法）
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # 只读语句守卫（本地一道，远端另有一道）
 _GUARD_RE = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
@@ -320,31 +291,6 @@ def _query_local(sql: str, limit: int, path: Optional[Path] = None) -> Dict[str,
         con.close()
 
 
-def _query_remote(sql: str, db: str, limit: int) -> Dict[str, Any]:
-    """远端只读 SQL API。"""
-    sql = _guard(sql)
-    url = f"{get_api_base_url()}/api/query"
-    payload = json.dumps({"db": db, "sql": sql, "limit": limit},
-                         ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=payload,
-                                 headers={"Content-Type": "application/json"},
-                                 method="POST")
-    try:
-        with _OPENER.open(req, timeout=QUERY_TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = ""
-        try:
-            detail = e.read().decode("utf-8", "replace")[:300]
-        except Exception as exc:
-            logger.debug("读取远端错误响应体失败: %s", exc)
-        raise RuntimeError(
-            f"远端数据源返回 HTTP {e.code}: {detail or e.reason}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(
-            f"无法连接远端数据源 {url}：{getattr(e, 'reason', e)}") from e
-
-
 # ----------------------------------------------------------------------
 # 本机 PG 通道（仅 IP RAN 族）
 # ----------------------------------------------------------------------
@@ -404,7 +350,7 @@ def _json_scalar(v: Any) -> Any:
 def _query_pg(sql: str, limit: int) -> Dict[str, Any]:
     """本机 PG 只读查询：search_path 指向 ipran_ume，目录里的裸表名直接命中。
 
-    与 _query_remote 返回同构（success / columns / rows / count / truncated /
+    与旧远端 API 返回同构（success / columns / rows / count / truncated /
     elapsed_ms），所以 _fetch_widget 完全不用感知数据源。
     """
     import psycopg2
@@ -442,64 +388,6 @@ def _query_pg(sql: str, limit: int) -> Dict[str, Any]:
         conn.close()
 
 
-# ----------------------------------------------------------------------
-# PG 历史空洞探测（只在用户显式选了历史区间时才跑）
-# ----------------------------------------------------------------------
-_PG_FROM_RE = re.compile(r'\bFROM\s+"([^"]+)"', re.IGNORECASE)
-_PG_RANGE_CACHE: Dict[Tuple[str, str, str], bool] = {}
-_PG_RANGE_LOCK = threading.Lock()
-
-
-def _pg_table_of(sql: str) -> str:
-    m = _PG_FROM_RE.search(sql or "")
-    return m.group(1) if m else ""
-
-
-def _pg_range_has_data(table: str, start: str, end: str) -> bool:
-    """PG 该表在 [start, end] 区间是否有数据（EXISTS 半扫描，唯一索引，毫秒级）。
-
-    探测失败/提不到表名一律返回 True —— 宁可让本机返回空，也不轻易把
-    默认路径退回远端。结果按 (表, 区间) 缓存，整页 26 个组件只探测一次。
-    """
-    if not table:
-        return True
-    try:
-        e_next = (datetime.strptime(end, "%Y-%m-%d") + timedelta(days=1)
-                  ).strftime("%Y-%m-%d")
-    except ValueError:
-        return True
-    key = (table, start, e_next)
-    with _PG_RANGE_LOCK:
-        if key in _PG_RANGE_CACHE:
-            return _PG_RANGE_CACHE[key]
-
-    ok = True
-    try:
-        import psycopg2
-        from backend.database import PG_DATABASE_URL
-        conn = psycopg2.connect(
-            PG_DATABASE_URL, connect_timeout=5,
-            options=(f"-c search_path={IPRAN_PG_SCHEMA} "
-                     "-c statement_timeout=15000"))
-        try:
-            conn.set_session(readonly=True, autocommit=True)
-            cur = conn.cursor()
-            cur.execute(
-                f'SELECT 1 FROM "{table}" '
-                f'WHERE "Begin Time" >= %s AND "Begin Time" < %s LIMIT 1',
-                (start, e_next))
-            ok = cur.fetchone() is not None
-        finally:
-            conn.close()
-    except Exception as e:  # noqa: BLE001
-        logger.warning("PG 区间探测失败 %s %s..%s，按有数据处理: %s",
-                       table, start, end, e)
-        ok = True
-    with _PG_RANGE_LOCK:
-        _PG_RANGE_CACHE[key] = ok
-    return ok
-
-
 def _query_pg_schema(sql: str, schema: str, limit: int) -> Dict[str, Any]:
     """按 schema 查本机 PG（复用通用读通道的方言改写与类型转换）。"""
     from backend.services.db.pg_query import query_pg
@@ -511,15 +399,16 @@ def query(sql: str, db: str, limit: int = DEFAULT_LIMIT) -> Dict[str, Any]:
     if db.startswith(PG_ALIAS_PREFIX):
         schema = db[len(PG_ALIAS_PREFIX):]
         src_db = PG_ALIAS_SOURCE.get(db, "")
-        pg_res: Optional[Dict[str, Any]] = None
         try:
             pg_res = _query_pg_schema(sql, schema, limit)
-            if pg_res.get("rows"):
-                return pg_res
-        except Exception as e:  # noqa: BLE001 — 缺表/方言不支持都回退
-            logger.warning("原生看板 PG(%s) 查询失败，回退本机镜像/远端: %s",
+        except Exception as e:  # noqa: BLE001 — 缺表/方言不支持时仅尝试本机镜像
+            logger.warning("原生看板 PG(%s) 查询失败，尝试本机镜像: %s",
                            schema, str(e)[:160])
-        # 回退 1：本机 SQLite 镜像（native_board_mirror_sync 维护）
+            pg_error = e
+        else:
+            # 空结果是本机数据的合法结果，直接返回；不再用镜像/远端旧数据掩盖缺口。
+            return pg_res
+        # 仅回退本机 SQLite 镜像（native_board_mirror_sync 维护）；禁止回退远端
         if MIRROR_ENABLED and src_db:
             path = _mirror_sync.mirror_path(src_db)
             if path.is_file():
@@ -529,11 +418,8 @@ def query(sql: str, db: str, limit: int = DEFAULT_LIMIT) -> Dict[str, Any]:
                         return res
                 except Exception:  # noqa: BLE001
                     pass
-        # 回退 2：远端
-        if src_db:
-            return _query_remote(sql, src_db, limit)
-        return pg_res or {"success": True, "columns": [], "rows": [],
-                          "count": 0, "truncated": False, "elapsed_ms": 0.0}
+        raise RuntimeError(
+            f"原生看板本机 PG({schema}) 查询失败，已禁用远端回退：{pg_error}")
     if db == LOCAL_IPRAN_PG:
         return _query_pg(sql, limit)
     if db == LOCAL_APP_DB:
@@ -556,7 +442,8 @@ def query(sql: str, db: str, limit: int = DEFAULT_LIMIT) -> Dict[str, Any]:
         return _query_local(sql, limit, LOCAL_SQLITE_FILES[db])
     if not db:
         raise ValueError("该组件未指定数据源（source 为空）")
-    return _query_remote(sql, db, limit)
+    raise RuntimeError(
+        f"看板数据源 {db!r} 不是本机可读数据源，已禁用远端 .19 回退")
 
 
 # ----------------------------------------------------------------------
@@ -861,16 +748,10 @@ def _fetch_widget(w: Dict[str, Any],
     sql, pushed = _pushdown_time_window(src_sql, start, end)
     out["pushed"] = pushed
 
-    # 只在本机 PG 模式下、用户显式选了区间、且 PG 该表该区间确实没数据时，
-    # 才回落到远端权威库（补 PG 的历史空洞）。默认近 7 天完全不走远端。
-    fallback_remote = bool(
-        IPRAN_HISTORY_FALLBACK and db == LOCAL_IPRAN_PG and start and end
-        and not _pg_range_has_data(_pg_table_of(sql), start, end))
-    out["fallback_remote"] = fallback_remote
+    # 字段保留给前端/导出契约；2027-01-01 起不再有远端回落，恒为 False。
+    out["fallback_remote"] = False
 
     # 窗口 >7 天：把已下推时间的趋势查询改按小时取峰值（见 _hourly_grain_sql）。
-    # 放在 fallback_remote 判定之后：回落远端时用的也是这条包过小时的 SQL ——
-    # substr / || / GROUP BY 序号在 SQLite 与 PG 上语义一致，两边出数相同。
     if pushed and w["chart"] in _WINDOWABLE_CHARTS and _hourly_needed(start, end):
         hourly_sql = _hourly_grain_sql(sql, bool(w.get("pivot")))
         if hourly_sql:
@@ -878,14 +759,12 @@ def _fetch_widget(w: Dict[str, Any],
             out["time_grain"] = "hour"
 
     def run(q: str) -> Dict[str, Any]:
-        # 回落时用的是**未做 PG 方言转换**的原 SQL（_to_pg_sql 只在 _query_pg 内），
-        # 正好是远端 SQLite 可执行的形式。
-        return _query_remote(q, raw_db, limit) if fallback_remote else query(q, db, limit)
+        return query(q, db, limit)
 
     try:
         res = run(sql)
         if not res.get("success", True):
-            raise RuntimeError(res.get("error") or "远端返回 success=false")
+            raise RuntimeError(res.get("error") or "查询返回 success=false")
         cols = list(res.get("columns") or [])
         rows = [list(r) for r in (res.get("rows") or [])]
 
