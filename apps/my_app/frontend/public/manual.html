@@ -852,6 +852,12 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 <p><code>__local_app_db__</code>（spare #35）2026-12-07 起在 PG 模式下优先读 PG <code>app</code> schema：
 <code>sp_data_sync</code> 写的是 PG，而本机 <code>db/app.db</code> 只是 <code>pg_to_sqlite_sync</code> 每 12h
 一次的快照；继续读本地会让备件看板慢 2~3 天。本机快照仅作缺表/报错回退。</p>
+<p><strong>新鲜度巡检口径（2027-01-01）</strong>：<code>db_freshness_check</code> 在 <code>DB_MODE=pg</code> 且
+<code>KPI_REMOTE_WRITE</code> 关闭时，按 <code>local_kpi_write.SCHEMA_BY_DB</code> 逐表查本机 PG 的
+<code>MAX(&quot;Begin Time&quot;)</code>（<code>ran_kpi</code> / <code>ran_ume</code> / <code>native_db</code> / <code>cn_kpi</code> / <code>ms_sla</code>），
+不再按旧远端库或回退 SQLite 文件判定；<code>ipran_ume</code> 由 <code>pg_schema_freshness</code>
+的 31 天逐日覆盖专项检查，避免重复计数。<code>pg_schema_freshness</code> 在本地权威模式下
+缺日时也不再访问 <code>.19</code>，只报本机 PG 缺日。兼容模式（<code>KPI_REMOTE_WRITE=1</code>）仍走远端。</p>
 </blockquote>
 <p><a id="ch-03-s16"></a></p>
 <h4>写入：<code>backend/services/db/pg_mirror.py</code>（常驻守护）</h4>
@@ -16925,7 +16931,7 @@ Get-ChildItem D:\01_RPA\Task\my_app\log\heartbeat_*.json |
   Select-Object Name, LastWriteTime
 </code></pre>
 <ol start="5">
-<li>数据库新鲜度巡检由 <code>db_freshness_check</code> 每小时 :15 自动做，滞后会在其执行日志里给出调用链与检查方向（<code>task_registry.py:311-315</code>）。</li>
+<li>数据库新鲜度巡检由 <code>db_freshness_check</code> 每小时 :15 自动做，滞后会在其执行日志里给出调用链与检查方向（<code>task_registry.py:311-315</code>）。本地权威模式（<code>DB_MODE=pg</code> 且 <code>KPI_REMOTE_WRITE</code> 关闭）查本机 PG，不再按旧远端/回退 SQLite 判定；兼容模式仍查远端。</li>
 </ol>
 <p><a id="ch-13-s4"></a></p>
 <h4>本机 PG 镜像巡检（2026-11-22 新增）</h4>
