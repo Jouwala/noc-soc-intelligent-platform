@@ -1523,8 +1523,7 @@ def run_db_freshness_check() -> dict:
                     guidance=["检查 backend/services/db/local_kpi_write.py 的 SCHEMA_BY_DB"]))
                 continue
             try:
-                table_cache[db] = _pg_list_tables(schema)
-                db_reachable += 1
+                tables = _pg_list_tables(schema)
             except Exception as e:  # noqa: BLE001 —— 单库失败记录 stale，不拖垮整轮
                 table_cache[db] = None
                 stale_items.append(dict(
@@ -1536,6 +1535,22 @@ def run_db_freshness_check() -> dict:
                         "2. 检查 backend/.env 的 DATABASE_URL 与 MY_APP_DB_MODE=pg",
                         f"3. 确认写入链路是否写入了本机 PG {schema}",
                     ]))
+            else:
+                if not tables:
+                    # 空 schema 不是「全部新鲜」：没有任何表可查时若仍计可达，
+                    # 巡检会静默绿。按不可达/缺表显式记 stale。
+                    table_cache[db] = None
+                    stale_items.append(dict(
+                        db=f"pg:{schema}", table="*",
+                        reason=f"本机 PG schema {schema} 表清单为空（无表可查，不视为可达）",
+                        guidance=[
+                            f"1. 确认本机 PG schema {schema} 是否已建表："
+                            "python -m backend.services.db.pg_schema_freshness",
+                            "2. 检查写入链路是否写入了本机 PG / 是否连到正确的库",
+                        ]))
+                else:
+                    table_cache[db] = tables
+                    db_reachable += 1
         api_reachable = db_reachable > 0
 
         for check in REMOTE_CHECKS:
@@ -1599,24 +1614,26 @@ def run_db_freshness_check() -> dict:
                     continue
                 _check_remote_table(check, t, now, results, stale_items)
 
-    # ---------- 本地回退库检查 ----------
-    # 同时收集本地库最新日期，用于远程滞后时的对照提示
+    # ---------- 本地回退库检查（仅兼容模式）----------
+    # 本地权威模式下这些回退 SQLite 文件已不是权威源，不得再读取/计入巡检；
+    # 兼容模式同时收集本地库最新日期，用于远程滞后时的对照提示。
     local_latest_by_task = {}
-    for check in LOCAL_CHECKS:
-        path = check["path"]
-        if not os.path.exists(path):
-            results.append(dict(scope="local", db=check["label"], table="*",
-                                status="missing", detail=path))
-            continue
-        try:
-            tables = _local_tables(path)
-        except Exception as e:
-            stale_items.append(dict(db=check["label"], table="*",
-                                    reason=f"本地库无法打开: {e}",
-                                    guidance=[f"文件: {path}", "PRAGMA integrity_check 验证完整性"]))
-            continue
-        for t in tables:
-            _check_local_table(check, t, now, results, stale_items)
+    if not local_pg_mode:
+        for check in LOCAL_CHECKS:
+            path = check["path"]
+            if not os.path.exists(path):
+                results.append(dict(scope="local", db=check["label"], table="*",
+                                    status="missing", detail=path))
+                continue
+            try:
+                tables = _local_tables(path)
+            except Exception as e:
+                stale_items.append(dict(db=check["label"], table="*",
+                                        reason=f"本地库无法打开: {e}",
+                                        guidance=[f"文件: {path}", "PRAGMA integrity_check 验证完整性"]))
+                continue
+            for t in tables:
+                _check_local_table(check, t, now, results, stale_items)
 
     # ---------- 本机派生表检查 ----------
     # 2026-09-21 新增：这三张宽表是看板的唯一真相源，此前**不在任何新鲜度判定里**

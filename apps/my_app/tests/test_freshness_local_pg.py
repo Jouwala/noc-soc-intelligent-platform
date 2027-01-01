@@ -75,7 +75,11 @@ def test_run_db_freshness_check_uses_local_pg_not_remote(monkeypatch):
 
     monkeypatch.setattr(fc, "_api_list_tables", boom)
     monkeypatch.setattr(fc, "_api_window_max", boom)
-    monkeypatch.setattr(fc, "_check_local_table", lambda *a, **k: None)
+    def no_fallback_reads(*args, **kwargs):
+        raise AssertionError("本地权威模式不应读取 LOCAL_CHECKS 回退文件")
+
+    monkeypatch.setattr(fc, "_check_local_table", no_fallback_reads)
+    monkeypatch.setattr(fc, "_local_tables", no_fallback_reads)
     monkeypatch.setattr(fc, "_check_derived_table", lambda *a, **k: None)
     monkeypatch.setattr(fc, "_check_source_file", lambda *a, **k: None)
     monkeypatch.setattr(fc, "_check_app_db_table", lambda *a, **k: None)
@@ -89,6 +93,34 @@ def test_run_db_freshness_check_uses_local_pg_not_remote(monkeypatch):
     assert res["check_mode"] == "local_pg"
     assert res["api_reachable"] is True
     assert any(d.get("scope") == "local_pg" for d in res["details"])
+    assert not any(d.get("scope") == "local" for d in res["details"])
+
+
+def test_run_db_freshness_check_marks_empty_local_schema_unreachable(monkeypatch):
+    from backend.services.db import db_freshness_check as fc
+    from backend.services.db import pg_schema_freshness as pf
+    from backend.services.task import task_health_alert
+
+    monkeypatch.setattr(fc, "_local_pg_authoritative", lambda: True)
+    monkeypatch.setattr(fc, "_pg_list_tables", lambda schema: [])
+    monkeypatch.setattr(fc, "_pg_window_max",
+                        lambda schema, table, since: ("2027-01-01 00:00:00", None))
+    monkeypatch.setattr(fc, "_check_local_table", lambda *a, **k: None)
+    monkeypatch.setattr(fc, "_check_derived_table", lambda *a, **k: None)
+    monkeypatch.setattr(fc, "_check_source_file", lambda *a, **k: None)
+    monkeypatch.setattr(fc, "_check_app_db_table", lambda *a, **k: None)
+    monkeypatch.setattr(fc, "_check_task_execution_health",
+                        lambda *a, **k: (True, 0, {}))
+    monkeypatch.setattr(task_health_alert, "evaluate_and_notify",
+                        lambda *a, **k: {})
+    monkeypatch.setattr(pf, "check_all", lambda *a, **k: None)
+
+    res = fc.run_db_freshness_check()
+    assert res["check_mode"] == "local_pg"
+    assert res["db_reachable"] == 0
+    assert res["api_reachable"] is False
+    assert res["success"] is False
+    assert any("表清单为空" in str(s.get("reason", "")) for s in res["stale"])
 
 
 def test_pg_schema_stale_does_not_query_remote_in_local_mode(monkeypatch):

@@ -857,7 +857,9 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 <code>MAX(&quot;Begin Time&quot;)</code>（<code>ran_kpi</code> / <code>ran_ume</code> / <code>native_db</code> / <code>cn_kpi</code> / <code>ms_sla</code>），
 不再按旧远端库或回退 SQLite 文件判定；<code>ipran_ume</code> 由 <code>pg_schema_freshness</code>
 的 31 天逐日覆盖专项检查，避免重复计数。<code>pg_schema_freshness</code> 在本地权威模式下
-缺日时也不再访问 <code>.19</code>，只报本机 PG 缺日。兼容模式（<code>KPI_REMOTE_WRITE=1</code>）仍走远端。</p>
+缺日时也不再访问 <code>.19</code>，只报本机 PG 缺日。兼容模式（<code>KPI_REMOTE_WRITE=1</code>）仍走远端。
+本地权威模式<strong>跳过 <code>LOCAL_CHECKS</code> 的回退 SQLite 文件</strong>；任一 PG schema 表清单为空
+记为不可达/stale，不静默判绿。</p>
 </blockquote>
 <p><a id="ch-03-s16"></a></p>
 <h4>写入：<code>backend/services/db/pg_mirror.py</code>（常驻守护）</h4>
