@@ -107,7 +107,7 @@
       python restart_workers.py --groups n --reason "使 eFlow 对账删除生效"
       ```
       回滚手段：`EFLOW_RECONCILE_DELETE=0`（零改码关闭）、或 revert 本次提交。
-- [ ] **站点可用率取数改走本地 PG（2026-10-15，已定性、待观察上游）。** 站点可用率已从远端 UME HTTP（`192.168.100.19:8765`）改为**本地 PG 优先、远端回退**，代码在 `apps\my_app\backend\services\site_availability_service.py`（`PG_SPEC` / `_load_pg_tech` / `_load_tech`，快照 `..._bak_20261015_PG双模前`）。
+- [ ] **站点可用率取数改走本地 PG（2026-10-15，已定性、待观察上游；2027-01-01 起禁用远端回退）。** 站点可用率已从远端 UME HTTP（`192.168.100.19:8765`）改为**只读本机 PG**（读失败/空结果显式登记错误，不再回退远端），代码在 `apps\my_app\backend\services\site\site_availability_service.py`（`_load_tech`）。
   - **2G / 3G 两源等价**：重叠键 100% 一致、零值差异；且 PG 严格超集（另有 47 个站点在 `master_site_db` 里但远端查不到 —— 切换后这些站从"空白"变为有数据）。同时去掉对 .19 HTTP API 的运行时依赖。
   - **4G 已定性（2026-10-15 实测 UME 直查）**：用 MS SLA 的 FDD 模板对 2026-10 整月直查 UME 自身（`10.100.28.27:28001`）当裁判，5342 条：
     - 只切换 `indexfillingtype`（`default` vs `zeroDenominator`）→ **5342/5342 逐行完全相同**，故**该设置不是差异根因**（原假设已证伪）。
@@ -117,15 +117,15 @@
 - [x] **看板取数改本机 PG（2026-11-22，如意定「从 .19 远程库取数的都改用本机 PG」）。**
   第一批已落地：`db_ps_cs_cn`（CN KPI 全系列 + MOU/CCN 邮件）与 `ran_kpi_daily`
   （RAN 15min）增量镜像到本机 PG（schema `cn_kpi` / `ran_kpi`，后端每 5 分钟守护），
-  读侧 `query_data` 本机 PG 优先、缺表/空结果自动回退 .19。
+  读侧 `query_data` 2027-01-01 起只读本机 PG：缺表/异常显式报错，不再自动回退 .19。
   代码：`backend/services/db/pg_mirror.py`、`pg_mirror_daemon.py`、`pg_query.py`、
   `pg_sql_compat.py`；CN 15min/5min/小时/CN KPI/CS·PS 分组页、RAN 15min、
   International/MOU 邮件、CCN Free Rating 已切。
   实测：23 个 CN KPI 组件与 33 个 CS/PS 分组组件逐行对拍远端一致（仅 0.01 级浮点舍入），
-  CN 15min 整页 0.6s、CS 分组 0.37s。回退：`PG_READ_ENABLED=0` / `PG_MIRROR_ENABLED=0`。
+  CN 15min 整页 0.6s、CS 分组 0.37s。开关：`PG_READ_ENABLED=0`（关闭本机 PG 读通道并报错）/ `PG_MIRROR_ENABLED=0`。
   **第二批（2026-11-22 同日完成）**：① native 看板 93 个组件（`db.sqlite3` 58 +
   `db_ps_cs_cn` 33 + `fw_db` 2）已切本机 PG（`native_db` / `cn_kpi` / `fw_native`），
-  PG 优先、缺表/空结果回退本机 SQLite 镜像/远端；`db.sqlite3` 只镜像看板引用的 8 张表。
+  只读本机 PG → 本机 SQLite 镜像（若启用），不回退远端；`db.sqlite3` 只镜像看板引用的 8 张表。
   逐组件对拍远端：93/93 可执行，85 个逐行一致，8 个仅 0.01 级浮点舍入。
   **仍保留**：② `db_freshness_check` / 各 health 探针读远端（诊断用途）；
   ③ IP RAN 的 `mirror_rows_to_local` 与通用镜像可考虑合并（当前保留，因按 ME 水位）。

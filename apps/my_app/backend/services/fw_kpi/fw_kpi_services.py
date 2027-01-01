@@ -140,7 +140,7 @@ WRITE_LOCAL_MIRROR = os.environ.get("FW_KPI_WRITE_LOCAL", "1").strip().lower() n
 EMAIL_REPORTS_DIR = os.path.join(MY_APP_DIR, "email_reports")
 
 # 邮件名单（远程共享目录）
-EMAIL_LIST_DIR = r"Y:\01_RPA\LBR_Tools\KPI\FW\fw_email"
+EMAIL_LIST_DIR = os.path.join(MY_APP_DIR, "data", "email_recipients", "fw")
 SS_EMAIL_FILE = os.path.join(EMAIL_LIST_DIR, "ss_email.txt")
 CC_EMAIL_FILE = os.path.join(EMAIL_LIST_DIR, "cc_email.txt")
 

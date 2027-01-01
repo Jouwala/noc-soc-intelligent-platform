@@ -425,8 +425,6 @@ def save_rows(rows: list[dict], snapshot_ts: str) -> dict:
 
 # output_socket 输出目录：每次同步/邮件只保留「最新一份」数据文件（见 cleanup_output_socket）
 BATT_OUTPUT_DIR = Path(__file__).resolve().parent / "output_socket"
-# 远程 FTP 收件人名单目录（内含 ss_email.txt 主送 / cc_email.txt 抄送）
-BATT_EMAIL_REMOTE = "/01_RPA/LBR_Tools/KPI/Battary/battary_email"
 # Excel 备份目录：Battery KPI Email 任务把生成的 Excel 复制到这里作为备份数据（目录不存在自动创建）
 BATT_BACKUP_DIR = Path(os.environ.get("BATT_BACKUP_DIR", BATT_DATA_DIR / "backups"))
 
@@ -1113,7 +1111,7 @@ def _run_battery_email_impl(to: str | None = None, cc: str | None = None) -> dic
     to_arg, cc_arg = get_email_recipients("battery_email", to, cc)
     if not to_arg:
         return {"success": False,
-                "error": f"收件人为空（{BATT_EMAIL_REMOTE} 缺少 ss_email.txt 或为空）"}
+                "error": "收件人为空（本机 Settings 未保存名单，且已禁用远端 .19 回退）"}
 
     # 3) 发送（owa_mail_report.py via EWS，含瞬时错误重试）
     res = ker._run_script(

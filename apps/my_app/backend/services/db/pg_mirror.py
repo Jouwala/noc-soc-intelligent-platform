@@ -27,7 +27,7 @@ my_app 的一批看板仍在**跨机**读 .19 的 SQLite（db_ps_cs_cn / ran_kpi
 `PG_MIRROR_ENABLED` 默认 0（镜像任务/手工任务都跳过）、`PG_MIRROR_DAEMON` 默认 0
 （后端不启动镜像守护线程）。远程写入已默认关闭，镜像若仍开启会用远端旧快照覆盖本机
 权威；回填或回退双写时才显式设 `PG_MIRROR_ENABLED=1`（必要时 `PG_MIRROR_DAEMON=1`）。
-读侧本身还有「PG 缺表/空结果 → 远端」的回退（见 `pg_query.query_data`）。
+读侧已改为只读本机 PG：缺表/查询失败直接报错，不再有「回退远端」（见 `pg_query.query_data`）。
 """
 from __future__ import annotations
 

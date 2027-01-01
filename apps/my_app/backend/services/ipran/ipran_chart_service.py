@@ -3,13 +3,11 @@
 IP RAN M6K-FW Chart Email Service
 ==================================
 
-从远程 API 或本地数据库查询 HQ_M6K_FW_bnctp_15mins 表，按指定 ME + SmartGroup 组合
+从本机数据库查询 HQ_M6K_FW_bnctp_15mins 表，按指定 ME + SmartGroup 组合
 生成折线图（过去 3 天 15分钟粒度），然后通过 EWS 发送邮件。
 
-数据源优先级：
-  1. 远程 API (http://192.168.100.19:8765/api/read)
-  2. data/ipran_ume/ipran_ume_kpi.sqlite3（本地 SQLite）
-  3. data/ipran_ume/exports/（Excel 降级方案）
+数据源：只读本机 PG `ipran_ume`（PG 模式下经 get_raw_connection 读取）；
+2027-01-01 起删除远端 API 与旧 Excel 兜底，本机无数据时显式记录失败。
 
 筛选条件（3 组）：
   1. ME=HQ-M6K-8S_Plus_PS01, Measure Object=SmartGroup:9
@@ -21,7 +19,6 @@ IP RAN M6K-FW Chart Email Service
 """
 from __future__ import annotations
 
-import glob
 import logging
 import os
 import subprocess
@@ -50,12 +47,11 @@ import numpy as np
 # ===== 路径配置 =====
 MY_APP_DIR = Path(__file__).resolve().parent.parent.parent.parent
 DB_PATH = MY_APP_DIR / "data" / "ipran_ume" / "ipran_ume_kpi.sqlite3"
-EXCEL_EXPORTS_DIR = MY_APP_DIR / "data" / "ipran_ume" / "exports"
 OUTPUT_DIR = MY_APP_DIR / "TMP" / "ipran_charts"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 EMAIL_REPORTS_DIR = MY_APP_DIR / "email_reports"
-EMAIL_LIST_DIR = Path(r"Y:\01_RPA\LBR_Tools\KPI\IPRAN\ip_ran_email")
+EMAIL_LIST_DIR = MY_APP_DIR / "data" / "email_recipients" / "ipran_m6k"
 SS_EMAIL_FILE = EMAIL_LIST_DIR / "ss_email.txt"
 
 # 正文里的内嵌图片插入点，必须与 email_reports/owa_mail_report.py 的
@@ -111,112 +107,6 @@ def _resolve_recipients() -> Tuple[list, list]:
     return to_list, cc_list
 
 
-def _query_remote_api(me: str, measure_obj: str, table_name: str) -> Optional[pd.DataFrame]:
-    """尝试从远程 API 读取 IP RAN 数据。
-    支持两种表结构：
-    - 宽表：Receive/Send Traffic Rate(Mbps) 作为独立列
-    - EAV：Counter + Counter Value 列（需 pivot）
-    """
-    try:
-        from backend.services.remote.remote_db_reader import get_remote_reader
-        
-        reader = get_remote_reader()
-        
-        # 先检查 API 是否可达
-        try:
-            health = reader.health_check()
-            if health.get("status") != "ok":
-                logger.warning("远程 API 健康检查失败")
-                return None
-        except Exception as e:
-            logger.warning(f"无法连接远程 API: {e}")
-            return None
-        
-        # 调用查询 API（先查所有列，自动适配表结构）
-        try:
-            result = reader.read_table(
-                db="ipran_ume_kpi.sqlite3",
-                table=table_name,
-                columns=None,  # 查所有列
-                where=f'"ME" = "{me}" AND "Measure Object" = "{measure_obj}"',
-                limit=10000
-            )
-            
-            if not result.get("success") or not result.get("rows"):
-                logger.warning(f"远程 API 返回空结果 (ME={me}, MO={measure_obj})")
-                return None
-            
-            df = pd.DataFrame(result["rows"], columns=result["columns"])
-            cols = df.columns.tolist()
-            
-            # 验证数据有效性：数值列必须包含实际数字，不能是列名字符串
-            candidate_numeric = ["Counter Value", "Receive Traffic Rate(Mbps)",
-                                 "Send Traffic Rate(Mbps)"]
-            check_cols = [c for c in candidate_numeric if c in cols]
-            if check_cols:
-                sample = pd.to_numeric(df[check_cols].iloc[:5].stack(), errors='coerce')
-                if sample.notna().sum() == 0:
-                    logger.warning(
-                        f"远程 API 返回数据无效（数值列全为字符串），"
-                        f"降级到本地 SQLite (ME={me}, MO={measure_obj})")
-                    return None
-            
-            # 自动检测表结构
-            if "Counter" in cols and "Counter Value" in cols:
-                # EAV 格式：需要 pivot
-                df["Counter Value"] = pd.to_numeric(df["Counter Value"], errors='coerce')
-                df["Begin Time"] = pd.to_datetime(df["Begin Time"], errors='coerce')
-                
-                # Pivot: Counter 值变为列
-                pivot = df.pivot_table(
-                    index=["Begin Time", "ME", "Measure Object"],
-                    columns="Counter",
-                    values="Counter Value",
-                    aggfunc='first'
-                ).reset_index()
-                
-                # 重命名
-                rename_map = {}
-                for c in pivot.columns:
-                    if "Receive" in str(c) and "Traffic" in str(c):
-                        rename_map[c] = "ingress_util"
-                    elif "Send" in str(c) and "Traffic" in str(c):
-                        rename_map[c] = "egress_util"
-                df = pivot.rename(columns=rename_map)
-                
-            else:
-                # 宽表格式：直接重命名
-                df = df.rename(columns={
-                    "Receive Traffic Rate(Mbps)": "ingress_util",
-                    "Send Traffic Rate(Mbps)": "egress_util"
-                })
-            
-            # 确保数值类型
-            for col in ["ingress_util", "egress_util"]:
-                if col in df.columns:
-                    df[col] = pd.to_numeric(df[col], errors='coerce')
-            
-            df = df.dropna(subset=["ingress_util", "egress_util"], how='all')
-            if "Begin Time" in df.columns:
-                df["Begin Time"] = pd.to_datetime(df["Begin Time"], errors='coerce')
-                df = df.dropna(subset=["Begin Time"])
-            
-            logger.info(f"从远程 API 读取到 {len(df)} 行数据 (ME={me}, MO={measure_obj}, 表={table_name})")
-            return df
-            
-        except Exception as e:
-            error_msg = str(e)
-            if "404" in error_msg or "not found" in error_msg.lower():
-                logger.warning("远程 API 不支持 /api/read 端点，使用降级方案")
-            else:
-                logger.warning(f"远程 API 查询失败: {e}")
-            return None
-        
-    except Exception as e:
-        logger.warning(f"远程 API 查询失败 (ME={me}, MO={measure_obj}): {e}")
-        return None
-
-
 def _read_from_sqlite(me: str, measure_obj: str, table_name: str, days_back: int = 3) -> Optional[pd.DataFrame]:
     """从本地 SQLite 读取数据。table_name 必须显式传入，不同 SmartGroup 对应不同表。"""
     if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
@@ -256,80 +146,15 @@ def _read_from_sqlite(me: str, measure_obj: str, table_name: str, days_back: int
         return None
 
 
-def _read_from_excel_fallback(me: str, measure_obj: str) -> Optional[pd.DataFrame]:
-    """降级方案：从 Excel 导出文件读取数据。"""
-    pattern = str(EXCEL_EXPORTS_DIR / "*HQ*M6K*FW*.xlsx")
-    files = glob.glob(pattern)
-    if not files:
-        return None
-    
-    latest_file = max(files, key=os.path.getmtime)
-    logger.info(f"使用降级方案从 Excel 读取: {os.path.basename(latest_file)}")
-    
-    try:
-        df = pd.read_excel(latest_file, sheet_name='Sheet0')
-        
-        # 查找列名
-        col_map = {}
-        for col in df.columns:
-            col_lower = str(col).lower()
-            if "begin" in col_lower and "time" in col_lower:
-                col_map[col] = "Begin Time"
-            elif col == "ME":
-                col_map[col] = "ME"
-            elif "measure" in col_lower or "object" in col_lower:
-                col_map[col] = "Measure Object"
-            elif "ingress" in col_lower or "uplink" in col_lower:
-                col_map[col] = "C019911991"
-            elif "egress" in col_lower or "downlink" in col_lower:
-                col_map[col] = "C019901990"
-        
-        if col_map:
-            df = df.rename(columns=col_map)
-        
-        if "ME" in df.columns:
-            df = df[df["ME"].astype(str) == me]
-        if "Measure Object" in df.columns:
-            df = df[df["Measure Object"].astype(str) == measure_obj]
-        
-        if df.empty:
-            return None
-        
-        if "Begin Time" in df.columns:
-            df["Begin Time"] = pd.to_datetime(df["Begin Time"], errors="coerce")
-            df = df.dropna(subset=["Begin Time"])
-        
-        if "C019911991" not in df.columns and len(df.columns) > 2:
-            df["C019911991"] = df.iloc[:, 2]
-        if "C019901990" not in df.columns and len(df.columns) > 3:
-            df["C019901990"] = df.iloc[:, 3]
-        
-        df = df.rename(columns={"C019911991": "ingress_util", "C019901990": "egress_util"})
-        return df
-    except Exception as e:
-        logger.error(f"Excel 读取失败: {e}")
-        return None
-
-
 def query_data(me: str, measure_obj: str, table_name: str, days_back: int = 3) -> Optional[pd.DataFrame]:
-    """查询数据，优先级：本机（PG/SQLite）→ 远端 API → Excel。
-
-    2026-11-22 起本机优先：`_read_from_sqlite` 在 `MY_APP_DB_MODE=pg` 下经
-    `get_raw_connection(logical_name="ipran_ume")` 读本机 PG，与原生看板一致；
-    远端只在本机缺该 ME/区间时回退。
-    """
+    """只读本机 PG `ipran_ume`；无数据时返回 None，由调用方显式记录失败。"""
     # 1. 本机（PG 模式下即 ipran_ume schema）
     df = _read_from_sqlite(me, measure_obj, table_name, days_back)
     if df is not None and not df.empty:
         return df
-
-    # 2. 回退远端 API
-    df = _query_remote_api(me, measure_obj, table_name)
-    if df is not None and not df.empty:
-        return df
-
-    # 3. 降级到 Excel
-    return _read_from_excel_fallback(me, measure_obj)
+    logger.warning("IP RAN 本机 PG 无数据 (ME=%s, MO=%s, 表=%s, days_back=%s)",
+                   me, measure_obj, table_name, days_back)
+    return None
 
 
 def _detect_granularity(time_series: pd.Series) -> str:

@@ -65,16 +65,11 @@ EMAIL_REPORTS_DIR = MY_APP_DIR / "email_reports"
 # 可用 MY_APP_REPORT_PY 显式指定。不再写死 D:\01_RPA 绝对路径，避免副本依赖源目录。
 _MANAGED_VENV_PY = os.environ.get("MY_APP_REPORT_PY") or sys.executable
 
-# ---- 数据 / 名单目录（远程用 FTP 路径字符串；本地用 Path）----
+# ---- 数据目录（全部本机；收件人名单走本地 Settings，不再读远端 FTP/UNC）----
 _MS_SLA_DATA = MY_APP_DIR / "data" / "ms_sla"                       # 本地
-_MS_SLA_EMAIL = "/01_RPA/LBR_Tools/KPI/MS_SLA/email"                # 远程 FTP
-_SP_DATA = "/01_RPA/LBR_Tools/SP/sp_report"                        # 远程 FTP（已弃用，见 _SP_LOCAL_DATA）
-_SP_EMAIL = "/01_RPA/LBR_Tools/SP/sp_report/email"                  # 远程 FTP（已弃用，见 _SP_EMAIL_UNC）
 # SP 报表：生成端已集成到 my_app（sp_report_gen 服务），产物输出到本地 data/sp_email；
-# 邮件收件人名单仍用远程共享路径（用户指定）
+# 邮件收件人名单由 Settings 本地保存
 _SP_LOCAL_DATA = MY_APP_DIR / "data" / "sp_email"
-from backend.config.remote_host import get_remote_host
-_SP_EMAIL_UNC = rf"\\{get_remote_host()}\e\01_RPA\LBR_Tools\SP\sp_report\email"
 _SP_GEN_SCRIPT = Path(__file__).resolve().parent.parent / "sp_report_gen" / "gernarate_sp_report.py"
 # SP 周报（任务 sp_weekly_report，2026-11-03 新增）：每周一 07:00 生成「上一个完整
 # 自然周（上周一→上周日）」的周报 xlsx 并邮件发送。周期按自然周对齐（end = 最近一个
@@ -239,19 +234,6 @@ def _resolve_python() -> str:
     return sys.executable
 
 
-def _resolve_recipients_remote(email_dir_remote: str, to: Optional[str], cc: Optional[str]):
-    """从远程 FTP 名单读取主送/抄送。to/cc 显式传入时优先（测试用）。"""
-    import backend.services.remote.remote_ftp as rf
-
-    ss_text = rf.read_text(f"{email_dir_remote}/ss_email.txt")
-    cc_text = rf.read_text(f"{email_dir_remote}/cc_email.txt")
-    to_list = rf.parse_addresses(ss_text)
-    cc_list = rf.parse_addresses(cc_text)
-    to_arg = to if to is not None else (";".join(to_list) or None)
-    cc_arg = cc if cc is not None else ";".join(cc_list)
-    return to_arg, cc_arg
-
-
 def _pick_consolidated(files: List[Path]) -> Optional[Path]:
     """在下载的 Excel 中优先选「非分站点」的合并总表（文件名不含 ' - Liberia'）；
     否则按 mtime 取最新。返回 None 表示没有 Excel。"""
@@ -407,24 +389,6 @@ def run_ms_wo_sla(to: str = None, cc: str = None) -> dict:
     )
 
 
-def _resolve_recipients_unc(email_dir_unc: str, to: Optional[str], cc: Optional[str]):
-    """从远程共享路径(UNC)名单读取主送/抄送。to/cc 显式传入时优先（测试用）。"""
-    import backend.services.remote.remote_ftp as rf
-
-    def _read(name: str) -> str:
-        p = Path(email_dir_unc) / name
-        try:
-            return p.read_text(encoding="utf-8-sig", errors="replace")
-        except Exception:
-            return ""
-
-    to_list = rf.parse_addresses(_read("ss_email.txt"))
-    cc_list = rf.parse_addresses(_read("cc_email.txt"))
-    to_arg = to if to is not None else (";".join(to_list) or None)
-    cc_arg = cc if cc is not None else ";".join(cc_list)
-    return to_arg, cc_arg
-
-
 def run_sp_report_generate(to: str = None, cc: str = None) -> dict:
     """SP 备件报表生成：从 SFTP 下载数据，生成 Comsumables / SpareParts
     Inbound&Outbound&Inventory 报表到本地 data/sp_email（邮件任务随后发送）。
@@ -479,8 +443,8 @@ def run_sp_weekly_report(to: str = None, cc: str = None, week_end: str = None) -
       2) 用 ``owa_mail_report.py`` 把该 xlsx 作为附件发出，主题同为
          ``SP Weekly Report <start> to <end>``。
 
-    收件人走 Settings → 邮件收件人 的 ``sp_weekly_report`` 分组；未配置时回退
-    SP 报表共享名单（``_SP_EMAIL_UNC`` 下的 ss_email.txt / cc_email.txt）。
+    收件人走 Settings → 邮件收件人 的 ``sp_weekly_report`` 分组；未配置时默认
+    为空并显式报错（2027-01-01 起已移除远端共享名单回退）。
 
     ``week_end`` 仅供测试/补发指定周期（YYYY-MM-DD，**必须是周日**）；日常留空，
     由生成器自动取「最近一个已结束的周日」作为结束日 —— 周期恒为完整自然周
@@ -1813,7 +1777,6 @@ def run_ran_availability(to: str = None, cc: str = None) -> dict:
 # =====================================================================
 # 6. Packet Loss 丢包看板日报邮件
 # =====================================================================
-_PL_EMAIL = "/01_RPA/LBR_Tools/KPI/packet_lost/pl_email"
 _PL_DATA_DIR = MY_APP_DIR / "data" / "packet_lost"
 _PL_SCREENSHOT_PREFIX = "_dashboard_screenshot"
 _PL_DASHBOARD_URL = "https://localhost/myapp/?page=packet_loss&lang=en"
@@ -2034,11 +1997,9 @@ def run_packet_loss_email(to: str = None, cc: str = None) -> dict:
 
     附件：最新生成的 Packet_Loss_Status_Output Automation *.xlsx。
     内嵌图片：丢包看板网页全屏截图（Playwright headless）。
-    收件人/抄送：远程 ``_PL_EMAIL`` 的 ss_email.txt / cc_email.txt；
+    收件人/抄送：本地 Settings 的 ``packet_loss_email`` 分组（已移除远端名单回退）；
                显式传 ``to`` / ``cc`` 时覆盖（用于测试）。
     """
-    import backend.services.remote.remote_ftp as rf
-
     # ---- 1. 截图 ----
     try:
         screenshot = _capture_packet_loss_screenshot()

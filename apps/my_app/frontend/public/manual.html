@@ -457,7 +457,7 @@ schemas/   预留，实际为空
 ⚠ <code>person</code> 走第 2 条的原因：它的建议间隔是 300s，用户当年反馈「刷新太快」实际指的是<strong>每 5 分钟一次的整页重建</strong> —— Leaflet 地图销毁重建、flyTo 回全国视角、图层与县名标签全部重画，在门户 iframe 里就是一下闪白。页面侧的 <code>load(silent)</code> 因此<strong>不清 loading、不清 error、失败时保留旧数据</strong>（详见 <code>PersonMap.tsx</code> 取数处注释）。新页加入 <code>AR_INPLACE_REFRESH_PAGES</code> 前必须确认它的取数能在不清 loading 的前提下重跑。
 ⚠ <code>cn_kpi_5mins</code> 走第 2 条的原因（2026-11-10）：硬重挂载会把 <code>data</code> 清成 null，而页面在 <code>loading &amp;&amp; !data</code> 时只画一个 Spin。overview 要打远端 11 个组件（每个还先探一次列名），取数期间整页就是页头加转圈；刷新间隔短于取数耗时时，下一轮重挂载会把还没落地的 <code>setState</code> 一起丢掉，页面可以一直空白。改为 <code>CnKpi5mins.tsx</code> 的 <code>load({ silent: true })</code>：不清 loading、失败保留上一帧。后端 <code>get_overview</code> 同时单飞（后来的请求等进行中的那一轮）并把列名缓存 10 分钟，避免刷新叠在慢查询上把远端打满。
 ⚠ <code>cs_cn_kpi</code> / <code>ps_cn_kpi</code> 的冷取数（2026-11-22）：远端只读 SQL API（<code>.19:8765</code>）与采集/同步任务共用一台机器，实测连 <code>SELECT 1</code> 都会偶发等 3~5s，单个组件从 20ms 涨到 15s；20 个组件 / 6 并发最坏能把整页拖到 4 分钟，浏览器 120s 就 499（<code>?page=cs_cn_kpi</code> 08:42 实测）。<code>cn_kpi_split_service.get_overview</code> 现为：整页 20s 预算（超时组件带 <code>timeout/error</code> 返回）+ 同 <code>(board,start,end)</code> 单飞 + 残缺页不写缓存 + 全失败回退上一份完整结果（<code>meta.stale</code>，页面顶部有黄色提示）。参数走 <code>CN_KPI_SPLIT_BUILD_BUDGET</code> / <code>CN_KPI_SPLIT_CACHE_TTL</code> / <code>CN_KPI_SPLIT_STALE_MAX</code>。<strong>根因在远端 API 的排队/锁等待，不在 SQL</strong>（794 行的表 <code>COUNT(*)</code> 也要 5s），远端修好前不要调大预算。
-✅ <strong>2026-11-22 已从根上解决</strong>：<code>pg_mirror</code> 把 <code>db_ps_cs_cn</code> 增量镜像到本机 PG，<code>query_data</code> 本机优先、缺表/空结果才回退远端。实测 CS 分组整页 <strong>0.37s</strong>、CN 15min <strong>0.6s</strong>、CN KPI 23 组件 <strong>0.66s</strong>。上面的 20s 预算/单飞/旧值回退保留作<strong>远端回退路径</strong>的保护，不要删。</li>
+✅ <strong>2026-11-22 已从根上解决</strong>：<code>db_ps_cs_cn</code> 数据已落到本机 PG，实测 CS 分组整页 <strong>0.37s</strong>、CN 15min <strong>0.6s</strong>、CN KPI 23 组件 <strong>0.66s</strong>。<strong>2027-01-01 起 <code>query_data</code> 只读本机 PG、缺表/异常显式报错，不再回退 <code>.19</code></strong>；上面的 20s 预算/单飞/旧值回退保留作<strong>本机查询超时与页面显示</strong>的保护，不要删。</li>
 </ol>
 </li>
 <li><strong>生效间隔</strong>通过 <code>localStorage['myapp_auto_refresh_effective']</code> 公开给 legacy 页（未开启=0）。旧版同时公开的「本页是否看板」标记 <code>myapp_auto_refresh_is_board</code> 随白名单一起删除，外壳挂载时清掉残留值（缓存了旧协议脚本的直开页会读它，残留 <code>'0'</code> 会让本页拒绝自刷）。</li>
@@ -876,16 +876,17 @@ SQLite</strong>。<code>task_schedule_config</code> 尤其特殊：判定<strong
 <li>隔离副本（<code>ISOLATED_COPY.flag</code> / <code>.smoke-runner</code>）<strong>不启动</strong>守护，避免冒烟栈
 打生产远端。</li>
 <li>原生看板的取数层（<code>dashboard_service.query</code>）把 3 个历史库的别名换成
-<code>__local_pg__:&lt;schema&gt;</code>，<strong>PG 优先 → 本机 SQLite 镜像 → 远端</strong>三级回退；
-<code>NATIVE_BOARD_PG=0</code> 一键恢复旧行为（仍走本机镜像）。</li>
+<code>__local_pg__:&lt;schema&gt;</code>，<strong>只读本机 PG</strong>；PG 异常时最多尝试本机 SQLite
+镜像（若启用），<strong>不再回退 <code>.19</code> 远端</strong>。<code>NATIVE_BOARD_PG=0</code> 恢复只读本机 SQLite 镜像。</li>
 </ul>
 <p><a id="ch-03-s17"></a></p>
-<h4>读取：<code>backend/services/db/pg_query.py</code>（PG 优先、远端回退）</h4>
+<h4>读取：<code>backend/services/db/pg_query.py</code>（只读本机 PG，fail-closed）</h4>
 <p>页面取数统一走 <code>query_data(sql, db=...)</code>：</p>
 <ol>
-<li><code>PG_READ_ENABLED=1</code> 且 <code>MY_APP_DB_MODE=pg</code> → 先在本机 PG 执行；</li>
-<li>PG 缺表 / 方言不支持 / 返回 0 行 → 回退 <code>.19</code>（<code>query_remote</code>），行为与改造前一致；</li>
-<li>远端也空 → 返回 PG 的空结果（形状一致）。</li>
+<li><code>PG_READ_ENABLED=1</code> 且 <code>MY_APP_DB_MODE=pg</code> → 在本机 PG 执行；</li>
+<li>返回 0 行是合法结果，原样返回（不替换成旧数据）；</li>
+<li>PG 缺表 / 方言不支持 / 查询异常 → <strong>显式抛错</strong>（<code>RuntimeError</code>，文案含
+「已禁用远端回退」）；非 PG 模式或未映射 schema 也直接抛错，不再回落 <code>.19</code>。</li>
 </ol>
 <p>SQL 仍是<strong>唯一真相源</strong>（<code>cn_kpi_service.WIDGETS</code> / <code>cn_kpi_split_widgets</code> 等），
 PG 侧只做最小改写（<code>to_pg_sql</code>）：</p>
@@ -967,7 +968,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 <tr>
 <td><code>PG_READ_ENABLED</code></td>
 <td><code>1</code></td>
-<td>关闭 PG 读通道，全部回远端（零改码回退）</td>
+<td>关闭 PG 读通道（<code>query_data</code> 直接报错，<strong>不再切回远端</strong>）</td>
 </tr>
 <tr>
 <td><code>NATIVE_BOARD_PG</code></td>
@@ -1045,8 +1046,8 @@ skipped（如 <code>no-unique-key</code> / <code>mirror-busy</code>）一律抛�
 <li>回退（仅当需重新启用远端双写）：<code>KPI_REMOTE_WRITE=1</code>、<code>LOCAL_KPI_DIRECT_WRITE=1</code>、
 <code>PG_MIRROR_DAEMON=1</code>，重启后端；本机历史数据保留，远端在本机停止写入之后缺的
 窗口需按远端为准重新对账/回填（勿反向覆盖本机已有新行）。</li>
-<li><code>query_data</code> 的远端回退代码仍保留作故障兜底，但镜像守护停用后正常读取均命中本机 PG；
-<code>bp_report_sync</code> 为硬本机读，不走该回退。</li>
+<li>2027-01-01 起 <code>query_data</code> 的远端回退代码已删除：本机 PG 缺表/异常直接报错，
+不再静默给旧数据；<code>bp_report_sync</code> 同样是硬本机读。</li>
 </ol>
 </blockquote>
 <p>对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：</p>
@@ -16928,7 +16929,7 @@ Get-ChildItem D:\01_RPA\Task\my_app\log\heartbeat_*.json |
 </ol>
 <p><a id="ch-13-s4"></a></p>
 <h4>本机 PG 镜像巡检（2026-11-22 新增）</h4>
-<p>CN / RAN 看板改为「本机 PG 优先、远端回退」后，页面慢或数字停在旧值，先看镜像。</p>
+<p>CN / RAN 看板已改为只读本机 PG（2027-01-01 起禁用远端回退）；页面报错或数字停在旧值，先看本机数据与同步任务。</p>
 <pre><code class="language-powershell">cd D:\02_olbr_portal\apps\my_app
 
 # ① 每个远端库在 PG 里的表、行数、水位、上次整表刷新时间
@@ -16963,9 +16964,9 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 </thead>
 <tbody>
 <tr>
-<td>页面慢，但数字对</td>
-<td><code>PG_READ_ENABLED</code> 是否被设成 0；<code>query_pg</code> 日志是否有缺表/方言回退</td>
-<td>回退到了 .19（慢但正确）</td>
+<td>页面报错「已禁用远端回退」</td>
+<td><code>PG_READ_ENABLED</code> 是否被设成 0；<code>query_pg</code> 日志是否有缺表/方言错误</td>
+<td>本机 PG 读通道不可用；不会回退 .19，需修本机 PG/缺表</td>
 </tr>
 <tr>
 <td>数字停在几小时前</td>
@@ -16973,9 +16974,9 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 <td>镜像守护没跑 / 该表没有时间列只能整表重拉</td>
 </tr>
 <tr>
-<td>页面整块空白</td>
+<td>页面整块空白/报错</td>
 <td>PG 表是否存在；<code>pg_query</code> 是否报方言错误</td>
-<td>两者都会回退远端，不该空白；若远端也空，查上游同步任务</td>
+<td>本机缺表或查询异常会显式报错，不再回退远端；补表后查上游同步任务</td>
 </tr>
 <tr>
 <td><code>date</code> 比较报 <code>text = date</code></td>
@@ -16985,8 +16986,9 @@ python -m backend.services.db.pg_mirror --db db.sqlite3
 </tbody>
 </table>
 <blockquote>
-<p>回退开关：<code>PG_READ_ENABLED=0</code>（读）/ <code>PG_MIRROR_ENABLED=0</code>（镜像）/
-<code>PG_MIRROR_DAEMON=0</code>（只停守护，保留 CLI）。改环境变量后需重启后端。
+<p>开关：<code>PG_READ_ENABLED=0</code> 会关闭本机 PG 读通道并直接报错（<strong>不是回退远端</strong>）；
+<code>PG_MIRROR_ENABLED=0</code>（镜像）/ <code>PG_MIRROR_DAEMON=0</code>（只停守护，保留 CLI）。
+改环境变量后需重启后端。
 细节与 SQL 改写规则见 <code>03-data-layer.md</code>「远端 SQLite → 本机 PG 镜像」。</p>
 </blockquote>
 <p><a id="ch-13-s5"></a></p>

@@ -3,12 +3,10 @@
 CNN Free Rating Group Chart Email Service
 ==========================================
 
-从远程 API 或 Excel 导出文件查询 FREE_RATING_GROUP_TEMPLATE_OSS_update_UME 数据，
+从本机 PG `cn_kpi` 查询 FREE_RATING_GROUP_TEMPLATE_OSS_update_UME 数据，
 按 Measurement Object 过滤生成折线图（时间序列），然后通过 EWS 发送邮件。
 
-数据源优先级：
-  1. 远程 API (http://192.168.100.19:8765/api/read)
-  2. data/cnn_ume/exports/（Excel 降级方案）
+数据源：只读本机 PG `cn_kpi`；2027-01-01 起删除远端 API 与旧 Excel 兜底。
 
 筛选条件（4 个 Measurement Object）：
   - 30
@@ -21,7 +19,6 @@ CNN Free Rating Group Chart Email Service
 """
 from __future__ import annotations
 
-import glob
 import logging
 import os
 import subprocess
@@ -48,12 +45,11 @@ import pandas as pd
 
 # ===== 路径配置 =====
 MY_APP_DIR = Path(__file__).resolve().parent.parent.parent.parent
-EXCEL_EXPORTS_DIR = MY_APP_DIR / "data" / "cnn_ume" / "exports"
 OUTPUT_DIR = MY_APP_DIR / "TMP" / "ccn_free_rating_charts"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 EMAIL_REPORTS_DIR = MY_APP_DIR / "email_reports"
-EMAIL_LIST_DIR = Path(r"Y:\01_RPA\LBR_Tools\KPI\CCN\ccn_email")
+EMAIL_LIST_DIR = MY_APP_DIR / "data" / "email_recipients" / "ccn"
 SS_EMAIL_FILE = EMAIL_LIST_DIR / "ss_email.txt"
 CC_EMAIL_FILE = EMAIL_LIST_DIR / "cc_email.txt"
 
@@ -100,113 +96,54 @@ def _resolve_recipients() -> Tuple[list, list]:
     return to_list, cc_list
 
 
-def _query_remote_api(mo: str) -> Optional[pd.DataFrame]:
-    """从本机 PG 读 Free Rating（缺表/空结果自动回落远端，2026-11-22）。"""
-    try:
-        from backend.services.db.pg_query import query_data
+def _query_local_pg(mo: str) -> Optional[pd.DataFrame]:
+    """从本机 PG `cn_kpi` 读 Free Rating；失败显式抛错，不回退远端。"""
+    from backend.services.db.pg_query import query_data
 
+    try:
         # 用 SELECT * 而非指定短列名：上游真实列名是长名称（如
         # "Bytes of flows of uplink packets based RG(Byte)"），不是 C550400011。
-        try:
-            result = query_data(
-                'SELECT * FROM "FREE_RATING_GROUP_TEMPLATE_OSS_update_UME" '
-                f"WHERE \"Measurement Object\" = '{mo}'",
-                db="db_ps_cs_cn.sqlite3", limit=10000,
-            )
-            
-            if result.get("success") and result.get("rows"):
-                df = pd.DataFrame(result["rows"], columns=result["columns"])
-                # 将实际列名映射为短名称
-                col_map = {
-                    "Bytes of flows of uplink packets based RG(Byte)": "C550400011",
-                    "Bytes of flows of downlink packets based RG(Byte)": "C550400012",
-                    "Bytes of total packets based RG(Byte)": "C550400013",
-                }
-                df = df.rename(columns={k: v for k, v in col_map.items() if k in df.columns})
-                # 验证数据有效性：数值列必须包含实际数字
-                numeric_cols = ["C550400011", "C550400012", "C550400013"]
-                valid_cols = [c for c in numeric_cols if c in df.columns]
-                if valid_cols:
-                    sample = pd.to_numeric(df[valid_cols].iloc[:5].stack(), errors='coerce')
-                    if sample.notna().sum() == 0:
-                        logger.warning(
-                            f"远程 API 返回数据无效（数值列全为字符串/列名），"
-                            f"降级到 Excel (MO={mo})")
-                        return None
-                logger.info(f"从远程 API 读取到 {len(df)} 行数据 (MO={mo})")
-                return df
-            
-            logger.warning(f"远程 API 返回空结果 (MO={mo})")
-            return None
-            
-        except Exception as e:
-            error_msg = str(e)
-            if "404" in error_msg or "not found" in error_msg.lower():
-                logger.warning("远程 API 不支持 /api/read 端点，使用 Excel 降级方案")
-            else:
-                logger.warning(f"远程 API 查询失败: {e}")
-            return None
-        
-    except Exception as e:
-        logger.warning(f"远程 API 查询失败 (MO={mo}): {e}")
+        result = query_data(
+            'SELECT * FROM "FREE_RATING_GROUP_TEMPLATE_OSS_update_UME" '
+            f"WHERE \"Measurement Object\" = '{mo}'",
+            db="db_ps_cs_cn.sqlite3", limit=10000,
+        )
+
+        if result.get("success") and result.get("rows"):
+            df = pd.DataFrame(result["rows"], columns=result["columns"])
+            # 将实际列名映射为短名称
+            col_map = {
+                "Bytes of flows of uplink packets based RG(Byte)": "C550400011",
+                "Bytes of flows of downlink packets based RG(Byte)": "C550400012",
+                "Bytes of total packets based RG(Byte)": "C550400013",
+            }
+            df = df.rename(columns={k: v for k, v in col_map.items() if k in df.columns})
+            # 验证数据有效性：数值列必须包含实际数字
+            numeric_cols = ["C550400011", "C550400012", "C550400013"]
+            valid_cols = [c for c in numeric_cols if c in df.columns]
+            if valid_cols:
+                sample = pd.to_numeric(df[valid_cols].iloc[:5].stack(), errors='coerce')
+                if sample.notna().sum() == 0:
+                    logger.warning(
+                        f"本机 PG 返回数据无效（数值列全为字符串/列名）(MO={mo})")
+                    return None
+            logger.info(f"从本机 PG 读取到 {len(df)} 行数据 (MO={mo})")
+            return df
+
+        logger.warning(f"本机 PG 返回空结果 (MO={mo})")
         return None
 
-
-def _read_from_excel_fallback(mo: str) -> Optional[pd.DataFrame]:
-    """降级方案：从 Excel 导出文件读取数据。"""
-    pattern = str(EXCEL_EXPORTS_DIR / "*FREE_RATING*2026*.xlsx")
-    files = glob.glob(pattern)
-    if not files:
-        logger.warning(f"未找到 FREE_RATING Excel 文件: {pattern}")
-        return None
-    
-    latest_file = max(files, key=os.path.getmtime)
-    logger.info(f"使用降级方案从 Excel 读取: {os.path.basename(latest_file)}")
-    
-    try:
-        df = pd.read_excel(latest_file, sheet_name='Sheet0')
-        
-        # 映射列名
-        col_map = {
-            "Begin Time": "Begin Time",
-            "End Time": "End Time",
-            "Measurement Object": "Measurement Object",
-            "Bytes of flows of uplink packets based RG(Byte)": "C550400011",
-            "Bytes of flows of downlink packets based RG(Byte)": "C550400012",
-            "Bytes of total packets based RG(Byte)": "C550400013",
-        }
-        df = df.rename(columns={old: new for old, new in col_map.items() if old in df.columns})
-        
-        if "Measurement Object" not in df.columns:
-            logger.error("Excel 中无 Measurement Object 列")
-            return None
-        
-        df = df[df["Measurement Object"].astype(str) == mo]
-        
-        if df.empty:
-            logger.warning(f"Excel 中无 Measurement Object={mo} 的数据")
-            return None
-        
-        if "Begin Time" in df.columns:
-            df["Begin Time"] = pd.to_datetime(df["Begin Time"])
-        
-        return df.rename(columns={
-            "C550400011": "balance",
-            "C550400012": "used",
-            "C550400013": "total"
-        })
     except Exception as e:
-        logger.error(f"Excel 读取失败 (MO={mo}): {e}")
-        return None
+        raise RuntimeError(f"本机 PG Free Rating 查询失败 (MO={mo})：{e}") from e
 
 
 def query_free_rating_data(mo: str, days_back: int = 7) -> Optional[pd.DataFrame]:
-    """查询指定 Measurement Object 的数据。优先级：远程 API → Excel
+    """查询指定 Measurement Object 的本机 PG 数据（不再回退远端/Excel）。
     同一 Begin Time 可能有多行（多个网元/组），按时间求和聚合为每个时间点一个值。"""
     
     df = None
-    # 1. 尝试远程 API
-    raw = _query_remote_api(mo)
+    # 只读本机 PG
+    raw = _query_local_pg(mo)
     if raw is not None and not raw.empty:
         raw["Begin Time"] = pd.to_datetime(raw["Begin Time"])
         df = raw.rename(columns={
@@ -214,9 +151,6 @@ def query_free_rating_data(mo: str, days_back: int = 7) -> Optional[pd.DataFrame
             "C550400012": "used", 
             "C550400013": "total"
         })
-    else:
-        # 2. 降级到 Excel
-        df = _read_from_excel_fallback(mo)
     
     if df is None or df.empty:
         return None

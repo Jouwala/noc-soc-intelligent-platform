@@ -4,7 +4,7 @@
 =========================== 数据源 ===========================
 
 `cnn_kpi_sync_5mins` 任务（每 15 分钟）写入的 `5mins_*` 表，位于远端
-db_ps_cs_cn.sqlite3。读取走远端只读 SQL API（`cn_kpi_service.query_remote`），
+db_ps_cs_cn.sqlite3。读取走本机 PG（`db.pg_query.query_data`），
 与 `cn_kpi` 看板同一套通道。
 
 =========================== Day0 / Day1 / Day7 拆分 ===========================
@@ -59,7 +59,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from backend.services.cn.cn_kpi_service import REMOTE_DB, query_remote
+from backend.services.cn.cn_kpi_service import REMOTE_DB
 from backend.services.db.pg_query import query_data
 
 logger = logging.getLogger("cn_kpi_5mins")
@@ -260,7 +260,7 @@ _col_cache: Dict[str, tuple] = {}  # table -> (at, cols | None)
 
 
 def _known_columns(table: str) -> Optional[set]:
-    """取远端表的真实列名；取不到返回 None（守卫静默跳过，不影响正常出图）。"""
+    """取本机 PG 表的真实列名；取不到返回 None（守卫静默跳过，不影响正常出图）。"""
     now = time.time()
     with _col_lock:
         hit = _col_cache.get(table)
@@ -271,7 +271,7 @@ def _known_columns(table: str) -> Optional[set]:
                 return cols
     cols: Optional[set]
     try:
-        res = query_remote(f'SELECT * FROM "{table}" LIMIT 0', db=REMOTE_DB, limit=1)
+        res = query_data(f'SELECT * FROM "{table}" LIMIT 0', db=REMOTE_DB, limit=1)
     except Exception:  # noqa: BLE001 — 表不存在/服务不可达都不该拖垮整页
         cols = None
     else:
@@ -342,7 +342,7 @@ def _fetch_widget(w: Dict[str, Any]) -> Dict[str, Any]:
         return out
 
     try:
-        # 本机 PG 优先、远端回退（2026-11-22）
+        # 只读本机 PG（2027-01-01 起禁用远端回退）
         res = query_data(w["sql"], db=REMOTE_DB, limit=5000)
     except Exception as e:  # noqa: BLE001 — 表不存在也算空态
         msg = str(e)
@@ -455,9 +455,9 @@ def get_overview(force: bool = False) -> Dict[str, Any]:
 
 
 def health() -> Dict[str, Any]:
-    """远端连通性探测。"""
+    """本机 PG 连通性探测。"""
     try:
-        res = query_remote("SELECT 1 AS ok", limit=1)
+        res = query_data("SELECT 1 AS ok", db=REMOTE_DB, limit=1)
         return {"ok": True, "db": REMOTE_DB, "elapsed_ms": res.get("elapsed_ms")}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "db": REMOTE_DB, "error": str(e)}

@@ -3,8 +3,9 @@
 
 背景
 ----
-`backend/services/dashboard_service.py` 里的 `_query_remote()` 是**看板取数**专用
-（带时间窗口、缓存等），不适合被 ETL 复用；而 `db_writer_client` 只负责**写**。
+看板取数现已收敛到本机 PG（`dashboard_service` 不再有 `_query_remote()`），
+本模块只保留给派生表 ETL / 巡检 / 回填等仍以 `.19` 为数据源的运维路径；
+**正常读取路径不得再用它做“本机失败回退”**。而 `db_writer_client` 只负责**写**。
 此前每个需要读远端库的脚本都各写一份 urllib 调用（ccn_free_rating / ipran_chart /
 ran_ume_service._read_remote_daily_tables / db_freshness_check ...），
 口径（超时、代理、错误信息）各不相同。

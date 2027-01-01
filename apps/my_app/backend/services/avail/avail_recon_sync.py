@@ -8,8 +8,7 @@
 
 FineBI 原版 1neE / 435X 看板的可用率依赖 FineBI **自助数据集**
 （`FME_Availability` → `Availability`），基表在 FineDB 内部、不在已注册的
-SQLite 源里；且区域维度需要跨库 JOIN `Master_Site_Database`，而远端只读
-API 一次只能查一个库。经用户确认后采用**近似口径**重建。
+SQLite 源里。经用户确认后采用**近似口径**重建。
 
 =========================== 口径（v2，勿回退） ===========================
 
@@ -27,7 +26,7 @@ API 一次只能查一个库。经用户确认后采用**近似口径**重建。
       不是「可用率」。详见 my-finebi 的 `.workbuddy-ai/memory/2026-09-15.md`。
 
     跨库 join 的绕法：站点名单很小（每 Region 一两百个），把名单内联进
-    `WHERE "SITE Name" IN (...)`，聚合就在**远端**完成，只回传每 Region
+    `WHERE "SITE Name" IN (...)`，聚合就在**本机 PG** 完成，只回传每 Region
     ~259×3 行，不必拉 57 万行原始明细。
 
 =========================== 为什么收进 my_app ===========================
@@ -55,34 +54,20 @@ import os
 import sqlite3
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.config.remote_host import get_api_base_url
 from backend.database import get_sqlite_connection
 
 logger = logging.getLogger("avail_recon_sync")
-
-# 远端只读 SQL API（内网地址绝不能被 HTTP_PROXY 劫持）
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # 输出库：my_app 自持，看板经 LOCAL_SQLITE_FILES 读它
 SERVICE_DIR = Path(__file__).resolve().parent
 OUT_DB = SERVICE_DIR.parent.parent.parent / "data" / "avail_recon.sqlite3"
 
-# 源库（远端逻辑库名，见 db_writer_api 的 GET /api/dbs）
+# 源库逻辑名（映射本机 PG native_db；仅作兼容逻辑键，不再访问远端）
 SRC_DB = "db.sqlite3"
-MASTER_DB = "olbr_ms_master_database.sqlite3"
-MASTER_TABLE = "Master_Site_Database_"
-
-# 站点主数据来源：local = 本机 master_site_db（my_app 真源，导入器负责列名映射）
-#                 remote = 远端 olbr_ms_master_database.Master_Site_Database_（历史口径）
-#                 auto  = 先本机，本机读不到再回落远端
-# 默认 local：区域维度必须与本机主数据同源，否则「矩阵按老区、TT 按新区」会再次分叉。
-REGION_SOURCE = "local"
 
 # (Tech 标签, 源表, 可用率列, 站点名列)
 TECHS: List[Tuple[str, str, str, str]] = [
@@ -100,7 +85,8 @@ DDL = """CREATE TABLE availability_daily(
 
 # ============================================================
 # 外部化配置（Settings →「任务配置」维护的 avail_recon_config.json）
-#   优先级：环境变量 > 配置文件 > 内置默认。这里配的是「远端库逻辑名/表名」，不是本地路径。
+#   优先级：环境变量 > 配置文件 > 内置默认。这里只保留源库逻辑名与查询超时；
+#   站点主数据固定读本机 master_site_db，已删除远端主库回退配置。
 # ============================================================
 try:
     from backend.services.task.task_config_files import apply_config_overrides
@@ -112,11 +98,6 @@ apply_config_overrides(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "avail_recon_config.json"),
     {
         "src_db": ("SRC_DB", str, "AVAIL_RECON_SRC_DB"),
-        "master_db": ("MASTER_DB", str, None),
-        "master_table": ("MASTER_TABLE", str, None),
-        "region_source": ("REGION_SOURCE",
-                          lambda v: str(v or "local").strip().lower(),
-                          "AVAIL_RECON_REGION_SOURCE"),
         "query_timeout": ("QUERY_TIMEOUT", lambda v: max(30, int(v)), None),
     },
     log_name="avail_recon",
@@ -124,7 +105,7 @@ apply_config_overrides(
 
 
 class AvailReconError(Exception):
-    """重建失败（远端不可达 / 源表缺失等）。"""
+    """重建失败（本机主数据/源表缺失或读取异常）。"""
 
 
 # ----------------------------------------------------------------------
@@ -132,12 +113,12 @@ class AvailReconError(Exception):
 # ----------------------------------------------------------------------
 def _q(db: str, sql: str, limit: int = 200000,
        timeout: int = QUERY_TIMEOUT) -> List[List[Any]]:
-    """读取本机 PG；仅非本地映射库（如可选的主数据兜底）才访问远端。"""
+    """只读本机 PG native_db；未知源库显式报错，禁止远端回退。"""
     from backend.services.db.pg_query import query_pg_rows
-    if db == SRC_DB:
-        return query_pg_rows(sql, "native_db", limit=limit, timeout=timeout)
-    from backend.services.remote.remote_readonly import MAX_LIMIT, query_rows
-    return query_rows(db, sql, limit=min(limit, MAX_LIMIT), timeout=timeout)
+    if db != SRC_DB:
+        raise AvailReconError(
+            f"不支持的源库 {db!r}：已禁用远端 .19 读取（仅支持本机 native_db）")
+    return query_pg_rows(sql, "native_db", limit=limit, timeout=timeout)
 
 
 def _sql_str(s: Any) -> str:
@@ -193,46 +174,19 @@ def _regions_from_local() -> Dict[str, List[str]]:
     return _group_by_region(rows)
 
 
-def _regions_from_remote() -> Dict[str, List[str]]:
-    """远端 olbr_ms_master_database.Master_Site_Database_（历史口径，仅作兜底）。"""
-    rows = _q(MASTER_DB, f'SELECT "Site_Name","Region" FROM "{MASTER_TABLE}"',
-              limit=50000)
-    return _group_by_region(rows)
-
-
 def _load_site_regions() -> Tuple[Dict[str, List[str]], str]:
     """站点 -> Region 映射，返回 (映射, 实际来源)。
 
-    为什么不再固定读远端主库：本机 `master_site_db` 由导入器按**列名**写入 Excel
-    当前列，是页面其它维度（TT 列表、站点类型）已经在用的真源；而远端
-    `olbr_ms_master_database` 是另一条人工维护的链路。两边一旦异步，就会出现
-    「矩阵按老区、TT 按新区」的分叉（2026-11-04 实测：矩阵仍 Montserrado/North East/
-    South West，TT 已是 North/South，下钻恒空）。区域维度只能有一个真源。
-
-    `REGION_SOURCE` = local(默认) / remote / auto。local 失败时按 auto 语义回落远端，
-    但**来源会写进返回结果**，让日志和任务结果能看出本次用的是哪一份。
+    区域维度只能有一个真源：固定读本机 `master_site_db`（my_app 真源）。
+    2027-01-01 起删除远端主库回退；本机读取失败直接抛错，不静默使用旧区域。
     """
-    src = (REGION_SOURCE or "local").strip().lower()
-    order: List[str] = []
-    if src != "remote":
-        order.append("local")
-    if src != "local":
-        order.append("remote")
-    if not order:                      # 配了非法值：按 local 优先 + 远端兜底处理
-        order = ["local", "remote"]
-
-    errors: List[str] = []
-    for name in order:
-        try:
-            rs = _regions_from_local() if name == "local" else _regions_from_remote()
-            if rs:
-                if name == "remote" and "local" in order:
-                    logger.warning("[avail_recon] 本机主数据不可用，回落到远端主库")
-                return rs, name
-            errors.append(f"{name}=空")
-        except Exception as e:  # noqa: BLE001 — 逐个来源试，最后统一报错
-            errors.append(f"{name}={e}")
-    raise AvailReconError("站点主数据读取失败（" + "; ".join(errors) + "）")
+    try:
+        rs = _regions_from_local()
+    except Exception as e:
+        raise AvailReconError(f"本机站点主数据读取失败（已禁用远端回退）：{e}") from e
+    if not rs:
+        raise AvailReconError("本机站点主数据为空（已禁用远端回退）")
+    return rs, "local"
 
 
 def site_type(grp: Any) -> str:
@@ -259,13 +213,13 @@ def build(target: Path = OUT_DB, progress=None) -> Dict[str, Any]:
     """全量重建 availability_daily 到 target（原子替换）。
 
     全量而非增量：源库是 upsert 保留全历史的，站点主数据也可能变；
-    整表只有 ~8k 行、十余条远端聚合查询，全量重建最省心也最自愈。
+    整表只有 ~8k 行、十余条本机 PG 聚合查询，全量重建最省心也最自愈。
     """
     t0 = time.time()
     say = progress or (lambda m: logger.info("%s", m))
 
     # 1) 站点 -> Region（主数据）
-    say(f"[1/4] 读取站点主数据（region_source={REGION_SOURCE}）...")
+    say("[1/4] 读取本机站点主数据 master_site_db ...")
     reg_sites, region_source_used = _load_site_regions()
     if not reg_sites:
         raise AvailReconError("站点主数据为空，拒绝重建（否则会把整表写成空）")

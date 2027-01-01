@@ -230,16 +230,17 @@ SQLite**。`task_schedule_config` 尤其特殊：判定**只读本地这一份**
 - 隔离副本（`ISOLATED_COPY.flag` / `.smoke-runner`）**不启动**守护，避免冒烟栈
   打生产远端。
 - 原生看板的取数层（`dashboard_service.query`）把 3 个历史库的别名换成
-  `__local_pg__:<schema>`，**PG 优先 → 本机 SQLite 镜像 → 远端**三级回退；
-  `NATIVE_BOARD_PG=0` 一键恢复旧行为（仍走本机镜像）。
+  `__local_pg__:<schema>`，**只读本机 PG**；PG 异常时最多尝试本机 SQLite
+  镜像（若启用），**不再回退 `.19` 远端**。`NATIVE_BOARD_PG=0` 恢复只读本机 SQLite 镜像。
 
-### 读取：`backend/services/db/pg_query.py`（PG 优先、远端回退）
+### 读取：`backend/services/db/pg_query.py`（只读本机 PG，fail-closed）
 
 页面取数统一走 `query_data(sql, db=...)`：
 
-1. `PG_READ_ENABLED=1` 且 `MY_APP_DB_MODE=pg` → 先在本机 PG 执行；
-2. PG 缺表 / 方言不支持 / 返回 0 行 → 回退 `.19`（`query_remote`），行为与改造前一致；
-3. 远端也空 → 返回 PG 的空结果（形状一致）。
+1. `PG_READ_ENABLED=1` 且 `MY_APP_DB_MODE=pg` → 在本机 PG 执行；
+2. 返回 0 行是合法结果，原样返回（不替换成旧数据）；
+3. PG 缺表 / 方言不支持 / 查询异常 → **显式抛错**（`RuntimeError`，文案含
+   「已禁用远端回退」）；非 PG 模式或未映射 schema 也直接抛错，不再回落 `.19`。
 
 SQL 仍是**唯一真相源**（`cn_kpi_service.WIDGETS` / `cn_kpi_split_widgets` 等），
 PG 侧只做最小改写（`to_pg_sql`）：
@@ -271,7 +272,7 @@ python -m backend.services.db.pg_mirror --db ran_kpi_daily.sqlite3 --table ran_k
 | --- | --- | --- |
 | `PG_MIRROR_ENABLED` | `0` | **2026-12-26 起默认 0**（生产 `.env` 与 `.env.example` 同步为 0）：关闭镜像（守护与手工任务都跳过）；本地权威收口后不再从远端拉取，回填/回退双写才显式设 `1` |
 | `PG_MIRROR_DAEMON` | `0` | **2026-12-26 起默认 0**（生产 `.env` 与 `.env.example` 同步为 0）：后端不启动常驻镜像守护；回退双写时设 `1`。守护线程每轮起独立子进程执行镜像，不再占用 API 进程 GIL/事件循环（2026-12-16 起） |
-| `PG_READ_ENABLED` | `1` | 关闭 PG 读通道，全部回远端（零改码回退） |
+| `PG_READ_ENABLED` | `1` | 关闭 PG 读通道（`query_data` 直接报错，**不再切回远端**） |
 | `NATIVE_BOARD_PG` | `1` | 原生看板 93 个组件读 PG；`0` 恢复读本机 SQLite 镜像 |
 | `PG_MIRROR_OVERLAP_HOURS` | `24` | 增量重叠窗口 |
 | `PG_MIRROR_FULL_HOURS` | `6` | EMS/1month 整表刷新间隔 |
@@ -322,8 +323,8 @@ ME、SITE/NodeB/eNodeB、Cell ID、`eNodeBId`、`cellId`）；缺任一维度或
 > 4. 回退（仅当需重新启用远端双写）：`KPI_REMOTE_WRITE=1`、`LOCAL_KPI_DIRECT_WRITE=1`、
 >    `PG_MIRROR_DAEMON=1`，重启后端；本机历史数据保留，远端在本机停止写入之后缺的
 >    窗口需按远端为准重新对账/回填（勿反向覆盖本机已有新行）。
-> 5. `query_data` 的远端回退代码仍保留作故障兜底，但镜像守护停用后正常读取均命中本机 PG；
->    `bp_report_sync` 为硬本机读，不走该回退。
+> 5. 2027-01-01 起 `query_data` 的远端回退代码已删除：本机 PG 缺表/异常直接报错，
+>    不再静默给旧数据；`bp_report_sync` 同样是硬本机读。
 
 对账用只读命令（只发 SELECT，逐表比 COUNT 与时间水位）：
 

@@ -31,7 +31,7 @@
      5 个模板并行查/导出）。单模板导出轮询约 95~180 秒且**与窗口长度无关**（实测 13 小时窗口
      与 2 天窗口都是 96 秒），所以串行 5 个要 9 分钟；并行后约 3 分钟，才撑得起每小时一轮。
   4. **落库走 DbWriterClient → db_ps_cs_cn.sqlite3**（与既有 CNN 表同一库同一通道），
-     表名 `<模板名>_UME`，读取走 `cn_kpi_service.query_remote`（远端只读 API）。
+      表名 `<模板名>_UME`，读取走本机 PG（`db.pg_query.query_data`）。
 
 参与模板（5 个）：
   PS_xGW_Session_Capacity_OSS      xGW PFCP 会话 授权/已用（原始 counter）
@@ -430,7 +430,7 @@ import re as _re
 import threading as _threading
 from typing import Any, Dict, List, Optional  # noqa: E402
 
-from backend.services.cn.cn_kpi_service import REMOTE_DB, query_remote  # noqa: E402
+from backend.services.cn.cn_kpi_service import REMOTE_DB  # noqa: E402
 from backend.services.db.pg_query import query_data  # noqa: E402
 from backend.services.cn.cn_kpi_5mins_service import _known_columns, _verify_columns  # noqa: E402
 
@@ -588,10 +588,10 @@ def get_overview(start: str = None, end: str = None, force: bool = False) -> Dic
 
 
 def health() -> Dict[str, Any]:
-    """远端只读 API 连通性探测。"""
+    """本机 PG 连通性探测。"""
     t0 = time.time()
     try:
-        res = query_remote("SELECT 1", db=REMOTE_DB, limit=1)
+        res = query_data("SELECT 1", db=REMOTE_DB, limit=1)
         return {"ok": bool(res.get("success", True)), "db": REMOTE_DB,
                 "elapsed_ms": int((time.time() - t0) * 1000)}
     except Exception as e:
