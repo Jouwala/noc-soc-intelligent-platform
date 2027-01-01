@@ -1020,16 +1020,16 @@ Workflow & maintenance notes per task:
 - Default cron: `30 9 * * *`　|　worker group: **m**
 - Workflow script: `services/email/kpi_email_report.py → run_ran_availability`
 
-**What it does**: Email the MS Network Availability Daily Report (remote FTP images + remote list, no Excel attachment)
+**What it does**: Email the MS Network Availability Daily Report (4 locally generated images from data/ran_ume, no Excel attachment)
 
 **Workflow & data flow**:
 
-1. Fetch availability images from remote FTP (produced & uploaded by ran_ume_daily at 02:00)
-1. Assemble the report (no Excel) and send to the remote list
+1. Inline the 4 Availability charts generated locally by ran_ume_daily from local PG ran_kpi
+1. Check local data and image freshness before sending (refuse stale reports); send to locally stored recipients
 
 **Maintenance**:
 
-- Missing images usually mean ran_ume_daily (group u, 02:00) failed — investigate that task instead
+- Missing or stale images usually mean ran_ume_daily / network_kpi_sync failed — check local tasks, local PG and worker logs; no longer depends on 192.168.100.19 FTP
 
 #### Email Recovery after EWS Restored（`email_recovery`）
 

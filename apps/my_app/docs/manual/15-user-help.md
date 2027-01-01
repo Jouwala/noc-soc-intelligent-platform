@@ -1020,16 +1020,16 @@
 - 默认 cron: `30 9 * * *`　|　worker 组: **m**
 - 工作流脚本: `services/email/kpi_email_report.py → run_ran_availability`
 
-**功能**: 发送 MS Network Availability Daily Report（远程 FTP 图片 + 远程名单，无 Excel）
+**功能**: 发送 MS Network Availability Daily Report（本机 data/ran_ume 当日生成的 4 张图，无 Excel）
 
 **工作流与数据流**:
 
-1. 从远程 FTP 拉取已生成的可用性图片（由 ran_ume_daily 02:00 产出并上传）
-1. 组装日报（无 Excel 附件）发送到远程名单
+1. 直接内嵌本机 data/ran_ume 下由 ran_ume_daily 生成的 4 张 Availability 图（数据来自本机 PG ran_kpi）
+1. 发送前校验本机数据与图片新鲜度，过期则拒发；组装日报（无 Excel 附件）发送到本机保存的名单
 
 **维护要点**:
 
-- 图片缺失通常是 ran_ume_daily（u 组 02:00）失败——查它而不是本任务
+- 图片缺失或过期通常是 ran_ume_daily / network_kpi_sync 失败——查本机任务、本机 PG 与 worker 日志，不再依赖 192.168.100.19 的 FTP
 
 #### EWS 恢复后邮件补发（`email_recovery`）
 

@@ -15,15 +15,15 @@ KPI / SP / RAN 各类日报邮件任务
 - MS Contract KPIs / MS WOs SLA 两份日报：数据在**本地** ``Task/my_app/data/ms_sla``。
 - SpareParts / Comsumables 备件报表：数据在**远程 FTP** ``/01_RPA/LBR_Tools/SP/sp_report``
   （每次运行下载到本地缓存目录）。
-- MS Network Availability 可用性报告：数据在**远程 FTP** ``/01_RPA/LBR_Tools/KPI/RAN/ORANGE``
-  （仅图片，无 Excel）。
+- MS Network Availability 可用性报告：数据在**本机** ``data/ran_ume``（``ran_ume_daily``
+  从本机 PG ``ran_kpi`` 生成的 4 张图片，无 Excel）。
 
 收件人名单（主送/抄送）
 ----------------------
 全部在**远程 FTP** 上，由各报告的 ``.../email/ss_email.txt`` 与 ``cc_email.txt`` 提供：
   - MS_SLA : /01_RPA/LBR_Tools/KPI/MS_SLA/email
   - SP     : /01_RPA/LBR_Tools/SP/sp_report/email
-  - RAN    : /01_RPA/LBR_Tools/KPI/RAN/ORANGE/email
+  - RAN    : 本机 data/ran_ume/email（已从远程迁入，不再读 192.168.100.19）
 后端实时读取并传给脚本（--to / --cc），测试时可传 to/cc 覆盖为单一测试地址。
 
 报告清单（5 个邮件任务）
@@ -32,7 +32,7 @@ KPI / SP / RAN 各类日报邮件任务
 2. kpi_ms_wo_sla      : MS WOs SLA Achievements Daily Report       (本地数据)
 3. kpi_sp_spareparts  : SpareParts 备件报表                        (远程数据)
 4. kpi_sp_consumables : Comsumables 耗材报表                       (远程数据)
-5. kpi_ran_availability: MS Network Availability Daily Report     (远程图片, 无 Excel)
+5. kpi_ran_availability: MS Network Availability Daily Report     (本地图片, 无 Excel)
 """
 from __future__ import annotations
 
@@ -209,8 +209,11 @@ _SP_DETAILS_FILES_SUBJECT_PREFIX = "Liberia OLR W.H"
 #: ``owa_mail_report`` 用 ``Path(fp).name`` 作附件名，故必须先按对外名落副本再发。
 #: 落在 TMP 下（已被 .gitignore 覆盖），每轮发送结束在 finally 里清掉。
 _SP_DETAILS_FILES_STAGE = MY_APP_DIR / "TMP" / "_sp_details_files_stage"
-_RAN_DATA = "/01_RPA/LBR_Tools/KPI/RAN/ORANGE"                      # 远程 FTP
-_RAN_EMAIL = "/01_RPA/LBR_Tools/KPI/RAN/ORANGE/email"               # 远程 FTP
+#: MS Network Availability 日报固定正文（原远程 content_email.txt 的内容，现已本地化）
+_RAN_AVAILABILITY_BODY = (
+    "Dear All:\r\n\r\n\r\n"
+    "Below is the MS Network Availability Daily Report,Please Review, Thanks.\r\n\r\n"
+)
 
 # 远程下载的本地缓存根目录
 _CACHE_ROOT = MY_APP_DIR / "data" / "_remote_kpi"
@@ -1741,26 +1744,62 @@ def _write_body_file(cache: Path, body: str) -> Path:
 
 
 def run_ran_availability(to: str = None, cc: str = None) -> dict:
-    """MS Network Availability Daily Report 邮件（仅图片，无 Excel，数据远程 FTP）。"""
-    import backend.services.remote.remote_ftp as rf
+    """MS Network Availability Daily Report 邮件（仅图片，无 Excel，全部读本机产物）。
 
+    数据链路：本机 PG ``ran_kpi`` 的 4 张 OLIB 表 → ``ran_ume_daily`` 生成
+    ``data/ran_ume/Availability-*.png`` → 本任务直接内嵌这 4 张本地图片。
+    2027-01-01 收口：不再从 192.168.100.19 的 FTP 下载图片 / 正文，也不读远程名单默认值。
+    """
+    from datetime import date, datetime, timezone
+
+    from backend.services.ran import ran_ume_service as ran_ume
     from backend.services.email.email_recipient_store import get_email_recipients
     to_arg, cc_arg = get_email_recipients("kpi_ran_availability", to, cc)
+    if not to_arg:
+        raise RuntimeError("本机 RAN 可用率收件人名单为空，拒绝发送（不传 --to 会回退脚本通用名单）")
+
+    # 发送前强校验：本机数据停在昨天之前超过 2 天、或图片不是今天生成的，一律拒发，
+    # 避免再次出现「文件时间是新的、图里数据却是旧的」静默发旧报。
+    latest = ran_ume.availability_data_latest_date()
+    if not latest:
+        raise RuntimeError("本机 RAN 可用率数据为空（PG ran_kpi 无 OLIB 表数据），拒绝发送")
+    latest_day = datetime.strptime(str(latest)[:10], "%Y-%m-%d").date()
+    lag_days = (datetime.now(timezone.utc).date() - latest_day).days
+    if lag_days > 2:
+        raise RuntimeError(
+            f"本机 RAN 可用率数据最新日期为 {latest_day}，已滞后 {lag_days} 天，拒绝发送旧日报"
+        )
+
+    data_dir = Path(ran_ume.AVAILABILITY_OUTPUT_DIR)
+    images = ran_ume.find_availability_images(data_dir)
+    if len(images) < 4:
+        raise RuntimeError(
+            f"本机可用率图片不足 4 张（实际 {len(images)} 张），请先检查 ran_ume_daily 任务"
+        )
+    today = datetime.now().date()
+    stale = [
+        p.name for p in images
+        if datetime.fromtimestamp(p.stat().st_mtime).date() != today
+    ]
+    if stale:
+        raise RuntimeError(
+            "本机可用率图片不是今天生成的，拒绝发送旧日报: " + ", ".join(stale)
+        )
+
     cache = _CACHE_ROOT / "ran_availability"
-    rf.download_filtered(_RAN_DATA, cache, name_filter="Availability")
-    # 正文使用远程 content_email.txt（"Dear All: ... Please Review, Thanks."）
-    body = rf.read_text(f"{_RAN_EMAIL}/content_email.txt")
+    body = _RAN_AVAILABILITY_BODY
     # 用唯一临时文件写入正文，并对 Windows 三重锁做重试（见 _write_body_file）
     body_file = _write_body_file(cache, body)
     try:
         return _run_script(
-            data_dir=cache,
+            data_dir=data_dir,
             name_filter="Availability",
             to=to_arg,
             cc=cc_arg,
             no_excel=True,
             subject_prefix="MS Network Availability Daily Report",
             body_file=body_file,
+            images=images,
         )
     finally:
         # 清理唯一临时正文文件（后台预算超时仍在读则忽略，避免残留锁报错）

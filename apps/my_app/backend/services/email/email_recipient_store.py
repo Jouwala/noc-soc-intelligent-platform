@@ -154,8 +154,21 @@ def _default_ume_in_osg() -> Tuple[List[str], List[str]]:
 
 
 def _default_ran() -> Tuple[List[str], List[str]]:
-    from backend.services.email.kpi_email_report import _RAN_EMAIL
-    return _read_remote_dir(_RAN_EMAIL)
+    """RAN 日报默认名单：只读本机 data/ran_ume/email，不再回退 192.168.100.19 的 FTP。
+
+    页面「Settings → 邮件收件人」保存到本地 SQLite 的值仍是第一优先级；本函数只在
+    未保存过名单时生效。本地名单文件缺失时返回空列表（由发信任务明确报错），
+    不静默去远端拉旧名单。
+    """
+    from pathlib import Path
+
+    from backend.services.ran.ran_ume_service import RAN_UME_DATA_DIR
+
+    email_dir = Path(RAN_UME_DATA_DIR) / "email"
+    return (
+        _read_local_file(email_dir / "ss_email.txt"),
+        _read_local_file(email_dir / "cc_email.txt"),
+    )
 
 
 def _default_packet_loss() -> Tuple[List[str], List[str]]:
