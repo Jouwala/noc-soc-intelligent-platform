@@ -207,6 +207,13 @@ SQLite**。`task_schedule_config` 尤其特殊：判定**只读本地这一份**
 > `__local_app_db__`（spare #35）2026-12-07 起在 PG 模式下优先读 PG `app` schema：
 > `sp_data_sync` 写的是 PG，而本机 `db/app.db` 只是 `pg_to_sqlite_sync` 每 12h
 > 一次的快照；继续读本地会让备件看板慢 2~3 天。本机快照仅作缺表/报错回退。
+>
+> **新鲜度巡检口径（2027-01-01）**：`db_freshness_check` 在 `DB_MODE=pg` 且
+> `KPI_REMOTE_WRITE` 关闭时，按 `local_kpi_write.SCHEMA_BY_DB` 逐表查本机 PG 的
+> `MAX("Begin Time")`（`ran_kpi` / `ran_ume` / `native_db` / `cn_kpi` / `ms_sla`），
+> 不再按旧远端库或回退 SQLite 文件判定；`ipran_ume` 由 `pg_schema_freshness`
+> 的 31 天逐日覆盖专项检查，避免重复计数。`pg_schema_freshness` 在本地权威模式下
+> 缺日时也不再访问 `.19`，只报本机 PG 缺日。兼容模式（`KPI_REMOTE_WRITE=1`）仍走远端。
 
 ### 写入：`backend/services/db/pg_mirror.py`（常驻守护）
 

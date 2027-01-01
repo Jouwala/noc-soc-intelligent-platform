@@ -4,9 +4,10 @@
 db_freshness_check.py — 数据库数据新鲜度巡检（每小时）
 
 功能：
-    1. 远程库（db_writer_api @ 192.168.100.19:8765）：逐表查询最新 Begin Time，
-       与期望新鲜度（daily=昨天 / intraday=最近N小时 / monthly=最近33天）比对
-    2. 本地回退库（API 失败时的兜底库）：sqlite3 直查最新 Begin Time
+    1. 数据库新鲜度：本机权威模式（DB_MODE=pg 且 KPI_REMOTE_WRITE 关闭）逐表
+       查询本机 PG 的 Begin Time；兼容模式仍查远端库（db_writer_api @ .19:8765）。
+       判据一致：daily=昨天 / intraday=最近N小时 / monthly=最近33天
+    2. 本地回退库（兼容模式 API 失败时的兜底库）：sqlite3 直查最新 Begin Time
     2b. 本机文件型数据源（FTP 落盘的 Excel）：按最新文件的落盘年龄判定（FILE_CHECKS）
     2c. 本机派生宽表（avail_recon/mttr_tt/progress）：按最新业务时间判定（DERIVED_CHECKS）
     2d. 主库全量快照表（sp_outbound/sp_inbound/sp_transfer/sp_material，2026-10-09 新增）：
@@ -22,7 +23,7 @@ db_freshness_check.py — 数据库数据新鲜度巡检（每小时）
     - 数据滞后不抛异常、不置 success=False（巡检任务本身执行成功，
       滞后详情放在 result["stale"]，避免 auto_retry 无意义重跑巡检）
     - 任务健康异常（无历史/队列滞留/分组缺失）同样不置 success=False，
-      仅检查手段本身不可用（API 不可达 / 历史库连不上 / 配置加载失败）才失败
+    仅检查手段本身不可用（数据源不可达 / 历史库连不上 / 配置加载失败）才失败
     - 检查手段本身不可用（API 不可达 / 本地库文件缺失）→ success=False，
       属于环境问题，交由 auto_retry 重试
     - 全程不写库，只读
@@ -416,6 +417,82 @@ def _api_window_max(db: str, table: str, since: str):
 
 
 # ============================================================
+# 本机 PG 访问（本地权威模式：远程写入关闭后，巡检口径必须读本机）
+# ============================================================
+def _local_pg_authoritative() -> bool:
+    """是否处于「本机 PG 为唯一权威」模式。
+
+    DB_MODE=pg 且 KPI_REMOTE_WRITE 关闭时，采集写入只落本机 PG，远端 .19
+    已不再是权威源；此时新鲜度巡检必须查本机 PG，不能再用旧远端库的
+    Begin Time 判定（否则远端停更时会持续误报 stale）。
+    """
+    try:
+        from backend.database import DB_MODE
+        from backend.services.db.local_kpi_write import remote_write_enabled
+
+        return DB_MODE == "pg" and not remote_write_enabled()
+    except Exception as exc:  # noqa: BLE001 —— 读取模式失败按旧远端口径，保持向后兼容
+        logger.warning("[FreshnessCheck] 本机 PG 模式探测失败，沿用远端巡检: %r", exc)
+        return False
+
+
+def _pg_read_connection(schema: str):
+    """打开本机 PG 只读连接（search_path 限定 schema，60s 查询超时）。"""
+    import psycopg2
+
+    from backend.database import PG_DATABASE_URL
+
+    if not PG_DATABASE_URL:
+        raise RuntimeError("本机 PG 未配置 DATABASE_URL（检查 backend/.env）")
+    conn = psycopg2.connect(
+        PG_DATABASE_URL, connect_timeout=10,
+        options=(f"-c search_path={schema},public "
+                 "-c statement_timeout=60000"))
+    conn.set_session(readonly=True, autocommit=True)
+    return conn
+
+
+def _pg_list_tables(schema: str) -> list:
+    """本机 PG 某 schema 的业务表清单（排序稳定，便于巡检结果比对）。"""
+    conn = _pg_read_connection(schema)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = %s AND table_type = 'BASE TABLE' "
+                "ORDER BY table_name", (schema,))
+            return [r[0] for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def _pg_window_max(schema: str, table: str, since: str):
+    """本机 PG：窗口 [since, now) 内的 max(Begin Time)。
+
+    返回 (mx, err)；缺 Begin Time 列返回 (None, "no_begin_time_col")。
+    """
+    conn = _pg_read_connection(schema)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT EXISTS ("
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = %s AND table_name = %s AND column_name = %s)",
+                (schema, table, "Begin Time"))
+            if not (cur.fetchone() or [False])[0]:
+                return None, "no_begin_time_col"
+            tbl = table.replace('"', '""')
+            cur.execute(
+                f'SELECT MAX("Begin Time") FROM "{tbl}" '
+                'WHERE "Begin Time" >= %s', (since,))
+            row = cur.fetchone()
+        mx = row[0] if row and row[0] is not None else None
+        return (str(mx)[:19] if mx else None), None
+    finally:
+        conn.close()
+
+
+# ============================================================
 # 本地 SQLite 访问
 # ============================================================
 def _local_tables(path: str) -> list:
@@ -500,6 +577,65 @@ def _check_remote_table(check: dict, table: str, now: datetime, results: list, s
 
     results.append(dict(scope="remote", db=db, table=table, status="ok",
                         latest=mx, expected=expected))
+
+
+def _local_pg_advice(check: dict, schema: str) -> list:
+    """本机权威模式下的滞后诊断路径（不再指向 .19 远端库）。"""
+    chain = [
+        f"定时任务 {check['task_id']} (cron: {check['task_cron']})",
+        f"→ {check['service']}",
+        f"→ 本机 PG {schema}（本地权威模式，KPI_REMOTE_WRITE 已关闭）",
+        "→ 本机新鲜度巡检查询 PG 的 MAX(\"Begin Time\")",
+    ]
+    advice = [
+        f"1. Task Manager 查看任务 {check['task_id']} 最近运行历史（success/error）",
+        "2. 检查本机 PG 连接与表是否存在：backend/.env 的 DATABASE_URL、schema 与表名",
+        "3. log/worker_runtime*.log（每组 worker 一个文件）搜关键字: 写入失败、已禁用远端回退、HTTP 500",
+        f"4. 本机 PG 确认：SELECT MAX(\"Begin Time\") FROM {schema}.\"<table>\"；"
+        "表清单可用 information_schema.tables 核对",
+        f"5. 数据源侧: 确认 UME 网管 {check['task_id']} 对应查询在任务窗口内有数据产出",
+        "6. 确认后手动触发该任务回补（本机权威模式不再写远端 .19）",
+    ]
+    return ["调用链路:"] + [f"  {c}" for c in chain] + ["检查方向:"] + [f"  {a}" for a in advice]
+
+
+def _check_local_pg_table(check: dict, schema: str, table: str, now: datetime,
+                          results: list, stale_items: list):
+    """本机权威模式下检查单表：与远端检查同语义，但数据源只读本机 PG。"""
+    db = check["db"]
+    since, expected = _window_since(check["granularity"], now, check)
+    if since is None:
+        results.append(dict(scope="local_pg", db=f"{schema}.{table}",
+                            status="unparsed", detail=expected))
+        return
+    try:
+        mx, err = _pg_window_max(schema, table, since)
+    except Exception as e:  # noqa: BLE001 —— 单表读取失败记录 stale，不拖垮整轮巡检
+        results.append(dict(scope="local_pg", db=f"{schema}.{table}", table=table,
+                            status="read_error", detail=str(e)[:200]))
+        stale_items.append(dict(db=f"{schema}.{table}", table=table,
+                                reason=f"本机 PG 读取失败: {e}",
+                                guidance=_local_pg_advice(check, schema)))
+        return
+
+    if mx is None and err == "no_begin_time_col":
+        results.append(dict(scope="local_pg", db=f"{schema}.{table}", table=table,
+                            status="skipped_empty", detail=err))
+        return
+    if mx is None:
+        if check.get("allow_empty"):
+            results.append(dict(scope="local_pg", db=f"{schema}.{table}", table=table,
+                                status="skipped_empty", detail="窗口内无数据"))
+            return
+        results.append(dict(scope="local_pg", db=f"{schema}.{table}", table=table,
+                            status="STALE", latest=None, expected=expected))
+        stale_items.append(dict(db=f"{schema}.{table}", table=table,
+                                reason=f"窗口 [{since} ~ now] 内无数据，期望 {expected}",
+                                guidance=_local_pg_advice(check, schema)))
+        return
+
+    results.append(dict(scope="local_pg", db=f"{schema}.{table}", table=table,
+                        status="ok", latest=mx, expected=expected))
 
 
 def _stale_advice(check: dict, local_max: str = None) -> list:
@@ -1343,60 +1479,125 @@ def run_db_freshness_check() -> dict:
     _APP_DB_CONN_ERR = None   # 每次巡检重置，避免上次的连接错误被缓存跨轮复用
     t_start = time.time()
     print(f"[FreshnessCheck] 数据新鲜度巡检开始 @ {datetime.now():%Y-%m-%d %H:%M:%S}")
-    print(f"[FreshnessCheck] 远程 API: {_api_base()}")
 
     now = datetime.now()
     results = []
     stale_items = []
     api_reachable = True
+    local_pg_mode = _local_pg_authoritative()
+    print(f"[FreshnessCheck] 数据权威模式: "
+          f"{'本机 PG（KPI_REMOTE_WRITE 关闭）' if local_pg_mode else '远端 .19'}")
+    if not local_pg_mode:
+        print(f"[FreshnessCheck] 远程 API: {_api_base()}")
 
-    # ---------- 远程库检查 ----------
-    # 预取每个远程库的表清单（一次请求）。
+    # 预取每个库的表清单（一次请求/一次 PG 查询）。
     # 判定变更（2026-08-27）：单个库表清单读取失败不再把整个巡检判失败——只要
-    # 至少一个库能取到表清单即视为「API 主机可达」，失败的库作为 stale 条目记录
+    # 至少一个库能取到表清单即视为数据源可达，失败的库作为 stale 条目记录
     # （与数据滞后同处理，不触发 auto_retry 反复重跑巡检）。仅当全部库都取不到时
-    # 才判 api_reachable=False（真正的主机不可达 / 环境问题），交 auto_retry。
+    # 才判 api_reachable=False（真正的主机/数据库不可达，交 auto_retry）。
     # 避免单个库文件被锁/卡（如 ipran_ume_kpi 被写进程持有排它锁）让巡检整上午假失败。
     table_cache = {}
-    db_total = 0          # 去重后的远程库总数
+    db_total = 0          # 去重后的库总数
     db_reachable = 0      # 表清单读取成功的库数
-    for check in REMOTE_CHECKS + MONTHLY_CHECKS:
-        db = check["db"]
-        if db in table_cache:
-            continue
-        db_total += 1
-        try:
-            table_cache[db] = _api_list_tables(db)
-            db_reachable += 1
-        except Exception as e:
-            table_cache[db] = None
-            stale_items.append(dict(db=db, table="*", reason=f"远程库表清单读取失败: {e}",
-                                    guidance=[
-                                        f"1. 若多个库均失败 → API 主机不可达: ping {get_api_host()} / Test-NetConnection {get_api_host()} -Port {API_PORT}，部署机(192.168.100.19)查 db_writer_api 进程",
-                                        f"2. 若仅此库失败 → 该库文件可能被锁/损坏: 部署机 handle.exe 查占用进程、查 hot journal(-journal/-wal/-shm)、sqlite3 PRAGMA integrity_check",
-                                        "3. 确认后干净重启 db_writer_api（先 kill 持有该库的 python 进程再起服务）",
-                                    ]))
-    api_reachable = db_reachable > 0
 
-    for check in REMOTE_CHECKS:
-        tables = table_cache.get(check["db"])
-        if tables is None:
-            continue  # 已在 stale_items 记录 API 不可达
-        skip = check.get("skip_match")
-        for t in tables:
-            if skip and skip(t):
-                continue
-            _check_remote_table(check, t, now, results, stale_items)
+    if local_pg_mode:
+        # ---------- 本机 PG 本地权威模式 ----------
+        # KPI_REMOTE_WRITE 关闭后采集只写本机 PG；旧 REMOTE_CHECKS 的远端库
+        # 停在收口前，继续按它判会持续误报 stale。这里按逻辑库映射到本机 schema，
+        # 逐表查 MAX("Begin Time")，判据/容忍窗口与远端检查完全一致。
+        from backend.services.db.local_kpi_write import schema_for
 
-    for check in MONTHLY_CHECKS:
-        tables = table_cache.get(check["db"])
-        if tables is None:
-            continue
-        only = check.get("only_match")
-        for t in tables:
-            if only and not only(t):
+        for check in REMOTE_CHECKS + MONTHLY_CHECKS:
+            db = check["db"]
+            # ipran_ume 已由 pg_schema_freshness 按 31 天逐日覆盖专项检查，
+            # 这里跳过避免同一张表重复计数/两份口径打架。
+            if db == "ipran_ume_kpi.sqlite3" or db in table_cache:
                 continue
-            _check_remote_table(check, t, now, results, stale_items)
+            db_total += 1
+            schema = schema_for(db)
+            if not schema:
+                table_cache[db] = None
+                stale_items.append(dict(
+                    db=db, table="*",
+                    reason=f"本机 PG 未配置逻辑库 {db!r} 的 schema 映射",
+                    guidance=["检查 backend/services/db/local_kpi_write.py 的 SCHEMA_BY_DB"]))
+                continue
+            try:
+                table_cache[db] = _pg_list_tables(schema)
+                db_reachable += 1
+            except Exception as e:  # noqa: BLE001 —— 单库失败记录 stale，不拖垮整轮
+                table_cache[db] = None
+                stale_items.append(dict(
+                    db=f"pg:{schema}", table="*",
+                    reason=f"本机 PG 表清单读取失败: {e}",
+                    guidance=[
+                        f"1. 确认本机 PG 与 schema {schema} 可用："
+                        "python -m backend.services.db.pg_schema_freshness",
+                        "2. 检查 backend/.env 的 DATABASE_URL 与 MY_APP_DB_MODE=pg",
+                        f"3. 确认写入链路是否写入了本机 PG {schema}",
+                    ]))
+        api_reachable = db_reachable > 0
+
+        for check in REMOTE_CHECKS:
+            tables = table_cache.get(check["db"])
+            if tables is None:
+                continue
+            skip = check.get("skip_match")
+            schema = schema_for(check["db"])
+            for t in tables:
+                if skip and skip(t):
+                    continue
+                _check_local_pg_table(check, schema, t, now, results, stale_items)
+
+        for check in MONTHLY_CHECKS:
+            tables = table_cache.get(check["db"])
+            if tables is None:
+                continue
+            only = check.get("only_match")
+            schema = schema_for(check["db"])
+            for t in tables:
+                if only and not only(t):
+                    continue
+                _check_local_pg_table(check, schema, t, now, results, stale_items)
+    else:
+        # ---------- 远程库检查（兼容模式：本机尚未收口时） ----------
+        for check in REMOTE_CHECKS + MONTHLY_CHECKS:
+            db = check["db"]
+            if db in table_cache:
+                continue
+            db_total += 1
+            try:
+                table_cache[db] = _api_list_tables(db)
+                db_reachable += 1
+            except Exception as e:
+                table_cache[db] = None
+                stale_items.append(dict(db=db, table="*", reason=f"远程库表清单读取失败: {e}",
+                                        guidance=[
+                                            f"1. 若多个库均失败 → API 主机不可达: ping {get_api_host()} / Test-NetConnection {get_api_host()} -Port {API_PORT}，部署机(192.168.100.19)查 db_writer_api 进程",
+                                            f"2. 若仅此库失败 → 该库文件可能被锁/损坏: 部署机 handle.exe 查占用进程、查 hot journal(-journal/-wal/-shm)、sqlite3 PRAGMA integrity_check",
+                                            "3. 确认后干净重启 db_writer_api（先 kill 持有该库的 python 进程再起服务）",
+                                        ]))
+        api_reachable = db_reachable > 0
+
+        for check in REMOTE_CHECKS:
+            tables = table_cache.get(check["db"])
+            if tables is None:
+                continue  # 已在 stale_items 记录 API 不可达
+            skip = check.get("skip_match")
+            for t in tables:
+                if skip and skip(t):
+                    continue
+                _check_remote_table(check, t, now, results, stale_items)
+
+        for check in MONTHLY_CHECKS:
+            tables = table_cache.get(check["db"])
+            if tables is None:
+                continue
+            only = check.get("only_match")
+            for t in tables:
+                if only and not only(t):
+                    continue
+                _check_remote_table(check, t, now, results, stale_items)
 
     # ---------- 本地回退库检查 ----------
     # 同时收集本地库最新日期，用于远程滞后时的对照提示
@@ -1499,8 +1700,10 @@ def run_db_freshness_check() -> dict:
     checked = len(results)
     fresh = (stale_count == 0) and api_reachable
 
+    source_label = "本机PG" if local_pg_mode else "远程API"
     print(f"[FreshnessCheck] 检查 {checked} 项，滞后/异常 {stale_count} 项，"
-          f"远程API {'可达' if api_reachable else '不可达'}（{db_reachable}/{db_total} 库可达），"
+          f"{source_label} {'可达' if api_reachable else '不可达'}"
+          f"（{db_reachable}/{db_total} 库可达），"
           f"任务健康检查 {'正常' if task_health_ok else '不可用'}")
     if task_health_issues and task_health_ok:
         print(f"[TASK-HEALTH] 发现 {task_health_issues} 项任务执行健康异常（详见下方 STALE 条目）")
@@ -1528,7 +1731,12 @@ def run_db_freshness_check() -> dict:
     if not (api_reachable and task_health_ok):
         reasons = []
         if not api_reachable:
-            reasons.append(f"远程库 API 全部不可达（0/{db_total} 个库取到表清单，{_api_base()}）")
+            if local_pg_mode:
+                reasons.append(
+                    f"本机 PG 库全部不可达（0/{db_total} 个库取到表清单，"
+                    "本机权威模式不再回退 .19）")
+            else:
+                reasons.append(f"远程库 API 全部不可达（0/{db_total} 个库取到表清单，{_api_base()}）")
         if not task_health_ok:
             # 手段故障的两条分支（_task_group_coverage / _task_health_db_query 读取失败）
             # 都会写一条 db=task_health 的 stale 条目，原因直接复用它。
@@ -1552,6 +1760,7 @@ def run_db_freshness_check() -> dict:
         "checked_items": checked,
         "stale_count": stale_count,
         "api_reachable": api_reachable,
+        "check_mode": "local_pg" if local_pg_mode else "remote",
         "db_reachable": db_reachable,
         "db_total": db_total,
         "task_health_ok": task_health_ok,

@@ -17,10 +17,10 @@ IP RAN 四个看板（metro_ring / ipran_hq / ipran_4region / fw_daily）自 202
 | `db_freshness_check.LOCAL_CHECKS` 的「ipran 本地回退库」 | `data/ipran_ume/ipran_ume_kpi.sqlite3` | 该文件在 `MY_APP_DB_MODE=pg` 下已被透明重定向，实际不再写 |
 | 判据本身 | 「最新 Begin Time 够不够新」 | 天生看不见「中间少了 20 天」 |
 
-本模块补的就是这两件事：**查看板真正读的那个库**，并且**按天判覆盖**；缺失日
-再拿远端权威库对照一次，把「镜像洞（能用 backfill 补）」和「上游没采到
-（补不了，得查采集）」分开说 —— 否则运维看到的只是一句「缺 20 天」，不知道该
-往哪边使劲。
+本模块补的就是这两件事：**查看板真正读的那个库**，并且**按天判覆盖**。
+兼容模式（KPI_REMOTE_WRITE 仍开）缺失日会拿远端库对照一次，把「镜像洞（能用
+backfill 补）」和「上游没采到（补不了，得查采集）」分开说；本地权威模式
+（DB_MODE=pg 且 KPI_REMOTE_WRITE 关闭）不再访问远端，缺日直接报本机 PG 缺日。
 
 设计约束
 --------
@@ -157,14 +157,26 @@ def _remote_has_day(check: dict, table: str, day: str) -> Optional[bool]:
         return None
 
 
+def _local_pg_authoritative() -> bool:
+    """与本机权威模式一致：DB_MODE=pg 且 KPI_REMOTE_WRITE 关闭时不读远端。"""
+    try:
+        from backend.database import DB_MODE
+        from backend.services.db.local_kpi_write import remote_write_enabled
+
+        return DB_MODE == "pg" and not remote_write_enabled()
+    except Exception:  # noqa: BLE001 —— 探测失败沿用旧远端口径
+        return False
+
+
 # ----------------------------------------------------------------------
 # 判定
 # ----------------------------------------------------------------------
-def _advice(check: dict, table: str, days: List[str]) -> List[str]:
+def _advice(check: dict, table: str, days: List[str],
+            local_mode: bool = False) -> List[str]:
     """滞后时的调用链路与处理方向（与 _derived_advice 同构）。"""
     head = (f"{len(days)} 个缺失日，逐条补（幂等 upsert，重复跑不会重复）："
             if days else "无缺失日")
-    return [
+    out = [
         f"定时任务 {check['task_id']} (cron: {check['task_cron']})",
         f"→ {check['service']}",
         f"→ {check['write_path']}",
@@ -172,10 +184,19 @@ def _advice(check: dict, table: str, days: List[str]) -> List[str]:
         head,
         "1. " + BACKFILL_CMD.format(day=days[0] if days else "YYYY-MM-DD",
                                     table=table),
-        "2. 回填前先确认远端权威库那几天有没有数 —— 本巡检已对照过，"
-        "结论写在 reason 里（远端也没有就不是镜像洞，是采集断档）",
-        f"3. 采集断档：Task Manager 查任务 {check['task_id']} 那些天的执行记录",
     ]
+    if local_mode:
+        out.extend([
+            "2. 本机权威模式不再对照远端 .19：直接查本机 PG 缺日，确认任务是否写入",
+            f"3. 采集断档：Task Manager 查任务 {check['task_id']} 那些天的执行记录",
+        ])
+    else:
+        out.extend([
+            "2. 回填前先确认远端权威库那几天有没有数 —— 本巡检已对照过，"
+            "结论写在 reason 里（远端也没有就不是镜像洞，是采集断档）",
+            f"3. 采集断档：Task Manager 查任务 {check['task_id']} 那些天的执行记录",
+        ])
+    return out
 
 
 def _norm_mx(mx: str) -> Optional[datetime]:
@@ -195,6 +216,7 @@ def check_pg_schema(check: dict, now: datetime, results: List[dict],
     schema, tables = check["schema"], tuple(check["tables"])
     lookback = int(check.get("lookback_days", 31))
     thin_ratio = float(check.get("thin_ratio", 0.5))
+    local_mode = _local_pg_authoritative()
     today = now.date()
     # 判定到「昨天」为止：今天还没过完，按天判必然“缺”
     last_full = today - timedelta(days=1)
@@ -209,7 +231,7 @@ def check_pg_schema(check: dict, now: datetime, results: List[dict],
                                 status="read_error", detail=err))
             stale_items.append(dict(db=f"{schema}.{table}", table="*",
                                     reason=f"本机 PG 读取失败：{err}",
-                                    guidance=_advice(check, table, [])))
+                                    guidance=_advice(check, table, [], local_mode)))
             continue
 
         mx, mx_err = _pg_max_time(check, table)
@@ -239,14 +261,15 @@ def check_pg_schema(check: dict, now: datetime, results: List[dict],
         mirror_holes: List[str] = []
         upstream_gaps: List[str] = []
         unknown: List[str] = []
-        for d in missing[:12]:                    # 上限 12 天，别把远端问爆
-            has = _remote_has_day(check, table, d)
-            if has is True:
-                mirror_holes.append(d)
-            elif has is False:
-                upstream_gaps.append(d)
-            else:
-                unknown.append(d)
+        if missing and not local_mode:
+            for d in missing[:12]:                # 上限 12 天，别把远端问爆
+                has = _remote_has_day(check, table, d)
+                if has is True:
+                    mirror_holes.append(d)
+                elif has is False:
+                    upstream_gaps.append(d)
+                else:
+                    unknown.append(d)
 
         parts = []
         if stale_by_age:
@@ -258,6 +281,10 @@ def check_pg_schema(check: dict, now: datetime, results: List[dict],
             parts.append(f"另有 {len(thin)} 天偏薄（< 峰值 {peak} 的 "
                          f"{thin_ratio:.0%}）")
         verdict = []
+        if local_mode and missing:
+            verdict.append(
+                f"{len(missing)} 天本机 PG 无数据（本机权威模式，不再对照远端 .19）；"
+                f"请查 {check['task_id']} 写入与回填")
         if mirror_holes:
             verdict.append(f"{len(mirror_holes)} 天**远端有、本机没有** → 镜像洞，"
                            f"可用 backfill 补：{BACKFILL_CMD.format(day=mirror_holes[0], table=table)}")
@@ -274,7 +301,9 @@ def check_pg_schema(check: dict, now: datetime, results: List[dict],
         stale_items.append(dict(
             db=f"{schema}.{table}", table=table,
             reason="；".join(parts + verdict),
-            guidance=_advice(check, table, mirror_holes or missing)))
+            guidance=_advice(check, table,
+                             missing if local_mode else (mirror_holes or missing),
+                             local_mode)))
 
 
 def check_all(now: Optional[datetime] = None, results: Optional[List[dict]] = None,

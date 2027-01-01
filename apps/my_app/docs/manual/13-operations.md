@@ -94,7 +94,7 @@ Get-ChildItem D:\01_RPA\Task\my_app\log\heartbeat_*.json |
   Select-Object Name, LastWriteTime
 ```
 
-5. 数据库新鲜度巡检由 `db_freshness_check` 每小时 :15 自动做，滞后会在其执行日志里给出调用链与检查方向（`task_registry.py:311-315`）。
+5. 数据库新鲜度巡检由 `db_freshness_check` 每小时 :15 自动做，滞后会在其执行日志里给出调用链与检查方向（`task_registry.py:311-315`）。本地权威模式（`DB_MODE=pg` 且 `KPI_REMOTE_WRITE` 关闭）查本机 PG，不再按旧远端/回退 SQLite 判定；兼容模式仍查远端。
 
 ### 本机 PG 镜像巡检（2026-11-22 新增）
 
