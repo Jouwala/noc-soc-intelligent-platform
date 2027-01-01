@@ -51,13 +51,33 @@ def test_run_ran_availability_uses_local_images(monkeypatch, tmp_path):
     assert captured["name_filter"] == "Availability"
     assert captured["no_excel"] is True
     assert captured["to"] == "to@example.com"
+    assert [p.name for p in captured["images"]] == [
+        "Availability-COOL.png", "Availability-ERA.png",
+        "Availability-NW.png", "Availability-Regular.png",
+    ]
+
+
+def test_run_ran_availability_refuses_empty_recipients(monkeypatch):
+    from backend.services.email import kpi_email_report as kpi
+    from backend.services.email import email_recipient_store as recipients
+
+    monkeypatch.setattr(recipients, "get_email_recipients",
+                        lambda key, to=None, cc=None: (None, ""))
+    monkeypatch.setattr(kpi, "_run_script",
+                        lambda **kwargs: pytest.fail("空名单不应触发发送"))
+
+    with pytest.raises(RuntimeError, match="收件人名单为空"):
+        kpi.run_ran_availability()
 
 
 def test_run_ran_availability_refuses_stale_data(monkeypatch, tmp_path):
     from backend.services.email import kpi_email_report as kpi
+    from backend.services.email import email_recipient_store as recipients
     from backend.services.ran import ran_ume_service as ran_ume
 
     _make_images(tmp_path)
+    monkeypatch.setattr(recipients, "get_email_recipients",
+                        lambda key, to=None, cc=None: ("to@example.com", "cc@example.com"))
     monkeypatch.setattr(ran_ume, "AVAILABILITY_OUTPUT_DIR", tmp_path)
     monkeypatch.setattr(ran_ume, "availability_data_latest_date", lambda: "2026-12-20")
     monkeypatch.setattr(kpi, "_run_script",

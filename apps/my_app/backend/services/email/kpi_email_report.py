@@ -1755,6 +1755,8 @@ def run_ran_availability(to: str = None, cc: str = None) -> dict:
     from backend.services.ran import ran_ume_service as ran_ume
     from backend.services.email.email_recipient_store import get_email_recipients
     to_arg, cc_arg = get_email_recipients("kpi_ran_availability", to, cc)
+    if not to_arg:
+        raise RuntimeError("本机 RAN 可用率收件人名单为空，拒绝发送（不传 --to 会回退脚本通用名单）")
 
     # 发送前强校验：本机数据停在昨天之前超过 2 天、或图片不是今天生成的，一律拒发，
     # 避免再次出现「文件时间是新的、图里数据却是旧的」静默发旧报。
@@ -1797,6 +1799,7 @@ def run_ran_availability(to: str = None, cc: str = None) -> dict:
             no_excel=True,
             subject_prefix="MS Network Availability Daily Report",
             body_file=body_file,
+            images=images,
         )
     finally:
         # 清理唯一临时正文文件（后台预算超时仍在读则忽略，避免残留锁报错）
