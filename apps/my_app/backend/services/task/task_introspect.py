@@ -278,7 +278,7 @@ TASK_IO: dict[str, list[str]] = {
     "eflow_sync": ["DB: app.db (db/app.db, 主)", "本地文件: data/eflow/eflow_<时间戳>.xlsx (Excel 报告，PG 模式不再经 eflow 中间库)", "API: eFlow (10.100.20.8)", "远程DB: db.sqlite3 (via db_writer API, Eflow_TT_FB/Eflow_WO_FB)", "远程FTP: tt_reports 上传 (FTP_REMOTE_DIR, 默认 /Python)"],
     "eflow_sync_full": ["DB: app.db (db/app.db, 主)", "本地文件: data/eflow/eflow_<时间戳>.xlsx (Excel 报告，PG 模式不再经 eflow 中间库)", "API: eFlow (10.100.20.8)", "远程DB: db.sqlite3 (via db_writer API, Eflow_TT_FB/Eflow_WO_FB)", "远程FTP: tt_reports 上传 (FTP_REMOTE_DIR, 默认 /Python)"],
     # 3. RAN UME 日报
-    "ran_ume_daily": ["远程DB: ran_kpi_daily_202606.sqlite3 (DB Orange, via API)", "本地DB: ran_kpi_daily.sqlite3 (Availability 读)", "远程FTP: /01_RPA/LBR_Tools/KPI/RAN/ORANGE"],
+    "ran_ume_daily": ["本机PG ran_ume: OLIB Network KPIs (PM 数据写入)", "本机PG ran_kpi: OLIB Network KPIs (Availability 读取)", "本地文件: data/ran_ume/Availability-*.png + Excel（不再读写 192.168.100.19）"],
     # 4. Site Outage 截图
     "site_outage_screenshot": ["本地文件: data/site_outage/*.png (截图)"],
     # 5. WhatsApp 发送
@@ -322,7 +322,7 @@ TASK_IO: dict[str, list[str]] = {
                            "本地文件: data/sp_email/*SpareParts*.xlsx|*.png",
                            "WhatsApp 群: WH&SP Management"],
     # 20. RAN Availability 邮件
-    "kpi_ran_availability": ["远程FTP: /01_RPA/LBR_Tools/KPI/RAN/ORANGE (图片+名单)"],
+    "kpi_ran_availability": ["本地文件: data/ran_ume/Availability-*.png (当日生成)", "名单: 本机 DB/本地文件 data/ran_ume/email", "发送前校验本机数据与图片新鲜度"],
     # 21. 邮件补发
     "email_recovery": ["DB: app.db (失败邮件任务记录)"],
     # 22. Packet Loss
@@ -363,8 +363,8 @@ CALL_CHAIN_IO: dict[str, list[str]] = {
     "run_packet_loss_sync": ["本地DB: lte_pl.sqlite3", "DB: eflow.sqlite3 (site 表)"],
     "run_cnn_kpi_sync": ["远程DB: db_ps_cs_cn.sqlite3 (CNN, via API)"],
     "run_main_kpi_sync": ["远程DB: db.sqlite3 (via db_writer API)"],
-    "run_network_kpi_sync": ["本地DB: ran_kpi_daily.sqlite3", "远程DB: ran_kpi_daily.sqlite3 (via db_writer API)"],
-    "run_ran_ume_full_task": ["远程DB: ran_kpi_daily_202606.sqlite3 (via API)", "远程FTP: /01_RPA/LBR_Tools/KPI/RAN/ORANGE"],
+    "run_network_kpi_sync": ["本机PG ran_kpi: 2G/3G/FDD/TDD_OLIB_Network_KPIs", "本地兜底: data/ran_ume/ran_kpi_daily.sqlite3"],
+    "run_ran_ume_full_task": ["本机PG ran_ume: OLIB Network KPIs (PM 数据)", "本机PG ran_kpi: Availability 报表数据源", "本地文件: data/ran_ume（不再走远程 FTP/远程库）"],
     "run_battery_kpi_sync": ["API: UME 192.168.170.2 (r32.uedm.batt)", "本地DB: battery_kpi.sqlite3"],
     "run_battery_email": ["DB: battery_kpi.sqlite3", "本地文件: output_socket/*.xlsx", "远程FTP: battary_email (收件人)", "外发: OWA 邮件"],
     "run_mailbox_cleanup": ["EWS 邮箱 ztenoc.olr@orange.com (exchmail.orange-cit.ci)", "删除最旧邮件（硬删除释放邮箱配额）"],

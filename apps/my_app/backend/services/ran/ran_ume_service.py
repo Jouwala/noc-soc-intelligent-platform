@@ -15,13 +15,10 @@ import io
 import gc
 import os
 import sqlite3
-import urllib.request
-import urllib.error
 import warnings
 import logging
 import threading
 import random
-from ftplib import FTP, error_perm
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -58,12 +55,8 @@ warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 
 # 远程写入 API 配置（DB Orange: ran_kpi_daily_202606.sqlite3）
 DB_ORANGE_NAME = "ran_kpi_daily_202606.sqlite3"
-# Availability 报表数据源库（由 network_kpi_sync 写入，含新旧两套 Group 命名的全量历史）
-DB_DAILY_NAME = "ran_kpi_daily.sqlite3"
-from backend.config.remote_host import get_api_host, get_ftp_host  # 远程主机统一来源
-API_PORT = int(os.environ.get("DB_WRITER_PORT", "8765"))
 
-# 查询时间范围：按天粒度 PM 指标，远程为 upsert 写入（历史保留），
+# 查询时间范围：按天粒度 PM 指标，本机 PG 为 upsert 写入（历史保留），
 # 每日运行只需回补最近几天即可覆盖漏跑与 UME 修正。
 RAN_UME_DAYS_BACK = int(os.environ.get("RAN_UME_DAYS_BACK", "7"))
 try:
@@ -126,13 +119,8 @@ HTTP_CONNECT_TIMEOUT = float(os.environ.get("RAN_UME_CONNECT_TIMEOUT", "15"))
 HTTP_READ_TIMEOUT = float(os.environ.get("RAN_UME_READ_TIMEOUT", "90"))
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-# ran_kpi_daily.sqlite3 仅用于 Availability 报表读取（由 ran_ume_network_kpi.py 写入）
+# 本地 SQLite 兜底副本（本机 PG ran_kpi 的镜像，供 DB 不可用时回退）
 DB_PATH = RAN_UME_DATA_DIR / "ran_kpi_daily.sqlite3"
-
-# FTP 配置（仅用于 Availability 图表图片上传）
-# FTP 主机已收敛到 backend.config.remote_host.get_ftp_host()
-FTP_USER = "ZTEEMS"
-FTP_PASS = "DX"
 
 # 技术类型
 TECHS = ["2G", "3G", "FDD", "TDD"]
@@ -195,9 +183,6 @@ TITLE_COLOR = '#2F5496'
 GRID_COLOR = '#C5C5C5'
 MAX_LABEL_COLOR = '#FF0000'
 MIN_LABEL_COLOR = '#ED7D31'
-
-FTP_UPLOAD_PATH = "/01_RPA/LBR_Tools/KPI/RAN/ORANGE"
-
 
 # ========== SSL / HTTP（连接复用 + bytearray + 截断检测） ==========
 _http_local = threading.local()
@@ -1102,31 +1087,124 @@ def _generate_chart(df, sheet_name, output_dir):
     return output_path
 
 
-def _read_remote_daily_tables() -> dict:
-    """通过 db_writer_api 读取远程 ran_kpi_daily.sqlite3 的 4 张 OLIB 表。
+def _read_local_daily_tables() -> dict:
+    """从本机 PG ``ran_kpi`` schema 读取 4 张 OLIB 表。
 
-    返回 {table_name: DataFrame}；任一表读取失败抛异常，由调用方回退本地库。
-    远程库同时包含新旧两套 Group 命名的全量历史（旧导入路径 05-08~07-27、
-    network_kpi_sync 07-28 起），报表曲线可同时展示两套区域口径。
+    2026-12-26 收口后 ``network_kpi_sync`` 写入本机 PG（``local_kpi_write``），
+    本机 PG 才是唯一权威；本函数不再访问 192.168.100.19 的远程库。
+
+    返回 ``{table_name: DataFrame}``；任一表读取失败抛异常，由调用方回退本地 SQLite 副本。
     """
-    base = f"http://{get_api_host()}:{API_PORT}"
-    result = {}
-    for table in TECH_MAP:
-        payload = {"db": DB_DAILY_NAME, "table": table, "limit": 300000}
-        req = urllib.request.Request(base + "/api/read",
-                                     data=json.dumps(payload).encode(),
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=180) as r:
-            d = json.loads(r.read().decode())
-        cols = d.get("columns") or []
-        if not cols:
-            raise Exception(f"{table}: 远程读取未返回列信息")
-        result[table] = pd.DataFrame(d.get("rows") or [], columns=cols)
-    return result
+    if pd is None:
+        raise ImportError("缺少 pandas 依赖")
+    conn = get_raw_connection()
+    try:
+        is_sqlite = isinstance(conn, sqlite3.Connection)
+        result = {}
+        for table in TECH_MAP:
+            cur = conn.cursor()
+            try:
+                if is_sqlite:
+                    cur.execute(f'SELECT * FROM "{table}"')
+                else:
+                    cur.execute(f'SELECT * FROM ran_kpi."{table}"')
+                cols = [d[0] for d in (cur.description or [])]
+                rows = cur.fetchall()
+            finally:
+                cur.close()
+            if not cols:
+                raise Exception(f"{table}: 本机 PG 未返回列信息")
+            result[table] = pd.DataFrame(rows, columns=cols)
+        return result
+    finally:
+        conn.close()
+
+
+def availability_data_latest_date():
+    """返回本机 RAN 可用率数据的最新日期（``YYYY-MM-DD``），读不到返回 None。
+
+    优先读本机 PG ``ran_kpi``；非 PG 模式或读取失败时回退本地 SQLite 副本。
+    发信任务用它做发送前的数据新鲜度闸门，避免静默发送旧日报。
+    """
+    dates = []
+    try:
+        conn = get_raw_connection()
+        try:
+            is_sqlite = isinstance(conn, sqlite3.Connection)
+            for table in TECH_MAP:
+                cur = conn.cursor()
+                try:
+                    if is_sqlite:
+                        sql = f'SELECT MAX(substr("Begin Time",1,10)) FROM "{table}"'
+                    else:
+                        sql = (
+                            'SELECT MAX(substr("Begin Time"::text,1,10)) '
+                            f'FROM ran_kpi."{table}"'
+                        )
+                    cur.execute(sql)
+                    row = cur.fetchone()
+                except Exception as exc:  # noqa: BLE001 - 单表缺失继续尝试其余表
+                    logger.warning("[Availability] 读取最新日期失败 %s: %s", table, exc)
+                    row = None
+                finally:
+                    cur.close()
+                if row and row[0]:
+                    dates.append(str(row[0])[:10])
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 - PG 不可用时走本地副本兜底
+        logger.warning("[Availability] 本机 PG 读取最新日期失败: %s", exc)
+
+    if dates:
+        return max(dates)
+
+    # 兜底：本地 SQLite 副本（PG 模式不可用 / 单测 sqlite 模式）
+    try:
+        if not os.path.exists(str(DB_PATH)):
+            return None
+        conn2 = get_sqlite_connection(str(DB_PATH))
+        try:
+            for table in TECH_MAP:
+                try:
+                    row = conn2.execute(
+                        f'SELECT MAX(substr("Begin Time",1,10)) FROM "{table}"'
+                    ).fetchone()
+                except Exception:  # noqa: BLE001
+                    row = None
+                if row and row[0]:
+                    dates.append(str(row[0])[:10])
+        finally:
+            conn2.close()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[Availability] 本地 SQLite 读取最新日期失败: %s", exc)
+    return max(dates) if dates else None
+
+
+def find_availability_images(data_dir) -> list:
+    """返回 ``data_dir`` 下 4 张 Availability 图表 PNG（按图表去重、名称排序）。"""
+    d = Path(data_dir)
+    if not d.is_dir():
+        return []
+    files = [
+        f for f in d.glob("*.png")
+        if "Availability" in f.name and not f.name.startswith(".")
+    ]
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    seen = set()
+    out = []
+    for f in files:
+        key = re.sub(r"_\d{8}_\d{6}(_[0-9a-fA-F]{4,12})?$", "", f.stem)
+        key = re.sub(r"_[0-9a-fA-F]{6,12}$", "", key)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f)
+    out.sort(key=lambda p: p.name)
+    return out
 
 
 def _refresh_local_daily_db(table_dfs: dict):
-    """远程读取成功后覆盖更新本地 ran_kpi_daily.sqlite3，保持兜底副本最新。
+    """本机 PG 读取成功后覆盖更新本地 ran_kpi_daily.sqlite3，保持兜底副本最新。
 
     先写临时文件再原子替换，避免报表写到一半被读/进程中断损坏本地库。
     """
@@ -1154,17 +1232,16 @@ def _refresh_local_daily_db(table_dfs: dict):
                 time.sleep(1)
         if last_err:
             raise last_err
-        logger.info(f"[Availability] 本地兜底库已同步远程: {DB_PATH}")
+        logger.info(f"[Availability] 本地兜底库已同步本机 PG: {DB_PATH}")
     except Exception as e:
         logger.warning(f"[Availability] 本地库同步失败（不影响本次报表）: {e}")
 
 
 def run_availability_report() -> dict:
     """
-    生成 Daily Availability KPI 报表：
-    1. 从 ran_kpi_daily.sqlite3 读取 PM 数据
-    2. 生成 Excel + 图表 PNG
-    3. 上传图片到 FTP
+    生成 Daily Availability KPI 报表（全部本机）：
+    1. 从本机 PG ran_kpi 读取 OLIB Network KPIs（失败回退本地 SQLite 副本）
+    2. 生成 Excel + 图表 PNG 到 data/ran_ume
 
     Returns: dict
     """
@@ -1176,32 +1253,37 @@ def run_availability_report() -> dict:
         return result
 
     try:
-        # 优先读远程库（network_kpi_sync 写入的唯一真相源），失败回退本地兜底副本
+        # 2027-01-01：本机 PG ran_kpi 是唯一权威（network_kpi_sync 本地直写），
+        # 不再读 192.168.100.19 的远程库；PG 不可用时回退本地 SQLite 副本。
         table_dfs = None
         try:
-            table_dfs = _read_remote_daily_tables()
-            logger.info(f"[Availability] 数据源: 远程库 {DB_DAILY_NAME} @ {get_api_host()}:{API_PORT}")
+            table_dfs = _read_local_daily_tables()
+            logger.info("[Availability] 数据源: 本机 PG ran_kpi.*_OLIB_Network_KPIs")
             _refresh_local_daily_db(table_dfs)
         except Exception as e:
-            logger.warning(f"[Availability] 远程库读取失败: {e}，回退本地库")
+            logger.warning(f"[Availability] 本机 PG 读取失败: {e}，回退本地 SQLite 副本")
 
         if table_dfs is None:
             db_path = str(DB_PATH)
             if not os.path.exists(db_path):
-                result["errors"].append(f"远程库不可读且本地数据库不存在: {db_path}")
+                result["errors"].append(f"本机 PG 不可读且本地数据库不存在: {db_path}")
                 return result
-            with get_raw_connection(db_path) as conn:
+            # 兜底必须读物理 SQLite 文件：get_raw_connection 在 PG 模式下会按文件名映射到
+            # PG schema，反而读不到本地副本，因此这里用只走本地文件的连接入口。
+            conn = get_sqlite_connection(db_path)
+            try:
                 tables = [t for t in list_table_names(conn) if t in TECH_MAP]
                 table_dfs = {}
                 for table in tables:
                     table_dfs[table] = pd.read_sql_query(f'SELECT * FROM "{table}"', conn)
+            finally:
                 conn.close()
 
             if not table_dfs:
                 result["errors"].append("数据库中未找到 OLIB Network KPIs 表")
                 return result
 
-        # Build availability data（远程/本地两条路径共用）
+        # Build availability data（本机 PG / 本地 SQLite 兜底两条路径共用）
         sheet_rows = {sheet: [] for sheet in TARGET_SHEETS}
         for table_name, df in table_dfs.items():
             tech = TECH_MAP[table_name]
@@ -1231,6 +1313,33 @@ def run_availability_report() -> dict:
                 agg['Cell Group'] = cfg['tech_groups'][tech]
                 agg['Cell Availability'] = agg[avail_col]
                 sheet_rows[sheet_name].append(agg[['Begin Time', 'Cell Group', 'Cell Availability']])
+
+        # 数据新鲜度闸门：最新日期滞后超过 2 天（正常日更 T-1）就拒绝产出，
+        # 避免本地链路故障时静默重画/重发旧图。
+        latest_dates = []
+        for frames in sheet_rows.values():
+            for frame in frames:
+                if not frame.empty:
+                    latest_dates.append(str(frame['Begin Time'].max()))
+        if not latest_dates:
+            result["errors"].append("本机可用率数据为空，未生成报表")
+            return result
+        latest_data_date = max(latest_dates)[:10]
+        result["latest_data_date"] = latest_data_date
+        lag_days = (
+            datetime.now(timezone.utc).date()
+            - datetime.strptime(latest_data_date, "%Y-%m-%d").date()
+        ).days
+        result["data_lag_days"] = lag_days
+        if lag_days > 2:
+            result["errors"].append(
+                f"本机可用率数据最新日期 {latest_data_date}，滞后 {lag_days} 天，拒绝生成旧报表"
+            )
+            logger.error(
+                "[Availability] 数据最新日期 %s 滞后 %s 天，拒绝生成",
+                latest_data_date, lag_days,
+            )
+            return result
 
         # Write Excel（原子写：先写临时文件，再 os.replace，重试扛文件锁）
         output_excel = str(AVAILABILITY_OUTPUT_DIR / "Daily_Aailability_KPI.xlsx")
@@ -1262,31 +1371,6 @@ def run_availability_report() -> dict:
             if img_path:
                 generated_images.append(img_path)
                 result["generated_files"].append(img_path)
-
-        # Upload images to FTP
-        for img_path in generated_images:
-            try:
-                ftp = FTP()
-                ftp.connect(get_ftp_host(), 21, timeout=30)
-                ftp.encoding = "utf-8"
-                ftp.login(FTP_USER, FTP_PASS)
-                parts = FTP_UPLOAD_PATH.strip('/').split('/')
-                current = ''
-                for part in parts:
-                    current += f'/{part}'
-                    try:
-                        ftp.cwd(current)
-                    except error_perm:
-                        logging.getLogger(__name__).warning("[SILENT-EXCEPT] run_availability_report: exception swallowed", exc_info=True)
-                        ftp.mkd(current)
-                        ftp.cwd(current)
-                fname = os.path.basename(img_path)
-                with open(img_path, 'rb') as f:
-                    ftp.storbinary(f'STOR {fname}', f)
-                ftp.quit()
-            except Exception as e:
-                logging.getLogger(__name__).warning("[SILENT-EXCEPT] run_availability_report: exception swallowed", exc_info=True)
-                result["errors"].append(f"FTP upload {os.path.basename(img_path)} failed: {e}")
 
         result["success"] = len(result["errors"]) == 0
 

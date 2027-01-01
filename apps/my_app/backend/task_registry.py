@@ -202,8 +202,8 @@ TASK_SPECS = [
     # 3. RAN UME PM 数据 + Availability 报表（每天凌晨2点）
     dict(task_id="ran_ume_daily", name="RAN UME 日报", name_en="RAN UME Daily Report",
          loader=("backend.services.ran.ran_ume_service", "run_ran_ume_full_task"),
-         description="RAN UME PM 数据获取 + Daily Availability KPI 报表生成 + FTP 上传",
-         description_en="RAN UME PM data fetch + Daily Availability KPI report generation + FTP upload",
+         description="RAN UME PM 数据获取（写本机 PG）+ Daily Availability KPI 报表生成（读本机 PG ran_kpi，输出本机 data/ran_ume 图片，不再读写 192.168.100.19）",
+         description_en="RAN UME PM data fetch (local PG) + Daily Availability KPI report generation (reads local PG ran_kpi, writes local data/ran_ume images; no 192.168.100.19 read/write)",
          default_cron="0 2 * * *", category="ran_ume"),
 
     # 3b. RAN 资产台账「按设备」邮件（每天 04:30，资产表 04:00 刷新之后）
@@ -775,11 +775,11 @@ TASK_SPECS = [
          #   拦住（返回 SKIPPED、不外发），所以 WhatsApp 一定停；关任务只是省掉一次空跑。
          default_cron="55 7 * * *", category="whatsapp", enabled=False),
 
-    # 20. MS Network Availability Daily Report 邮件（远程 FTP 图片，无 Excel）
+    # 20. MS Network Availability Daily Report 邮件（本机图片，无 Excel）
     dict(task_id="kpi_ran_availability", name="MS Network Availability 日报邮件", name_en="MS Network Availability Daily Report Email",
          loader=("backend.services.email.kpi_email_report", "run_ran_availability"),
-         description="发送 MS Network Availability Daily Report（远程 FTP 图片 + 远程名单，无 Excel）",
-         description_en="Email MS Network Availability Daily Report (remote FTP images + remote recipient list, no Excel)",
+         description="发送 MS Network Availability Daily Report（内嵌本机 data/ran_ume 当日生成的 4 张图，无 Excel；发送前校验本机数据/图片新鲜度）",
+         description_en="Email MS Network Availability Daily Report (4 locally generated images from data/ran_ume, no Excel; freshness-checked before sending)",
          default_cron="30 9 * * *", category="kpi_email"),
 
     # 21. EWS 恢复后自动补发失败邮件（每 10 分钟扫描；按小时/8小时/日报时效策略补发）
