@@ -30,7 +30,8 @@ Outage_Mins / Site Category / 2G-3G-FDD-TDD Cell Count），
 
 =========================== 数据来源 ===========================
 
-- **TT 明细**：远端 `db.sqlite3`.`Eflow_TT_FB`（经只读 API，35k 行 < 上限 5 万）
+- **TT 明细**：本机 PG `native_db`.`Eflow_TT_FB`（`db.sqlite3` 本地权威收口后的表；
+  2027-01-01 起不再读远端，避免远端旧库让 MTTR 看板停在 12-26）
 - **站点主数据/小区数**：本机 `data/excel_ds.sqlite3`，是 my-finebi 时代从
   FineBI **Excel 服务器数据集**镜像出来的小参考库（114KB，3 张表：
   `OLR_CELLS` 789 / `Site_Maintainer_Category` 805 / `tt_exclude` 46），
@@ -51,7 +52,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.database import get_sqlite_connection, get_sqlite_readonly_connection
-from backend.services.remote.remote_readonly import query_dicts
+from backend.services.db.pg_query import query_pg_dicts
 
 logger = logging.getLogger("mttr_tt_sync")
 
@@ -61,6 +62,7 @@ OUT_DB = DATA_DIR / "mttr_tt.sqlite3"
 REF_DB = DATA_DIR / "excel_ds.sqlite3"   # OLR_CELLS / Site_Maintainer_Category
 
 SRC_DB = "db.sqlite3"
+LOCAL_SCHEMA = "native_db"
 TT_TABLE = "Eflow_TT_FB"
 
 # 与 my-finebi 原脚本逐字一致（顺序即写入顺序）
@@ -166,10 +168,10 @@ def build(target: Path = OUT_DB, progress=None) -> Dict[str, Any]:
     smc, olr = _load_ref(REF_DB)
     say(f"      Site_Maintainer_Category={len(smc)}  OLR_CELLS={len(olr)}")
 
-    say(f"[2/4] 读取远端 {SRC_DB}.{TT_TABLE} ...")
-    rows = query_dicts(
-        SRC_DB,
-        "SELECT " + ",".join(f'"{c}"' for c in TT_COLS) + f' FROM "{TT_TABLE}"')
+    say(f"[2/4] 读取本机 PG {LOCAL_SCHEMA}.{TT_TABLE} ...")
+    rows = query_pg_dicts(
+        "SELECT " + ",".join(f'"{c}"' for c in TT_COLS) + f' FROM "{TT_TABLE}"',
+        LOCAL_SCHEMA, limit=200000, timeout=300)
     if not rows:
         raise MttrTtError("TT 明细为空，拒绝重建（否则会把看板写成空）")
     say(f"      {len(rows)} 行")

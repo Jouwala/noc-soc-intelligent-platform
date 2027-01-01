@@ -357,6 +357,21 @@ def query_pg(sql: str, schema: str, limit: int = 5000,
         conn.close()
 
 
+def query_pg_rows(sql: str, schema: str, limit: int = 200000,
+                  timeout: Optional[float] = None):
+    """本机 PG 只读查询，返回行列表（``remote_readonly.query_rows`` 的本机替换）。"""
+    res = query_pg(sql, schema, limit=limit, timeout=timeout)
+    return res.get("rows") or []
+
+
+def query_pg_dicts(sql: str, schema: str, limit: int = 200000,
+                   timeout: Optional[float] = None):
+    """本机 PG 只读查询，返回 dict 行列表（``remote_readonly.query_dicts`` 的本机替换）。"""
+    res = query_pg(sql, schema, limit=limit, timeout=timeout)
+    cols = res.get("columns") or []
+    return [dict(zip(cols, row)) for row in res.get("rows") or []]
+
+
 def primary_source_label() -> str:
     """页面 meta 里展示的主数据源标签（PG 优先时不再显示 .19 的地址）。"""
     from backend.database import DB_MODE

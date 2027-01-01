@@ -633,12 +633,12 @@ Workflow & maintenance notes per task:
 - Default cron: `10 6 * * *`　|　worker group: **u**
 - Workflow script: `services/avail/avail_recon_sync.py → run_avail_recon_sync`
 
-**What it does**: Rebuild the avail_recon availability reconciliation table (approx. aggregate of remote Site_Daily x Master_Site_Database region) into local data/avail_recon.sqlite3 for the Daily Availability KPI / Availability(TT) boards
+**What it does**: Rebuild the avail_recon availability reconciliation table (approx. aggregate of local PG native_db Site_Daily x local site-master region; no remote read) into local data/avail_recon.sqlite3 for the Daily Availability KPI / Availability(TT) boards
 
 **Workflow & data flow**:
 
-1. Read site master data from remote olbr_ms_master_database (Site_Name -> Region)
-1. Inline each region's site list into SQL and aggregate AVG(availability) of 2G/3G/4G_Main_Kpi_Site_Daily remotely
+1. Read site master data from local master_site_db (Site_Name -> Region)
+1. Inline each region's site list into SQL and aggregate AVG(availability) of 2G/3G/4G_Main_Kpi_Site_Daily on local PG native_db
 1. Atomically replace local data/avail_recon.sqlite3 (table availability_daily)
 
 **Maintenance**:
@@ -1304,7 +1304,7 @@ Workflow & maintenance notes per task:
 **Workflow & data flow**:
 
 1. Read local reference DB data/excel_ds.sqlite3 (Site ID->Site Category, Site Name->per-RAT cell counts)
-1. Read the full remote Eflow_TT_FB via the read-only API
+1. Read the full Eflow_TT_FB from local PG native_db (no remote read)
 1. Derive Vender/MTTR1/MTTR2/MTTR_RANG_2H/Month/WK/Outage_Mins then atomically replace data/mttr_tt.sqlite3
 
 **Maintenance**:
@@ -1322,7 +1322,7 @@ Workflow & maintenance notes per task:
 
 **Workflow & data flow**:
 
-1. Read remote Eflow_TT_FB and Eflow_WO_FB via the read-only API (1:1 join on WO No.)
+1. Read Eflow_TT_FB and Eflow_WO_FB from local PG native_db (1:1 join on WO No.; no remote read)
 1. Replicate FineDB dataset 4bc5a679 Progress columns per row (per-stage ORG/STATUS, FB_* cascade, ORG_Handler, Month, MTTR1/2, clear_null)
 1. Atomically replace data/progress.sqlite3
 

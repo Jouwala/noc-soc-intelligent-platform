@@ -144,8 +144,8 @@ my-finebi 门户退役后没人再跑，三张表分别冻结在：
 | 任务 | 分组 | cron | 产出 | 依赖 |
 | --- | --- | --- | --- | --- |
 | `avail_recon_sync` | `u` | `10 6 * * *` | `data/avail_recon.sqlite3` | 远端 `2G/3G/4G_Main_Kpi_Site_Daily`（同组 `main_kpi_sync` 04:00 写） |
-| `mttr_tt_sync` | `m` | `40 7 * * *` | `data/mttr_tt.sqlite3` | 远端 `Eflow_TT_FB` + 本机 `data/excel_ds.sqlite3` |
-| `progress_sync` | `m` | `50 7 * * *` | `data/progress.sqlite3` | 远端 `Eflow_TT_FB` ⨝ `Eflow_WO_FB` |
+| `mttr_tt_sync` | `m` | `40 7 * * *` | `data/mttr_tt.sqlite3` | 本机 PG `native_db`.`Eflow_TT_FB` + 本机 `data/excel_ds.sqlite3`（2027-01-01 起不再读远端） |
+| `progress_sync` | `m` | `50 7 * * *` | `data/progress.sqlite3` | 本机 PG `native_db`.`Eflow_TT_FB` ⨝ `Eflow_WO_FB`（2027-01-01 起不再读远端） |
 
 映射登记在 `dashboard_service.py`：
 
