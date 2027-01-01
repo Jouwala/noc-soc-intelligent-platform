@@ -361,6 +361,7 @@ def query_pg_rows(sql: str, schema: str, limit: int = 200000,
                   timeout: Optional[float] = None):
     """本机 PG 只读查询，返回行列表（``remote_readonly.query_rows`` 的本机替换）。"""
     res = query_pg(sql, schema, limit=limit, timeout=timeout)
+    _raise_if_truncated(res, schema, limit)
     return res.get("rows") or []
 
 
@@ -368,8 +369,18 @@ def query_pg_dicts(sql: str, schema: str, limit: int = 200000,
                    timeout: Optional[float] = None):
     """本机 PG 只读查询，返回 dict 行列表（``remote_readonly.query_dicts`` 的本机替换）。"""
     res = query_pg(sql, schema, limit=limit, timeout=timeout)
+    _raise_if_truncated(res, schema, limit)
     cols = res.get("columns") or []
     return [dict(zip(cols, row)) for row in res.get("rows") or []]
+
+
+def _raise_if_truncated(res: Dict[str, Any], schema: str, limit: int) -> None:
+    """达到行上限时拒绝返回不完整数据，避免宽表被静默截断。"""
+    if res.get("truncated"):
+        raise RuntimeError(
+            f"本机 PG {schema} 查询达到行上限 {limit}，结果已截断；"
+            "拒绝用不完整数据重建，请提高 limit 或拆分查询"
+        )
 
 
 def primary_source_label() -> str:

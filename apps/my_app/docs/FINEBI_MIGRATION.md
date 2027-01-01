@@ -143,7 +143,7 @@ my-finebi 门户退役后没人再跑，三张表分别冻结在：
 
 | 任务 | 分组 | cron | 产出 | 依赖 |
 | --- | --- | --- | --- | --- |
-| `avail_recon_sync` | `u` | `10 6 * * *` | `data/avail_recon.sqlite3` | 远端 `2G/3G/4G_Main_Kpi_Site_Daily`（同组 `main_kpi_sync` 04:00 写） |
+| `avail_recon_sync` | `u` | `10 6 * * *` | `data/avail_recon.sqlite3` | 本机 PG `native_db`.`2G/3G/4G_Main_Kpi_Site_Daily` + 本机站点主数据（2027-01-01 起不再读远端） |
 | `mttr_tt_sync` | `m` | `40 7 * * *` | `data/mttr_tt.sqlite3` | 本机 PG `native_db`.`Eflow_TT_FB` + 本机 `data/excel_ds.sqlite3`（2027-01-01 起不再读远端） |
 | `progress_sync` | `m` | `50 7 * * *` | `data/progress.sqlite3` | 本机 PG `native_db`.`Eflow_TT_FB` ⨝ `Eflow_WO_FB`（2027-01-01 起不再读远端） |
 
@@ -158,9 +158,9 @@ DB_ALIASES = {"avail_recon.sqlite3": "__local_avail_recon__", ...}
 手改会被下一次生成覆盖。别名在取数引擎里生效，对生成器完全透明，
 `_gen_native_catalog.py` 里也留了 `WIDGET_DB_OVERRIDES` 让生成器直接产出本机库名（幂等，两条路都通）。
 
-**口径注意**（`avail_recon`）：原 FineBI 自助数据集的基表在 FineDB 内部，
-区域维度要跨库 JOIN `Master_Site_Database`，而远端只读 API 一次只能查一个库，
-因此是**近似重建**：`Cell_Availability = AVG(rate)`（不是"达标站点占比"——
+**口径注意**（`avail_recon`）：原 FineBI 自助数据集的基表在 FineDB 内部；
+2027-01-01 起聚合读本机 PG `native_db`、区域维度取本机站点主数据，不再是远端跨库取数，
+但口径仍是**近似重建**：`Cell_Availability = AVG(rate)`（不是"达标站点占比"——
 v1 曾按后者算，值域 40~100%，是已知回归，勿回退）；
 未匹配到主数据的站点 `FME_Region` 为 NULL，仍计入不带区域过滤的
 Availability-NW 组件（与原版一致）。`mttr_tt` / `progress` 的计算列则是
