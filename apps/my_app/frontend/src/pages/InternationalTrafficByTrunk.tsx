@@ -58,14 +58,31 @@ function shortTime(t: string): string {
   return t.length >= 16 ? t.slice(5, 16) : t
 }
 
-function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (k: string) => string) {
+/** 在首末有数据时刻之间补齐连续小时：整小时全网无数据时仍保留空白刻。 */
+function buildHourlyCats(resp: TrafficResp): string[] {
+  const times = resp.rows.map(r => String(r[0])).filter(Boolean).sort()
+  if (!times.length) return []
+  const parse = (s: string) => Date.UTC(
+    Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)),
+    Number(s.slice(11, 13)), Number(s.slice(14, 16)), Number(s.slice(17, 19)),
+  )
+  const start = parse(times[0])
+  const end = parse(times[times.length - 1])
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return [...new Set(times)]
+  }
   const cats: string[] = []
-  const catSeen = new Set<string>()
+  for (let t = start; t <= end; t += 3600_000) {
+    cats.push(new Date(t).toISOString().slice(0, 19).replace('T', ' '))
+  }
+  return cats
+}
+
+function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (k: string) => string) {
+  const cats = buildHourlyCats(resp)
   const names: string[] = []
   const nameSeen = new Set<string>()
   for (const r of resp.rows) {
-    const time = String(r[0])
-    if (!catSeen.has(time)) { catSeen.add(time); cats.push(time) }
     const mo = String(r[1] ?? '')
     if (mo && !nameSeen.has(mo)) { nameSeen.add(mo); names.push(mo) }
   }
@@ -122,10 +139,8 @@ function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (
 /** by KPI：每个 MO Location 一张图，x=时间，每条线=一个指标（与 by MO 同款面积图）。 */
 function buildKpiOption(resp: TrafficResp, mo: string, isDark: boolean, t: (k: string) => string) {
   const metrics = resp.meta.metrics ?? []
-  const catsSet = new Set<string>()
-  // 所有 MO 共用全量时刻轴：缺失小时保留为空值，不能把不同 MO 的 x 轴各自压缩
-  for (const r of resp.rows) catsSet.add(String(r[0]))
-  const cats = [...catsSet].sort()
+  // 所有 MO 共用连续小时轴：缺失小时（包括整小时全网无数据）保留为空值
+  const cats = buildHourlyCats(resp)
   const catIdx = new Map<string, number>()
   cats.forEach((c, i) => catIdx.set(c, i))
   const values: (number | null)[][] = metrics.map(() => new Array(cats.length).fill(null))

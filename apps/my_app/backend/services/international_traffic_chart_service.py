@@ -91,7 +91,8 @@ def _plot_mo(df: pd.DataFrame, mo: str, out_path: Path) -> Optional[Path]:
     if sub.empty:
         logger.warning("无 %s 数据，跳过出图", mo)
         return None
-    all_times = pd.DatetimeIndex(sorted(df["Start Time"].dropna().unique()))
+    # 连续小时轴：即使某个整小时全网无数据，也要保留该刻并显示空白
+    all_times = pd.date_range(df["Start Time"].min(), df["Start Time"].max(), freq="h")
     pivot = (sub.pivot_table(index="Start Time", values=list(METRICS), aggfunc="mean")
              .sort_index().reindex(all_times))
     available = [m for m in METRICS if m in pivot.columns and pivot[m].notna().any()]
