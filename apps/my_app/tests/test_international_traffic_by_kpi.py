@@ -52,15 +52,16 @@ def test_page_keeps_by_mo_and_adds_by_kpi_tab():
     assert "function MoCard(" in src
 
 
-def test_kpi_view_uses_shared_full_time_axis():
-    """by KPI 各卡片必须共用全量时刻轴；不能按单个 MO 过滤后再压缩缺失小时。"""
+def test_views_use_shared_continuous_hourly_axis():
+    """两套视图都必须用连续小时轴；整小时全网无数据也不能压缩缺失小时。"""
     src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
         encoding="utf-8", errors="replace")
-    start = src.index("function buildKpiOption(")
-    end = src.index("function MetricCard(", start)
-    block = src[start:end]
-    assert "for (const r of resp.rows) catsSet.add(String(r[0]))" in block
-    assert "if (String(r[1] ?? '') === mo) catsSet.add" not in block
+    assert "function buildHourlyCats(" in src
+    assert "t += 3600_000" in src
+    for fn in ("buildOption", "buildKpiOption"):
+        block = src[src.index(f"function {fn}("):]
+        block = block[:block.index("\n}", 0) + 2] if "\n}" in block else block
+        assert "buildHourlyCats(resp)" in block
 
 
 def test_page_does_not_connect_across_missing_hours():
@@ -77,7 +78,7 @@ def test_email_keeps_gaps_blank():
         encoding="utf-8", errors="replace")
     assert "reindex(all_times)" in src
     assert "where=mask" in src
-    assert "all_times = pd.DatetimeIndex(sorted(df" in src
+    assert 'pd.date_range(df["Start Time"].min(), df["Start Time"].max(), freq="h")' in src
 
 
 def test_plot_mo_writes_area_chart(tmp_path):
