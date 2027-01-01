@@ -52,6 +52,17 @@ def test_page_keeps_by_mo_and_adds_by_kpi_tab():
     assert "function MoCard(" in src
 
 
+def test_kpi_view_uses_shared_full_time_axis():
+    """by KPI 各卡片必须共用全量时刻轴；不能按单个 MO 过滤后再压缩缺失小时。"""
+    src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
+        encoding="utf-8", errors="replace")
+    start = src.index("function buildKpiOption(")
+    end = src.index("function MetricCard(", start)
+    block = src[start:end]
+    assert "for (const r of resp.rows) catsSet.add(String(r[0]))" in block
+    assert "if (String(r[1] ?? '') === mo) catsSet.add" not in block
+
+
 def test_plot_mo_writes_area_chart(tmp_path):
     df = _df()
     p = svc._plot_mo(df, "102(GTI_SBC_SIP)", tmp_path / "mo.png")

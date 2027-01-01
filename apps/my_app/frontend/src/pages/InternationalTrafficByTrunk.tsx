@@ -122,9 +122,8 @@ function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (
 function buildKpiOption(resp: TrafficResp, mo: string, isDark: boolean, t: (k: string) => string) {
   const metrics = resp.meta.metrics ?? []
   const catsSet = new Set<string>()
-  for (const r of resp.rows) {
-    if (String(r[1] ?? '') === mo) catsSet.add(String(r[0]))
-  }
+  // 所有 MO 共用全量时刻轴：缺失小时保留为空值，不能把不同 MO 的 x 轴各自压缩
+  for (const r of resp.rows) catsSet.add(String(r[0]))
   const cats = [...catsSet].sort()
   const catIdx = new Map<string, number>()
   cats.forEach((c, i) => catIdx.set(c, i))
