@@ -6946,6 +6946,8 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 
 按指标展示国际中继小时流量，页面提供两个页签：
 
+日期筛选右侧提供 **MO Location** 与 **指标** 两个多选过滤器，默认等于全选；清空选择也表示全部。过滤同时作用于两个页签，筛选后系列颜色保持稳定，缺失小时仍显示空白。
+
 - **by MO**：7 张面积图分别对应 7 个指标（Outgoing / Incoming / Total MOU、Times of Attempted Incoming Call、Incoming Call Answer Duration(s)、Times of Attempted Outgoing Call、Times of Answered Outgoing Call），每张图里每个 MO Location 一条线。
 - **by KPI**：每个 MO Location 一张面积图，每条线是该 MO 的一个指标；缺失小时显示为空白，不跨缺口强行连线。
 

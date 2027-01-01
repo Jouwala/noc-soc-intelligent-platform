@@ -2805,6 +2805,7 @@ International Traffic by Trunk：按两个页签展示国际中继小时流量�
 
 - by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线
 - by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势；缺失小时显示为空白，不强行连线
+- 日期筛选右侧可按 MO Location 与指标多选过滤，清空选择等同全部；过滤同时作用于 by MO 与 by KPI，图表配色保持不变
 - 顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值
 - 每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）
 - 口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟
