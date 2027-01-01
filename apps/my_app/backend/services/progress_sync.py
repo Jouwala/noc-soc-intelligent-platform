@@ -27,8 +27,9 @@
 
 =========================== 数据来源 ===========================
 
-全部来自远端 `db.sqlite3`（`Eflow_TT_FB` 35k 行 + `Eflow_WO_FB` 14k 行，
-均在远端 API 单次 5 万行上限内），不依赖任何 my-finebi 侧文件。
+本机 PG `native_db`（`local_kpi_write` 把 `db.sqlite3` 收口到本机后的权威库）：
+`Eflow_TT_FB` + `Eflow_WO_FB`。2027-01-01 起不再读 192.168.100.19 远端库，
+否则本地权威收口后远端旧库会让 Progress 看板停在 12-26。
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.database import get_sqlite_connection
-from backend.services.remote.remote_readonly import query_dicts
+from backend.services.db.pg_query import query_pg_dicts
 
 logger = logging.getLogger("progress_sync")
 
@@ -50,6 +51,7 @@ SERVICE_DIR = Path(__file__).resolve().parent
 OUT_DB = SERVICE_DIR.parent.parent / "data" / "progress.sqlite3"
 
 SRC_DB = "db.sqlite3"
+LOCAL_SCHEMA = "native_db"
 
 TT_SQL = '''SELECT "Ticket No.","Title","Status","TT Source","Creator","Ticket Severity",
     "Current Handler","Created Time","Alarm Occur Time","Alarm Clear Time","Region ID",
@@ -354,9 +356,10 @@ def build(target: Path = OUT_DB, progress=None) -> Dict[str, Any]:
     t0 = time.time()
     say = progress or (lambda m: logger.info("%s", m))
 
-    say(f"[1/4] 读取远端 {SRC_DB} 的 TT / WO ...")
-    tt = query_dicts(SRC_DB, TT_SQL)
-    wo = {r["WO No."]: r for r in query_dicts(SRC_DB, WO_SQL)}
+    say(f"[1/4] 读取本机 PG {LOCAL_SCHEMA} 的 TT / WO ...")
+    tt = query_pg_dicts(TT_SQL, LOCAL_SCHEMA, limit=200000, timeout=300)
+    wo = {r["WO No."]: r for r in query_pg_dicts(
+        WO_SQL, LOCAL_SCHEMA, limit=200000, timeout=300)}
     if not tt:
         raise ProgressSyncError("TT 明细为空，拒绝重建（否则会把看板写成空）")
     say(f"      TT={len(tt)}  WO={len(wo)}")

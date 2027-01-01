@@ -442,8 +442,8 @@ TASK_SPECS = [
     #      也避免与写入方并发。整表只有 ~8k 行、实测 3s 跑完。
     dict(task_id="avail_recon_sync", name="可用率核对宽表重建", name_en="Availability Recon Rebuild",
          loader=("backend.services.avail.avail_recon_sync", "run_avail_recon_sync"),
-         description="重建 avail_recon 可用率核对宽表（读远端 Site_Daily × Master_Site_Database Region 近似聚合），写本机 data/avail_recon.sqlite3，供 Daily Availability KPI / Availability(TT) 看板",
-         description_en="Rebuild the avail_recon availability reconciliation table (approx. aggregate of remote Site_Daily x Master_Site_Database region) into local data/avail_recon.sqlite3 for the Daily Availability KPI / Availability(TT) boards",
+         description="重建 avail_recon 可用率核对宽表（读本机 PG native_db 的 Site_Daily × 本机 Site master Region 近似聚合，不再读远端库），写本机 data/avail_recon.sqlite3，供 Daily Availability KPI / Availability(TT) 看板",
+         description_en="Rebuild the avail_recon availability reconciliation table (approx. aggregate of local PG native_db Site_Daily x local master region; no remote read) into local data/avail_recon.sqlite3 for the Daily Availability KPI / Availability(TT) boards",
          default_cron="10 6 * * *", category="availability"),
 
     # 10b-2. BP Report 劣化小区报告更新（每天 06:20，紧跟 avail_recon_sync）
@@ -489,8 +489,8 @@ TASK_SPECS = [
     #      + 写本机文件，不占任何业务会话，与 db_freshness_check 等内务任务同组。
     dict(task_id="mttr_tt_sync", name="MTTR/TT 宽表重建", name_en="MTTR/TT Wide Table Rebuild",
          loader=("backend.services.tt.mttr_tt_sync", "run_mttr_tt_sync"),
-         description="重建 mttr_tt 宽表（Eflow_TT_FB + OLR_CELLS/Site_Maintainer_Category 参考库），写本机 data/mttr_tt.sqlite3，供 MTTR Monthly&Weekly 看板",
-         description_en="Rebuild the mttr_tt wide table (Eflow_TT_FB + OLR_CELLS/Site_Maintainer_Category reference) into local data/mttr_tt.sqlite3 for the MTTR Monthly&Weekly board",
+         description="重建 mttr_tt 宽表（读本机 PG native_db 的 Eflow_TT_FB + OLR_CELLS/Site_Maintainer_Category 参考库），写本机 data/mttr_tt.sqlite3，供 MTTR Monthly&Weekly 看板",
+         description_en="Rebuild the mttr_tt wide table (local PG native_db Eflow_TT_FB + OLR_CELLS/Site_Maintainer_Category reference) into local data/mttr_tt.sqlite3 for the MTTR Monthly&Weekly board",
          default_cron="40 7 * * *", category="availability"),
 
     # 10d. Progress 宽表重建（每天 07:50，紧随 10c）
@@ -502,8 +502,8 @@ TASK_SPECS = [
     #      注意：Duration(Hours)/SLA(%) 依赖「当前时间」，不落库，组件 SQL 实时算。
     dict(task_id="progress_sync", name="Progress 宽表重建", name_en="Progress Wide Table Rebuild",
          loader=("backend.services.progress_sync", "run_progress_sync"),
-         description="重建 progress 宽表（Eflow_TT_FB LEFT JOIN Eflow_WO_FB，复刻 FineBI Progress 计算列），写本机 data/progress.sqlite3，供 Progress / Progress V3 看板",
-         description_en="Rebuild the progress wide table (Eflow_TT_FB LEFT JOIN Eflow_WO_FB, replicating FineBI Progress computed columns) into local data/progress.sqlite3 for the Progress / Progress V3 boards",
+         description="重建 progress 宽表（读本机 PG native_db 的 Eflow_TT_FB LEFT JOIN Eflow_WO_FB，复刻 FineBI Progress 计算列，不再读远端库），写本机 data/progress.sqlite3，供 Progress / Progress V3 看板",
+         description_en="Rebuild the progress wide table (local PG native_db Eflow_TT_FB LEFT JOIN Eflow_WO_FB, replicating FineBI Progress computed columns; no remote read) into local data/progress.sqlite3 for the Progress / Progress V3 boards",
          default_cron="50 7 * * *", category="availability"),
 
     # 11. CNN UME KPI 同步（每天凌晨6点）

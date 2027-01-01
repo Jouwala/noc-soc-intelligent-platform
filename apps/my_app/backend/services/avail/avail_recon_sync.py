@@ -37,10 +37,10 @@ my-finebi 的 PROJECT_DOCS 把它归类为「ETL 快照刷新 …… 变更后**
 即**手工执行、无调度**。my-finebi 门户退役后无人再跑，表就冻结在
 2026-09-13，`?page=finebi_daily_availability` 静默停更（2026-09-21 发现）。
 
-本模块把该 ETL 收进 my_app：读远端只读 API，重建到**本机**
-`data/avail_recon.sqlite3`，由定时任务 `avail_recon_sync` 每日刷新。
-看板侧同步改为读本机库（`dashboard_service.LOCAL_SQLITE_FILES`），
-从而彻底切断对已退役 my-finebi 目录的运行时依赖。
+本模块把该 ETL 收进 my_app：读**本机 PG `native_db`**（`db.sqlite3` 本地权威收口
+后的 Main KPI Site_Daily），重建到**本机** `data/avail_recon.sqlite3`，由定时任务
+`avail_recon_sync` 每日刷新。2027-01-01 起不再读 192.168.100.19 远端库，否则
+远端库停在 12-25 会让核对宽表继续显示旧日期。
 
 =========================== 部署方式 ===========================
 
@@ -128,11 +128,14 @@ class AvailReconError(Exception):
 
 
 # ----------------------------------------------------------------------
-# 远端只读查询
+# 本机权威库只读查询（db.sqlite3 的本地映射 schema = native_db）
 # ----------------------------------------------------------------------
 def _q(db: str, sql: str, limit: int = 200000,
        timeout: int = QUERY_TIMEOUT) -> List[List[Any]]:
-    """远端只读查询（实现收敛在 remote_readonly，避免每个 ETL 各写一份）。"""
+    """读取本机 PG；仅非本地映射库（如可选的主数据兜底）才访问远端。"""
+    from backend.services.db.pg_query import query_pg_rows
+    if db == SRC_DB:
+        return query_pg_rows(sql, "native_db", limit=limit, timeout=timeout)
     from backend.services.remote.remote_readonly import MAX_LIMIT, query_rows
     return query_rows(db, sql, limit=min(limit, MAX_LIMIT), timeout=timeout)
 

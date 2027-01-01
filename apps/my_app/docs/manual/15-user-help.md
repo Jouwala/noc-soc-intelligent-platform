@@ -633,12 +633,12 @@
 - 默认 cron: `10 6 * * *`　|　worker 组: **u**
 - 工作流脚本: `services/avail/avail_recon_sync.py → run_avail_recon_sync`
 
-**功能**: 重建 avail_recon 可用率核对宽表（远端 Site_Daily × Master_Site_Database Region 近似聚合），写本机 data/avail_recon.sqlite3，供 Daily Availability KPI / Availability(TT) 看板
+**功能**: 重建 avail_recon 可用率核对宽表（本机 PG native_db Site_Daily × 本机 Site 主数据 Region 近似聚合，不读远端库），写本机 data/avail_recon.sqlite3，供 Daily Availability KPI / Availability(TT) 看板
 
 **工作流与数据流**:
 
-1. 读远端 olbr_ms_master_database 的站点主数据（Site_Name → Region）
-1. 按 Region 把站点名单内联进 SQL，在远端聚合 2G/3G/4G_Main_Kpi_Site_Daily 的 AVG(可用率)
+1. 读本机 master_site_db 的站点主数据（Site_Name → Region）
+1. 按 Region 把站点名单内联进 SQL，在本机 PG native_db 聚合 2G/3G/4G_Main_Kpi_Site_Daily 的 AVG(可用率)
 1. 原子替换本机 data/avail_recon.sqlite3（表 availability_daily）
 
 **维护要点**:
@@ -1304,7 +1304,7 @@
 **工作流与数据流**:
 
 1. 读本机参考库 data/excel_ds.sqlite3（Site ID→Site Category、Site Name→各制式小区数）
-1. 经只读 API 读远端 Eflow_TT_FB 全量
+1. 从本机 PG native_db 读 Eflow_TT_FB 全量（不再读远端）
 1. 推导 Vender/MTTR1/MTTR2/MTTR_RANG_2H/Month/WK/Outage_Mins 后原子替换 data/mttr_tt.sqlite3
 
 **维护要点**:
@@ -1322,7 +1322,7 @@
 
 **工作流与数据流**:
 
-1. 经只读 API 读远端 Eflow_TT_FB 与 Eflow_WO_FB（按 WO No. 1:1 关联）
+1. 从本机 PG native_db 读 Eflow_TT_FB 与 Eflow_WO_FB（按 WO No. 1:1 关联，不再读远端）
 1. 逐行复刻 FineDB 数据集 4bc5a679 的 Progress 计算列（各环节 ORG/STATUS、FB_* 级联、ORG_Handler、Month、MTTR1/2、clear_null）
 1. 原子替换 data/progress.sqlite3
 
