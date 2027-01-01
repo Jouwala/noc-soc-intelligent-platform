@@ -107,7 +107,8 @@ function buildOption(resp: TrafficResp, metricIdx: number, isDark: boolean, t: (
       const color = palette[idx % palette.length]
       return {
         name: mo, type: 'line' as const, smooth: false, showSymbol: false,
-        connectNulls: true, sampling: dense ? ('lttb' as const) : undefined,
+        // 缺失小时显示为空白，不跨缺口强行连线（by MO / by KPI 同一口径）
+        connectNulls: false, sampling: dense ? ('lttb' as const) : undefined,
         color, lineStyle: { width: 1.6 },
         // 与 MTN MOU Daily Traffic 邮件同款面积图：折线下方填充半透明面积
         areaStyle: { color, opacity: isDark ? 0.18 : 0.14 },
@@ -163,7 +164,8 @@ function buildKpiOption(resp: TrafficResp, mo: string, isDark: boolean, t: (k: s
       const color = palette[mi % palette.length]
       return {
         name: metric, type: 'line' as const, smooth: false, showSymbol: false,
-        connectNulls: true, sampling: dense ? ('lttb' as const) : undefined,
+        // 缺失小时显示为空白，不跨缺口强行连线
+        connectNulls: false, sampling: dense ? ('lttb' as const) : undefined,
         color, lineStyle: { width: 1.6 },
         // 与 by MO、MTN MOU Daily Traffic 保持同款面积图
         areaStyle: { color, opacity: isDark ? 0.18 : 0.14 },

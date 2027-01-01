@@ -16362,7 +16362,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <p><strong>by MO</strong>：7 张面积图分别对应 7 个指标（Outgoing / Incoming / Total MOU、Times of Attempted Incoming Call、Incoming Call Answer Duration(s)、Times of Attempted Outgoing Call、Times of Answered Outgoing Call），每张图里每个 MO Location 一条线。</p>
 </li>
 <li>
-<p><strong>by KPI</strong>：每个 MO Location 一张面积图，每条线是该 MO 的一个指标。</p>
+<p><strong>by KPI</strong>：每个 MO Location 一张面积图，每条线是该 MO 的一个指标；缺失小时显示为空白，不跨缺口强行连线。</p>
 </li>
 <li>
 <p><strong>数据源</strong>：本机 PG 的 <code>cn_kpi.&quot;International_Traffic&quot;</code> 表，由外部脚本 <code>D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py</code> 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行，按 <code>(Start Time, MO Location)</code> upsert 累积。</p>
@@ -23558,7 +23558,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <p>International Traffic by Trunk：按两个页签展示国际中继小时流量——by MO（按指标，每个 MO Location 一条线）和 by KPI（每个 MO Location 一张图，每条线一个指标）。数据来自本机 PG 的 cn_kpi.International_Traffic 表，由外部脚本 international_traffic_hourly.py 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行。</p>
 <ul>
 <li>by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线</li>
-<li>by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势</li>
+<li>by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势；缺失小时显示为空白，不强行连线</li>
 <li>顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值</li>
 <li>每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）</li>
 <li>口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟</li>

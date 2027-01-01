@@ -6947,7 +6947,7 @@ VMAX 数仓 GBase（10.123.255.12:5258/zxvmax，只读）
 按指标展示国际中继小时流量，页面提供两个页签：
 
 - **by MO**：7 张面积图分别对应 7 个指标（Outgoing / Incoming / Total MOU、Times of Attempted Incoming Call、Incoming Call Answer Duration(s)、Times of Attempted Outgoing Call、Times of Answered Outgoing Call），每张图里每个 MO Location 一条线。
-- **by KPI**：每个 MO Location 一张面积图，每条线是该 MO 的一个指标。
+- **by KPI**：每个 MO Location 一张面积图，每条线是该 MO 的一个指标；缺失小时显示为空白，不跨缺口强行连线。
 
 - **数据源**：本机 PG 的 `cn_kpi."International_Traffic"` 表，由外部脚本 `D:\01_RPA\Task\PS_CS_CORE_Scripts\international_traffic_hourly.py` 从 OSS 导出的 International_Traffic CSV 写入；只保留所有指标列均不为 0 的行，按 `(Start Time, MO Location)` upsert 累积。
 - **API**：`GET /api/international-traffic/by-trunk?start=YYYY-MM-DD&end=YYYY-MM-DD`（默认表内最新数据往前 7 天，最多 31 天）；页面与邮件共用 `backend/services/international_traffic_service.py`。

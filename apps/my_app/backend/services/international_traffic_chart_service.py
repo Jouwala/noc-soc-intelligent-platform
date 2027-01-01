@@ -83,12 +83,17 @@ def _dataframe(payload: Dict) -> pd.DataFrame:
 
 
 def _plot_mo(df: pd.DataFrame, mo: str, out_path: Path) -> Optional[Path]:
-    """按 by KPI 视图画一个 MO Location：x=时间，每条线=一个指标。"""
+    """按 by KPI 视图画一个 MO Location：x=时间，每条线=一个指标。
+
+    缺失小时的值为 NaN，并在折线/面积填充上保持断口（不跨空白强行连线）。
+    """
     sub = df[df["MO Location"].astype(str) == str(mo)]
     if sub.empty:
         logger.warning("无 %s 数据，跳过出图", mo)
         return None
-    pivot = sub.pivot_table(index="Start Time", values=list(METRICS), aggfunc="mean").sort_index()
+    all_times = pd.DatetimeIndex(sorted(df["Start Time"].dropna().unique()))
+    pivot = (sub.pivot_table(index="Start Time", values=list(METRICS), aggfunc="mean")
+             .sort_index().reindex(all_times))
     available = [m for m in METRICS if m in pivot.columns and pivot[m].notna().any()]
     if pivot.empty or not available:
         return None
@@ -98,9 +103,12 @@ def _plot_mo(df: pd.DataFrame, mo: str, out_path: Path) -> Optional[Path]:
     fig.patch.set_facecolor(BG_COLOR)
     for i, metric in enumerate(available):
         color = colors[i % len(colors)]
-        ax.plot(pivot.index, pivot[metric], linewidth=1.6, color=color, label=metric)
+        series = pivot[metric]
+        mask = series.notna()
+        ax.plot(pivot.index, series, linewidth=1.6, color=color, label=metric)
         # 与 MTN MOU Daily Traffic 的 plot_series 同款面积图：折线下方填充半透明面积
-        ax.fill_between(pivot.index, pivot[metric].fillna(0), color=color, alpha=0.12)
+        # 缺失小时不填充，保留空白断口
+        ax.fill_between(pivot.index, series.fillna(0), color=color, alpha=0.12, where=mask)
     ax.set_title(f"{mo} (Hourly, by KPI)", fontsize=13,
                  fontweight="bold", color=TITLE_COLOR, pad=12)
     ax.set_ylabel("Value", fontsize=9, color=TEXT_COLOR)

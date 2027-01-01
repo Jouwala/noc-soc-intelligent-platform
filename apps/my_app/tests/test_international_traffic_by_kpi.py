@@ -63,6 +63,23 @@ def test_kpi_view_uses_shared_full_time_axis():
     assert "if (String(r[1] ?? '') === mo) catsSet.add" not in block
 
 
+def test_page_does_not_connect_across_missing_hours():
+    """缺失小时必须留下断口，不能 connectNulls 强行把两段线连起来。"""
+    src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
+        encoding="utf-8", errors="replace")
+    assert src.count("connectNulls: false") >= 2, "by MO 与 by KPI 都不得跨缺口连线"
+    assert "connectNulls: true" not in src
+
+
+def test_email_keeps_gaps_blank():
+    """邮件按 MO 出图时必须以全量时刻重建索引，缺失小时不连线也不填充。"""
+    src = (ROOT / "backend/services/international_traffic_chart_service.py").read_text(
+        encoding="utf-8", errors="replace")
+    assert "reindex(all_times)" in src
+    assert "where=mask" in src
+    assert "all_times = pd.DatetimeIndex(sorted(df" in src
+
+
 def test_plot_mo_writes_area_chart(tmp_path):
     df = _df()
     p = svc._plot_mo(df, "102(GTI_SBC_SIP)", tmp_path / "mo.png")
