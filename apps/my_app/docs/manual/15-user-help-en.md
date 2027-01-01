@@ -2804,6 +2804,7 @@ International Traffic by Trunk: hourly international trunk traffic in two tabs â
 
 - by MO tab: seven filled area charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart
 - by KPI tab: one filled area chart per MO Location, with each line showing the trend of one metric; missing hours stay blank instead of being connected
+- To the right of the date range, multi-select MO Location and metric filters apply to both by MO and by KPI views; clearing a filter means all, and series colors stay stable
 - The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location (by MO) or every metric (by KPI) at the same time
 - The daily chart email uses the by KPI view (one chart per MO Location, one line per metric)
 - Data notes are collapsed by default (click the â“˜ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes

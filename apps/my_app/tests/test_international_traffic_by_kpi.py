@@ -72,6 +72,17 @@ def test_page_does_not_connect_across_missing_hours():
     assert "connectNulls: true" not in src
 
 
+def test_page_has_mo_and_metric_filters():
+    """日期筛选右侧必须有 MO 与指标两个多选过滤器，并真正传给两套出图逻辑。"""
+    src = (ROOT / "frontend/src/pages/InternationalTrafficByTrunk.tsx").read_text(
+        encoding="utf-8", errors="replace")
+    assert src.count('mode="multiple"') >= 2
+    assert "intlTraffic.filter.moAll" in src and "intlTraffic.filter.metricAll" in src
+    assert "setSelectedMos" in src and "setSelectedMetrics" in src
+    assert "const names = allNames.filter(mo => !selectedMos || selectedMos.has(mo))" in src
+    assert ".filter(({ metric }) => !selectedMetrics || selectedMetrics.has(metric))" in src
+
+
 def test_email_keeps_gaps_blank():
     """邮件按 MO 出图时必须以全量时刻重建索引，缺失小时不连线也不填充。"""
     src = (ROOT / "backend/services/international_traffic_chart_service.py").read_text(

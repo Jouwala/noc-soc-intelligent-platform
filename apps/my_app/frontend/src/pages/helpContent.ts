@@ -776,6 +776,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         'by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线',
         'by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势；缺失小时显示为空白，不强行连线',
+        '日期筛选右侧可按 MO Location 与指标多选过滤，清空选择等同全部；过滤同时作用于 by MO 与 by KPI，图表配色保持不变',
         '顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值',
         '每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）',
         '口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟',
@@ -1751,6 +1752,7 @@ export const PAGE_DOCS: Record<Locale, Record<string, PageDoc>> = {
       usage: [
         'by MO tab: seven filled area charts correspond to the seven metrics (Outgoing/Incoming/Total MOU, attempted calls, answer duration, answered calls, etc.), one line per MO Location in each chart',
         'by KPI tab: one filled area chart per MO Location, with each line showing the trend of one metric; missing hours stay blank instead of being connected',
+        'To the right of the date range, multi-select MO Location and metric filters apply to both by MO and by KPI views; clearing a filter means all, and series colors stay stable',
         'The top date range defaults to the last 7 days ending at the latest data in the table, up to 31 days; hover to see the values of every MO Location (by MO) or every metric (by KPI) at the same time',
         'The daily chart email uses the by KPI view (one chart per MO Location, one line per metric)',
         'Data notes are collapsed by default (click the ⓘ to expand); the refresh rate depends on the external script, suggested refresh interval is 5 minutes',

@@ -16357,6 +16357,7 @@ Top-N 的小时明细（SQL-B）——Web 类目全天 1810 个 APP，全存不�
 <p><a id="ch-11-s298"></a></p>
 <h3>45. International Traffic by Trunk（<code>?page=international_traffic_by_trunk</code>，2026-12-31 新增）</h3>
 <p>按指标展示国际中继小时流量，页面提供两个页签：</p>
+<p>日期筛选右侧提供 <strong>MO Location</strong> 与 <strong>指标</strong> 两个多选过滤器，默认等于全选；清空选择也表示全部。过滤同时作用于两个页签，筛选后系列颜色保持稳定，缺失小时仍显示空白。</p>
 <ul>
 <li>
 <p><strong>by MO</strong>：7 张面积图分别对应 7 个指标（Outgoing / Incoming / Total MOU、Times of Attempted Incoming Call、Incoming Call Answer Duration(s)、Times of Attempted Outgoing Call、Times of Answered Outgoing Call），每张图里每个 MO Location 一条线。</p>
@@ -23559,6 +23560,7 @@ shared <code>auth_cache</code> 里 admin 的 token 明明还有 14.6 小时有�
 <ul>
 <li>by MO 页签：7 张面积图分别对应 7 个指标（Outgoing/Incoming/Total MOU、呼叫尝试次数、应答时长、应答次数等），每张图里每个 MO Location 一条线</li>
 <li>by KPI 页签：每个 MO Location 一张面积图，每条线是一个指标的趋势；缺失小时显示为空白，不强行连线</li>
+<li>日期筛选右侧可按 MO Location 与指标多选过滤，清空选择等同全部；过滤同时作用于 by MO 与 by KPI，图表配色保持不变</li>
 <li>顶部日期区间默认取表内最新数据往前 7 天，上限 31 天；鼠标悬停可看到同一时刻各 MO Location（by MO）或各指标（by KPI）的取值</li>
 <li>每日图表邮件采用 by KPI 视图（每个 MO Location 一张图，每条线一个指标）</li>
 <li>口径说明默认收起（点 ⓘ 展开）；数据更新频率取决于外部脚本运行，建议刷新间隔 5 分钟</li>
