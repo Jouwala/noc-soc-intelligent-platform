@@ -172,6 +172,11 @@ def _first_labeled_at(
 def collect_tasks(client: GitHubClient, now: datetime) -> dict[str, Any]:
     """任务 Issue（带 agent:muse-* 标签、非 PR）：状态分类 + 等待/执行耗时。
 
+    当前状态只统计 open 的 Issue（#572）：已关闭任务是终态，一律按
+    state:merged 分类——返工单关闭时残留的 state:todo / state:claimed
+    标签不得再把它们计入「无人认领 / 执行中 / 阻塞 / QA 失败」；历史耗时
+    （等待/执行中位、QA 恢复）与 QA 失败率仍用全量已认领任务计算，口径
+    不变。
     等待 = 创建→认领（未认领的算到现在）；执行 = 认领→关闭（执行中的算到
     现在）；恢复 = 首次贴 state:qa-failed→关闭（未恢复的算到现在）。
     认领/QA 失败时间取时间线事件（标签可能事后被摘，事件不会消失）。"""
@@ -187,13 +192,15 @@ def collect_tasks(client: GitHubClient, now: datetime) -> dict[str, Any]:
         number = int(issue["number"])
         created_at = parse_iso(issue.get("created_at")) or now
         closed_at = parse_iso(issue.get("closed_at"))
-        state = "other"
-        for candidate in _STATE_ORDER:
-            if candidate in labels:
-                state = candidate
-                break
-        if issue.get("state") == "closed" and state == "other":
+        if issue.get("state") == "closed":
+            # #572：关闭即终态；残留的 state:todo/claimed 等标签不影响当前状态统计。
             state = "state:merged"
+        else:
+            state = "other"
+            for candidate in _STATE_ORDER:
+                if candidate in labels:
+                    state = candidate
+                    break
         events = client.list_issue_events(number)
         claimed_at = _first_labeled_at(events, "state:claimed")
         qa_failed_at = _first_labeled_at(events, "state:qa-failed")

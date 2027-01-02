@@ -172,6 +172,39 @@ def test_tasks_blocked_counts(fake: FakeGitHub) -> None:
     assert result["by_state"]["state:blocked"] == 1
 
 
+def test_tasks_closed_rework_with_stale_todo_not_counted(fake: FakeGitHub) -> None:
+    """#572：已 closed 但仍残留 state:todo / state:claimed 标签的返工单，
+    按终态 state:merged 分类，不得计入「无人认领 / 执行中」。"""
+    # 残留 state:todo 的已关闭返工单（修复 #572 前会被误报为「无人认领」）。
+    fake.seed_issue(
+        20,
+        labels=("state:todo", "agent:muse-1"),
+        state="closed",
+        created_at=_iso(NOW - timedelta(days=3)),
+        closed_at=_iso(NOW - timedelta(days=1)),
+    )
+    # 残留 state:claimed 的已关闭返工单（修复前会被误报为「执行中」）。
+    fake.seed_issue(
+        21,
+        labels=("state:claimed", "agent:muse-2"),
+        state="closed",
+        created_at=_iso(NOW - timedelta(days=3)),
+        closed_at=_iso(NOW - timedelta(days=1)),
+    )
+    # 同期仍 open 的真实任务：1 个无人认领 + 1 个执行中。
+    fake.seed_issue(22, labels=("state:todo", "agent:muse-1"), created_at=_iso(NOW - timedelta(hours=2)))
+    fake.seed_issue(23, labels=("state:claimed", "agent:muse-3"), created_at=_iso(NOW - timedelta(hours=5)))
+    fake.seed_events(23, [_labeled(23, "state:claimed", NOW - timedelta(hours=3), 5)])
+    result = collect_tasks(fake, NOW)
+    states = {t["number"]: t["state"] for t in result["tasks"]}
+    assert states[20] == "state:merged"
+    assert states[21] == "state:merged"
+    assert result["unclaimed"] == 1
+    assert result["running"] == 1
+    assert result["longest_waiter"]["number"] == 22
+    assert result["longest_running"]["number"] == 23
+
+
 # --------------------------------------------------------------------- PR 指标
 def test_prs_review_smoke_merge_and_link(fake: FakeGitHub) -> None:
     sha = "a" * 40
