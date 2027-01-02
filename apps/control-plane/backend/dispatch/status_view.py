@@ -252,6 +252,7 @@ def render_status(
         "## 口径说明",
         "",
         "- Worker 状态：心跳 refs（90 秒 TTL）+ 租约 refs（10 分钟 TTL），与 `list_workers` 同源；无心跳 beat 的 Worker 不列出。",
+        "- 任务当前状态（无人认领/执行中/阻塞/QA 失败）只统计 open 的任务 Issue（带 agent:muse-* / agent:msnoc1 标签）；已关闭任务一律按终态计，关闭时残留的 state:todo 等标签不影响分类（#572）。历史耗时与 QA 失败率仍用全量任务。",
         "- QA 失败率：曾贴 state:qa-failed 的任务数 / 曾认领过的任务数；分母为 0 时写 `—`，不是 0%。",
         "- 审核退回率：open PR + 近 30 天内合入的 PR，最新审核结论为准；无审核标记的 PR 不计入分母。",
         "- 自动重试次数：已取评论中 `auto-fix` 轮次标记的不同（任务，轮次）对数。",

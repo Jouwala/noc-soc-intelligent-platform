@@ -143,7 +143,7 @@ Search 标题模糊匹配，间歇落空即新建，先后攒出 #154/#164/#165/
 | 内容 | 口径（数据来源） |
 | --- | --- |
 | 在线 Muse | 心跳 refs（90 秒 TTL）+ 租约 refs（10 分钟 TTL），`derive_worker_state` 推导七态，与 `list_workers` 同源；无心跳 beat 的 Worker 不列出 |
-| 任务总览 | 带 `agent:muse-*` 标签的 Issue；等待 = 创建→认领，执行 = 认领→关闭（未认领/执行中的算到现在），认领时间取时间线 `state:claimed` 打标事件 |
+| 任务总览 | 带 `agent:muse-*` / `agent:msnoc1` 标签的 Issue；当前状态（无人认领/执行中/阻塞/QA 失败）只统计 open（#572：已关闭任务按终态计，关闭时残留的 state: 标签不影响分类），历史耗时与 QA 失败率用全量；等待 = 创建→认领，执行 = 认领→关闭（未认领/执行中的算到现在），认领时间取时间线 `state:claimed` 打标事件 |
 | QA 失败率 | 曾贴 `state:qa-failed` 的任务数 / 曾认领过的任务数；分母为 0 时写 `—`，不是 0% |
 | 审核退回率 | open PR + 近 30 天内合入的 PR，最新审核结论为 changes-requested/blocked 的占比；无审核标记的 PR 不计入分母 |
 | 自动重试次数 | 已取评论中 `auto-fix` 轮次标记的不同（任务，轮次）对数 |
