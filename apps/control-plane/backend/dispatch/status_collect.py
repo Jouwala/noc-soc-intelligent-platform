@@ -38,8 +38,8 @@ try:  # 作为包导入（pytest: dispatch.status_collect）
 except ImportError:  # 作为脚本直接运行（__package__ 为空）
     from review_gate import parse_review_markers  # type: ignore[no-redef]  # noqa: E402
 
-#: 任务 Issue 的 agent 标签。
-_AGENT_LABEL_RE = re.compile(r"^agent:muse-(\d+)$")
+#: 任务 Issue 的 agent 标签（Muse 1–5 与本机 MSNOC1）。
+_AGENT_LABEL_RE = re.compile(r"^agent:(muse-\d+|msnoc1)$")
 
 #: 冒烟结果标记（SHA 可能是 7–40 位：部分评论用短 SHA）。
 _SMOKE_MARKER_RE = re.compile(
@@ -84,7 +84,7 @@ def _agent_of(labels: set[str]) -> Optional[str]:
     for label in labels:
         match = _AGENT_LABEL_RE.match(label)
         if match:
-            return f"muse-{match.group(1)}"
+            return match.group(1)
     return None
 
 
@@ -170,7 +170,7 @@ def _first_labeled_at(
 
 
 def collect_tasks(client: GitHubClient, now: datetime) -> dict[str, Any]:
-    """任务 Issue（带 agent:muse-* 标签、非 PR）：状态分类 + 等待/执行耗时。
+    """任务 Issue（带 agent:muse-* / agent:msnoc1 标签、非 PR）：状态分类 + 等待/执行耗时。
 
     当前状态只统计 open 的 Issue（#572）：已关闭任务是终态，一律按
     state:merged 分类——返工单关闭时残留的 state:todo / state:claimed

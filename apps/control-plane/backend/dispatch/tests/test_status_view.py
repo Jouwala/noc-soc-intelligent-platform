@@ -205,6 +205,60 @@ def test_tasks_closed_rework_with_stale_todo_not_counted(fake: FakeGitHub) -> No
     assert result["longest_running"]["number"] == 23
 
 
+# --------------------------------------------------------------------- msnoc1 任务
+def test_tasks_msnoc1_open_todo_counts_unclaimed_and_shows_msnoc1(fake: FakeGitHub) -> None:
+    """agent:msnoc1 的 open+state:todo 任务计入「无人认领」，负责人显示 msnoc1。"""
+    fake.seed_issue(
+        30,
+        labels=("state:todo", "agent:msnoc1"),
+        created_at=_iso(NOW - timedelta(hours=1)),
+    )
+    result = collect_tasks(fake, NOW)
+    assert result["total"] == 1
+    assert result["unclaimed"] == 1
+    assert result["running"] == 0
+    assert result["longest_waiter"]["number"] == 30
+    assert result["tasks"][0]["agent"] == "msnoc1"
+    body = render_status(collect_workers(fake, NOW), result, collect_prs(fake, NOW), NOW)
+    row = [line for line in body.splitlines() if line.startswith("| #30 |")][0]
+    assert "| msnoc1 |" in row
+
+
+def test_tasks_msnoc1_open_claimed_counts_running(fake: FakeGitHub) -> None:
+    """agent:msnoc1 的 open+state:claimed 任务计入「执行中」。"""
+    fake.seed_issue(
+        31,
+        labels=("state:claimed", "agent:msnoc1"),
+        created_at=_iso(NOW - timedelta(hours=5)),
+    )
+    fake.seed_events(31, [_labeled(31, "state:claimed", NOW - timedelta(hours=3), 6)])
+    result = collect_tasks(fake, NOW)
+    assert result["total"] == 1
+    assert result["unclaimed"] == 0
+    assert result["running"] == 1
+    assert result["longest_running"]["number"] == 31
+    assert result["tasks"][0]["agent"] == "msnoc1"
+
+
+def test_tasks_msnoc1_closed_with_stale_todo_not_unclaimed(fake: FakeGitHub) -> None:
+    """#572 同一口径：agent:msnoc1 已关闭但残留 state:todo 的返工单，
+    按终态 state:merged 分类，不得计入「无人认领」。"""
+    fake.seed_issue(
+        32,
+        labels=("state:todo", "agent:msnoc1"),
+        state="closed",
+        created_at=_iso(NOW - timedelta(days=3)),
+        closed_at=_iso(NOW - timedelta(days=1)),
+    )
+    result = collect_tasks(fake, NOW)
+    assert result["total"] == 1
+    assert result["tasks"][0]["state"] == "state:merged"
+    assert result["tasks"][0]["agent"] == "msnoc1"
+    assert result["unclaimed"] == 0
+    assert result["running"] == 0
+    assert result["longest_waiter"] is None
+
+
 # --------------------------------------------------------------------- PR 指标
 def test_prs_review_smoke_merge_and_link(fake: FakeGitHub) -> None:
     sha = "a" * 40
